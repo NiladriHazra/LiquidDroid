@@ -4,6 +4,7 @@ use crate::{Glass, Material};
 use rune::{Color, El, Haptic, Icon, Phase, TextStyle, Tx, col, el, icon, row, text, tok::motion};
 use rune_kit::{Progress, ProgressCircle, Spinner, headless::Slider};
 use std::rc::Rc;
+mod adaptive;
 
 #[derive(Clone, Copy, Default, PartialEq, Eq, Debug)]
 pub enum Emphasis {
@@ -322,16 +323,18 @@ impl<S: 'static> crate::Controls<'_, S> {
         } else {
             0.
         };
+        if style == Track::Adaptive {
+            return self.adaptive_track(key, name, w, value, step, None, change);
+        }
         let (motion, pose) = self.driver(key);
         let lift = pose.map_or(0., |p| p.lift);
-        let knob = if style == Track::Volume { 0. } else { 37. };
+        let (knob, h) = if style == Track::Volume {
+            (0., 40. + 4. * lift)
+        } else {
+            (37., 6. + lift * 1.5)
+        };
         let travel = w - knob;
         let filled = knob * 0.5 + travel * value;
-        let h = match style {
-            Track::Standard => 6. + lift * 1.5,
-            Track::Adaptive => 14.,
-            Track::Volume => 40. + 4. * lift,
-        };
         let mut track = el()
             .absolute(0., (52. - h) * 0.5)
             .size(w, h)
@@ -370,7 +373,7 @@ impl<S: 'static> crate::Controls<'_, S> {
             fill = fill.clip_rounded(0.).child(glyph(Color::srgb(0x151519)));
         }
         let mut visual = el().size(w, 52.).child(track.child(fill));
-        if style == Track::Adaptive && (0.04..=0.5).contains(&step) {
+        if style == Track::Standard && (0.04..=0.5).contains(&step) {
             for n in 0..=(1. / step).ceil() as i32 {
                 let t = (n as f32 * step).min(1.);
                 let x = knob * 0.5 + travel * t;

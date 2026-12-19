@@ -10,7 +10,7 @@ Use [RuneDroid](../liquid/src/main/kotlin/dev/runedroid/liquid/RuneDroid.kt) ins
 
 The [native parser](../glass/src/gallery/bridge/mod.rs) validates the complete packet before replacing the active scene. A changed callback with an identical packet needs no native submission. Reconciliation retains compatible native control models and live values. A host-provided replacement value overrides the old one. Selection and keyboard composition can therefore survive an unrelated label update.
 
-Touch, keyboard and accessibility actions enter Rune through its Android host. Kotlin callbacks run on the main thread after the native frame returns. Keep them short. Avoid disk access or decoding images there. For a high-frequency value, update application state only when other screen content needs it. See the [mixer](../gallery/src/main/kotlin/dev/runedroid/gallery/GalleryActivity.kt) for controlled values and saveable state.
+Touch, keyboard and accessibility actions enter Rune through its Android host. Kotlin callbacks run on the main thread after the native frame commits the actions. This keeps callbacks outside the Rust model borrow. Keep them short. Avoid disk access or decoding images there. For a high-frequency value, update application state only when other screen content needs it. See the [mixer](../gallery/src/main/kotlin/dev/runedroid/gallery/GalleryActivity.kt) for controlled values and saveable state.
 
 ## Rendering order
 

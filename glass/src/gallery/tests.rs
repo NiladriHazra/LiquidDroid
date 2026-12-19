@@ -246,6 +246,29 @@ fn kotlin_mixer_drives_the_native_controls() {
 }
 
 #[test]
+fn adaptive_capsule_obeys_grab_offset_and_cancel() {
+    let mut d = Device::new(Studio {
+        custom: Some(bridge::tuning()),
+        ..Studio::default()
+    });
+    let (x, y) = d.center("rd-1-thumb");
+    d.drag((x + 35., y), (x + 75., y), false);
+    d.wait(60);
+    assert!((d.center("rd-1-thumb").0 - x).abs() < 1.);
+    d.drag((x, y), (x - 114., y), true);
+    d.wait(60);
+    assert!((d.center("rd-1-thumb").0 - x).abs() < 1.);
+    d.drag((x, y), (x + 116., y), false);
+    d.wait(60);
+    assert!((d.center("rd-1-thumb").0 - x - 116.).abs() < 1.);
+    assert!(d.ui.state.motion.preview("rd-1", false).is_none());
+    let (x2, y2) = d.center("rd-2-thumb");
+    d.drag((x2, y2), (x2 + 100., y2), false);
+    d.wait(60);
+    assert!((d.center("rd-2-thumb").0 - x2 - 79.25).abs() < 1.);
+}
+
+#[test]
 fn predictive_back_tracks_cancels_and_commits_each_surface() {
     use rune::{BackGestureEvent as Back, BackSwipeEdge as Edge};
     for (trigger, key, edge) in [
@@ -305,4 +328,66 @@ fn active_touch_is_visible_to_the_optical_pass() {
     d.touch(Cancelled, p);
     assert!(!d.ui.pressing() && !d.ui.pointer_captured());
     assert!(!d.ui.state.sheet.mounted());
+}
+
+#[test]
+fn catalog_opens_examples_and_preserves_state_on_back() {
+    let mut d = Device::new(Studio::default());
+    d.tap("catalog");
+    d.wait(60);
+    assert!(d.ui.state.catalog.navigation.mounted());
+    d.tap("entry-2");
+    d.wait(60);
+    d.tap("add");
+    d.tap("plus");
+    d.tap("example-back");
+    d.wait(60);
+    d.tap("entry-2");
+    d.wait(60);
+    assert_eq!(d.ui.state.catalog.hits(), 2);
+    d.tap("example-back");
+    d.wait(60);
+    d.tap("entry-1");
+    d.wait(60);
+    assert_eq!(d.ui.state.tabs.selected(), 1);
+    assert!(!d.ui.state.catalog.navigation.mounted());
+}
+
+#[test]
+fn menu_clears_the_trigger_and_dismisses_from_outside() {
+    let mut d = Device::new(Studio::default());
+    d.tap("tabs-4");
+    d.wait(60);
+    let p = d.center("Menu");
+    d.tap("Menu");
+    d.wait(45);
+    let first = d.center("menu-0");
+    assert!(
+        first.1 > p.1 + 54. && first.1 < p.1 + 95.,
+        "trigger={p:?} menu={first:?}"
+    );
+    d.touch(Started, (16., 570.));
+    d.touch(Ended, (16., 570.));
+    d.wait(35);
+    assert!(d.ui.state.popup.is_none());
+}
+
+#[test]
+fn narrow_window_and_large_type_leave_navigation_accessible() {
+    let mut ui = Runtime::new(Studio::default(), view, (320., 620.), Env::new(false, 1.));
+    ui.poll = Some(Studio::poll);
+    ui.set_system_text_scale(1.8);
+    ui.frame(0.);
+    let mut d = Device { ui, time: 0. };
+    d.tap("catalog");
+    d.wait(60);
+    let first = d.center("entry-0");
+    let second = d.center("entry-1");
+    assert!((first.0 - second.0).abs() < 1. && second.1 - first.1 >= 90.);
+    d.tap("library-back");
+    d.wait(60);
+    d.tap("tabs-2");
+    assert_eq!(d.ui.state.tabs.selected(), 2);
+    let search = d.center("search");
+    assert!((0.0..320.).contains(&search.0) && (0.0..620.).contains(&search.1));
 }

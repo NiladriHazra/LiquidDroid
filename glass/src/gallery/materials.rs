@@ -113,15 +113,9 @@ pub(super) fn page(s: &Studio, g: Glass, b: Bounds, window: (f32, f32), w: f32, 
                 .child(label("Materials", 17., 640., g.ink())),
         )
         .child(
-            g.icon_button(
-                "next-background",
-                "Next wallpaper",
-                &ic::SHUFFLE,
-                |s: &mut Studio| {
-                    s.wallpaper = (s.wallpaper + 1) % 3;
-                    s.shift = 0.;
-                },
-            )
+            g.icon_button("catalog", "All components", &ic::GRID, |s: &mut Studio| {
+                s.catalog.navigation.push()
+            })
             .absolute(x, b.y + 9.),
         )
         .child(bar.absolute(x, b.y + (b.height - 80.).max(0.)))

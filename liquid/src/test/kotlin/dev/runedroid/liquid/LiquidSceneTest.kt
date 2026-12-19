@@ -31,6 +31,16 @@ class LiquidSceneTest {
         assertEquals(expected, scene.packet.joinToString("") { "%02x".format(it) })
     }
 
+    @Test fun adaptiveSteppedAndSizedControlsMatchRust() {
+        val scene = liquidScene("Tuning", appearance = GlassAppearance.Light) {
+            adaptiveSlider(1, "Focus", 0.6f, listOf("Soft", "Auto", "Strong"), true) {}
+            steppedSlider(2, "Level", 0.32f, 4) {}
+            button(3, "Apply", ButtonSize.Small, ButtonStyle.Prominent) {}
+        }
+        val expected = checkNotNull(javaClass.getResource("/tuning.hex")).readText().trim()
+        assertEquals(expected, scene.packet.joinToString("") { "%02x".format(it) })
+    }
+
     @Test fun typedEventsAreOrderedAndUseUtf8ByteLengths() {
         val output = mutableListOf<Any>()
         val scene = liquidScene("試験") {
@@ -56,6 +66,9 @@ class LiquidSceneTest {
         invalid { segments(1, "Pick one", listOf("One"), 1) {} }
         invalid { picker(1, "Pick one", listOf(""), 0) {} }
         invalid { slider(1, "Invalid value", Float.NaN) {} }
+        invalid { steppedSlider(1, "Step", 0f, 0) {} }
+        invalid { adaptiveSlider(1, "Focus", 1f, listOf("Low", "High")) {} }
+        invalid { adaptiveSlider(1, "Focus", Float.POSITIVE_INFINITY, listOf("Low", "Mid", "High")) {} }
         invalid { stepper(1, "Value", 5, 0..2) {} }
         invalid { field(1, "Name", "🫧".repeat(17_000)) {} }
         invalid { repeat(257) { section(it + 1, "Label") } }

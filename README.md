@@ -4,6 +4,8 @@ An Android UI library for building touch interfaces in Rust and Kotlin. Rune ren
 
 **Development preview** · Android 12+ · arm64-v8a
 
+[Component guide](docs/components.md) · [Rendering and input](docs/architecture.md)
+
 ### Run the gallery
 
 Install JDK 21, Android SDK 37.1 and NDK 27.1.12297006. Set `JAVA_HOME` and `ANDROID_HOME`. Install Rust with rustup, then run these commands from the repository root.
@@ -42,7 +44,27 @@ fun Playback() {
 }
 ```
 
-The surface samples its own Rune content. It cannot refract a sibling Android View or Compose subtree. For a Kotlin sample, launch the gallery with `--ez kotlin true`.
+The surface samples its own Rune content. It cannot refract a sibling Android View or Compose subtree. For a Kotlin sample, long-press the gallery icon and open the mixer, or start it directly.
+
+```sh
+adb -s "$ANDROID_SERIAL" shell am start -S -n dev.runedroid.gallery/.GalleryActivity --ez kotlin true
+```
+
+### Use the AAR in a separate app
+
+Copy `liquid-release.aar` into the app module's `libs` directory. Local AARs have no Maven dependency metadata. With Compose enabled, add these dependencies to the app's `build.gradle.kts`.
+
+```kotlin
+dependencies {
+    implementation(files("libs/liquid-release.aar"))
+    implementation(platform("androidx.compose:compose-bom:2026.09.00"))
+    implementation("androidx.compose.ui:ui")
+    implementation("androidx.activity:activity-compose:1.13.0")
+    implementation("androidx.lifecycle:lifecycle-runtime-compose:2.10.0")
+}
+```
+
+Keep one `RuneDroid` surface mounted per process. Change the scene to navigate. In a View-based app, create a `LiquidView`, attach it to a lifecycle, submit a scene on the main thread and release it when the screen closes. See [hosting from Android](docs/architecture.md#hosting-from-android) for details.
 
 ### Rust
 

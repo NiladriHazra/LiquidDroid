@@ -1,0 +1,19 @@
+{
+  "events": [
+    {"t":0.15,"type":"down","key":"clear"},
+    {"t":0.24,"type":"move","x":180,"y":390},
+    {"t":0.29,"type":"move","x":144,"y":390},
+    {"t":0.35,"type":"move","x":95,"y":390},
+    {"t":0.42,"type":"move","x":77,"y":390},
+    {"t":0.47,"type":"move","x":101,"y":390},
+    {"t":0.52,"type":"move","x":157,"y":390},
+    {"t":0.58,"type":"move","x":245,"y":390},
+    {"t":0.65,"type":"up","x":250,"y":390},
+    {"t":1.02,"type":"tap","key":"wallpaper-1","hold":0.12},
+    {"t":1.54,"type":"tap","key":"wallpaper-2","hold":0.10},
+    {"t":2.09,"type":"tap","key":"tune","hold":0.07},
+    {"t":2.89,"type":"tap","key":"sheet-handle","hold":0.07},
+    {"t":3.64,"type":"tap","key":"sheet-sky-0","hold":0.09},
+    {"t":4.33,"type":"tap","key":"finish","hold":0.12}
+  ]
+}

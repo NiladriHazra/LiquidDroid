@@ -31,8 +31,10 @@ impl Glass {
             .height(48.)
             .text_style(TextStyle::new(self.type_size(17.).min(29.), 430.))
             .plain()
-            .clear_button()
             .on_edit(access);
+        if !edit.text.is_empty() {
+            field = field.clear_button();
+        }
         if matches!(kind, Field::Search) {
             field = field.leading_icon(&glyphs::SEARCH).leading_icon_size(19.);
         }

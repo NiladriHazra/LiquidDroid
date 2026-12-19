@@ -2,7 +2,12 @@ package dev.runedroid.liquid
 
 import android.content.Context
 import android.os.Looper
-import androidx.activity.compose.PredictiveBackHandler
+import android.view.accessibility.AccessibilityEvent
+import android.view.accessibility.AccessibilityManager
+import android.view.accessibility.AccessibilityNodeProvider
+import androidx.activity.BackEventCompat
+import androidx.activity.OnBackPressedCallback
+import androidx.activity.compose.LocalOnBackPressedDispatcherOwner
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
@@ -16,7 +21,6 @@ import androidx.lifecycle.LifecycleOwner
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import dev.rune.RuneView
 import java.lang.ref.WeakReference
-import kotlin.coroutines.cancellation.CancellationException
 
 internal object NativeScene {
     external fun submit(packet: ByteArray?): Boolean
@@ -28,6 +32,38 @@ public class LiquidView private constructor(context: Context) :
     RuneView(context, "runedroid_glass"), DefaultLifecycleObserver {
     private var current: LiquidScene? = null
     private var released = false
+    private val services = context.getSystemService(AccessibilityManager::class.java)
+    private var prepareTree = false
+    private val onServiceChanged = AccessibilityManager.AccessibilityStateChangeListener { enabled ->
+        prepareTree = enabled
+        if (enabled && !released) postWake()
+    }
+
+    override fun onAttachedToWindow() {
+        super.onAttachedToWindow()
+        services?.addAccessibilityStateChangeListener(onServiceChanged)
+        prepareTree = services?.isEnabled == true
+        if (prepareTree && !released) postWake()
+    }
+
+    override fun onDetachedFromWindow() {
+        services?.removeAccessibilityStateChangeListener(onServiceChanged)
+        super.onDetachedFromWindow()
+    }
+
+    // Rune activates its virtual tree lazily on the first node query. Prepare
+    // it on service attachment so the next Android traversal sees the children.
+    @Suppress("DEPRECATION")
+    private fun activateAccessibility() {
+        if (!prepareTree || !hasPresentedFirstFrame) return
+        prepareTree = false
+        accessibilityNodeProvider.createAccessibilityNodeInfo(AccessibilityNodeProvider.HOST_VIEW_ID)?.recycle()
+        postOnAnimation {
+            if (!released && isAttachedToWindow && services?.isEnabled == true) {
+                sendAccessibilityEvent(AccessibilityEvent.TYPE_WINDOW_CONTENT_CHANGED)
+            }
+        }
+    }
 
     public companion object {
         private var owner: WeakReference<LiquidView>? = null
@@ -52,7 +88,9 @@ public class LiquidView private constructor(context: Context) :
     override fun doFrame(frameTimeNanos: Long) {
         if (released) return
         super.doFrame(frameTimeNanos)
-        // Forward only after Rune finishes committing the frame. Never re-enter its native borrow.
+        activateAccessibility()
+        // Gesture actions commit in the frame step. Dispatch outside Rune's
+        // native borrow so callbacks can safely submit a new scene.
         val active = current ?: return
         NativeScene.events()?.let(active::dispatch)
     }
@@ -68,6 +106,7 @@ public class LiquidView private constructor(context: Context) :
         check(Looper.myLooper() == Looper.getMainLooper())
         released = true
         current = null
+        services?.removeAccessibilityStateChangeListener(onServiceChanged)
         onBackGestureInterceptChanged = null
         NativeScene.submit(null)
         onDestroy()
@@ -77,40 +116,64 @@ public class LiquidView private constructor(context: Context) :
 
 @Composable
 public fun RuneDroid(scene: LiquidScene?, modifier: Modifier = Modifier) {
-    val lifecycle = LocalLifecycleOwner.current.lifecycle
+    val owner = LocalLifecycleOwner.current
+    val dispatcher = LocalOnBackPressedDispatcherOwner.current?.onBackPressedDispatcher
     var surface by remember { mutableStateOf<LiquidView?>(null) }
-    var intercept by remember { mutableStateOf(false) }
     AndroidView(
         modifier = modifier,
         factory = { context ->
-            LiquidView.create(context).also {
-                it.onBackGestureInterceptChanged = { enabled -> intercept = enabled }
-                surface = it
-            }
+            LiquidView.create(context).also { surface = it }
         },
         update = { it.submit(scene) },
         onRelease = { it.release() },
     )
-    DisposableEffect(surface, lifecycle) {
+    DisposableEffect(surface, owner, dispatcher) {
         val view = surface
-        if (view != null) lifecycle.addObserver(view)
-        onDispose { if (view != null) lifecycle.removeObserver(view) }
-    }
-    PredictiveBackHandler(enabled = intercept) { progress ->
-        val view = surface
-        var started = false
-        try {
-            progress.collect { event ->
-                if (!started) {
-                    view?.handleBackStarted(event.touchY, event.swipeEdge)
+        if (view != null) owner.lifecycle.addObserver(view)
+        // Register directly on the owner. An overlay can open and receive Back
+        // before a Compose recomposition would propagate a Boolean state change.
+        val back = if (view == null || dispatcher == null) null else {
+            object : OnBackPressedCallback(view.isBackGestureInterceptEnabled) {
+                private var started = false
+
+                override fun handleOnBackStarted(backEvent: BackEventCompat) {
                     started = true
+                    view.handleBackStarted(backEvent.touchY, backEvent.swipeEdge)
                 }
-                view?.handleBackProgressed(event.progress, event.touchY, event.swipeEdge)
+
+                override fun handleOnBackProgressed(backEvent: BackEventCompat) {
+                    if (!started) handleOnBackStarted(backEvent)
+                    view.handleBackProgressed(backEvent.progress, backEvent.touchY, backEvent.swipeEdge)
+                }
+
+                override fun handleOnBackCancelled() {
+                    if (started) view.handleBackCancelled()
+                    started = false
+                }
+
+                override fun handleOnBackPressed() {
+                    val consumed = if (started) view.handleBackCommitted() else view.handleBack()
+                    started = false
+                    if (!consumed) {
+                        isEnabled = false
+                        try {
+                            dispatcher.onBackPressed()
+                        } finally {
+                            isEnabled = view.isBackGestureInterceptEnabled
+                        }
+                    }
+                }
+            }.also { callback ->
+                dispatcher.addCallback(owner, callback)
+                view.onBackGestureInterceptChanged = { callback.isEnabled = it }
             }
-            if (started) view?.handleBackCommitted() else view?.handleBack()
-        } catch (cancellation: CancellationException) {
-            if (started) view?.handleBackCancelled()
-            throw cancellation
+        }
+        onDispose {
+            back?.remove()
+            if (view != null) {
+                view.onBackGestureInterceptChanged = null
+                owner.lifecycle.removeObserver(view)
+            }
         }
     }
 }

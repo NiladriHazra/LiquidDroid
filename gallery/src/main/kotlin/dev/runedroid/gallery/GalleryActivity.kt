@@ -48,6 +48,7 @@ private fun Mixer() {
     var format by rememberSaveable { mutableIntStateOf(1) }
     var preset by rememberSaveable { mutableStateOf("Blue hour") }
     var balance by rememberSaveable { mutableIntStateOf(1) }
+    var separation by rememberSaveable { mutableFloatStateOf(0.5f) }
     val scene = liquidScene(tabs[tab].title) {
         if (tab == 0) {
             section(1, preset.ifBlank { "Untitled" })
@@ -57,6 +58,9 @@ private fun Mixer() {
             menu(5, "Format · ${formats[format]}", formats) { format = it }
             sheet(6, "Input · ${sources[source]}", sources) { source = it }
             button(7, "Edit preset", ButtonStyle.Prominent) { tab = 1 }
+            adaptiveSlider(14, "Voice isolation", separation, listOf("Ambient", "Auto", "Voice"), true) {
+                separation = it
+            }
         } else {
             field(8, "Preset name", preset) { preset = it }
             picker(9, "Balance", listOf("Left", "Center", "Right"), balance) { balance = it }
@@ -69,6 +73,7 @@ private fun Mixer() {
                     source = 0
                     format = 1
                     balance = 1
+                    separation = 0.5f
                     spatial = true
                 }
             }

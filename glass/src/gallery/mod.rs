@@ -1,6 +1,7 @@
 //! Interactive sample. All content is synthetic. The gallery also runs headlessly.
 mod art;
 mod bridge;
+mod catalog;
 mod materials;
 use crate::{
     Emphasis, Glass, GlassCompositor, Material, Quality, Track,
@@ -48,7 +49,7 @@ enum Popup {
     Submenu,
     Popover,
     Tooltip,
-    Reactions,
+    Reactions(bool),
     Action,
     Edit,
 }
@@ -61,6 +62,7 @@ pub struct Studio {
     page: PageState,
     tabs: TabState,
     detail: Navigation,
+    catalog: catalog::Catalog,
     sky: usize,
     wallpaper: usize,
     calibration: bool,
@@ -68,6 +70,7 @@ pub struct Studio {
     lens: [f32; 2],
     light: f32,
     volume: f32,
+    intensity: f32,
     bands: i32,
     saved: bool,
     picker: usize,
@@ -102,6 +105,7 @@ impl Default for Studio {
             page: PageState::default(),
             tabs: TabState::default(),
             detail: Navigation::default(),
+            catalog: Default::default(),
             sky: 1,
             wallpaper: 0,
             calibration: false,
@@ -109,6 +113,7 @@ impl Default for Studio {
             lens: [0.66, 0.33],
             light: 0.56,
             volume: 0.45,
+            intensity: 0.5,
             bands: 16,
             saved: false,
             picker: 1,
@@ -180,6 +185,7 @@ impl Studio {
         let mut changed = updated | self.tabs.tick(dt, reduced);
         changed |= self.sheet.tick(dt, reduced);
         changed |= self.detail.tick(dt, reduced);
+        changed |= self.catalog.tick(dt, reduced);
         changed |= self.modal.tick(dt, reduced);
         if !self.modal.mounted() {
             self.popup = None;
@@ -288,16 +294,15 @@ fn studio(s: &Studio, g: Glass, w: f32) -> El {
             |s: &mut Studio, v, _| s.volume = v,
         ))
         .child(g.section_title("Intensity"))
-        .child(s.controls(g).slider(
+        .child(s.controls(g).adaptive_slider(
             "intensity",
             "Intensity",
             w,
-            s.volume,
-            Track::Adaptive,
-            0.1,
-            |s: &mut Studio, v, _| s.volume = v,
+            s.intensity,
+            ["Soft", "Automatic", "Strong"],
+            true,
+            |s: &mut Studio, v, _| s.intensity = v,
         ))
-        .child(g.progress("Intensity", s.volume, false))
 }
 fn lists(s: &Studio, g: Glass, w: f32) -> El {
     let needle = s.search.text.trim().to_lowercase();
@@ -401,11 +406,11 @@ fn lists(s: &Studio, g: Glass, w: f32) -> El {
             "Which light do you prefer?",
             false,
             true,
-            |s: &mut Studio| s.open(Popup::Reactions),
+            |s: &mut Studio| s.open(Popup::Reactions(false)),
         ))
         .child(
             g.message("outgoing", w, SKIES[s.sky], true, true, |s: &mut Studio| {
-                s.open(Popup::Reactions)
+                s.open(Popup::Reactions(true))
             }),
         );
     if let Some(i) = s.reaction {
@@ -576,8 +581,24 @@ fn settings(s: &Studio, g: Glass, w: f32) -> El {
         .child(g.section_title("Preview"))
         .child(art::scene(s, g, w))
 }
-fn popup(s: &Studio, g: Glass, b: Bounds, kind: Popup) -> El {
-    let anchor = b.center();
+fn popup(s: &Studio, g: Glass, b: Bounds, kind: Popup, cx: &Cx<Studio>) -> El {
+    let anchor = match kind {
+        Popup::Menu | Popup::Submenu => b.anchor(cx, "Menu"),
+        Popup::Tooltip => b.anchor(cx, "Tooltip"),
+        Popup::Popover => b.anchor(
+            cx,
+            if s.tabs.selected() == 3 {
+                "color"
+            } else {
+                "Popover"
+            },
+        ),
+        Popup::Reactions(outgoing) => b.anchor(cx, if outgoing { "outgoing" } else { "incoming" }),
+        _ => {
+            let [x, y] = b.center();
+            [x, y, 0., 0.]
+        }
+    };
     let p = s.modal.progress();
     let close = |s: &mut Studio| s.close();
     match kind {
@@ -593,6 +614,7 @@ fn popup(s: &Studio, g: Glass, b: Bounds, kind: Popup) -> El {
                     s.light = 0.56;
                     s.bands = 16;
                     s.volume = 0.45;
+                    s.intensity = 0.5;
                 }
                 s.close();
             },
@@ -646,7 +668,7 @@ fn popup(s: &Studio, g: Glass, b: Bounds, kind: Popup) -> El {
                 .child(g.button("dismiss", "Done", 116., Emphasis::Regular, close)),
             close,
         ),
-        Popup::Reactions => g.popover(
+        Popup::Reactions(_) => g.popover(
             b,
             anchor,
             [228., 64.],
@@ -837,6 +859,7 @@ fn view(s: &Studio, cx: &mut Cx<Studio>) -> El {
             detail,
         );
     }
+    page = catalog::present(s, g, b, (width, height), page);
     root = root.child(page);
     if s.sheet.mounted() {
         let w = b.sheet_width() - 32.;
@@ -907,7 +930,7 @@ fn view(s: &Studio, cx: &mut Cx<Studio>) -> El {
         ));
     }
     if let Some(kind) = s.popup {
-        root = root.child(popup(s, g, b, kind));
+        root = root.child(popup(s, g, b, kind, cx));
     }
     root
 }
@@ -915,6 +938,11 @@ fn view(s: &Studio, cx: &mut Cx<Studio>) -> El {
 pub fn launch() {
     let spec = AppSpec::<Studio> {
         scenes: &[
+            #[cfg(not(target_os = "android"))]
+            ("tuning", |s| {
+                s.custom = Some(bridge::tuning());
+            }),
+            #[cfg(not(target_os = "android"))]
             ("mixer", |s| {
                 s.custom = Some(bridge::example());
             }),
@@ -949,6 +977,17 @@ pub fn launch() {
             ("layers", |s| {
                 s.tabs = TabState::new(4);
                 s.appearance = Some(false);
+            }),
+            ("catalog", |s| {
+                s.appearance = Some(false);
+                s.catalog.navigation.push();
+                s.catalog.navigation.tick(0., true);
+            }),
+            ("menu", |s| {
+                s.tabs = TabState::new(4);
+                s.appearance = Some(false);
+                s.open(Popup::Menu);
+                s.modal.tick(0., true);
             }),
             ("glacier", |s| {
                 s.wallpaper = 1;

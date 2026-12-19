@@ -36,13 +36,26 @@ fn symbol(code: &str) -> Option<&'static rune::Icon> {
     SYMBOLS.get(code.parse::<usize>().ok()?).copied()
 }
 
+#[cfg(any(test, not(target_os = "android")))]
 pub(super) fn example() -> Scene {
-    let fixture = include_str!("../../../../liquid/src/test/resources/mixer.hex").trim();
+    fixture(include_str!(
+        "../../../../liquid/src/test/resources/mixer.hex"
+    ))
+}
+#[cfg(any(test, not(target_os = "android")))]
+pub(super) fn tuning() -> Scene {
+    fixture(include_str!(
+        "../../../../liquid/src/test/resources/tuning.hex"
+    ))
+}
+#[cfg(any(test, not(target_os = "android")))]
+fn fixture(data: &str) -> Scene {
+    let fixture = data.trim();
     let bytes = (0..fixture.len())
         .step_by(2)
         .map(|i| u8::from_str_radix(&fixture[i..i + 2], 16).unwrap())
         .collect::<Vec<_>>();
-    Scene::parse(&bytes).expect("bundled mixer fixture")
+    Scene::parse(&bytes).expect("bundled Kotlin fixture")
 }
 
 struct Reader<'a>(&'a [u8]);
@@ -107,8 +120,34 @@ impl Node {
         };
         let model = match spec.kind {
             2 | 25 if !matches!(value.as_str(), "0" | "1" | "2") => return None,
+            2 if !options.is_empty()
+                && (options.len() != 1 || !matches!(options[0].as_str(), "0" | "1" | "2")) =>
+            {
+                return None;
+            }
             3 | 20 if !matches!(value.as_str(), "true" | "false") => return None,
             4 | 12 | 13 if !(0.0..=1.0).contains(&value.parse::<f32>().ok()?) => return None,
+            4 => {
+                match options.as_slice() {
+                    [] => (),
+                    [style] if matches!(style.as_str(), "0" | "1" | "2") => (),
+                    [style, intervals]
+                        if style == "0"
+                            && (1..=1000).contains(&intervals.parse::<usize>().ok()?) =>
+                    {
+                        ()
+                    }
+                    [style, intervals, a, b, c]
+                        if style == "2"
+                            && matches!(intervals.as_str(), "0" | "2")
+                            && [a, b, c].iter().all(|label| !label.trim().is_empty()) =>
+                    {
+                        ()
+                    }
+                    _ => return None,
+                }
+                Model::Plain
+            }
             5 | 24 if value.parse::<usize>().ok()? >= options.len() => return None,
             16 if options.len() == 2 => {
                 let range = options[0].parse::<i32>().ok()?..=options[1].parse::<i32>().ok()?;
@@ -467,7 +506,7 @@ impl Scene {
                 17 => g.menu(
                     "popup",
                     b,
-                    b.center(),
+                    b.anchor(cx, &format!("rd-{id}")),
                     p,
                     &n.options,
                     move |s: &mut Studio, i| match i {
@@ -509,7 +548,7 @@ impl Scene {
                 }
                 _ => g.popover(
                     b,
-                    b.center(),
+                    b.anchor(cx, &format!("rd-{id}")),
                     [w.min(290.), 138.],
                     &n.name,
                     label(&n.initial, 16., 500., g.ink())
@@ -581,7 +620,7 @@ impl Node {
             )),
             Model::Plain => match kind {
                 1 => g.section_title(name),
-                2 => g.button(
+                2 => g.button_sized(
                     k,
                     name,
                     w,
@@ -590,24 +629,44 @@ impl Node {
                         "2" => Emphasis::Destructive,
                         _ => Emphasis::Regular,
                     },
+                    match options.first().map(String::as_str) {
+                        Some("0") => crate::ButtonSize::Small,
+                        Some("1") => crate::ButtonSize::Medium,
+                        _ => crate::ButtonSize::Large,
+                    },
                     trigger,
                 ),
                 3 => controls.switch(k, name, w, val == "true", move |s: &mut Studio, v| {
                     s.scene().event(id, v)
                 }),
-                4 => stacked(controls.slider(
+                4 if options.len() == 5 => stacked(controls.adaptive_slider(
                     k,
                     name,
                     w,
                     unit,
-                    match options.first().map(String::as_str) {
-                        Some("1") => Track::Volume,
-                        Some("2") => Track::Adaptive,
-                        _ => Track::Standard,
-                    },
-                    0.,
+                    [&options[2], &options[3], &options[4]],
+                    options[1] == "2",
                     move |s: &mut Studio, v, _| s.scene().event(id, v),
                 )),
+                4 => stacked(
+                    controls.slider(
+                        k,
+                        name,
+                        w,
+                        unit,
+                        match options.first().map(String::as_str) {
+                            Some("1") => Track::Volume,
+                            Some("2") => Track::Adaptive,
+                            _ => Track::Standard,
+                        },
+                        options
+                            .get(1)
+                            .and_then(|s| s.parse::<u16>().ok())
+                            .filter(|n| *n > 0)
+                            .map_or(0., |n| 1. / n as f32),
+                        move |s: &mut Studio, v, _| s.scene().event(id, v),
+                    ),
+                ),
                 5 => controls.segments(k, options, w, index, select),
                 12 | 13 => stacked(g.progress(name, unit, *kind == 13)),
                 14 => pair(g, w, name, g.activity()),

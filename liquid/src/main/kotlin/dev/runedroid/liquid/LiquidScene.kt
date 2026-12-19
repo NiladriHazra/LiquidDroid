@@ -5,6 +5,7 @@ import java.io.DataOutputStream
 import java.time.LocalDate
 import java.time.LocalTime
 import java.time.format.DateTimeFormatter
+import kotlin.math.roundToInt
 
 /** A single Rune surface. Use stable positive keys for interactive elements. */
 public class LiquidScene internal constructor(
@@ -43,6 +44,7 @@ public enum class GlassQuality { Frosted, Balanced, Full }
 public enum class GlassAppearance { System, Light, Dark }
 public enum class SliderStyle { Standard, Volume, Adaptive }
 public enum class ButtonStyle { Regular, Prominent, Destructive }
+public enum class ButtonSize { Small, Medium, Large }
 
 /**
  * Creates an initial scene or a new revision. Native gesture state lives in Rust.
@@ -112,12 +114,29 @@ public class SceneBuilder internal constructor() {
     public fun section(id: Int, title: String) = item(id, 1, title)
     public fun button(id: Int, title: String, style: ButtonStyle = ButtonStyle.Regular, onClick: () -> Unit) =
         item(id, 2, title, style.ordinal.toString()) { onClick() }
+    public fun button(id: Int, title: String, size: ButtonSize,
+                      style: ButtonStyle = ButtonStyle.Regular, onClick: () -> Unit) =
+        item(id, 2, title, style.ordinal.toString(), listOf(size.ordinal.toString())) { onClick() }
     public fun toggle(id: Int, title: String, checked: Boolean, onChange: (Boolean) -> Unit) =
         item(id, 3, title, checked.toString()) { onChange(it.toBooleanStrict()) }
     public fun slider(id: Int, title: String, value: Float, style: SliderStyle = SliderStyle.Standard,
                       onChange: (Float) -> Unit) {
         require(value in 0f..1f)
         item(id, 4, title, value.toString(), listOf(style.ordinal.toString())) { onChange(it.toFloat()) }
+    }
+    /** A normalized slider with [intervals] equal intervals and both endpoints. */
+    public fun steppedSlider(id: Int, title: String, value: Float, intervals: Int, onChange: (Float) -> Unit) {
+        require(value in 0f..1f && intervals in 1..1000)
+        val snapped = (value * intervals).roundToInt().toFloat() / intervals
+        item(id, 4, title, snapped.toString(), listOf("0", intervals.toString())) { onChange(it.toFloat()) }
+    }
+    /** A broad thumb, three captions in logical order and an optional three-stop response. */
+    public fun adaptiveSlider(id: Int, title: String, value: Float, captions: List<String>,
+                              discrete: Boolean = false, onChange: (Float) -> Unit) {
+        require(value in 0f..1f && captions.size == 3 && captions.none(String::isBlank))
+        val initial = if (discrete) (value * 2f).roundToInt() * 0.5f else value
+        val options = listOf("2", if (discrete) "2" else "0") + captions
+        item(id, 4, title, initial.toString(), options) { onChange(it.toFloat()) }
     }
     public fun segments(id: Int, title: String, labels: List<String>, selected: Int, onSelect: (Int) -> Unit) {
         require(selected in labels.indices && labels.none(String::isBlank))

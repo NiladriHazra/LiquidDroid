@@ -117,6 +117,20 @@ impl Presentation {
     }
 }
 
+/// A point or the whole visible rectangle of the invoking control.
+#[derive(Clone, Copy)]
+pub struct AnchorRect([f32; 4]);
+impl From<[f32; 2]> for AnchorRect {
+    fn from([x, y]: [f32; 2]) -> Self {
+        Self([x, y, 0., 0.])
+    }
+}
+impl From<[f32; 4]> for AnchorRect {
+    fn from(rect: [f32; 4]) -> Self {
+        Self(rect)
+    }
+}
+
 /// Safe area and keyboard are already subtracted from the presentation bounds.
 #[derive(Clone, Copy, Debug)]
 pub struct Bounds {
@@ -142,15 +156,26 @@ impl Bounds {
     pub fn sheet_width(self) -> f32 {
         (self.width - 16.).clamp(1., 560.)
     }
-    pub fn anchored(self, anchor: [f32; 2], size: [f32; 2]) -> [f32; 2] {
+    /// The current position includes the calling scroll viewport's offset.
+    pub fn anchor<S: 'static>(self, cx: &rune::Cx<S>, key: &str) -> [f32; 4] {
+        cx.window_layout(key)
+            .filter(|r| r[2] > 0. && r[3] > 0. && r.iter().all(|x| x.is_finite()))
+            .unwrap_or_else(|| {
+                let [x, y] = self.center();
+                [x, y, 0., 0.]
+            })
+    }
+
+    pub fn anchored(self, anchor: impl Into<AnchorRect>, size: [f32; 2]) -> [f32; 2] {
         let [w, h] = size;
-        let x = (anchor[0] - w / 2.)
+        let [left, top, width, height] = anchor.into().0;
+        let x = (left + width * 0.5 - w / 2.)
             .clamp(self.x + 8., (self.x + self.width - w - 8.).max(self.x + 8.));
-        let below = anchor[1] + 10.;
+        let below = top + height + 10.;
         let y = if below + h + 8. <= self.y + self.height {
             below
         } else {
-            anchor[1] - h - 10.
+            top - h - 10.
         };
         [
             x,
@@ -285,6 +310,15 @@ impl Glass {
                 }
                 true
             })
+            // A moving panel can temporarily lose the pooled blur. Bound the
+            // maximum contrast of underlying text throughout the gesture.
+            .child(
+                el().absolute(0., 0.)
+                    .size(w, h)
+                    .radius(32.)
+                    .fill(self.body().alpha(if self.dark { 0.68 } else { 0.78 }))
+                    .a11y_hidden(),
+            )
             .child(handle)
             .child(body)
             .child(close);
@@ -383,7 +417,7 @@ impl Glass {
         self,
         key: &str,
         bounds: Bounds,
-        anchor: [f32; 2],
+        anchor: impl Into<AnchorRect>,
         progress: f32,
         items: &[impl AsRef<str>],
         select: impl Fn(&mut S, Option<usize>) + 'static,
@@ -391,7 +425,9 @@ impl Glass {
         let cb = Rc::new(select);
         let cancel = cb.clone();
         let w = (bounds.width - 24.).clamp(1., 254.);
-        let h = (items.len() as f32 * 52. + 16.).min((bounds.height - 16.).max(1.));
+        let row_h = (self.type_size(16.) * 1.5 + 26.).max(52.);
+        let h = (items.len() as f32 * row_h + 16.).min((bounds.height - 16.).max(1.));
+        let anchor = anchor.into();
         let [x, y] = bounds.anchored(anchor, [w, h]);
         let mut content = col()
             .key("menu-list")
@@ -404,7 +440,7 @@ impl Glass {
             let title = option.as_ref();
             let item = row()
                 .key(format!("{key}-{i}"))
-                .size(w - 16., 52.)
+                .size((w - 16.).max(1.), row_h)
                 .radius(17.)
                 .center_y()
                 .role("menuitem")
@@ -416,7 +452,13 @@ impl Glass {
                     tx.haptic(Haptic::Selection);
                     f(s, Some(i));
                 })
-                .child(label(title, 16., 510., self.ink()).ml(14.).a11y_hidden());
+                .child(
+                    self.content_label(title, 16., 510., self.ink())
+                        .max_w((w - 46.).max(1.))
+                        .truncate()
+                        .ml(14.)
+                        .a11y_hidden(),
+                );
             content = content.child(item);
         }
         let p = progress.clamp(0., 1.);
@@ -426,6 +468,11 @@ impl Glass {
                 25.,
             )
             .role("menu")
+            .origin(
+                ((anchor.0[0] + anchor.0[2] * 0.5 - x) / w).clamp(0., 1.),
+                if y < anchor.0[1] { 1. } else { 0. },
+            )
+            .opacity((p * 2.25).min(1.))
             .scale(if self.reduced_motion {
                 1.
             } else {
@@ -439,7 +486,7 @@ impl Glass {
     pub fn popover<S: 'static>(
         self,
         bounds: Bounds,
-        anchor: [f32; 2],
+        anchor: impl Into<AnchorRect>,
         size: [f32; 2],
         name: &str,
         content: El,
@@ -491,5 +538,13 @@ mod tests {
         };
         assert_eq!(b.anchored([318., 620.], [180., 100.]), [132., 510.]);
         assert_eq!(b.anchored([0., 45.], [180., 100.]), [8., 55.]);
+        assert_eq!(
+            b.anchored([16., 100., 288., 54.], [222., 130.]),
+            [49., 164.]
+        );
+        assert_eq!(
+            b.anchored([16., 495., 288., 54.], [222., 130.]),
+            [49., 355.]
+        );
     }
 }
