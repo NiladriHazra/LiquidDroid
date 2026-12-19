@@ -7,7 +7,7 @@ use rune_kit::{
 
 impl Glass {
     pub fn group(self, key: &str, w: f32, rows: impl IntoIterator<Item = El>) -> El {
-        let mut body = self.panel(col().key(key).w(w).py(4.), 24.);
+        let mut body = self.grouped(col().key(key).w(w).py(2.), 24.);
         for (i, r) in rows.into_iter().enumerate() {
             if i != 0 {
                 body = body.child(
@@ -23,7 +23,7 @@ impl Glass {
     }
 
     pub fn section_title(self, title: &str) -> El {
-        label(title, 18., 650., self.ink()).ml(5.)
+        label(title, 17., 620., self.ink()).ml(5.)
     }
     pub fn footnote(self, note: &str, w: f32) -> El {
         label(note, 13., 430., self.muted())
@@ -50,7 +50,7 @@ impl Glass {
         let mut words = col()
             .w((w - 58.).max(1.))
             .gap(3.)
-            .child(label(title, 16., 510., self.ink()).wrap());
+            .child(label(title, 17., 440., self.ink()).wrap());
         if !description.is_empty() {
             words = words.child(label(description, 13., 430., self.muted()).wrap());
         }
@@ -164,7 +164,7 @@ impl Glass {
         };
         let width = (w * 0.8).min(345.);
         let mut bubble = el()
-            .w(width)
+            .max_w(width)
             .min_h(44.)
             .px(14.)
             .py(10.)
@@ -189,15 +189,14 @@ impl Glass {
             .on_secondary_press(move |s: &mut S, _, _| menu(s))
             .on_press(menu)
             .child(
-                label(body, 16., 440., ink)
-                    .w(width - 28.)
+                label(body, 17., 420., ink)
+                    .max_w((width - 28.).max(1.))
                     .wrap()
                     .a11y_hidden(),
             );
-        row()
-            .w(w)
-            .pl(if end { w - width } else { 0. })
-            .child(bubble)
+        let line = row().w(w);
+        let line = if end { line.justify_end() } else { line };
+        line.child(bubble)
     }
     pub fn reactions<S: 'static>(
         self,

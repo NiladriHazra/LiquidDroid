@@ -1,6 +1,7 @@
 //! Interactive sample. All content is synthetic. The gallery also runs headlessly.
 mod art;
 mod bridge;
+mod materials;
 use crate::{
     Emphasis, Glass, GlassCompositor, Material, Quality, Track,
     inputs::Field,
@@ -16,9 +17,13 @@ use rune_kit::{
 };
 use std::time::Duration;
 
-const TABS: [Tab; 4] = [
+const TABS: [Tab; 5] = [
     Tab {
-        label: "Studio",
+        label: "Glass",
+        icon: &ic::GLASS,
+    },
+    Tab {
+        label: "Controls",
         icon: &ic::STUDIO,
     },
     Tab {
@@ -56,6 +61,8 @@ pub struct Studio {
     tabs: TabState,
     detail: Navigation,
     sky: usize,
+    wallpaper: usize,
+    shift: f32,
     lens: [f32; 2],
     light: f32,
     volume: f32,
@@ -93,6 +100,8 @@ impl Default for Studio {
             tabs: TabState::default(),
             detail: Navigation::default(),
             sky: 1,
+            wallpaper: 0,
+            shift: 0.,
             lens: [0.66, 0.33],
             light: 0.56,
             volume: 0.45,
@@ -183,7 +192,7 @@ impl Studio {
     }
 }
 fn panel(g: Glass, w: f32, content: El) -> El {
-    g.panel(col().w(w).py(12.).items_center(), 26.)
+    g.grouped(col().w(w).py(12.).items_center(), 26.)
         .child(content)
 }
 fn pair(g: Glass, w: f32, title: &str, right: El) -> El {
@@ -294,7 +303,7 @@ fn lists(s: &Studio, g: Glass, w: f32) -> El {
                 if s.sky == id { "Selected" } else { "Set scene" },
                 move |s: &mut Studio| {
                     s.sky = id;
-                    s.select(0);
+                    s.select(1);
                 },
             )
             .fill(g.body());
@@ -302,7 +311,7 @@ fn lists(s: &Studio, g: Glass, w: f32) -> El {
             .leading(
                 SwipeAction::new("apply", "Apply").on_trigger(move |s: &mut Studio| {
                     s.sky = id;
-                    s.select(0);
+                    s.select(1);
                 }),
             )
             .trailing(
@@ -601,7 +610,7 @@ fn popup(s: &Studio, g: Glass, b: Bounds, kind: Popup) -> El {
                 Some(i) => {
                     s.sky = i - 1;
                     s.close();
-                    s.select(0);
+                    s.select(1);
                 }
                 None => s.close(),
             },
@@ -697,7 +706,7 @@ fn popup(s: &Studio, g: Glass, b: Bounds, kind: Popup) -> El {
                     Emphasis::Regular,
                     move |s: &mut Studio| {
                         s.sky = i;
-                        s.select(0);
+                        s.select(1);
                         s.close();
                     },
                 ));
@@ -734,12 +743,10 @@ fn view(s: &Studio, cx: &mut Cx<Studio>) -> El {
     let b = Bounds::from_window(cx);
     let w = (b.width - 36.).clamp(1., 550.);
     let idx = s.tabs.selected();
-    let mut root = art::background(width, height, g, s.sky);
-    let body = match idx {
-        0 => studio(s, g, w),
-        1 => lists(s, g, w),
-        2 => pickers(s, g, w),
-        _ => layers(s, g, w),
+    let mut root = if idx == 0 {
+        art::wallpaper(width, height, g, s)
+    } else {
+        el().size(width, height).fill(g.grouped_background())
     };
     let bar = g.tab_bar(
         "tabs",
@@ -749,24 +756,29 @@ fn view(s: &Studio, cx: &mut Cx<Studio>) -> El {
         |s: &mut Studio| &mut s.tabs,
         |s: &mut Studio, i| s.select(i),
     );
-    let title = if idx == 0 {
-        "RuneDroid"
+    let mut page = if idx == 0 {
+        materials::page(s, g, b, (width, height), w, bar)
     } else {
-        TABS[idx].label
+        let body = match idx {
+            1 => studio(s, g, w),
+            2 => lists(s, g, w),
+            3 => pickers(s, g, w),
+            _ => layers(s, g, w),
+        };
+        g.scaffold(
+            cx,
+            &format!("page-{idx}"),
+            TABS[idx].label,
+            &s.page,
+            |s: &mut Studio| &mut s.page,
+            |s: &mut Studio| {
+                s.refreshed += 1;
+                s.sky = (s.sky + 1) % 3;
+            },
+            body,
+            Some(bar),
+        )
     };
-    let mut page = g.scaffold(
-        cx,
-        &format!("page-{idx}"),
-        title,
-        &s.page,
-        |s: &mut Studio| &mut s.page,
-        |s: &mut Studio| {
-            s.refreshed += 1;
-            s.sky = (s.sky + 1) % 3;
-        },
-        body,
-        Some(bar),
-    );
     if s.page.collapse < 0.2 {
         page = page.child(
             g.icon_button(
@@ -775,11 +787,11 @@ fn view(s: &Studio, cx: &mut Cx<Studio>) -> El {
                 if g.dark { &ic::SUN } else { &ic::MOON },
                 move |s: &mut Studio| s.appearance = Some(!g.dark),
             )
-            .absolute(b.x + (b.width + w) * 0.5 - 48., b.y + 20.),
+            .absolute(b.x + (b.width + w) * 0.5 - 48., b.y + 9.),
         );
     }
     if s.detail.mounted() {
-        let detail = art::background(width, height, g, s.sky).child(
+        let detail = el().size(width, height).fill(g.grouped_background()).child(
             col()
                 .absolute(b.x + (b.width - w) * 0.5, b.y)
                 .size(w, b.height)
@@ -809,44 +821,63 @@ fn view(s: &Studio, cx: &mut Cx<Studio>) -> El {
     root = root.child(page);
     if s.sheet.mounted() {
         let w = b.sheet_width() - 32.;
-        let content = col()
-            .w(w)
-            .gap(15.)
-            .pt(15.)
-            .child(
-                s.controls(g)
-                    .segments("sheet-sky", &SKIES, w, s.sky, |s: &mut Studio, i| s.sky = i),
-            )
+        let inner = w - 32.;
+        let rail = col()
+            .w(inner)
+            .gap(2.)
             .child(pair(
                 g,
-                w,
+                inner,
                 "Sun position",
-                g.progress("Light", s.light, true),
+                g.value_pill(&format!("{:.0}%", s.light * 100.)),
             ))
             .child(s.controls(g).slider(
                 "sheet-light",
                 "Sun position",
-                w,
+                inner,
                 s.light,
                 Track::Standard,
                 0.,
                 |s: &mut Studio, v, _| s.light = v,
             ))
+            .child(el().w(inner).h(0.5).fill(g.ink().alpha(0.13)))
             .child(s.controls(g).switch(
                 "sheet-save",
                 "Favorite",
-                w,
+                inner,
                 s.saved,
                 |s: &mut Studio, v| s.saved = v,
-            ))
-            .child(art::scene(s, g, w))
+            ));
+        let content = col()
+            .w(w)
+            .gap(14.)
+            .pt(6.)
+            .pb(18.)
+            .child(
+                s.controls(g)
+                    .segments("sheet-sky", &SKIES, w, s.sky, |s: &mut Studio, i| s.sky = i),
+            )
+            .child(
+                col()
+                    .w(w)
+                    .items_center()
+                    .py(12.)
+                    .radius(24.)
+                    .fill(g.ink().alpha(0.052))
+                    .child(rail),
+            )
             .child(g.button(
                 "finish",
-                "Done",
+                "Use as wallpaper",
                 w,
                 Emphasis::Prominent,
-                |s: &mut Studio| s.sheet.dismiss(),
-            ));
+                |s: &mut Studio| {
+                    s.wallpaper = 2;
+                    s.select(0);
+                    s.sheet.dismiss();
+                },
+            ))
+            .child(art::scene(s, g, w));
         root = root.child(g.bottom_sheet(
             "sheet",
             "Fine tune",
@@ -867,17 +898,29 @@ pub fn launch() {
         scenes: &[
             ("dark", |s| s.appearance = Some(true)),
             ("light", |s| s.appearance = Some(false)),
-            ("lists", |s| {
-                s.select(1);
+            ("controls", |s| {
                 s.tabs = TabState::new(1);
+                s.appearance = Some(false);
+            }),
+            ("lists", |s| {
+                s.tabs = TabState::new(2);
+                s.appearance = Some(false);
             }),
             ("pickers", |s| {
-                s.select(2);
-                s.tabs = TabState::new(2);
+                s.tabs = TabState::new(3);
+                s.appearance = Some(false);
             }),
             ("layers", |s| {
-                s.select(3);
-                s.tabs = TabState::new(3);
+                s.tabs = TabState::new(4);
+                s.appearance = Some(false);
+            }),
+            ("glacier", |s| {
+                s.wallpaper = 1;
+                s.appearance = Some(false);
+            }),
+            ("coast", |s| {
+                s.wallpaper = 2;
+                s.appearance = Some(false);
             }),
             ("sheet", |s| {
                 s.sheet.show(Detent::Medium);
@@ -901,7 +944,7 @@ pub fn launch() {
         )
     };
     App::new(spec)
-        .prewarm_shaders([art::coast_spec(), art::ribbon_spec()])
+        .prewarm_shaders([art::pearl_spec(), art::coast_spec(), art::ribbon_spec()])
         .compositor(GlassCompositor::default())
         .run();
 }

@@ -82,3 +82,27 @@ pub(super) fn scene(s: &Studio, g: Glass, w: f32) -> El {
             .a11y_hidden(),
     )
 }
+
+pub(super) fn pearl_spec() -> ShaderSpec {
+    static SPEC: std::sync::OnceLock<ShaderSpec> = std::sync::OnceLock::new();
+    SPEC.get_or_init(|| ShaderSpec::new(include_str!("pearl.wgsl")))
+        .clone()
+}
+
+pub(super) fn wallpaper(w: f32, h: f32, g: Glass, s: &Studio) -> El {
+    let shader = match s.wallpaper {
+        1 => ribbon_spec(),
+        2 => coast_spec(),
+        _ => pearl_spec(),
+    };
+    let values = match s.wallpaper {
+        2 => [s.light, s.sky as f32, s.bands as f32, w / h.max(1.)],
+        _ => [f32::from(g.dark), s.sky as f32, w / h.max(1.), s.shift],
+    };
+    el().size(w, h).fill(g.grouped_background()).child(
+        el().absolute(0., 0.)
+            .size(w, h)
+            .shader(ElementShader::new(shader).uniforms(ShaderUniforms::default().vec4(values)))
+            .a11y_hidden(),
+    )
+}

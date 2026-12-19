@@ -57,12 +57,12 @@ impl Glass {
             .role("button");
         let (body, ink) = match style {
             Emphasis::Regular => (self.surface(base, 25.), self.ink()),
-            Emphasis::Prominent => (base.fill(Color::srgb(0x0063d9)), Color::WHITE),
+            Emphasis::Prominent => (base.fill(Color::srgb(0x0077ef)), Color::WHITE),
             Emphasis::Destructive => (base.fill(Color::srgb(0xc52329)), Color::WHITE),
         };
         self.pressable(body)
             .on_press(press)
-            .child(label(name, 16., 610., ink).a11y_hidden())
+            .child(label(name, 17., 540., ink).a11y_hidden())
     }
 
     pub fn icon_button<S: 'static>(

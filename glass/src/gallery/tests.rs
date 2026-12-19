@@ -58,22 +58,23 @@ impl Device {
 #[test]
 fn touch_tabs_route_once_and_cancel_returns_to_selection() {
     let mut d = Device::new(Studio::default());
-    d.tap("tabs-1");
-    assert_eq!(d.ui.state.tabs.selected(), 1);
-    assert!(d.ui.find("search").is_some());
-    let a = d.center("tabs-1");
-    let b = d.center("tabs-3");
-    d.drag(a, b, true);
-    assert_eq!(d.ui.state.tabs.selected(), 1);
-    d.drag(a, b, false);
-    assert_eq!(d.ui.state.tabs.selected(), 3);
     d.tap("tabs-2");
     assert_eq!(d.ui.state.tabs.selected(), 2);
+    assert!(d.ui.find("search").is_some());
+    let a = d.center("tabs-2");
+    let b = d.center("tabs-4");
+    d.drag(a, b, true);
+    assert_eq!(d.ui.state.tabs.selected(), 2);
+    d.drag(a, b, false);
+    assert_eq!(d.ui.state.tabs.selected(), 4);
+    d.tap("tabs-3");
+    assert_eq!(d.ui.state.tabs.selected(), 3);
 }
 
 #[test]
 fn track_slider_switch_and_segments_by_touch() {
     let mut d = Device::new(Studio::default());
+    d.tap("tabs-1");
     d.tap("save");
     assert!(d.ui.state.saved);
     let p = d.center("save");
@@ -117,7 +118,7 @@ fn modal_confirm_cancel_and_submenu_select() {
         light: 0.1,
         ..Studio::default()
     });
-    d.tap("tabs-3");
+    d.tap("tabs-4");
     d.tap("Alert");
     d.wait(30);
     assert_eq!(d.ui.state.popup, Some(Popup::Alert));
@@ -137,7 +138,7 @@ fn modal_confirm_cancel_and_submenu_select() {
     d.tap("scenes-3");
     d.wait(30);
     assert_eq!(d.ui.state.sky, 2);
-    assert_eq!(d.ui.state.tabs.selected(), 0);
+    assert_eq!(d.ui.state.tabs.selected(), 1);
 }
 
 #[test]
@@ -158,13 +159,14 @@ fn push_preferences_and_return_without_motion() {
     assert!(!d.ui.state.detail.mounted());
     let studio = d.center("tabs-0");
     assert!(studio.0 > 280.);
-    d.tap("tabs-3");
-    assert_eq!(d.ui.state.tabs.selected(), 3);
+    d.tap("tabs-4");
+    assert_eq!(d.ui.state.tabs.selected(), 4);
 }
 
 #[test]
 fn lens_drag_cancels_without_moving_the_page() {
     let mut d = Device::new(Studio::default());
+    d.tap("tabs-1");
     let original = d.ui.state.lens;
     let p = d.center("sample-lens");
     d.drag(p, (p.0 - 60., p.1 + 40.), true);
@@ -177,6 +179,7 @@ fn lens_drag_cancels_without_moving_the_page() {
 #[test]
 fn press_lifts_the_thumb_and_cancel_releases_it_after_idle() {
     let mut d = Device::new(Studio::default());
+    d.tap("tabs-1");
     d.ui.frame(9.);
     let (x, y) = d.center("save");
     d.touch(Started, (x + 105., y));
@@ -203,9 +206,26 @@ fn rtl_slider_uses_the_same_direction_for_paint_and_input() {
     let mut s = Studio::default();
     s.glass.rtl = true;
     let mut d = Device::new(s);
+    d.tap("tabs-1");
     let p = d.center("light");
     d.drag((p.0 - 15., p.1), (p.0 - 108., p.1), false);
     assert!(d.ui.state.light > 0.83, "light={}", d.ui.state.light);
     d.wait(55);
     assert_eq!(d.ui.state.motion.preview("light", false), None);
+}
+
+#[test]
+fn wallpaper_changes_and_preserves_the_material_layers() {
+    let mut d = Device::new(Studio::default());
+    let p = d.center("regular");
+    d.drag(p, (p.0 - 63., p.1), false);
+    assert!(d.ui.state.shift < 0.);
+    d.tap("clear");
+    assert_eq!(d.ui.state.wallpaper, 1);
+    d.tap("wallpaper-2");
+    assert_eq!(d.ui.state.wallpaper, 2);
+    d.tap("favorite");
+    assert!(d.ui.state.saved);
+    d.tap("tabs-1");
+    assert!(d.ui.find("light").is_some());
 }

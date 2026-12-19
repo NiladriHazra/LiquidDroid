@@ -124,7 +124,7 @@ impl Glass {
             .size(cell, 56.)
             .radius(28.)
             .scale_xy(pose.scale_x, pose.scale_y)
-            .fill(self.ink().alpha(0.09));
+            .fill(Color::WHITE.alpha(if self.dark { 0.16 } else { 0.57 }));
         let face = if pose.lift > 0.01 {
             self.material(face, 28., Material::Clear)
         } else {
@@ -134,7 +134,7 @@ impl Glass {
             .surface(
                 el().key(key)
                     .size(w, 66.)
-                    .shadow(5., 17., Color::BLACK.alpha(0.14)),
+                    .shadow(2., 9., Color::BLACK.alpha(0.10)),
                 33.,
             )
             .role("tablist")
@@ -258,13 +258,13 @@ impl Glass {
         let body = col()
             .w(usable)
             .gap(16.)
-            .pt(top + 24.)
-            .pb(if footer.is_some() { 100. } else { 20. })
-            .child(label(title, 33., 730., self.ink()))
+            .pt(top + 67.)
+            .pb(bottom + if footer.is_some() { 100. } else { 20. })
+            .child(label(title, 34., 700., self.ink()))
             .child(content);
         let scroll = col()
             .key(key)
-            .size(w, (h - bottom).max(1.))
+            .size(w, h)
             .pl(x)
             .scroll(ScrollSpec::default())
             .always_bounce_y(true)
@@ -273,7 +273,7 @@ impl Glass {
                 let y = pos.offset[1];
                 let before = (p.pull, p.collapse);
                 p.pull = (-y / 64.).clamp(0., 1.);
-                p.collapse = ((y - 12.) / 44.).clamp(0., 1.);
+                p.collapse = ((y - 51.) / 44.).clamp(0., 1.);
                 if pos.source == ScrollSource::Direct {
                     if !p.armed && p.pull >= 1. {
                         tx.haptic(Haptic::Selection);

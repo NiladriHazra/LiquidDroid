@@ -191,7 +191,7 @@ impl Glass {
         let y = bounds.y + bounds.height - h - 8.;
         let handle = el()
             .key(format!("{key}-handle"))
-            .size(w, 48.)
+            .size(w, 72.)
             .center()
             .label(if state.detent == 2 {
                 "Collapse sheet"
@@ -227,20 +227,29 @@ impl Glass {
                     }
                 }
             })
-            .child(el().size(40., 5.).radius(2.5).fill(self.muted().alpha(0.6)));
-        let header = row()
-            .w(w - 32.)
-            .center_y()
-            .child(label(title, 22., 680., self.ink()).w(w - 80.))
-            .child(self.icon_button(
+            .child(
+                el().absolute((w - 38.) * 0.5, 7.)
+                    .size(38., 5.)
+                    .radius(2.5)
+                    .fill(self.ink().alpha(0.22)),
+            )
+            .child(
+                label(title, 17., 620., self.ink())
+                    .max_w(w - 118.)
+                    .offset(0., 4.)
+                    .a11y_hidden(),
+            );
+        let close = self
+            .icon_button(
                 &format!("{key}-close"),
                 "Close",
-                &rune_kit::glyphs::CLOSE,
+                &crate::symbols::CLOSE,
                 move |s: &mut S| access(s).dismiss(),
-            ));
+            )
+            .absolute(if self.rtl { 14. } else { w - 62. }, 15.);
         let body = col()
             .key(format!("{key}-body"))
-            .size((w - 32.).max(1.), (h - 112.).max(1.))
+            .size((w - 32.).max(1.), (h - 80.).max(1.))
             .scroll(ScrollSpec::default())
             .child(content);
         let sheet = self
@@ -257,8 +266,8 @@ impl Glass {
             .label(title)
             .modal(true, move |s: &mut S| access(s).dismiss())
             .child(handle)
-            .child(header)
-            .child(body);
+            .child(body)
+            .child(close);
         dim(state.fraction().min(0.7) * 0.46).child(sheet)
     }
 
@@ -277,18 +286,29 @@ impl Glass {
         let no = f.clone();
         let w = (bounds.width - 40.).clamp(1., 330.);
         let p = progress.clamp(0., 1.);
-        let h = 216_f32.min(bounds.height);
+        let h = 191_f32.min(bounds.height);
         let [x, y] = bounds.center();
-        let action_w = ((w - 44.) * 0.5).max(48.);
+        let action_w = ((w - 42.) * 0.5).max(48.);
         let buttons = row()
             .gap(10.)
-            .child(self.button(
-                "alert-cancel",
-                cancel,
-                action_w,
-                Emphasis::Regular,
-                move |s: &mut S| no(s, false),
-            ))
+            .dir(if self.rtl {
+                rune::Direction::Rtl
+            } else {
+                rune::Direction::Ltr
+            })
+            .child(
+                self.pressable(
+                    el().size(action_w, 50.)
+                        .center()
+                        .key("alert-cancel")
+                        .role("button")
+                        .label(cancel)
+                        .radius(25.)
+                        .fill(self.ink().alpha(0.065)),
+                )
+                .on_press(move |s: &mut S| no(s, false))
+                .child(label(cancel, 17., 530., self.ink()).a11y_hidden()),
+            )
             .child(self.button(
                 "alert-confirm",
                 confirm,
@@ -319,14 +339,14 @@ impl Glass {
                     .size(w, h)
                     .scroll(ScrollSpec::default())
                     .items_center()
-                    .pt(26.)
-                    .pb(16.)
-                    .gap(15.)
-                    .child(label(title, 19., 680., self.ink()).wrap())
+                    .pt(23.)
+                    .pb(15.)
+                    .gap(11.)
+                    .child(label(title, 18., 650., self.ink()).w(w - 48.).wrap())
                     .child(
-                        label(message, 15., 450., self.muted())
-                            .w(w - 52.)
-                            .min_h(64.)
+                        label(message, 16., 420., self.muted())
+                            .w(w - 48.)
+                            .min_h(58.)
                             .wrap(),
                     )
                     .child(buttons),

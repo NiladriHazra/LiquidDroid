@@ -28,18 +28,18 @@ fn optics([sigma, veil, dark, clear]: [f32; 4], radius: f32) -> LensParams {
     let clear = clear > 0.5;
     let dark = dark > 0.5;
     LensParams {
-        bevel: (radius * 0.44).clamp(2., 12.),
-        depth: if clear { 9. } else { 6.0 },
+        bevel: (radius * 0.41).clamp(2., 16.),
+        depth: if clear { 12. } else { 7.5 },
         dispersion: if clear { 0.072 } else { 0.036 },
         magnification: if clear { 1.09 } else { 1.006 },
-        rim: if dark { 0.88 } else { 1.1 },
-        shadow: if clear { 0.13 } else { 0.20 },
+        rim: if dark { 0.58 } else { 0.68 },
+        shadow: if clear { 0.078 } else { 0.068 },
         light_angle: -2.28,
         tint: rgb(if dark { 0x191c26 } else { 0xffffff }),
         tint_amount: 0.04,
         veil,
-        frost: if clear { 0.28 } else { 1. },
-        frost_sigma: if clear { sigma / 0.28 } else { sigma },
+        frost: if clear { 0.13 } else { 0.26 },
+        frost_sigma: if clear { sigma / 0.13 } else { sigma / 0.26 },
         ..Default::default()
     }
 }

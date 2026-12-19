@@ -50,14 +50,14 @@ impl Glass {
         let clear = style == Material::Clear;
         let panel = style == Material::Panel;
         let tint = match (style, self.dark) {
-            (Material::Clear, _) => 0.12,
+            (Material::Clear, _) => 0.035,
             (Material::Panel, true) => 0.79,
             (Material::Panel, false) => 0.72,
-            (_, true) => 0.64,
-            (_, false) => 0.52,
+            (_, true) => 0.44,
+            (_, false) => 0.29,
         };
         let blur = if clear {
-            0.85
+            1.45
         } else if panel {
             12.
         } else {
@@ -93,16 +93,16 @@ impl Glass {
     }
 
     pub fn body(self) -> Color {
-        Color::srgb(if self.dark { 0x20222b } else { 0xffffff })
+        Color::srgb(if self.dark { 0x1c1c1e } else { 0xffffff })
     }
     pub fn ink(self) -> Color {
-        Color::srgb(if self.dark { 0xfafbff } else { 0x10121c })
+        Color::srgb(if self.dark { 0xfafbff } else { 0x0a0a0c })
     }
     pub fn muted(self) -> Color {
-        Color::srgb(if self.dark { 0xd6d6de } else { 0x454955 })
+        Color::srgb(if self.dark { 0xd6d6de } else { 0x56565e })
     }
     pub fn accent(self) -> Color {
-        Color::srgb(if self.dark { 0x78bdff } else { 0x0059bf })
+        Color::srgb(if self.dark { 0x78bdff } else { 0x0066db })
     }
     pub fn kit(self) -> Kit {
         let mut k = Kit::neutral(self.dark);
@@ -110,5 +110,20 @@ impl Glass {
         k.c.text_base = self.ink();
         k.c.text_muted = self.muted();
         k
+    }
+}
+
+impl Glass {
+    pub fn grouped_background(self) -> Color {
+        Color::srgb(if self.dark { 0x000000 } else { 0xf2f2f7 })
+    }
+    pub fn grouped_fill(self) -> Color {
+        Color::srgb(if self.dark { 0x1c1c1e } else { 0xffffff })
+    }
+    pub fn grouped(self, element: El, radius: f32) -> El {
+        element
+            .radius(radius)
+            .continuous_corners()
+            .fill(self.grouped_fill())
     }
 }

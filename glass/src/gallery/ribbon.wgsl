@@ -14,7 +14,7 @@ fn fold(bg: vec3f, d: f32, g: f32, body: vec3f, deep: vec3f, rim_c: vec3f, a: f3
 }
 @fragment fn fs_main(input: RuneShaderIn) -> @location(0) vec4f {
     let p = u_rune.params[0];
-    let uv = input.uv;
+    let uv = input.uv + vec2f(0.12*u_rune.params[0].w,0.);
     let dk = clamp(p.x, 0.0, 1.0);
     let t1 = clamp(p.y, 0.0, 1.0);
     let t2 = clamp(p.y - 1.0, 0.0, 1.0);
