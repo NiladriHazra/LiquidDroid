@@ -23,16 +23,39 @@ pub enum Material {
     Panel,
 }
 
-#[derive(Clone, Copy, Default, Debug)]
+#[derive(Clone, Copy, Debug)]
 pub struct Glass {
     pub dark: bool,
     pub reduced_motion: bool,
     pub reduced_transparency: bool,
     pub quality: Quality,
     pub rtl: bool,
+    pub text_scale: f32,
+}
+impl Default for Glass {
+    fn default() -> Self {
+        Self {
+            dark: false,
+            reduced_motion: false,
+            reduced_transparency: false,
+            quality: Quality::Balanced,
+            rtl: false,
+            text_scale: 1.,
+        }
+    }
 }
 
 impl Glass {
+    pub fn from_system<S: 'static>(cx: &rune::Cx<S>) -> Self {
+        Self {
+            dark: cx.system_dark(),
+            reduced_motion: cx.system_reduced_motion(),
+            reduced_transparency: cx.system_reduced_transparency()
+                || cx.system_increased_contrast(),
+            text_scale: cx.system_text_scale(),
+            ..Default::default()
+        }
+    }
     pub fn surface(self, base: El, radius: f32) -> El {
         self.material(base, radius, Material::Regular)
     }
@@ -114,7 +137,11 @@ impl Glass {
         k.c.bg_accent = self.accent();
         k.c.text_base = self.ink();
         k.c.text_muted = self.muted();
-        k
+        if self.text_scale != 1. {
+            k.with_text_scale(self.text_scale)
+        } else {
+            k
+        }
     }
 }
 

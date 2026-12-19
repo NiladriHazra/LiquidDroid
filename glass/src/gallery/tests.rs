@@ -242,3 +242,52 @@ fn kotlin_mixer_drives_the_native_controls() {
     d.tap("rd-3-2");
     assert!(d.ui.find("rd-3-selection").is_some());
 }
+
+#[test]
+fn predictive_back_tracks_cancels_and_commits_each_surface() {
+    use rune::{BackGestureEvent as Back, BackSwipeEdge as Edge};
+    for (trigger, key, edge) in [
+        ("tune", "sheet-handle", Edge::Left),
+        ("open-detail", "back", Edge::Right),
+    ] {
+        let mut d = Device::new(Studio::default());
+        d.tap(trigger);
+        d.wait(75);
+        let initial = d.center(key);
+        for commit in [false, true] {
+            assert!(d.ui.back_gesture(Back::Started {
+                touch_y: 300.,
+                edge
+            }));
+            assert!(d.ui.back_gesture(Back::Progressed {
+                progress: 0.55,
+                touch_y: 300.,
+                edge
+            }));
+            d.wait(2);
+            let position = d.center(key);
+            if trigger == "tune" {
+                assert!(
+                    (position.1 - initial.1 - 165.365).abs() < 1.,
+                    "{initial:?} -> {position:?}"
+                );
+            } else {
+                assert!(
+                    (position.0 - initial.0 - 214.5).abs() < 1.,
+                    "{initial:?} -> {position:?}"
+                );
+            }
+            assert!(d.ui.back_gesture(if commit {
+                Back::Committed
+            } else {
+                Back::Cancelled
+            }));
+            d.wait(75);
+            if commit {
+                assert!(d.ui.find(key).is_none());
+            } else {
+                assert_eq!(d.center(key), initial);
+            }
+        }
+    }
+}

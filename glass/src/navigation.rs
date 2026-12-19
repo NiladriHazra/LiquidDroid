@@ -260,7 +260,11 @@ impl Glass {
             .gap(16.)
             .pt(top + 67.)
             .pb(bottom + if footer.is_some() { 100. } else { 20. })
-            .child(label(title, 34., 700., self.ink()))
+            .child(
+                self.text(title, crate::TextRole::LargeTitle)
+                    .max_w(usable)
+                    .wrap(),
+            )
             .child(content);
         let scroll = col()
             .key(key)
@@ -343,6 +347,23 @@ impl Glass {
             .absolute((1. - p) * w * sign, 0.)
             .size(w, h)
             .modal(false, move |s: &mut S| access(s).pop())
+            .on_back_gesture(move |s: &mut S, event, tx| {
+                // Predictive back already supplies an eased progress value.
+                tx.instant();
+                use rune::BackGestureEvent::*;
+                let nav = access(s);
+                match event {
+                    Started { .. } => nav.dragging = true,
+                    Progressed { progress, .. } => {
+                        if !self.reduced_motion {
+                            nav.progress = Spring::at(1. - progress);
+                        }
+                    }
+                    Cancelled => nav.push(),
+                    Committed => nav.pop(),
+                }
+                true
+            })
             .child(detail);
         el().size(w, h).child(back).child(detail).on_edge_drag(
             if self.rtl {

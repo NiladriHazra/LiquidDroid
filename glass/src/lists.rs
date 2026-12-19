@@ -23,10 +23,12 @@ impl Glass {
     }
 
     pub fn section_title(self, title: &str) -> El {
-        label(title, 17., 620., self.ink()).ml(5.)
+        self.content_label(title, 17., 620., self.ink())
+            .wrap()
+            .ml(5.)
     }
     pub fn footnote(self, note: &str, w: f32) -> El {
-        label(note, 13., 430., self.muted())
+        self.content_label(note, 13., 430., self.muted())
             .w((w - 12.).max(1.))
             .ml(6.)
             .wrap()
@@ -50,9 +52,12 @@ impl Glass {
         let mut words = col()
             .w((w - 58.).max(1.))
             .gap(3.)
-            .child(label(title, 17., 440., self.ink()).wrap());
+            .child(self.content_label(title, 17., 440., self.ink()).wrap());
         if !description.is_empty() {
-            words = words.child(label(description, 13., 430., self.muted()).wrap());
+            words = words.child(
+                self.content_label(description, 13., 430., self.muted())
+                    .wrap(),
+            );
         }
         let chevron = if self.rtl {
             &glyphs::CHEVRON_LEFT
@@ -189,7 +194,7 @@ impl Glass {
             .on_secondary_press(move |s: &mut S, _, _| menu(s))
             .on_press(menu)
             .child(
-                label(body, 17., 420., ink)
+                self.content_label(body, 17., 420., ink)
                     .max_w((width - 28.).max(1.))
                     .wrap()
                     .a11y_hidden(),

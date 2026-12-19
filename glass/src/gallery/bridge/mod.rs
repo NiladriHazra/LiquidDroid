@@ -391,6 +391,7 @@ impl Scene {
                 || cx.system_reduced_transparency()
                 || cx.system_increased_contrast(),
             rtl: f & 64 != 0,
+            text_scale: cx.system_text_scale(),
         }
     }
     pub(super) fn reduces_motion(&self) -> bool {
@@ -541,7 +542,7 @@ impl Node {
         let unit = val.parse::<f32>().unwrap_or(0.).clamp(0., 1.);
         let trigger = move |s: &mut Studio| s.scene().event(id, "");
         let select = move |s: &mut Studio, i: usize| s.scene().event(id, i);
-        let title = || label(name, 16., 550., g.ink());
+        let title = || g.content_label(name, 16., 520., g.ink()).w(w).wrap();
         let stacked = |e: El| col().w(w).gap(4.).child(title()).child(e);
         match &self.model {
             Model::Edit(edit) => g.field(
@@ -650,9 +651,12 @@ impl Node {
                         30.,
                         style,
                     );
-                    g.pressable(base)
-                        .on_press(trigger)
-                        .child(label(name, 20., 600., g.ink()).a11y_hidden())
+                    g.pressable(base).on_press(trigger).child(
+                        g.content_label(name, 20., 600., g.ink())
+                            .max_w((w - 32.).max(1.))
+                            .wrap()
+                            .a11y_hidden(),
+                    )
                 }
                 26 => g.icon_button(
                     k,

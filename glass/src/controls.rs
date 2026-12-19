@@ -60,9 +60,11 @@ impl Glass {
             Emphasis::Prominent => (base.fill(Color::srgb(0x0077ef)), Color::WHITE),
             Emphasis::Destructive => (base.fill(Color::srgb(0xc52329)), Color::WHITE),
         };
-        self.pressable(body)
-            .on_press(press)
-            .child(label(name, 17., 540., ink).a11y_hidden())
+        self.pressable(body).on_press(press).child(
+            self.chrome_label(name, 17., 540., ink)
+                .max_w((w - 18.).max(1.))
+                .a11y_hidden(),
+        )
     }
 
     pub fn icon_button<S: 'static>(
@@ -193,7 +195,8 @@ impl<S: 'static> crate::Controls<'_, S> {
         let tap = change.clone();
         let tap_motion = motion.clone();
         let drag_motion = motion.clone();
-        let title = label(name, 17., 440., g.ink())
+        let title = g
+            .content_label(name, 17., 440., g.ink())
             .w((w - 75.).max(1.))
             .wrap()
             .a11y_hidden();
@@ -598,8 +601,11 @@ impl Glass {
             .w_full()
             .items_center()
             .gap(12.)
-            .child(label(title, 22., 670., self.ink()))
-            .child(label(description, 16., 420., self.muted()).wrap())
+            .child(self.content_label(title, 22., 670., self.ink()).wrap())
+            .child(
+                self.content_label(description, 16., 420., self.muted())
+                    .wrap(),
+            )
             .child(self.button("retry", action, 160., Emphasis::Regular, press))
     }
 }

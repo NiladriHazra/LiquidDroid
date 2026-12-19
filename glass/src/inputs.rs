@@ -29,7 +29,7 @@ impl Glass {
             .label(name)
             .placeholder(name)
             .height(48.)
-            .text_style(TextStyle::new(17., 430.))
+            .text_style(TextStyle::new(self.type_size(17.).min(29.), 430.))
             .plain()
             .clear_button()
             .on_edit(access);

@@ -1,0 +1,8 @@
+<shortcuts xmlns:android="http://schemas.android.com/apk/res/android">
+    <shortcut android:shortcutId="mixer" android:icon="@mipmap/ic_launcher"
+        android:shortcutShortLabel="@string/mixer_shortcut">
+        <intent android:action="dev.runedroid.gallery.MIXER"
+            android:targetPackage="dev.runedroid.gallery"
+            android:targetClass="dev.runedroid.gallery.GalleryActivity"/>
+    </shortcut>
+</shortcuts>

@@ -200,10 +200,17 @@ fn panel(g: Glass, w: f32, content: El) -> El {
         .child(content)
 }
 fn pair(g: Glass, w: f32, title: &str, right: El) -> El {
+    if g.text_scale > 1.28 {
+        return col()
+            .w(w)
+            .gap(8.)
+            .child(g.text(title, crate::TextRole::Body).w(w).wrap())
+            .child(right);
+    }
     row()
         .w(w)
         .center_y()
-        .child(label(title, 16., 550., g.ink()).grow(1.))
+        .child(g.content_label(title, 16., 510., g.ink()).grow(1.).wrap())
         .child(right)
 }
 fn studio(s: &Studio, g: Glass, w: f32) -> El {
@@ -342,7 +349,7 @@ fn lists(s: &Studio, g: Glass, w: f32) -> El {
                 .w_full()
                 .h(54.)
                 .center_y()
-                .child(label(*name, 16., 520., g.ink()).grow(1.))
+                .child(g.content_label(*name, 16., 480., g.ink()).grow(1.))
                 .child(icon(&ic::GRIP, 21.).color(g.muted())),
         )
     });
@@ -739,6 +746,7 @@ fn view(s: &Studio, cx: &mut Cx<Studio>) -> El {
     }
     let mut g = s.glass;
     g.dark = s.appearance.unwrap_or(cx.system_dark());
+    g.text_scale = cx.system_text_scale();
     g.reduced_motion |= cx.system_reduced_motion();
     g.reduced_transparency |= cx.system_reduced_transparency() || cx.system_increased_contrast();
     cx.reduced_motion(g.reduced_motion);
@@ -813,7 +821,11 @@ fn view(s: &Studio, cx: &mut Cx<Studio>) -> El {
                         .child(g.icon_button("back", "Back", &ic::BACK, |s: &mut Studio| {
                             s.detail.pop()
                         }))
-                        .child(label("Appearance", 26., 700., g.ink())),
+                        .child(
+                            g.content_label("Appearance", 26., 700., g.ink())
+                                .max_w((w - 64.).max(1.))
+                                .wrap(),
+                        ),
                 )
                 .child(settings(s, g, w)),
         );

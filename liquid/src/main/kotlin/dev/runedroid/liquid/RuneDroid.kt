@@ -2,7 +2,7 @@ package dev.runedroid.liquid
 
 import android.content.Context
 import android.os.Looper
-import androidx.activity.compose.BackHandler
+import androidx.activity.compose.PredictiveBackHandler
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
@@ -16,6 +16,7 @@ import androidx.lifecycle.LifecycleOwner
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import dev.rune.RuneView
 import java.lang.ref.WeakReference
+import kotlin.coroutines.cancellation.CancellationException
 
 internal object NativeScene {
     external fun submit(packet: ByteArray?): Boolean
@@ -95,5 +96,21 @@ public fun RuneDroid(scene: LiquidScene?, modifier: Modifier = Modifier) {
         if (view != null) lifecycle.addObserver(view)
         onDispose { if (view != null) lifecycle.removeObserver(view) }
     }
-    BackHandler(enabled = intercept) { surface?.handleBack() }
+    PredictiveBackHandler(enabled = intercept) { progress ->
+        val view = surface
+        var started = false
+        try {
+            progress.collect { event ->
+                if (!started) {
+                    view?.handleBackStarted(event.touchY, event.swipeEdge)
+                    started = true
+                }
+                view?.handleBackProgressed(event.progress, event.touchY, event.swipeEdge)
+            }
+            if (started) view?.handleBackCommitted() else view?.handleBack()
+        } catch (cancellation: CancellationException) {
+            if (started) view?.handleBackCancelled()
+            throw cancellation
+        }
+    }
 }

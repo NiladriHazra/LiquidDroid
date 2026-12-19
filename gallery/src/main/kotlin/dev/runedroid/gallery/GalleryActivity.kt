@@ -4,28 +4,77 @@ import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
-import androidx.compose.ui.Modifier
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import dev.runedroid.liquid.ButtonStyle
+import dev.runedroid.liquid.GlassIcon
 import dev.runedroid.liquid.RuneDroid
+import dev.runedroid.liquid.SliderStyle
+import dev.runedroid.liquid.Tab
 import dev.runedroid.liquid.liquidScene
+import kotlin.math.roundToInt
 
 class GalleryActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
-        val scene = if (intent.getBooleanExtra("kotlin", false)) sampleScene() else null
-        setContent { RuneDroid(scene, Modifier.fillMaxSize()) }
+        val fromKotlin = intent.getBooleanExtra("kotlin", false) || intent.action == "dev.runedroid.gallery.MIXER"
+        setContent {
+            if (fromKotlin) Mixer() else RuneDroid(null, Modifier.fillMaxSize())
+        }
     }
+}
 
-    private fun sampleScene() = liquidScene("From Kotlin") {
-        section(1, "Listening")
-        toggle(2, "Spatial audio", true) { title = "Spatial audio $it" }
-        slider(3, "Volume", 0.65f) { title = "Volume $it" }
-        segments(4, "Room", listOf("Studio", "Hall", "Live"), 0) { title = "Room $it" }
-        field(5, "Preset name", "Blue hour") {}
-        picker(6, "Balance", listOf("Left", "Center", "Right"), 1) {}
-        menu(7, "Format", listOf("Mono", "Stereo", "Surround")) {}
-        alert(8, "Save preset?", "Keep these settings for next time?", "Save", "Cancel") {}
-        sheet(9, "Choose a source", listOf("Microphone", "Line in", "USB")) {}
+private val rooms = listOf("Studio", "Hall", "Live")
+private val formats = listOf("Mono", "Stereo", "Surround")
+private val sources = listOf("Microphone", "Line in", "USB")
+private val tabs = listOf(Tab("Mixer", GlassIcon.Controls), Tab("Preset", GlassIcon.List))
+
+/** A fully controlled Kotlin screen. The active control keeps its motion state while Kotlin updates labels. */
+@Composable
+private fun Mixer() {
+    var tab by rememberSaveable { mutableIntStateOf(0) }
+    var spatial by rememberSaveable { mutableStateOf(true) }
+    var level by rememberSaveable { mutableFloatStateOf(0.65f) }
+    var room by rememberSaveable { mutableIntStateOf(0) }
+    var source by rememberSaveable { mutableIntStateOf(0) }
+    var format by rememberSaveable { mutableIntStateOf(1) }
+    var preset by rememberSaveable { mutableStateOf("Blue hour") }
+    var balance by rememberSaveable { mutableIntStateOf(1) }
+    val scene = liquidScene(tabs[tab].title) {
+        if (tab == 0) {
+            section(1, preset.ifBlank { "Untitled" })
+            toggle(2, "Spatial audio", spatial) { spatial = it }
+            segments(3, "Room", rooms, room) { room = it }
+            slider(4, "Volume  ${(level * 100).roundToInt()}%", level, SliderStyle.Volume) { level = it }
+            menu(5, "Format · ${formats[format]}", formats) { format = it }
+            sheet(6, "Input · ${sources[source]}", sources) { source = it }
+            button(7, "Edit preset", ButtonStyle.Prominent) { tab = 1 }
+        } else {
+            field(8, "Preset name", preset) { preset = it }
+            picker(9, "Balance", listOf("Left", "Center", "Right"), balance) { balance = it }
+            row(10, "Room", rooms[room]) { tab = 0 }
+            alert(11, "Reset preset?", "Restore the original name, sound and input.", "Reset", "Cancel") {
+                if (it) {
+                    preset = "Blue hour"
+                    level = 0.65f
+                    room = 0
+                    source = 0
+                    format = 1
+                    balance = 1
+                    spatial = true
+                }
+            }
+            button(12, "Done", ButtonStyle.Prominent) { tab = 0 }
+        }
+        navigationBar(13, tabs, tab) { tab = it }
     }
+    RuneDroid(scene, Modifier.fillMaxSize())
 }

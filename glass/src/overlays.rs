@@ -265,6 +265,25 @@ impl Glass {
             .role("dialog")
             .label(title)
             .modal(true, move |s: &mut S| access(s).dismiss())
+            .on_back_gesture(move |s: &mut S, event, tx| {
+                // Predictive back already supplies an eased progress value.
+                tx.instant();
+                use rune::BackGestureEvent::*;
+                let sheet = access(s);
+                match event {
+                    Started { .. } => sheet.dragging = true,
+                    Progressed { progress, .. } => {
+                        if !self.reduced_motion {
+                            sheet.height = Spring::at(
+                                SheetState::STOPS[sheet.detent] * (1. - 0.65 * progress),
+                            );
+                        }
+                    }
+                    Cancelled => sheet.show(sheet.target()),
+                    Committed => sheet.dismiss(),
+                }
+                true
+            })
             .child(handle)
             .child(body)
             .child(close);
@@ -286,7 +305,7 @@ impl Glass {
         let no = f.clone();
         let w = (bounds.width - 40.).clamp(1., 330.);
         let p = progress.clamp(0., 1.);
-        let h = 191_f32.min(bounds.height);
+        let h = (191. + 100. * (self.text_scale - 1.).max(0.)).min(bounds.height);
         let [x, y] = bounds.center();
         let action_w = ((w - 42.) * 0.5).max(48.);
         let buttons = row()
@@ -342,9 +361,13 @@ impl Glass {
                     .pt(23.)
                     .pb(15.)
                     .gap(11.)
-                    .child(label(title, 18., 650., self.ink()).w(w - 48.).wrap())
                     .child(
-                        label(message, 16., 420., self.muted())
+                        self.content_label(title, 18., 650., self.ink())
+                            .w(w - 48.)
+                            .wrap(),
+                    )
+                    .child(
+                        self.content_label(message, 16., 420., self.muted())
                             .w(w - 48.)
                             .min_h(58.)
                             .wrap(),
