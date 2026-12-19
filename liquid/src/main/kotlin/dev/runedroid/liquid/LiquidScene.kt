@@ -1,0 +1,156 @@
+package dev.runedroid.liquid
+
+import java.io.ByteArrayOutputStream
+import java.io.DataOutputStream
+import java.time.LocalDate
+import java.time.LocalTime
+import java.time.format.DateTimeFormatter
+
+/** A single Rune surface. Use stable positive keys for interactive elements. */
+public class LiquidScene internal constructor(
+    internal val packet: ByteArray,
+    internal val listeners: Map<Int, (String) -> Unit>,
+) {
+    internal fun dispatch(data: ByteArray) {
+        val input = data.inputStream().buffered().let { java.io.DataInputStream(it) }
+        while (input.available() > 0) {
+            val key = input.readInt()
+            val length = input.readInt()
+            check(length in 0..input.available())
+            val bytes = ByteArray(length)
+            input.readFully(bytes)
+            listeners[key]?.invoke(bytes.decodeToString())
+        }
+    }
+}
+
+public enum class GlassQuality { Frosted, Balanced, Full }
+public enum class GlassAppearance { System, Light, Dark }
+public enum class SliderStyle { Standard, Volume, Adaptive }
+public enum class ButtonStyle { Regular, Prominent, Destructive }
+
+/**
+ * Creates an initial scene or a new revision. Native gesture state lives in Rust.
+ * Keep the model stable during drags, e.g. remember the result in Compose.
+ */
+public fun liquidScene(
+    title: String,
+    quality: GlassQuality = GlassQuality.Balanced,
+    appearance: GlassAppearance = GlassAppearance.System,
+    reduceMotion: Boolean = false,
+    reduceTransparency: Boolean = false,
+    rightToLeft: Boolean = false,
+    content: SceneBuilder.() -> Unit,
+): LiquidScene {
+    val flags = quality.ordinal or (appearance.ordinal shl 2) or
+        (if (reduceMotion) 16 else 0) or (if (reduceTransparency) 32 else 0) or
+        (if (rightToLeft) 64 else 0)
+    return SceneBuilder().apply(content).finish(title, flags)
+}
+
+private fun DataOutputStream.string(value: String) {
+    val bytes = value.encodeToByteArray()
+    require(bytes.size <= 65535) { "Scene text exceeds 65535 UTF-8 bytes" }
+    writeShort(bytes.size)
+    write(bytes)
+}
+
+public class SceneBuilder internal constructor() {
+    private val bytes = ByteArrayOutputStream()
+    private val out = DataOutputStream(bytes)
+    private val listeners = linkedMapOf<Int, (String) -> Unit>()
+    private val keys = mutableSetOf<Int>()
+
+    private fun item(
+        id: Int, type: Int, label: String, initial: String = "", options: List<String> = emptyList(),
+        listener: ((String) -> Unit)? = null,
+    ) {
+        require(id > 0 && keys.add(id)) { "Use a different positive key for each component" }
+        require(options.size <= 255 && keys.size <= 256)
+        out.writeInt(id)
+        out.writeByte(type)
+        out.string(label)
+        out.string(initial)
+        out.writeByte(options.size)
+        options.forEach { out.string(it) }
+        require(bytes.size() <= 1_048_576) { "Scene exceeds 1 MiB" }
+        if (listener != null) listeners[id] = listener
+    }
+
+    internal fun finish(title: String, flags: Int): LiquidScene {
+        val packet = ByteArrayOutputStream()
+        DataOutputStream(packet).use {
+            it.writeByte(1)
+            it.writeByte(flags)
+            it.string(title)
+            it.writeShort(keys.size)
+            bytes.writeTo(it)
+        }
+        require(packet.size() <= 1_048_576)
+        return LiquidScene(packet.toByteArray(), listeners.toMap())
+    }
+
+    public fun section(id: Int, title: String) = item(id, 1, title)
+    public fun button(id: Int, title: String, style: ButtonStyle = ButtonStyle.Regular, onClick: () -> Unit) =
+        item(id, 2, title, style.ordinal.toString()) { onClick() }
+    public fun toggle(id: Int, title: String, checked: Boolean, onChange: (Boolean) -> Unit) =
+        item(id, 3, title, checked.toString()) { onChange(it.toBooleanStrict()) }
+    public fun slider(id: Int, title: String, value: Float, style: SliderStyle = SliderStyle.Standard,
+                      onChange: (Float) -> Unit) {
+        require(value in 0f..1f)
+        item(id, 4, title, value.toString(), listOf(style.ordinal.toString())) { onChange(it.toFloat()) }
+    }
+    public fun segments(id: Int, title: String, labels: List<String>, selected: Int, onSelect: (Int) -> Unit) {
+        require(selected in labels.indices)
+        item(id, 5, title, selected.toString(), labels) { onSelect(it.toInt()) }
+    }
+    public fun field(id: Int, title: String, text: String, search: Boolean = false, onEdit: (String) -> Unit) =
+        item(id, if (search) 7 else 6, title, text, listener = onEdit)
+    public fun picker(id: Int, title: String, labels: List<String>, selected: Int, onSelect: (Int) -> Unit) {
+        require(selected in labels.indices)
+        item(id, 8, title, selected.toString(), labels) { onSelect(it.toInt()) }
+    }
+    public fun calendar(id: Int, title: String, date: LocalDate, onChange: (LocalDate) -> Unit) {
+        require(date.year in 1..9999)
+        item(id, 9, title, date.toString()) { onChange(LocalDate.parse(it)) }
+    }
+    public fun timePicker(id: Int, title: String, time: LocalTime, onChange: (LocalTime) -> Unit) =
+        item(id, 10, title, time.format(DateTimeFormatter.ofPattern("HH:mm", java.util.Locale.ROOT))) {
+            onChange(LocalTime.parse(it))
+        }
+    public fun colorPicker(id: Int, title: String, rgb: Int, onChange: (Int) -> Unit) =
+        item(id, 11, title, (rgb and 0xffffff).toString(16).padStart(6, '0')) { onChange(it.removePrefix("#").toInt(16)) }
+    public fun progress(id: Int, title: String, value: Float, circular: Boolean = false) {
+        require(value in 0f..1f)
+        item(id, if (circular) 13 else 12, title, value.toString())
+    }
+    public fun activity(id: Int, title: String) = item(id, 14, title)
+    public fun row(id: Int, title: String, subtitle: String = "", onClick: () -> Unit) =
+        item(id, 15, title, subtitle) { onClick() }
+    public fun stepper(id: Int, title: String, value: Int, range: IntRange, onChange: (Int) -> Unit) {
+        require(value in range)
+        item(id, 16, title, value.toString(), listOf(range.first.toString(), range.last.toString())) { onChange(it.toInt()) }
+    }
+    public fun menu(id: Int, title: String, options: List<String>, onSelect: (Int) -> Unit) {
+        require(options.isNotEmpty())
+        item(id, 17, title, options = options) { onSelect(it.toInt()) }
+    }
+    public fun alert(id: Int, title: String, message: String, confirm: String, cancel: String, onResult: (Boolean) -> Unit) =
+        item(id, 18, title, message, listOf(confirm, cancel)) { onResult(it.toBooleanStrict()) }
+    public fun sheet(id: Int, title: String, actions: List<String>, onSelect: (Int) -> Unit) {
+        require(actions.isNotEmpty())
+        item(id, 19, title, options = actions) { onSelect(it.toInt()) }
+    }
+    public fun message(id: Int, text: String, outgoing: Boolean, onOpen: () -> Unit) =
+        item(id, 20, text, outgoing.toString()) { onOpen() }
+    public fun badge(id: Int, title: String, value: String) = item(id, 21, title, value)
+    public fun pageControl(id: Int, title: String, count: Int, selected: Int, onSelect: (Int) -> Unit) {
+        require(count in 1..255 && selected in 0 until count)
+        item(id, 22, title, selected.toString(), listOf(count.toString())) { onSelect(it.toInt()) }
+    }
+    public fun popover(id: Int, title: String, message: String) = item(id, 23, title, message)
+    public fun tabRow(id: Int, title: String, labels: List<String>, selected: Int, onSelect: (Int) -> Unit) {
+        require(selected in labels.indices)
+        item(id, 24, title, selected.toString(), labels) { onSelect(it.toInt()) }
+    }
+}

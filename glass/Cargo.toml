@@ -1,0 +1,29 @@
+[package]
+name = "runedroid-glass"
+version = "0.1.0"
+edition = "2024"
+license = "Apache-2.0"
+description = "Liquid surfaces and touch controls for Rune on Android"
+repository = "https://github.com/NiladriHazra/RuneDroid-Liquid-Glass"
+publish = false
+
+[lib]
+crate-type = ["rlib", "cdylib"]
+
+[dependencies]
+rune = { git = "https://github.com/anomalyco/rune", rev = "0d3b016b85bc78ebecd6634d0bed019a9b364b83", default-features = false, features = ["accessibility", "cpu-boot", "embedded-fonts", "layer-effects", "partial-damage", "retained-paint", "wgsl-compiler", "text-edit", "text-selection", "icons"] }
+rune-kit = { git = "https://github.com/anomalyco/rune", rev = "0d3b016b85bc78ebecd6634d0bed019a9b364b83", default-features = false, features = ["wheel-picker", "extra-widgets", "swipe-row", "sortable"] }
+rune-fx = { git = "https://github.com/anomalyco/rune", rev = "0d3b016b85bc78ebecd6634d0bed019a9b364b83" }
+
+[target.'cfg(not(target_os = "android"))'.dependencies]
+rune = { git = "https://github.com/anomalyco/rune", rev = "0d3b016b85bc78ebecd6634d0bed019a9b364b83", default-features = false, features = ["tooling", "png", "metal-backend", "metal-wgsl-compiler"] }
+
+[profile.dev]
+debug = 0
+incremental = false
+
+[profile.release]
+strip = "debuginfo"
+
+[target.'cfg(target_os = "android")'.dependencies]
+rune-core = { git = "https://github.com/anomalyco/rune", rev = "0d3b016b85bc78ebecd6634d0bed019a9b364b83", default-features = false }

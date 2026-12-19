@@ -1,0 +1,382 @@
+//! Touch navigation and scroll-driven page chrome.
+use crate::{
+    Glass, Material,
+    dynamics::{Lens, Spring},
+    label,
+};
+use rune::{
+    Color, El, Haptic, Icon, Phase, ScrollSource, ScrollSpec, SwipeEdge, Tx, col, el, icon, row,
+};
+use std::rc::Rc;
+
+#[derive(Clone, Copy)]
+pub struct Tab<'a> {
+    pub label: &'a str,
+    pub icon: &'static Icon,
+}
+
+#[derive(Clone, Copy, Debug)]
+pub struct TabState {
+    selected: usize,
+    preview: usize,
+    lens: Lens,
+}
+const CELL: f32 = 88.;
+impl Default for TabState {
+    fn default() -> Self {
+        Self::new(0)
+    }
+}
+impl TabState {
+    pub fn new(selected: usize) -> Self {
+        Self {
+            selected,
+            preview: selected,
+            lens: Lens::at(selected as f32 * CELL),
+        }
+    }
+    pub fn selected(self) -> usize {
+        self.selected
+    }
+    pub fn select(&mut self, index: usize) {
+        self.selected = index;
+        self.preview = index;
+        self.lens.target(index as f32 * CELL, false);
+    }
+    pub fn tick(&mut self, dt: f64, reduced: bool) -> bool {
+        let changed = self.lens.active();
+        if changed {
+            self.lens.advance(dt, reduced);
+        }
+        changed
+    }
+}
+
+#[derive(Clone, Copy, Debug, Default)]
+pub struct PageState {
+    pub collapse: f32,
+    pub pull: f32,
+    armed: bool,
+}
+
+/// Stack transition with an interruptible left-edge gesture. The host keeps both
+/// pages alive until the outgoing page is offscreen.
+#[derive(Clone, Copy, Debug, Default)]
+pub struct Navigation {
+    progress: Spring,
+    open: bool,
+    dragging: bool,
+}
+impl Navigation {
+    pub fn push(&mut self) {
+        self.open = true;
+        self.dragging = false;
+        self.progress.retarget(1.);
+    }
+    pub fn pop(&mut self) {
+        self.open = false;
+        self.dragging = false;
+        self.progress.retarget(0.);
+    }
+    pub fn mounted(self) -> bool {
+        self.open || self.progress.active() || self.dragging
+    }
+    pub fn tick(&mut self, dt: f64, reduced: bool) -> bool {
+        if self.dragging || !self.progress.active() {
+            return false;
+        }
+        if reduced {
+            self.progress.finish();
+        } else {
+            self.progress.step(dt, 0.38);
+        }
+        true
+    }
+}
+
+impl Glass {
+    pub fn tab_bar<S: 'static>(
+        self,
+        key: &str,
+        w: f32,
+        items: &[Tab<'_>],
+        state: &TabState,
+        access: impl Fn(&mut S) -> &mut TabState + Copy + 'static,
+        change: impl Fn(&mut S, usize) + 'static,
+    ) -> El {
+        let n = items.len();
+        if n == 0 {
+            return el();
+        }
+        let change = Rc::new(change);
+        let cell = (w - 12.).max(1.) / n as f32;
+        let rtl = self.rtl;
+        let pose = state.lens.pose(self.reduced_motion);
+        let logical = (pose.center + 0.1 * (pose.sample - pose.center)) / CELL;
+        let coordinate = if rtl {
+            n as f32 - 1. - logical
+        } else {
+            logical
+        };
+        let left = 6. + cell * coordinate.clamp(-0.08, (n - 1) as f32 + 0.08);
+        let face = el()
+            .absolute(left, 5.)
+            .size(cell, 56.)
+            .radius(28.)
+            .scale_xy(pose.scale_x, pose.scale_y)
+            .fill(self.ink().alpha(0.09));
+        let face = if pose.lift > 0.01 {
+            self.material(face, 28., Material::Clear)
+        } else {
+            face
+        };
+        let mut bar = self
+            .surface(
+                el().key(key)
+                    .size(w, 66.)
+                    .shadow(5., 17., Color::BLACK.alpha(0.14)),
+                33.,
+            )
+            .role("tablist")
+            .child(face);
+        for (i, item) in items.iter().enumerate() {
+            let selected = i == state.selected;
+            let c = if i == state.preview {
+                self.accent()
+            } else {
+                self.ink()
+            };
+            let x = 6. + cell * (if rtl { n - 1 - i } else { i }) as f32;
+            let cb = change.clone();
+            let tab = col()
+                .key(format!("{key}-{i}"))
+                .absolute(x, 3.)
+                .size(cell, 60.)
+                .center()
+                .gap(1.)
+                .role("tab")
+                .label(item.label)
+                .a11y_selected(selected)
+                .focusable(true)
+                .on_press(move |s: &mut S, tx: &mut Tx| {
+                    if access(s).selected != i {
+                        tx.haptic(Haptic::Selection);
+                    }
+                    access(s).select(i);
+                    cb(s, i);
+                })
+                .child(icon(item.icon, 23.).color(c).a11y_hidden())
+                .child(
+                    label(item.label, if cell < 74. { 10.5 } else { 11.5 }, 600., c).a11y_hidden(),
+                );
+            bar = bar.child(tab);
+        }
+        bar.claims_drag_axis(true)
+            .drag_threshold(3.)
+            .on_drag(move |s: &mut S, d, tx| {
+                let end = (n - 1) as f32;
+                let local = ((d.x - 6.) / cell - 0.5).clamp(0., end);
+                let cursor = if rtl { end - local } else { local };
+                let tab = access(s);
+                let index = cursor.round() as usize;
+                if d.phase == Phase::Up {
+                    let index = if d.cancelled() { tab.selected } else { index };
+                    tab.select(index);
+                    if !d.cancelled() {
+                        change(s, index);
+                    }
+                } else {
+                    if index != tab.preview {
+                        tx.haptic(Haptic::Selection);
+                    }
+                    tab.preview = index;
+                    tab.lens.target(cursor * CELL, true);
+                }
+            })
+    }
+
+    pub fn toolbar(self, w: f32, actions: impl IntoIterator<Item = El>) -> El {
+        let mut group = self.surface(row().size(w, 56.).center().gap(4.), 28.);
+        for a in actions {
+            group = group.child(a);
+        }
+        group
+    }
+
+    pub fn scrollable_tabs<S: 'static>(
+        self,
+        w: f32,
+        options: &[impl AsRef<str>],
+        selected: usize,
+        select: impl Fn(&mut S, usize) + 'static,
+    ) -> El {
+        let select = Rc::new(select);
+        let mut tabs = row().w(w).h(52.).gap(6.).role("tablist").scroll_x();
+        for (i, v) in options.iter().enumerate() {
+            let go = select.clone();
+            let c = if selected == i {
+                self.accent()
+            } else {
+                self.ink()
+            };
+            tabs = tabs.child(
+                el().key(format!("choice-{i}"))
+                    .h(48.)
+                    .px(17.)
+                    .center()
+                    .focusable(true)
+                    .role("tab")
+                    .a11y_selected(selected == i)
+                    .on_press(move |s: &mut S| go(s, i))
+                    .radius(24.)
+                    .fill(c.alpha(if selected == i { 0.15 } else { 0.055 }))
+                    .child(label(v.as_ref(), 15., 560., c)),
+            );
+        }
+        tabs
+    }
+
+    /// Keep `content` unpadded at the top. Supplying `footer` pins it above the
+    /// keyboard or navigation inset. Pull-to-refresh fires once on finger release.
+    pub fn scaffold<S: 'static>(
+        self,
+        cx: &rune::Cx<S>,
+        key: &str,
+        title: &str,
+        state: &PageState,
+        access: impl Fn(&mut S) -> &mut PageState + 'static,
+        refresh: impl Fn(&mut S) + 'static,
+        content: El,
+        footer: Option<El>,
+    ) -> El {
+        let (w, h) = cx.window_size();
+        let [top, right, bottom, left] = cx.safe_area();
+        let usable = (w - left - right - 36.).clamp(1., 550.);
+        let x = left + (w - left - right - usable) * 0.5;
+        let bottom = bottom.max(cx.keyboard_inset());
+        let mut page = el().size(w, h);
+        let body = col()
+            .w(usable)
+            .gap(16.)
+            .pt(top + 24.)
+            .pb(if footer.is_some() { 100. } else { 20. })
+            .child(label(title, 33., 730., self.ink()))
+            .child(content);
+        let scroll = col()
+            .key(key)
+            .size(w, (h - bottom).max(1.))
+            .pl(x)
+            .scroll(ScrollSpec::default())
+            .always_bounce_y(true)
+            .on_scroll_offset_state(move |s: &mut S, pos, tx| {
+                let p = access(s);
+                let y = pos.offset[1];
+                let before = (p.pull, p.collapse);
+                p.pull = (-y / 64.).clamp(0., 1.);
+                p.collapse = ((y - 12.) / 44.).clamp(0., 1.);
+                if pos.source == ScrollSource::Direct {
+                    if !p.armed && p.pull >= 1. {
+                        tx.haptic(Haptic::Selection);
+                    }
+                    p.armed = p.pull >= 1.;
+                } else if p.armed && (pos.source == ScrollSource::EdgeReturn || p.pull == 0.) {
+                    p.armed = false;
+                    refresh(s);
+                    return;
+                }
+                if before == (p.pull, p.collapse) {
+                    tx.live_only();
+                }
+            })
+            .child(body);
+        page = page.child(scroll);
+        if state.pull > 0. {
+            page = page.child(
+                el().absolute(w / 2. - 12., top + 8.)
+                    .size(24., 24.)
+                    .child(self.progress("Pull to refresh", state.pull, true)),
+            );
+        }
+        if state.collapse > 0. {
+            page = page.child(
+                self.panel(el().absolute(0., 0.).size(w, top + 52.), 0.)
+                    .child(el().absolute(0., top).size(w, 52.).center().child(label(
+                        title,
+                        17.,
+                        640.,
+                        self.ink().alpha(state.collapse),
+                    ))),
+            );
+        }
+        if let Some(footer) = footer {
+            page = page.child(footer.absolute(x, (h - bottom - 78.).max(0.)));
+        }
+        page
+    }
+
+    pub fn navigation<S: 'static>(
+        self,
+        size: (f32, f32),
+        state: &Navigation,
+        access: impl Fn(&mut S) -> &mut Navigation + Copy + 'static,
+        underlay: El,
+        detail: El,
+    ) -> El {
+        let (w, h) = size;
+        if !state.mounted() {
+            return underlay;
+        }
+        let p = state.progress.position().clamp(0., 1.);
+        let sign = if self.rtl { -1. } else { 1. };
+        let back = el()
+            .size(w, h)
+            .absolute(-0.3 * w * p * sign, 0.)
+            .child(underlay)
+            .child(
+                el().absolute(0., 0.)
+                    .size(w, h)
+                    .fill(Color::BLACK.alpha(0.10 * p)),
+            )
+            .a11y_hidden();
+        let detail = el()
+            .key("navigation-detail")
+            .absolute((1. - p) * w * sign, 0.)
+            .size(w, h)
+            .modal(false, move |s: &mut S| access(s).pop())
+            .child(detail);
+        el().size(w, h).child(back).child(detail).on_edge_drag(
+            if self.rtl {
+                SwipeEdge::Right
+            } else {
+                SwipeEdge::Left
+            },
+            26.,
+            move |s: &mut S, d, _| {
+                let nav = access(s);
+                let width = w.max(1.);
+                match d.phase {
+                    Phase::Down => {
+                        d.data = nav.progress.position();
+                        nav.dragging = true;
+                    }
+                    Phase::Move => {
+                        nav.progress = Spring::at((d.data - sign * d.dx / width).clamp(0., 1.))
+                    }
+                    Phase::Up => {
+                        let speed = sign * d.velocity()[0] / width;
+                        nav.dragging = false;
+                        nav.open = d.cancelled() || nav.progress.position() - 0.19 * speed > 0.5;
+                        nav.progress.release(
+                            f32::from(nav.open),
+                            if d.cancelled() {
+                                0.
+                            } else {
+                                -speed.clamp(-4., 4.)
+                            },
+                        );
+                    }
+                }
+            },
+        )
+    }
+}

@@ -1,0 +1,872 @@
+//! Interactive sample. All content is synthetic. The gallery also runs headlessly.
+mod art;
+mod bridge;
+use crate::{
+    Emphasis, Glass, GlassCompositor, Material, Quality, Track,
+    inputs::Field,
+    label,
+    navigation::{Navigation, PageState, Tab, TabState},
+    overlays::{Bounds, Detent, Presentation, SheetState},
+    symbols as ic,
+};
+use rune::{App, AppSpec, Color, Cx, El, Phase, ScrollSpec, TextEdit, Tx, col, el, icon, row};
+use rune_kit::{
+    DatePickerState, DateValue, Hsv, SortableItem, SortableState, SwipeAction, SwipeActions,
+    SwipeState, TimeValue, TimeWheelState, WheelOption, WheelPickerState,
+};
+use std::time::Duration;
+
+const TABS: [Tab; 4] = [
+    Tab {
+        label: "Studio",
+        icon: &ic::STUDIO,
+    },
+    Tab {
+        label: "Lists",
+        icon: &ic::LIST,
+    },
+    Tab {
+        label: "Pickers",
+        icon: &ic::PICK,
+    },
+    Tab {
+        label: "Layers",
+        icon: &ic::LAYERS,
+    },
+];
+const SKIES: [&str; 3] = ["Sunrise", "Lagoon", "Twilight"];
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum Popup {
+    Alert,
+    Menu,
+    Submenu,
+    Popover,
+    Tooltip,
+    Reactions,
+    Action,
+    Edit,
+}
+
+pub struct Studio {
+    custom: Option<bridge::Scene>,
+    glass: Glass,
+    appearance: Option<bool>,
+    page: PageState,
+    tabs: TabState,
+    detail: Navigation,
+    sky: usize,
+    lens: [f32; 2],
+    light: f32,
+    volume: f32,
+    bands: i32,
+    saved: bool,
+    picker: usize,
+    time: TimeWheelState,
+    date: DatePickerState,
+    wheel: WheelPickerState,
+    options: Vec<WheelOption<usize>>,
+    color: Hsv,
+    sort: SortableState,
+    swipe: SwipeState<usize>,
+    rows: Vec<&'static str>,
+    search: TextEdit,
+    name: TextEdit,
+    draft: TextEdit,
+    sheet: SheetState,
+    popup: Option<Popup>,
+    modal: Presentation,
+    reaction: Option<usize>,
+    refreshed: u32,
+    last: Option<f64>,
+}
+
+impl Default for Studio {
+    fn default() -> Self {
+        Self {
+            custom: None,
+            glass: Glass::default(),
+            appearance: None,
+            page: PageState::default(),
+            tabs: TabState::default(),
+            detail: Navigation::default(),
+            sky: 1,
+            lens: [0.66, 0.33],
+            light: 0.56,
+            volume: 0.45,
+            bands: 16,
+            saved: false,
+            picker: 1,
+            time: TimeWheelState::new(TimeValue::hm(8, 30).unwrap()),
+            date: DatePickerState::new(DateValue::new(2026, 12, 19)),
+            wheel: WheelPickerState::at(1),
+            options: ["Still", "Gentle", "Rolling", "Open ocean", "Storm"]
+                .iter()
+                .enumerate()
+                .map(|(i, t)| WheelOption::new(i, *t))
+                .collect(),
+            color: Hsv::from_srgb8([0, 115, 255]),
+            sort: SortableState::new(),
+            swipe: SwipeState::new(),
+            rows: vec!["North shore", "Quiet bay", "Last light"],
+            search: TextEdit::new(""),
+            name: TextEdit::new("Blue hour"),
+            draft: TextEdit::new("Blue hour"),
+            sheet: SheetState::default(),
+            popup: None,
+            modal: Presentation::default(),
+            reaction: None,
+            refreshed: 0,
+            last: None,
+        }
+    }
+}
+impl Studio {
+    fn open(&mut self, p: Popup) {
+        if p == Popup::Edit {
+            self.draft.replace_text(self.name.text.clone());
+        }
+        self.popup = Some(p);
+        self.modal.set(true);
+    }
+    fn close(&mut self) {
+        self.modal.set(false);
+    }
+    fn select(&mut self, page: usize) {
+        self.tabs.select(page);
+        self.page = PageState::default();
+    }
+    fn poll(&mut self, now: f64, tx: &mut Tx) -> bool {
+        let dt = (now - self.last.replace(now).unwrap_or(now)).max(0.);
+        let updated = bridge::poll(self, dt, tx);
+        if self.custom.is_some() {
+            return updated;
+        }
+        let reduced = self.glass.reduced_motion;
+        let mut changed = updated | self.tabs.tick(dt, reduced);
+        changed |= self.sheet.tick(dt, reduced);
+        changed |= self.detail.tick(dt, reduced);
+        changed |= self.modal.tick(dt, reduced);
+        if !self.modal.mounted() {
+            self.popup = None;
+        }
+        if changed {
+            tx.wake_after(Duration::ZERO);
+        }
+        changed
+    }
+}
+fn panel(g: Glass, w: f32, content: El) -> El {
+    g.panel(col().w(w).py(12.).items_center(), 26.)
+        .child(content)
+}
+fn pair(g: Glass, w: f32, title: &str, right: El) -> El {
+    row()
+        .w(w)
+        .center_y()
+        .child(label(title, 16., 550., g.ink()).grow(1.))
+        .child(right)
+}
+fn studio(s: &Studio, g: Glass, w: f32) -> El {
+    let inner = w - 36.;
+    let settings = col()
+        .w(inner)
+        .child(pair(
+            g,
+            inner,
+            "Sun position",
+            g.value_pill(&format!("{}%", (100. * s.light).round() as i32)),
+        ))
+        .child(g.slider(
+            "light",
+            "Sun position",
+            inner,
+            s.light,
+            Track::Standard,
+            0.,
+            |s: &mut Studio, v, _| s.light = v,
+        ))
+        .child(pair(
+            g,
+            inner,
+            "Reflections",
+            g.stepper(
+                "bands",
+                "reflections",
+                s.bands,
+                2..=32,
+                |s: &mut Studio, n| s.bands = n,
+            ),
+        ))
+        .child(
+            g.switch("save", "Favorite", inner, s.saved, |s: &mut Studio, v| {
+                s.saved = v
+            }),
+        );
+    col()
+        .w(w)
+        .gap(14.)
+        .child(art::scene(s, g, w))
+        .child(g.segments("sky", &SKIES, w, s.sky, |s: &mut Studio, n| s.sky = n))
+        .child(panel(g, w, settings))
+        .child(
+            row()
+                .gap(10.)
+                .child(g.button(
+                    "tune",
+                    "Fine tune",
+                    (w - 10.) * 0.5,
+                    Emphasis::Regular,
+                    |s: &mut Studio| s.sheet.show(Detent::Medium),
+                ))
+                .child(g.button(
+                    "open-detail",
+                    "Appearance",
+                    (w - 10.) * 0.5,
+                    Emphasis::Prominent,
+                    |s: &mut Studio| s.detail.push(),
+                )),
+        )
+        .child(g.section_title("Volume"))
+        .child(g.slider(
+            "volume",
+            "Volume",
+            w,
+            s.volume,
+            Track::Volume,
+            0.,
+            |s: &mut Studio, v, _| s.volume = v,
+        ))
+        .child(g.section_title("Intensity"))
+        .child(g.slider(
+            "intensity",
+            "Intensity",
+            w,
+            s.volume,
+            Track::Adaptive,
+            0.1,
+            |s: &mut Studio, v, _| s.volume = v,
+        ))
+        .child(g.progress("Intensity", s.volume, false))
+}
+fn lists(s: &Studio, g: Glass, w: f32) -> El {
+    let needle = s.search.text.trim().to_lowercase();
+    let mut group = Vec::new();
+    for (id, name) in ["Sunrise", "Lagoon", "Twilight"].into_iter().enumerate() {
+        if !name.to_lowercase().contains(&needle) {
+            continue;
+        }
+        let body = g
+            .list_row(
+                &format!("scene-{id}"),
+                w,
+                name,
+                if s.sky == id { "Selected" } else { "Set scene" },
+                move |s: &mut Studio| {
+                    s.sky = id;
+                    s.select(0);
+                },
+            )
+            .fill(g.body());
+        let actions = SwipeActions::new()
+            .leading(
+                SwipeAction::new("apply", "Apply").on_trigger(move |s: &mut Studio| {
+                    s.sky = id;
+                    s.select(0);
+                }),
+            )
+            .trailing(
+                SwipeAction::new("fav", "Favorite").on_trigger(move |s: &mut Studio| {
+                    s.sky = id;
+                    s.saved = true;
+                }),
+            );
+        group.push(g.swipe_row(
+            &format!("swipe-{id}"),
+            id,
+            name,
+            body,
+            &s.swipe,
+            |s: &mut Studio| &mut s.swipe,
+            actions,
+        ));
+    }
+    let items = s.rows.iter().map(|name| {
+        SortableItem::new(
+            *name,
+            *name,
+            row()
+                .w_full()
+                .h(54.)
+                .center_y()
+                .child(label(*name, 16., 520., g.ink()).grow(1.))
+                .child(icon(&ic::GRIP, 21.).color(g.muted())),
+        )
+    });
+    let ordering = g.reorderable(
+        "order",
+        "Saved order",
+        items,
+        &s.sort,
+        |s: &mut Studio| &mut s.sort,
+        |s: &mut Studio, a, b| {
+            let item = s.rows.remove(a);
+            s.rows.insert(b, item);
+        },
+    );
+    let results = if group.is_empty() {
+        g.unavailable(
+            "No matching scenes",
+            "Try a different name.",
+            "Clear search",
+            |s: &mut Studio| s.search.replace_text(""),
+        )
+    } else {
+        g.group("scenes", w, group).clip_rounded(24.)
+    };
+    let mut list = col()
+        .w(w)
+        .gap(14.)
+        .child(g.field(
+            "search",
+            "Search scenes",
+            w,
+            Field::Search,
+            &s.search,
+            |s: &mut Studio| &mut s.search,
+        ))
+        .child(results)
+        .child(g.footnote("Swipe a scene to apply or favorite it.", w))
+        .child(pair(
+            g,
+            w,
+            "Drag to reorder",
+            g.badge(&s.rows.len().to_string()),
+        ))
+        .child(panel(g, w, col().w(w - 32.).child(ordering)))
+        .child(g.section_title("Conversation"))
+        .child(g.message(
+            "incoming",
+            w,
+            "Which light do you prefer?",
+            false,
+            true,
+            |s: &mut Studio| s.open(Popup::Reactions),
+        ))
+        .child(
+            g.message("outgoing", w, SKIES[s.sky], true, true, |s: &mut Studio| {
+                s.open(Popup::Reactions)
+            }),
+        );
+    if let Some(i) = s.reaction {
+        list = list.child(g.value_pill(REACTIONS[i].1));
+    }
+    list
+}
+fn pickers(s: &Studio, g: Glass, w: f32) -> El {
+    let picker = g.picker(
+        "waves",
+        "Water",
+        w - 24.,
+        &s.options,
+        s.picker,
+        &s.wheel,
+        |s: &mut Studio| &mut s.wheel,
+        |s: &mut Studio, i| s.picker = i,
+    );
+    col()
+        .w(w)
+        .gap(14.)
+        .child(pair(
+            g,
+            w,
+            "Water",
+            g.value_pill(&s.options[s.picker].label),
+        ))
+        .child(panel(g, w, picker))
+        .child(pair(
+            g,
+            w,
+            "Accent",
+            g.color_well("color", "Accent", s.color, |s: &mut Studio| {
+                s.open(Popup::Popover)
+            }),
+        ))
+        .child(panel(
+            g,
+            w,
+            g.color_picker(
+                "spectrum",
+                "Accent",
+                w - 36.,
+                s.color,
+                |s: &mut Studio, c| s.color = c,
+            ),
+        ))
+        .child(g.section_title("Calendar"))
+        .child(g.calendar("date", "Date", w, &s.date, |s: &mut Studio| &mut s.date))
+        .child(g.section_title("Time"))
+        .child(panel(
+            g,
+            w,
+            g.time_wheel("time", "Time", &s.time, true, |s: &mut Studio| &mut s.time),
+        ))
+}
+fn layers(s: &Studio, g: Glass, w: f32) -> El {
+    let rows = [
+        ("Menu", Popup::Menu),
+        ("Alert", Popup::Alert),
+        ("Action sheet", Popup::Action),
+        ("Popover", Popup::Popover),
+        ("Tooltip", Popup::Tooltip),
+    ];
+    let rows = rows
+        .into_iter()
+        .map(|(title, p)| g.list_row(title, w, title, "", move |s: &mut Studio| s.open(p)));
+    col()
+        .w(w)
+        .gap(15.)
+        .child(g.group("present", w, rows))
+        .child(g.button(
+            "show-sheet",
+            "Show bottom sheet",
+            w,
+            Emphasis::Prominent,
+            |s: &mut Studio| s.sheet.show(Detent::Medium),
+        ))
+        .child(g.section_title("Preferences"))
+        .child(g.group(
+            "preferences",
+            w,
+            [
+                g.list_row(
+                    "name",
+                    w,
+                    "Collection name",
+                    &s.name.text,
+                    |s: &mut Studio| s.open(Popup::Edit),
+                ),
+                g.list_row(
+                    "preferences-link",
+                    w,
+                    "Appearance",
+                    "Motion, transparency and direction",
+                    |s: &mut Studio| s.detail.push(),
+                ),
+            ],
+        ))
+        .child(g.section_title("Page control"))
+        .child(g.page_control("pages", 3, s.sky, |s: &mut Studio, i| s.sky = i))
+        .child(g.footnote(SKIES[s.sky], w))
+}
+const REACTIONS: [(&str, &str); 4] = [
+    ("♥", "Love"),
+    ("+", "Agree"),
+    ("!", "Surprised"),
+    ("?", "Question"),
+];
+
+fn settings(s: &Studio, g: Glass, w: f32) -> El {
+    let inner = w - 32.;
+    let k = match s.glass.quality {
+        Quality::Frosted => 0,
+        Quality::Balanced => 1,
+        Quality::Full => 2,
+    };
+    let toggles = col()
+        .w(inner)
+        .child(
+            g.switch("dark", "Dark mode", inner, g.dark, |s: &mut Studio, v| {
+                s.appearance = Some(v)
+            }),
+        )
+        .child(g.switch(
+            "reduce",
+            "Reduce motion",
+            inner,
+            g.reduced_motion,
+            |s: &mut Studio, v| s.glass.reduced_motion = v,
+        ))
+        .child(g.switch(
+            "solid",
+            "Reduce transparency",
+            inner,
+            g.reduced_transparency,
+            |s: &mut Studio, v| s.glass.reduced_transparency = v,
+        ))
+        .child(
+            g.switch("rtl", "Right to left", inner, g.rtl, |s: &mut Studio, v| {
+                s.glass.rtl = v
+            }),
+        );
+    col()
+        .w(w)
+        .gap(16.)
+        .child(g.section_title("Glass quality"))
+        .child(g.segments(
+            "quality",
+            &["Frosted", "Balanced", "Full"],
+            w,
+            k,
+            |s: &mut Studio, i| {
+                s.glass.quality = [Quality::Frosted, Quality::Balanced, Quality::Full][i]
+            },
+        ))
+        .child(g.footnote(
+            [
+                "Blur and tint without lens distortion.",
+                "Refraction on floating controls, blur on panels.",
+                "Refraction on controls and panels.",
+            ][k],
+            w,
+        ))
+        .child(panel(g, w, toggles))
+        .child(g.section_title("Preview"))
+        .child(art::scene(s, g, w))
+}
+fn popup(s: &Studio, g: Glass, b: Bounds, kind: Popup) -> El {
+    let anchor = b.center();
+    let p = s.modal.progress();
+    let close = |s: &mut Studio| s.close();
+    match kind {
+        Popup::Alert => g.alert(
+            b,
+            p,
+            "Reset scene?",
+            "Light, reflections and volume will return to their starting values.",
+            "Reset",
+            "Cancel",
+            |s: &mut Studio, ok| {
+                if ok {
+                    s.light = 0.56;
+                    s.bands = 16;
+                    s.volume = 0.45;
+                }
+                s.close();
+            },
+        ),
+        Popup::Menu => g.menu(
+            "menu",
+            b,
+            anchor,
+            p,
+            &["Choose scene  ›", "Rename collection", "Reset scene"],
+            |s: &mut Studio, i| match i {
+                Some(0) => s.open(Popup::Submenu),
+                Some(1) => s.open(Popup::Edit),
+                Some(2) => s.open(Popup::Alert),
+                _ => s.close(),
+            },
+        ),
+        Popup::Submenu => g.menu(
+            "scenes",
+            b,
+            anchor,
+            p,
+            &["‹  Back", "Sunrise", "Lagoon", "Twilight"],
+            |s: &mut Studio, i| match i {
+                Some(0) => s.open(Popup::Menu),
+                Some(i) => {
+                    s.sky = i - 1;
+                    s.close();
+                    s.select(0);
+                }
+                None => s.close(),
+            },
+        ),
+        Popup::Tooltip => g.popover(
+            b,
+            anchor,
+            [260., 72.],
+            "Tip",
+            label("Drag the lens over the sun.", 15., 550., g.ink()),
+            close,
+        ),
+        Popup::Popover => g.popover(
+            b,
+            anchor,
+            [258., 136.],
+            "Accent",
+            col()
+                .items_center()
+                .gap(12.)
+                .child(label(s.color.hex(), 22., 650., s.color.to_color()))
+                .child(g.button("dismiss", "Done", 116., Emphasis::Regular, close)),
+            close,
+        ),
+        Popup::Reactions => g.popover(
+            b,
+            anchor,
+            [228., 64.],
+            "React",
+            g.reactions(&REACTIONS, |s: &mut Studio, i| {
+                s.reaction = Some(i);
+                s.close();
+            }),
+            close,
+        ),
+        Popup::Edit => {
+            let w = (b.width - 40.).min(330.);
+            let good = valid_name(&s.draft.text);
+            let mut content = col()
+                .w(w - 32.)
+                .items_center()
+                .gap(12.)
+                .child(label("Collection name", 18., 650., g.ink()))
+                .child(g.field(
+                    "collection",
+                    "Name",
+                    w - 32.,
+                    if good { Field::Text } else { Field::Invalid },
+                    &s.draft,
+                    |s: &mut Studio| &mut s.draft,
+                ));
+            if !good {
+                content = content.child(label("Use 1 to 24 characters", 14., 500., g.ink()));
+            }
+            let buttons = row()
+                .gap(8.)
+                .child(g.button(
+                    "cancel",
+                    "Cancel",
+                    (w - 40.) * 0.5,
+                    Emphasis::Regular,
+                    close,
+                ))
+                .child(g.button(
+                    "save-name",
+                    "Save",
+                    (w - 40.) * 0.5,
+                    Emphasis::Prominent,
+                    |s: &mut Studio| {
+                        if valid_name(&s.draft.text) {
+                            s.name.replace_text(s.draft.text.trim());
+                            s.close();
+                        }
+                    },
+                ));
+            g.popover(
+                b,
+                anchor,
+                [w, 226.],
+                "Collection name",
+                content.child(buttons),
+                close,
+            )
+        }
+        Popup::Action => {
+            let mut actions = col().gap(6.);
+            let w = b.sheet_width();
+            for (i, name) in SKIES.iter().enumerate() {
+                actions = actions.child(g.button(
+                    &format!("choose-{i}"),
+                    name,
+                    w - 32.,
+                    Emphasis::Regular,
+                    move |s: &mut Studio| {
+                        s.sky = i;
+                        s.select(0);
+                        s.close();
+                    },
+                ));
+            }
+            actions =
+                actions.child(g.button("cancel", "Cancel", w - 32., Emphasis::Prominent, close));
+            g.popover(
+                b,
+                [anchor[0], b.y + b.height],
+                [w, 252.],
+                "Choose scene",
+                actions,
+                close,
+            )
+        }
+    }
+}
+fn valid_name(value: &str) -> bool {
+    (1..=24).contains(&value.trim().chars().count())
+}
+
+fn view(s: &Studio, cx: &mut Cx<Studio>) -> El {
+    if let Some(scene) = &s.custom {
+        return scene.view(cx);
+    }
+    let mut g = s.glass;
+    g.dark = s.appearance.unwrap_or(cx.system_dark());
+    g.reduced_motion |= cx.system_reduced_motion();
+    g.reduced_transparency |= cx.system_reduced_transparency();
+    cx.reduced_motion(g.reduced_motion);
+    cx.press_on_return();
+    let (width, height) = cx.window_size();
+    let b = Bounds::from_window(cx);
+    let w = (b.width - 36.).clamp(1., 550.);
+    let idx = s.tabs.selected();
+    let mut root = art::background(width, height, g, s.sky);
+    let body = match idx {
+        0 => studio(s, g, w),
+        1 => lists(s, g, w),
+        2 => pickers(s, g, w),
+        _ => layers(s, g, w),
+    };
+    let bar = g.tab_bar(
+        "tabs",
+        w,
+        &TABS,
+        &s.tabs,
+        |s: &mut Studio| &mut s.tabs,
+        |s: &mut Studio, i| s.select(i),
+    );
+    let title = if idx == 0 {
+        "RuneDroid"
+    } else {
+        TABS[idx].label
+    };
+    let mut page = g.scaffold(
+        cx,
+        &format!("page-{idx}"),
+        title,
+        &s.page,
+        |s: &mut Studio| &mut s.page,
+        |s: &mut Studio| {
+            s.refreshed += 1;
+            s.sky = (s.sky + 1) % 3;
+        },
+        body,
+        Some(bar),
+    );
+    if s.page.collapse < 0.2 {
+        page = page.child(
+            g.icon_button(
+                "theme",
+                "Change appearance",
+                if g.dark { &ic::SUN } else { &ic::MOON },
+                move |s: &mut Studio| s.appearance = Some(!g.dark),
+            )
+            .absolute(b.x + (b.width + w) * 0.5 - 48., b.y + 20.),
+        );
+    }
+    if s.detail.mounted() {
+        let detail = art::background(width, height, g, s.sky).child(
+            col()
+                .absolute(b.x + (b.width - w) * 0.5, b.y)
+                .size(w, b.height)
+                .scroll(ScrollSpec::default())
+                .pt(16.)
+                .gap(22.)
+                .pb(32.)
+                .child(
+                    row()
+                        .gap(14.)
+                        .center_y()
+                        .child(g.icon_button("back", "Back", &ic::BACK, |s: &mut Studio| {
+                            s.detail.pop()
+                        }))
+                        .child(label("Appearance", 26., 700., g.ink())),
+                )
+                .child(settings(s, g, w)),
+        );
+        page = g.navigation(
+            (width, height),
+            &s.detail,
+            |s: &mut Studio| &mut s.detail,
+            page,
+            detail,
+        );
+    }
+    root = root.child(page);
+    if s.sheet.mounted() {
+        let w = b.sheet_width() - 32.;
+        let content = col()
+            .w(w)
+            .gap(15.)
+            .pt(15.)
+            .child(g.segments("sheet-sky", &SKIES, w, s.sky, |s: &mut Studio, i| s.sky = i))
+            .child(pair(
+                g,
+                w,
+                "Sun position",
+                g.progress("Light", s.light, true),
+            ))
+            .child(g.slider(
+                "sheet-light",
+                "Sun position",
+                w,
+                s.light,
+                Track::Standard,
+                0.,
+                |s: &mut Studio, v, _| s.light = v,
+            ))
+            .child(
+                g.switch("sheet-save", "Favorite", w, s.saved, |s: &mut Studio, v| {
+                    s.saved = v
+                }),
+            )
+            .child(art::scene(s, g, w))
+            .child(g.button(
+                "finish",
+                "Done",
+                w,
+                Emphasis::Prominent,
+                |s: &mut Studio| s.sheet.dismiss(),
+            ));
+        root = root.child(g.bottom_sheet(
+            "sheet",
+            "Fine tune",
+            b,
+            &s.sheet,
+            |s: &mut Studio| &mut s.sheet,
+            content,
+        ));
+    }
+    if let Some(kind) = s.popup {
+        root = root.child(popup(s, g, b, kind));
+    }
+    root
+}
+
+pub fn launch() {
+    let spec = AppSpec::<Studio> {
+        scenes: &[
+            ("dark", |s| s.appearance = Some(true)),
+            ("light", |s| s.appearance = Some(false)),
+            ("lists", |s| {
+                s.select(1);
+                s.tabs = TabState::new(1);
+            }),
+            ("pickers", |s| {
+                s.select(2);
+                s.tabs = TabState::new(2);
+            }),
+            ("layers", |s| {
+                s.select(3);
+                s.tabs = TabState::new(3);
+            }),
+            ("sheet", |s| {
+                s.sheet.show(Detent::Medium);
+                s.sheet.tick(0., true);
+            }),
+            ("alert", |s| {
+                s.open(Popup::Alert);
+                s.modal.tick(0., true);
+            }),
+            ("opaque", |s| s.glass.reduced_transparency = true),
+            ("rtl", |s| s.glass.rtl = true),
+            ("full", |s| s.glass.quality = Quality::Full),
+            ("frosted", |s| s.glass.quality = Quality::Frosted),
+        ],
+        poll: Some(Studio::poll),
+        ..AppSpec::new(
+            "RuneDroid Liquid Glass",
+            (390., 844.),
+            Studio::default,
+            view,
+        )
+    };
+    App::new(spec)
+        .prewarm_shaders([art::coast_spec(), art::ribbon_spec()])
+        .compositor(GlassCompositor::default())
+        .run();
+}
+
+#[cfg(test)]
+mod tests;

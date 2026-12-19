@@ -1,0 +1,175 @@
+use super::*;
+use rune::{
+    Env, Runtime,
+    TouchPhase::{self, *},
+};
+
+const DT: f64 = 1. / 60.;
+struct Device {
+    ui: Runtime<Studio>,
+    time: f64,
+}
+impl Device {
+    fn new(s: Studio) -> Self {
+        let mut ui = Runtime::new(s, view, (390., 844.), Env::new(false, 1.));
+        ui.poll = Some(Studio::poll);
+        ui.frame(0.);
+        Self { ui, time: 0. }
+    }
+    fn center(&self, key: &str) -> (f32, f32) {
+        self.ui
+            .find(key)
+            .unwrap_or_else(|| panic!("missing control {key}"))
+    }
+    fn touch(&mut self, phase: TouchPhase, point: (f32, f32)) {
+        self.time += DT;
+        self.ui.touch(1, phase, point.0, point.1, self.time);
+        self.ui.frame(DT);
+    }
+    fn tap(&mut self, key: &str) {
+        let p = self.center(key);
+        self.touch(Started, p);
+        self.touch(Ended, p);
+        self.wait(3);
+    }
+    fn drag(&mut self, start: (f32, f32), end: (f32, f32), cancel: bool) {
+        self.touch(Started, start);
+        for f in 1..=9 {
+            let t = f as f32 / 9.;
+            self.touch(
+                Moved,
+                (
+                    start.0 + t * (end.0 - start.0),
+                    start.1 + t * (end.1 - start.1),
+                ),
+            );
+        }
+        self.touch(if cancel { Cancelled } else { Ended }, end);
+        self.wait(2);
+    }
+    fn wait(&mut self, frames: u32) {
+        for _ in 0..frames {
+            self.ui.frame(DT);
+            self.time += DT;
+        }
+    }
+}
+
+#[test]
+fn touch_tabs_route_once_and_cancel_returns_to_selection() {
+    let mut d = Device::new(Studio::default());
+    d.tap("tabs-1");
+    assert_eq!(d.ui.state.tabs.selected(), 1);
+    assert!(d.ui.find("search").is_some());
+    let a = d.center("tabs-1");
+    let b = d.center("tabs-3");
+    d.drag(a, b, true);
+    assert_eq!(d.ui.state.tabs.selected(), 1);
+    d.drag(a, b, false);
+    assert_eq!(d.ui.state.tabs.selected(), 3);
+    d.tap("tabs-2");
+    assert_eq!(d.ui.state.tabs.selected(), 2);
+}
+
+#[test]
+fn track_slider_switch_and_segments_by_touch() {
+    let mut d = Device::new(Studio::default());
+    d.tap("save");
+    assert!(d.ui.state.saved);
+    let p = d.center("save");
+    d.drag((p.0 + 110., p.1), (p.0 + 60., p.1), true);
+    assert!(d.ui.state.saved);
+    d.drag((p.0 + 110., p.1), (p.0 + 60., p.1), false);
+    assert!(!d.ui.state.saved);
+    d.tap("sky-2");
+    assert_eq!(d.ui.state.sky, 2);
+    let p = d.center("light");
+    d.drag((p.0 + 15., p.1), (p.0 + 100., p.1), false);
+    assert!(
+        (0.78..0.91).contains(&d.ui.state.light),
+        "light={}",
+        d.ui.state.light
+    );
+}
+
+#[test]
+fn sheet_drags_between_stops_and_returns_on_cancellation() {
+    let mut d = Device::new(Studio::default());
+    d.tap("tune");
+    d.wait(60);
+    assert_eq!(d.ui.state.sheet.target(), Detent::Medium);
+    let p = d.center("sheet-handle");
+    d.drag(p, (p.0, p.1 - 280.), false);
+    d.wait(60);
+    assert_eq!(d.ui.state.sheet.target(), Detent::Large);
+    let p = d.center("sheet-handle");
+    d.drag(p, (p.0, p.1 + 450.), true);
+    d.wait(60);
+    assert_eq!(d.ui.state.sheet.target(), Detent::Large);
+    d.tap("sheet-close");
+    d.wait(60);
+    assert!(!d.ui.state.sheet.mounted());
+}
+
+#[test]
+fn modal_confirm_cancel_and_submenu_select() {
+    let mut d = Device::new(Studio {
+        light: 0.1,
+        ..Studio::default()
+    });
+    d.tap("tabs-3");
+    d.tap("Alert");
+    d.wait(30);
+    assert_eq!(d.ui.state.popup, Some(Popup::Alert));
+    d.tap("alert-cancel");
+    d.wait(30);
+    assert_eq!(d.ui.state.light, 0.1);
+    assert_eq!(d.ui.state.popup, None);
+    d.tap("Alert");
+    d.wait(30);
+    d.tap("alert-confirm");
+    d.wait(30);
+    assert_eq!(d.ui.state.light, 0.56);
+    d.tap("Menu");
+    d.wait(30);
+    d.tap("menu-0");
+    assert_eq!(d.ui.state.popup, Some(Popup::Submenu));
+    d.tap("scenes-3");
+    d.wait(30);
+    assert_eq!(d.ui.state.sky, 2);
+    assert_eq!(d.ui.state.tabs.selected(), 0);
+}
+
+#[test]
+fn push_preferences_and_return_without_motion() {
+    let mut d = Device::new(Studio::default());
+    d.tap("open-detail");
+    d.wait(55);
+    assert!(d.ui.state.detail.mounted());
+    d.tap("reduce");
+    d.tap("solid");
+    d.tap("rtl");
+    assert!(
+        d.ui.state.glass.reduced_motion
+            && d.ui.state.glass.reduced_transparency
+            && d.ui.state.glass.rtl
+    );
+    d.tap("back");
+    assert!(!d.ui.state.detail.mounted());
+    let studio = d.center("tabs-0");
+    assert!(studio.0 > 280.);
+    d.tap("tabs-3");
+    assert_eq!(d.ui.state.tabs.selected(), 3);
+}
+
+#[test]
+fn lens_drag_cancels_without_moving_the_page() {
+    let mut d = Device::new(Studio::default());
+    let original = d.ui.state.lens;
+    let p = d.center("sample-lens");
+    d.drag(p, (p.0 - 60., p.1 + 40.), true);
+    assert_eq!(d.ui.state.lens, original);
+    d.drag(p, (p.0 - 60., p.1 + 40.), false);
+    assert!(d.ui.state.lens[0] < original[0] && d.ui.state.lens[1] > original[1]);
+    assert_eq!(d.ui.state.page.collapse, 0.);
+}
