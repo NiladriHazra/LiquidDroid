@@ -3,7 +3,7 @@
 from argparse import ArgumentParser
 from pathlib import Path
 from PIL import Image
-from statistics import mean
+from statistics import mean, pstdev
 
 def values(image, box):
     patch=image.crop(box)
@@ -29,6 +29,19 @@ def check(directory):
         im=source.convert("L")
     assert mean(values(im,(190,495,215,507)))>235, "Missing idle slider thumb"
     print("controls passed the idle thumb check")
+
+    grid, frost, solid = (Image.open(directory/f"{name}.png").convert("L")
+                          for name in ("grid", "grid-frost", "grid-solid"))
+    def trough(image, x0, x1):
+        return min(range(x0,x1), key=lambda x: image.getpixel((x,182)))
+    # Identical source and blur. The optical edge displaces a vertical bar.
+    displacement=trough(frost,41,57)-trough(grid,41,57)
+    assert 2 <= displacement <= 10, f"Expected a bent rim, measured {displacement}px"
+    assert abs(trough(grid,154,168)-trough(frost,154,168)) <= 1, "The center should stay stable"
+    sigma=lambda image,y: pstdev(values(image,(80,y,310,y+6)))
+    assert sigma(grid,182)>3*sigma(grid,398), "Regular should obscure more detail than clear"
+    assert sigma(solid,182)<1, "Reduced transparency leaked source pixels"
+    print(f"Grid passed, edge displacement {displacement}px relative to blur alone")
 
 if __name__=="__main__":
     args=ArgumentParser(description=__doc__)

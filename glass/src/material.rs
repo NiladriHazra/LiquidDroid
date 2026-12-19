@@ -82,13 +82,18 @@ impl Glass {
                 f32::from(self.dark),
                 if clear { 1. } else { 0. },
             ])
-            .effect_bleed(3.0 * blur + if clear { 15. } else { 9. })
+            .effect_bleed(2.)
             .effect_backdrop(true)
             .effect_backdrop_bounded(true)
-            .effect_backdrop_coalesce(false)
+            .effect_backdrop_coalesce(true)
             .effect_fallback(body.alpha(0.95))
             .effect_fallback_border(0.8, edge)
             .a11y_hidden();
+        let base = if clear && r <= 24. && self.quality == Quality::Balanced {
+            base
+        } else {
+            base.backdrop_blur(BackdropBlur::new(blur))
+        };
         base.child(lens)
     }
 

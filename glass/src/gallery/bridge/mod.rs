@@ -12,6 +12,39 @@ thread_local! {
     static EVENTS: RefCell<Vec<u8>> = const {RefCell::new(Vec::new())};
 }
 
+const SYMBOLS: [&rune::Icon; 17] = [
+    &ic::GLASS,
+    &ic::STUDIO,
+    &ic::LIST,
+    &ic::PICK,
+    &ic::LAYERS,
+    &ic::MOON,
+    &ic::SUN,
+    &ic::MORE,
+    &ic::HEART,
+    &ic::CLOSE,
+    &ic::CHECK,
+    &ic::SEARCH,
+    &ic::BACK,
+    &ic::SHUFFLE,
+    &ic::SOUND,
+    &ic::GRID,
+    &ic::BUBBLE,
+];
+
+fn symbol(code: &str) -> Option<&'static rune::Icon> {
+    SYMBOLS.get(code.parse::<usize>().ok()?).copied()
+}
+
+pub(super) fn example() -> Scene {
+    let fixture = include_str!("../../../../liquid/src/test/resources/mixer.hex").trim();
+    let bytes = (0..fixture.len())
+        .step_by(2)
+        .map(|i| u8::from_str_radix(&fixture[i..i + 2], 16).unwrap())
+        .collect::<Vec<_>>();
+    Scene::parse(&bytes).expect("bundled mixer fixture")
+}
+
 struct Reader<'a>(&'a [u8]);
 impl<'a> Reader<'a> {
     fn read(&mut self, n: usize) -> Option<&'a [u8]> {
@@ -44,6 +77,8 @@ struct Node {
     spec: Spec,
     value: String,
     model: Model,
+    date: Option<DateValue>,
+    time: Option<TimeValue>,
 }
 enum Model {
     Plain,
@@ -57,7 +92,52 @@ impl Node {
     fn new(spec: Spec) -> Option<Self> {
         let value = spec.initial.clone();
         let options = &spec.options;
+        if spec.name.trim().is_empty() {
+            return None;
+        }
+        let date = if spec.kind == 9 {
+            Some(DateValue::parse(&value)?)
+        } else {
+            None
+        };
+        let time = if spec.kind == 10 {
+            Some(TimeValue::parse(&value)?)
+        } else {
+            None
+        };
         let model = match spec.kind {
+            2 | 25 if !matches!(value.as_str(), "0" | "1" | "2") => return None,
+            3 | 20 if !matches!(value.as_str(), "true" | "false") => return None,
+            4 | 12 | 13 if !(0.0..=1.0).contains(&value.parse::<f32>().ok()?) => return None,
+            5 | 24 if value.parse::<usize>().ok()? >= options.len() => return None,
+            16 if options.len() == 2 => {
+                let range = options[0].parse::<i32>().ok()?..=options[1].parse::<i32>().ok()?;
+                if !range.contains(&value.parse().ok()?) {
+                    return None;
+                }
+                Model::Plain
+            }
+            26 if symbol(&value).is_none() => return None,
+            28 => {
+                if options.len() % 2 != 0
+                    || !(4..=10).contains(&options.len())
+                    || value.parse::<usize>().ok()? >= options.len() / 2
+                {
+                    return None;
+                }
+                for entry in options.chunks_exact(2) {
+                    symbol(&entry[1])?;
+                }
+                Model::Plain
+            }
+            29 if options.len() != 1 => return None,
+            22 => {
+                let count = options.first()?.parse::<usize>().ok()?;
+                if !(1..=255).contains(&count) || value.parse::<usize>().ok()? >= count {
+                    return None;
+                }
+                Model::Plain
+            }
             6 | 7 => Model::Edit(Box::new(TextEdit::new(value.clone()))),
             8 => {
                 let i = value.parse().ok()?;
@@ -76,19 +156,38 @@ impl Node {
             )?)))),
             10 => Model::Time(Box::new(TimeWheelState::new(TimeValue::parse(&value)?))),
             11 => Model::Color(Hsv::from_hex(&value)?),
-            5 | 24 if options.is_empty() => return None,
+
             16 | 18 if options.len() != 2 => return None,
-            17 | 19 | 22 if options.is_empty() => return None,
-            1..=24 => Model::Plain,
+            17 | 19 if options.is_empty() => return None,
+            1..=29 => Model::Plain,
             _ => return None,
         };
-        Some(Self { value, spec, model })
+        Some(Self {
+            value,
+            spec,
+            model,
+            date,
+            time,
+        })
     }
 }
 
+// Unmounting a focused field can deliver one last edit after its scene has
+// been replaced. Never route it to a different control reusing the same key.
+#[derive(Default)]
+struct DetachedEditors {
+    edit: Option<Box<TextEdit>>,
+    date: Option<Box<DatePickerState>>,
+    time: Option<Box<TimeWheelState>>,
+    wheel: Option<Box<WheelPickerState>>,
+}
 #[derive(Default)]
 pub(super) struct Scene {
     flags: u8,
+    background: u8,
+    nav: Option<i32>,
+    tabs: TabState,
+    orphans: DetachedEditors,
     title: String,
     order: Vec<i32>,
     nodes: BTreeMap<i32, Node>,
@@ -103,10 +202,18 @@ impl Scene {
             return None;
         }
         let mut r = Reader(packet);
-        if r.byte()? != 1 {
+        let version = r.byte()?;
+        if !(1..=2).contains(&version) {
             return None;
         }
         let flags = r.byte()?;
+        if flags & 0x80 != 0 || (flags >> 2) & 3 == 3 || flags & 3 == 3 {
+            return None;
+        }
+        let background = if version > 1 { r.byte()? } else { 0 };
+        if background > 3 {
+            return None;
+        }
         let title = r.string()?;
         let len = r.len()?;
         if len > 256 {
@@ -114,6 +221,7 @@ impl Scene {
         }
         let mut scene = Self {
             flags,
+            background,
             title,
             ..Default::default()
         };
@@ -138,9 +246,52 @@ impl Scene {
                     options,
                 })?,
             );
-            scene.order.push(id);
+            if kind == 28 {
+                if scene.nav.replace(id).is_some() {
+                    return None;
+                }
+                scene.tabs = TabState::new(scene.nodes.get(&id)?.value.parse().ok()?);
+            } else {
+                scene.order.push(id);
+            }
         }
         r.0.is_empty().then_some(scene)
+    }
+    fn edit(&mut self, id: i32) -> &mut TextEdit {
+        let Self { nodes, orphans, .. } = self;
+        match nodes.get_mut(&id).map(|v| &mut v.model) {
+            Some(Model::Edit(v)) => v,
+            _ => orphans
+                .edit
+                .get_or_insert_with(|| Box::new(TextEdit::new(""))),
+        }
+    }
+    fn date(&mut self, id: i32) -> &mut DatePickerState {
+        let Self { nodes, orphans, .. } = self;
+        match nodes.get_mut(&id).map(|v| &mut v.model) {
+            Some(Model::Date(v)) => v,
+            _ => orphans
+                .date
+                .get_or_insert_with(|| Box::new(DatePickerState::new(None))),
+        }
+    }
+    fn time(&mut self, id: i32) -> &mut TimeWheelState {
+        let Self { nodes, orphans, .. } = self;
+        match nodes.get_mut(&id).map(|v| &mut v.model) {
+            Some(Model::Time(v)) => v,
+            _ => orphans
+                .time
+                .get_or_insert_with(|| Box::new(TimeWheelState::new(TimeValue::MIDNIGHT))),
+        }
+    }
+    fn wheel(&mut self, id: i32) -> &mut WheelPickerState {
+        let Self { nodes, orphans, .. } = self;
+        match nodes.get_mut(&id).map(|v| &mut v.model) {
+            Some(Model::Wheel(v, _)) => v,
+            _ => orphans
+                .wheel
+                .get_or_insert_with(|| Box::new(WheelPickerState::at(0))),
+        }
     }
     fn reconcile(&mut self, old: &mut Self) {
         self.page = old.page;
@@ -151,6 +302,11 @@ impl Scene {
                     && (prev.spec.initial == node.spec.initial || prev.value == node.spec.initial)
                 {
                     node.model = prev.model;
+                    node.date = prev.date;
+                    node.time = prev.time;
+                    if self.nav == Some(*key) {
+                        self.tabs = old.tabs;
+                    }
                     node.value = prev.value;
                     if old.open == Some(*key) {
                         self.open = old.open;
@@ -163,14 +319,20 @@ impl Scene {
     }
     fn event(&mut self, id: i32, value: impl ToString) {
         let value = value.to_string();
-        if let Some(node) = self.nodes.get_mut(&id) {
+        let Some(node) = self.nodes.get_mut(&id) else {
+            return;
+        };
+        if matches!(node.spec.kind, 3..=5 | 8 | 11 | 16 | 22 | 24 | 28) {
             node.value.clone_from(&value);
         }
         emit(id, &value);
     }
     fn present(&mut self, id: i32) {
+        let Some(node) = self.nodes.get(&id) else {
+            return;
+        };
         self.open = Some(id);
-        if self.nodes[&id].spec.kind == 19 {
+        if node.spec.kind == 19 {
             self.sheet.show(Detent::Medium);
         } else {
             self.visible.set(true);
@@ -181,15 +343,26 @@ impl Scene {
         self.sheet.dismiss();
     }
     fn tick(&mut self, dt: f64, reduced: bool) -> bool {
-        let mut changed = self.sheet.tick(dt, reduced) | self.visible.tick(dt, reduced);
+        let mut changed = self.sheet.tick(dt, reduced)
+            | self.visible.tick(dt, reduced)
+            | self.tabs.tick(dt, reduced);
         if !self.sheet.mounted() && !self.visible.mounted() {
             self.open = None;
         }
         for (&id, node) in &mut self.nodes {
             let value = match &node.model {
                 Model::Edit(v) if v.text != node.value => v.text.clone(),
-                Model::Date(d) => d.selected().map(|v| v.to_string()).unwrap_or_default(),
-                Model::Time(t) => format!("{:02}:{:02}", t.value().hour(), t.value().minute()),
+                Model::Date(d) if d.selected() != node.date => {
+                    node.date = d.selected();
+                    let Some(date) = node.date else {
+                        continue;
+                    };
+                    date.to_string()
+                }
+                Model::Time(t) if node.time != Some(t.value()) => {
+                    node.time = Some(t.value());
+                    format!("{:02}:{:02}", t.value().hour(), t.value().minute())
+                }
                 _ => continue,
             };
             if value != node.value {
@@ -214,7 +387,9 @@ impl Scene {
                 _ => Quality::Balanced,
             },
             reduced_motion: f & 16 != 0 || cx.system_reduced_motion(),
-            reduced_transparency: f & 32 != 0 || cx.system_reduced_transparency(),
+            reduced_transparency: f & 32 != 0
+                || cx.system_reduced_transparency()
+                || cx.system_increased_contrast(),
             rtl: f & 64 != 0,
         }
     }
@@ -232,7 +407,44 @@ impl Scene {
             content = content.child(self.nodes[&key].view(w, g, motion));
         }
         let (width, height) = cx.window_size();
-        let mut root = art::background(width, height, g, 1).child(g.scaffold(
+        let backdrop = if self.background == 0 {
+            el().size(width, height).fill(g.grouped_background())
+        } else {
+            art::backdrop(
+                width,
+                height,
+                g,
+                self.background as usize - 1,
+                1,
+                0.56,
+                16,
+                0.,
+            )
+        };
+        let footer = self.nav.and_then(|id| {
+            let items = self
+                .nodes
+                .get(&id)?
+                .spec
+                .options
+                .chunks_exact(2)
+                .filter_map(|pair| {
+                    Some(Tab {
+                        label: &pair[0],
+                        icon: symbol(&pair[1])?,
+                    })
+                })
+                .collect::<Vec<_>>();
+            Some(g.tab_bar(
+                "navigation",
+                w,
+                &items,
+                &self.tabs,
+                |s: &mut Studio| &mut s.scene().tabs,
+                move |s: &mut Studio, i| s.scene().event(id, i),
+            ))
+        });
+        let mut root = backdrop.child(g.scaffold(
             cx,
             "custom",
             &self.title,
@@ -240,7 +452,7 @@ impl Scene {
             |s: &mut Studio| &mut s.scene().page,
             |_| {},
             content,
-            None,
+            footer,
         ));
         if let Some(id) = self.open {
             let n = &self.nodes[&id].spec;
@@ -342,26 +554,17 @@ impl Node {
                     Field::Text
                 },
                 edit,
-                move |s: &mut Studio| match s.model(id) {
-                    Model::Edit(v) => v,
-                    _ => unreachable!(),
-                },
+                move |s: &mut Studio| s.scene().edit(id),
             ),
-            Model::Date(d) => g.calendar(k, name, w, d, move |s: &mut Studio| match s.model(id) {
-                Model::Date(v) => v,
-                _ => unreachable!(),
-            }),
+            Model::Date(d) => g.calendar(k, name, w, d, move |s: &mut Studio| s.scene().date(id)),
             Model::Time(t) => {
-                stacked(
-                    g.time_wheel(k, name, t, false, move |s: &mut Studio| match s.model(id) {
-                        Model::Time(v) => v,
-                        _ => unreachable!(),
-                    }),
-                )
+                stacked(g.time_wheel(k, name, t, false, move |s: &mut Studio| s.scene().time(id)))
             }
             Model::Color(c) => g.color_picker(k, name, w, *c, move |s: &mut Studio, c| {
-                if let Model::Color(v) = s.model(id) {
+                if let Some(Model::Color(v)) = s.scene().nodes.get_mut(&id).map(|n| &mut n.model) {
                     *v = c;
+                } else {
+                    return;
                 }
                 s.scene().event(id, c.hex());
             }),
@@ -372,10 +575,7 @@ impl Node {
                 items,
                 index,
                 state,
-                move |s: &mut Studio| match s.model(id) {
-                    Model::Wheel(v, _) => v,
-                    _ => unreachable!(),
-                },
+                move |s: &mut Studio| s.scene().wheel(id),
                 select,
             )),
             Model::Plain => match kind {
@@ -435,6 +635,33 @@ impl Node {
                     select,
                 )),
                 24 => g.scrollable_tabs(w, options, index, select),
+                25 => {
+                    let style = match index {
+                        1 => Material::Clear,
+                        2 => Material::Panel,
+                        _ => Material::Regular,
+                    };
+                    let base = g.material(
+                        el().key(k)
+                            .size(w, 144.)
+                            .center()
+                            .role("button")
+                            .label(name),
+                        30.,
+                        style,
+                    );
+                    g.pressable(base)
+                        .on_press(trigger)
+                        .child(label(name, 20., 600., g.ink()).a11y_hidden())
+                }
+                26 => g.icon_button(
+                    k,
+                    name,
+                    symbol(&self.spec.initial).unwrap_or(&ic::MORE),
+                    trigger,
+                ),
+                27 => g.search_token(k, name, trigger),
+                29 => g.unavailable(name, val, &options[0], trigger),
                 _ => el(),
             },
         }
@@ -442,10 +669,7 @@ impl Node {
 }
 impl Studio {
     fn scene(&mut self) -> &mut Scene {
-        self.custom.as_mut().expect("custom scene")
-    }
-    fn model(&mut self, id: i32) -> &mut Model {
-        &mut self.scene().nodes.get_mut(&id).expect("stable key").model
+        self.custom.as_mut().unwrap_or(&mut self.detached)
     }
 }
 
@@ -476,4 +700,86 @@ pub(super) fn poll(s: &mut Studio, dt: f64, tx: &mut Tx) -> bool {
         }
     }
     dirty
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    fn mixer() -> Vec<u8> {
+        let s = include_str!("../../../../liquid/src/test/resources/mixer.hex").trim();
+        (0..s.len())
+            .step_by(2)
+            .map(|i| u8::from_str_radix(&s[i..i + 2], 16).unwrap())
+            .collect()
+    }
+    #[test]
+    fn validates_before_replacing_scene() {
+        let packet = mixer();
+        for i in 0..packet.len() {
+            assert!(Scene::parse(&packet[..i]).is_none());
+        }
+        let mut changed = packet.clone();
+        for (i, v) in [(0, 255), (1, 3), (2, 17), (15, 0), (16, 200)] {
+            changed[i] = v;
+            assert!(Scene::parse(&changed).is_none(), "{i}");
+            changed[i] = packet[i];
+        }
+        changed.push(1);
+        assert!(Scene::parse(&changed).is_none());
+        let mut old = packet;
+        old[0] = 1;
+        old.remove(2);
+        assert_eq!(Scene::parse(&old).unwrap().order, vec![1, 2, 3]);
+    }
+    #[test]
+    fn native_values_survive_unrelated_recomposition_and_respect_replacements() {
+        EVENTS.with_borrow_mut(Vec::clear);
+        let mut starting = example();
+        starting.event(2, "0.63");
+        let mut next = example();
+        next.title = "New title".into();
+        next.reconcile(&mut starting);
+        assert_eq!(next.nodes[&2].value, "0.63");
+        let mut replacement = example();
+        let n = replacement.nodes.get_mut(&2).unwrap();
+        n.value = "0.20".into();
+        n.spec.initial = n.value.clone();
+        replacement.reconcile(&mut next);
+        assert_eq!(replacement.nodes[&2].value, "0.20");
+        let events = EVENTS.take();
+        assert_eq!(events, &[0, 0, 0, 2, 0, 0, 0, 4, b'0', b'.', b'6', b'3']);
+    }
+    #[test]
+    fn stale_ime_edits_do_not_change_a_reused_key() {
+        let mut scene = example();
+        scene.edit(1).replace_text("late message");
+        scene.edit(99).replace_text("removed");
+        assert_eq!(scene.nodes[&1].value, "false");
+        assert!(!scene.nodes.contains_key(&99));
+        assert!(!scene.tick(1. / 60., false));
+    }
+    #[test]
+    fn dates_and_times_only_publish_real_changes() {
+        EVENTS.with_borrow_mut(Vec::clear);
+        let mut scene = Scene::default();
+        for (id, kind, initial) in [(1, 9, "2024-02-29"), (2, 10, "23:59")] {
+            scene.nodes.insert(
+                id,
+                Node::new(Spec {
+                    id,
+                    kind,
+                    name: "Wall clock".into(),
+                    initial: initial.into(),
+                    options: vec![],
+                })
+                .unwrap(),
+            );
+        }
+        assert!(!scene.tick(0.016, false));
+        assert!(EVENTS.take().is_empty());
+        *scene.time(2) = TimeWheelState::new(TimeValue::MIDNIGHT);
+        assert!(scene.tick(0.016, false));
+        assert!(EVENTS.take().ends_with(b"00:00"));
+        assert!(!scene.tick(0.016, false));
+    }
 }

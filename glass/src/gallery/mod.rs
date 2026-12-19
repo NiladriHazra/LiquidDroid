@@ -55,6 +55,7 @@ enum Popup {
 
 pub struct Studio {
     custom: Option<bridge::Scene>,
+    detached: bridge::Scene,
     glass: Glass,
     appearance: Option<bool>,
     page: PageState,
@@ -62,6 +63,7 @@ pub struct Studio {
     detail: Navigation,
     sky: usize,
     wallpaper: usize,
+    calibration: bool,
     shift: f32,
     lens: [f32; 2],
     light: f32,
@@ -94,6 +96,7 @@ impl Default for Studio {
     fn default() -> Self {
         Self {
             custom: None,
+            detached: Default::default(),
             glass: Glass::default(),
             appearance: None,
             page: PageState::default(),
@@ -101,6 +104,7 @@ impl Default for Studio {
             detail: Navigation::default(),
             sky: 1,
             wallpaper: 0,
+            calibration: false,
             shift: 0.,
             lens: [0.66, 0.33],
             light: 0.56,
@@ -736,12 +740,15 @@ fn view(s: &Studio, cx: &mut Cx<Studio>) -> El {
     let mut g = s.glass;
     g.dark = s.appearance.unwrap_or(cx.system_dark());
     g.reduced_motion |= cx.system_reduced_motion();
-    g.reduced_transparency |= cx.system_reduced_transparency();
+    g.reduced_transparency |= cx.system_reduced_transparency() || cx.system_increased_contrast();
     cx.reduced_motion(g.reduced_motion);
     cx.press_on_return();
     let (width, height) = cx.window_size();
     let b = Bounds::from_window(cx);
     let w = (b.width - 36.).clamp(1., 550.);
+    if s.calibration {
+        return art::grid(width, height, g);
+    }
     let idx = s.tabs.selected();
     let mut root = if idx == 0 {
         art::wallpaper(width, height, g, s)
@@ -896,6 +903,23 @@ fn view(s: &Studio, cx: &mut Cx<Studio>) -> El {
 pub fn launch() {
     let spec = AppSpec::<Studio> {
         scenes: &[
+            ("mixer", |s| {
+                s.custom = Some(bridge::example());
+            }),
+            ("grid", |s| {
+                s.calibration = true;
+                s.appearance = Some(false);
+            }),
+            ("grid-frost", |s| {
+                s.calibration = true;
+                s.appearance = Some(false);
+                s.glass.quality = Quality::Frosted;
+            }),
+            ("grid-solid", |s| {
+                s.calibration = true;
+                s.appearance = Some(false);
+                s.glass.reduced_transparency = true;
+            }),
             ("dark", |s| s.appearance = Some(true)),
             ("light", |s| s.appearance = Some(false)),
             ("controls", |s| {

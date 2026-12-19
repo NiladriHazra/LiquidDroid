@@ -34,7 +34,7 @@ fn sample(g: Glass, w: f32, h: f32, style: Material) -> El {
             el().absolute(0., 0.)
                 .size(w, h)
                 .radius(34.)
-                .fill(Color::BLACK.alpha(0.26))
+                .fill(Color::BLACK.alpha(if g.dark { 0.08 } else { 0.18 }))
                 .a11y_hidden(),
         );
         Color::WHITE

@@ -229,3 +229,16 @@ fn wallpaper_changes_and_preserves_the_material_layers() {
     d.tap("tabs-1");
     assert!(d.ui.find("light").is_some());
 }
+
+#[test]
+fn kotlin_mixer_drives_the_native_controls() {
+    let mut d = Device::new(Studio {
+        custom: Some(bridge::example()),
+        ..Studio::default()
+    });
+    d.tap("rd-1");
+    let (x, y) = d.center("rd-2");
+    d.drag((x, y), (x + 70., y), false);
+    d.tap("rd-3-2");
+    assert!(d.ui.find("rd-3-selection").is_some());
+}

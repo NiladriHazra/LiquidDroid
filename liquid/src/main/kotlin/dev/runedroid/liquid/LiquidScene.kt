@@ -24,6 +24,11 @@ public class LiquidScene internal constructor(
     }
 }
 
+public enum class GlassBackground { Grouped, Pearl, Glacier, Coast }
+public enum class SurfaceStyle { Regular, Clear, Panel }
+public enum class GlassIcon { Glass, Controls, List, Eyedropper, Layers, Moon, Sun, More, Heart, Close, Check, Search, Back, Shuffle, Volume, Grid, Message }
+public data class Tab(val title: String, val icon: GlassIcon)
+
 public enum class GlassQuality { Frosted, Balanced, Full }
 public enum class GlassAppearance { System, Light, Dark }
 public enum class SliderStyle { Standard, Volume, Adaptive }
@@ -40,12 +45,13 @@ public fun liquidScene(
     reduceMotion: Boolean = false,
     reduceTransparency: Boolean = false,
     rightToLeft: Boolean = false,
+    background: GlassBackground = GlassBackground.Grouped,
     content: SceneBuilder.() -> Unit,
 ): LiquidScene {
     val flags = quality.ordinal or (appearance.ordinal shl 2) or
         (if (reduceMotion) 16 else 0) or (if (reduceTransparency) 32 else 0) or
         (if (rightToLeft) 64 else 0)
-    return SceneBuilder().apply(content).finish(title, flags)
+    return SceneBuilder().apply(content).finish(title, flags, background)
 }
 
 private fun DataOutputStream.string(value: String) {
@@ -60,6 +66,7 @@ public class SceneBuilder internal constructor() {
     private val out = DataOutputStream(bytes)
     private val listeners = linkedMapOf<Int, (String) -> Unit>()
     private val keys = mutableSetOf<Int>()
+    private var pinned = false
 
     private fun item(
         id: Int, type: Int, label: String, initial: String = "", options: List<String> = emptyList(),
@@ -67,6 +74,7 @@ public class SceneBuilder internal constructor() {
     ) {
         require(id > 0 && keys.add(id)) { "Use a different positive key for each component" }
         require(options.size <= 255 && keys.size <= 256)
+        require(label.isNotBlank()) { "Provide an accessible name" }
         out.writeInt(id)
         out.writeByte(type)
         out.string(label)
@@ -77,11 +85,12 @@ public class SceneBuilder internal constructor() {
         if (listener != null) listeners[id] = listener
     }
 
-    internal fun finish(title: String, flags: Int): LiquidScene {
+    internal fun finish(title: String, flags: Int, background: GlassBackground): LiquidScene {
         val packet = ByteArrayOutputStream()
         DataOutputStream(packet).use {
-            it.writeByte(1)
+            it.writeByte(2)
             it.writeByte(flags)
+            it.writeByte(background.ordinal)
             it.string(title)
             it.writeShort(keys.size)
             bytes.writeTo(it)
@@ -101,13 +110,13 @@ public class SceneBuilder internal constructor() {
         item(id, 4, title, value.toString(), listOf(style.ordinal.toString())) { onChange(it.toFloat()) }
     }
     public fun segments(id: Int, title: String, labels: List<String>, selected: Int, onSelect: (Int) -> Unit) {
-        require(selected in labels.indices)
+        require(selected in labels.indices && labels.none(String::isBlank))
         item(id, 5, title, selected.toString(), labels) { onSelect(it.toInt()) }
     }
     public fun field(id: Int, title: String, text: String, search: Boolean = false, onEdit: (String) -> Unit) =
         item(id, if (search) 7 else 6, title, text, listener = onEdit)
     public fun picker(id: Int, title: String, labels: List<String>, selected: Int, onSelect: (Int) -> Unit) {
-        require(selected in labels.indices)
+        require(selected in labels.indices && labels.none(String::isBlank))
         item(id, 8, title, selected.toString(), labels) { onSelect(it.toInt()) }
     }
     public fun calendar(id: Int, title: String, date: LocalDate, onChange: (LocalDate) -> Unit) {
@@ -132,13 +141,13 @@ public class SceneBuilder internal constructor() {
         item(id, 16, title, value.toString(), listOf(range.first.toString(), range.last.toString())) { onChange(it.toInt()) }
     }
     public fun menu(id: Int, title: String, options: List<String>, onSelect: (Int) -> Unit) {
-        require(options.isNotEmpty())
+        require(options.isNotEmpty() && options.none(String::isBlank))
         item(id, 17, title, options = options) { onSelect(it.toInt()) }
     }
     public fun alert(id: Int, title: String, message: String, confirm: String, cancel: String, onResult: (Boolean) -> Unit) =
         item(id, 18, title, message, listOf(confirm, cancel)) { onResult(it.toBooleanStrict()) }
     public fun sheet(id: Int, title: String, actions: List<String>, onSelect: (Int) -> Unit) {
-        require(actions.isNotEmpty())
+        require(actions.isNotEmpty() && actions.none(String::isBlank))
         item(id, 19, title, options = actions) { onSelect(it.toInt()) }
     }
     public fun message(id: Int, text: String, outgoing: Boolean, onOpen: () -> Unit) =
@@ -150,7 +159,27 @@ public class SceneBuilder internal constructor() {
     }
     public fun popover(id: Int, title: String, message: String) = item(id, 23, title, message)
     public fun tabRow(id: Int, title: String, labels: List<String>, selected: Int, onSelect: (Int) -> Unit) {
-        require(selected in labels.indices)
+        require(selected in labels.indices && labels.none(String::isBlank))
         item(id, 24, title, selected.toString(), labels) { onSelect(it.toInt()) }
     }
+
+    public fun surface(id: Int, title: String, style: SurfaceStyle = SurfaceStyle.Regular, onClick: () -> Unit) =
+        item(id, 25, title, style.ordinal.toString()) { onClick() }
+
+    public fun iconButton(id: Int, title: String, icon: GlassIcon, onClick: () -> Unit) =
+        item(id, 26, title, icon.ordinal.toString()) { onClick() }
+
+    public fun searchToken(id: Int, title: String, onRemove: () -> Unit) =
+        item(id, 27, title) { onRemove() }
+
+    public fun navigationBar(id: Int, tabs: List<Tab>, selected: Int, onChange: (Int) -> Unit) {
+        require(!pinned && tabs.size in 2..5 && selected in tabs.indices && tabs.none { it.title.isBlank() })
+        pinned = true
+        item(id, 28, "Navigation", selected.toString(), tabs.flatMap { listOf(it.title, it.icon.ordinal.toString()) }) {
+            onChange(it.toInt())
+        }
+    }
+
+    public fun unavailable(id: Int, title: String, description: String, action: String, onClick: () -> Unit) =
+        item(id, 29, title, description, listOf(action)) { onClick() }
 }
