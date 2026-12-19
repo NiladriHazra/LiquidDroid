@@ -1,5 +1,7 @@
 //! RuneDroid controls render in a single Rune scene.
 pub mod controls;
+mod interaction;
+pub use interaction::{ControlMotion, Controls};
 pub mod dynamics;
 pub mod inputs;
 mod material;

@@ -173,3 +173,39 @@ fn lens_drag_cancels_without_moving_the_page() {
     assert!(d.ui.state.lens[0] < original[0] && d.ui.state.lens[1] > original[1]);
     assert_eq!(d.ui.state.page.collapse, 0.);
 }
+
+#[test]
+fn press_lifts_the_thumb_and_cancel_releases_it_after_idle() {
+    let mut d = Device::new(Studio::default());
+    d.ui.frame(9.);
+    let (x, y) = d.center("save");
+    d.touch(Started, (x + 105., y));
+    d.wait(5);
+    let p =
+        d.ui.state
+            .motion
+            .preview("save", false)
+            .expect("lift on down");
+    assert!(p.lift > 0.5);
+    d.touch(Moved, (x + 116., y));
+    d.wait(5);
+    let p = d.ui.state.motion.preview("save", false).unwrap();
+    assert!(p.center > 3. && p.center < 18., "{p:?}");
+    assert!(!d.ui.state.saved);
+    d.touch(Cancelled, (x + 116., y));
+    d.wait(55);
+    assert!(!d.ui.state.saved);
+    assert_eq!(d.ui.state.motion.preview("save", false), None);
+}
+
+#[test]
+fn rtl_slider_uses_the_same_direction_for_paint_and_input() {
+    let mut s = Studio::default();
+    s.glass.rtl = true;
+    let mut d = Device::new(s);
+    let p = d.center("light");
+    d.drag((p.0 - 15., p.1), (p.0 - 108., p.1), false);
+    assert!(d.ui.state.light > 0.83, "light={}", d.ui.state.light);
+    d.wait(55);
+    assert_eq!(d.ui.state.motion.preview("light", false), None);
+}

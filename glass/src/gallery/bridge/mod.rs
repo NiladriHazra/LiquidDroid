@@ -218,7 +218,10 @@ impl Scene {
             rtl: f & 64 != 0,
         }
     }
-    pub(super) fn view(&self, cx: &mut Cx<Studio>) -> El {
+    pub(super) fn reduces_motion(&self) -> bool {
+        self.flags & 16 != 0
+    }
+    pub(super) fn view(&self, cx: &mut Cx<Studio>, motion: &crate::ControlMotion) -> El {
         let g = self.glass(cx);
         cx.reduced_motion(g.reduced_motion);
         cx.press_on_return();
@@ -226,7 +229,7 @@ impl Scene {
         let w = (b.width - 36.).clamp(1., 550.);
         let mut content = col().w(w).gap(14.);
         for &key in &self.order {
-            content = content.child(self.nodes[&key].view(w, g));
+            content = content.child(self.nodes[&key].view(w, g, motion));
         }
         let (width, height) = cx.window_size();
         let mut root = art::background(width, height, g, 1).child(g.scaffold(
@@ -309,7 +312,8 @@ impl Scene {
 }
 
 impl Node {
-    fn view(&self, w: f32, g: Glass) -> El {
+    fn view(&self, w: f32, g: Glass, motion: &crate::ControlMotion) -> El {
+        let controls = g.controls(motion, |s: &mut Studio| &mut s.motion);
         let Spec {
             id,
             kind,
@@ -387,10 +391,10 @@ impl Node {
                     },
                     trigger,
                 ),
-                3 => g.switch(k, name, w, val == "true", move |s: &mut Studio, v| {
+                3 => controls.switch(k, name, w, val == "true", move |s: &mut Studio, v| {
                     s.scene().event(id, v)
                 }),
-                4 => stacked(g.slider(
+                4 => stacked(controls.slider(
                     k,
                     name,
                     w,
@@ -403,7 +407,7 @@ impl Node {
                     0.,
                     move |s: &mut Studio, v, _| s.scene().event(id, v),
                 )),
-                5 => g.segments(k, options, w, index, select),
+                5 => controls.segments(k, options, w, index, select),
                 12 | 13 => stacked(g.progress(name, unit, *kind == 13)),
                 14 => pair(g, w, name, g.activity()),
                 15 => g.list_row(k, w, name, &self.spec.initial, trigger),
@@ -466,7 +470,7 @@ pub(super) fn poll(s: &mut Studio, dt: f64, tx: &mut Tx) -> bool {
         dirty = true;
     }
     if let Some(scene) = &mut s.custom {
-        if scene.tick(dt, scene.flags & 16 != 0) {
+        if scene.tick(dt, scene.reduces_motion() || s.system_reduced.get()) {
             dirty = true;
             tx.wake_after(Duration::ZERO);
         }

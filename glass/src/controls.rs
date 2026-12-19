@@ -79,7 +79,7 @@ impl Glass {
             .child(icon(glyph, 23.).color(self.ink()).a11y_hidden())
     }
 
-    /// Tapping the entire row toggles the switch. A horizontal drag commits on release.
+    /// Simple controlled toggle. For a finger-following glass lens, use Glass::controls.
     pub fn switch<S: 'static>(
         self,
         key: &str,
@@ -88,33 +88,113 @@ impl Glass {
         checked: bool,
         change: impl Fn(&mut S, bool) + 'static,
     ) -> El {
+        self.plain().switch(key, name, w, checked, change)
+    }
+
+    /// Value and step are normalized. Zero step gives continuous scrubbing.
+    pub fn slider<S: 'static>(
+        self,
+        key: &str,
+        name: &str,
+        w: f32,
+        value: f32,
+        style: Track,
+        step: f32,
+        change: impl Fn(&mut S, f32, bool) + 'static,
+    ) -> El {
+        self.plain()
+            .slider(key, name, w, value, style, step, change)
+    }
+    pub fn segments<S: 'static>(
+        self,
+        key: &str,
+        options: &[impl AsRef<str>],
+        w: f32,
+        selected: usize,
+        select: impl Fn(&mut S, usize) + 'static,
+    ) -> El {
+        self.plain().segments(key, options, w, selected, select)
+    }
+
+    fn thumb(self, element: El, w: f32, h: f32, lift: f32, color: Color) -> El {
+        let r = h / 2.;
+        let base = element.size(w, h).radius(r).shadow(
+            1.7 + lift * 2.,
+            4. + lift * 4.,
+            Color::BLACK.alpha(0.17 + lift * 0.06),
+        );
+        if lift <= 0.005 || self.reduced_transparency {
+            return base.fill(color);
+        }
+        let glass = Glass {
+            dark: false,
+            ..self
+        };
+        // Fade the opaque core after refraction. A fill *below* the lens loses
+        // the underlying rail, since the source is captured in paint order.
+        glass.material(base, r, Material::Clear).child(
+            el().absolute(0., 0.)
+                .size(w, h)
+                .radius(r)
+                .fill(color.alpha(1. - lift))
+                .a11y_hidden(),
+        )
+    }
+}
+impl<S: 'static> crate::Controls<'_, S> {
+    /// Tapping a row toggles once. A horizontal drag previews without changing the
+    /// bound value until release. Cancellation always returns to the prior value.
+    pub fn switch(
+        &self,
+        key: &str,
+        name: &str,
+        w: f32,
+        checked: bool,
+        change: impl Fn(&mut S, bool) + 'static,
+    ) -> El {
+        const TRAVEL: f32 = 22.;
+        let g = self.glass;
+        let checked_x = if checked { TRAVEL } else { 0. };
+        let (motion, pose) = self.driver(key);
+        let visual = pose.map(|p| p.center).unwrap_or(checked_x);
+        let lift = pose.map(|p| p.lift).unwrap_or(0.);
+        let (tw, th) = pose
+            .map(|p| {
+                (
+                    (37. + 15. * lift) * p.scale_x,
+                    (24. + 10.7 * lift) * p.scale_y,
+                )
+            })
+            .unwrap_or((37., 24.));
+        let left = 20.5 + if g.rtl { TRAVEL - visual } else { visual } - tw / 2.;
+        let thumb = el()
+            .key(format!("{key}-thumb"))
+            .absolute(left, 14. - th / 2.);
+        let thumb = if self.bind.is_none() && !g.reduced_motion {
+            thumb
+                .reflow_motion(motion::SNAPPY)
+                .group_press_scale_xy(1.14, 1.08)
+        } else {
+            thumb
+        };
+        let t = (visual / TRAVEL).clamp(0., 1.);
+        let track = el()
+            .size(63., 28.)
+            .radius(14.)
+            .fill(g.ink().alpha(0.21))
+            .child(
+                el().absolute(0., 0.)
+                    .size(63., 28.)
+                    .radius(14.)
+                    .fill(Color::srgb(0x34c759).alpha(t)),
+            )
+            .child(g.thumb(thumb, tw, th, lift, Color::WHITE));
         let change = Rc::new(change);
         let tap = change.clone();
-        let thumb = el()
-            .key("thumb")
-            .absolute(if checked != self.rtl { 23. } else { 3. }, 3.)
-            .size(32., 26.)
-            .radius(13.)
-            .fill(Color::WHITE)
-            .shadow(1., 4., Color::BLACK.alpha(0.21))
-            .group_press_scale_xy(1.14, 1.08);
-        let thumb = if self.reduced_motion {
-            thumb
-        } else {
-            thumb.reflow_motion(motion::SNAPPY)
-        };
-        let track = el()
-            .size(58., 32.)
-            .radius(16.)
-            .motion(motion::SNAPPY)
-            .fill(if checked {
-                Color::srgb(0x22b957)
-            } else {
-                self.ink().alpha(0.23)
-            })
-            .child(thumb);
-        let title = label(name, 16., 500., self.ink())
-            .w((w - 70.).max(1.))
+        let tap_motion = motion.clone();
+        let drag_motion = motion.clone();
+        let title = label(name, 17., 440., g.ink())
+            .w((w - 75.).max(1.))
             .wrap()
             .a11y_hidden();
         let body = row()
@@ -129,31 +209,47 @@ impl Glass {
             .focusable(true)
             .press_group()
             .on_press(move |s: &mut S, tx: &mut Tx| {
+                tap_motion.release(s, checked_x, TRAVEL - checked_x);
                 tap(s, !checked);
                 tx.haptic(Haptic::Selection);
             })
             .claims_drag_axis(true)
-            .drag_threshold(5.)
+            .drag_threshold(3.)
             .on_drag(move |s: &mut S, d, tx| {
-                if d.phase == Phase::Up && !d.cancelled() && d.dx.abs() > 5. {
-                    let next = (d.dx > 0.) != self.rtl;
-                    if checked != next {
-                        change(s, next);
-                        tx.haptic(Haptic::Selection);
-                    }
+                if d.phase == Phase::Down {
+                    d.data = visual.clamp(0., TRAVEL);
+                }
+                let x = d.data + if g.rtl { -d.dx } else { d.dx };
+                let edge = x.clamp(0., TRAVEL);
+                if d.phase != Phase::Up {
+                    drag_motion.follow(
+                        s,
+                        checked_x,
+                        edge + crate::dynamics::rubber_band(x - edge, 3.),
+                    );
+                    return;
+                }
+                let next = if d.cancelled() {
+                    checked
+                } else {
+                    x >= TRAVEL * 0.5
+                };
+                drag_motion.release(s, checked_x, f32::from(next) * TRAVEL);
+                if checked != next {
+                    change(s, next);
+                    tx.haptic(Haptic::Selection);
                 }
             });
-        if self.rtl {
+        let body = motion.observe(body, checked_x);
+        if g.rtl {
             body.child(track).child(title)
         } else {
             body.child(title).child(track)
         }
     }
 
-    /// Value and step are normalized to 0..=1. `commit` marks release or a discrete
-    /// keyboard/accessibility adjustment. A zero step gives continuous scrubbing.
-    pub fn slider<S: 'static>(
-        self,
+    pub fn slider(
+        &self,
         key: &str,
         name: &str,
         w: f32,
@@ -162,168 +258,219 @@ impl Glass {
         step: f32,
         change: impl Fn(&mut S, f32, bool) + 'static,
     ) -> El {
+        let g = self.glass;
+        let w = w.max(48.);
         let value = if value.is_finite() {
             value.clamp(0., 1.)
         } else {
             0.
         };
-        let w = w.max(48.);
-        let knob = if style == Track::Volume { 0. } else { 36. };
-        let h = match style {
-            Track::Standard => 6.,
-            Track::Adaptive => 14.,
-            Track::Volume => 40.,
+        let step = if step.is_finite() {
+            step.clamp(0., 1.)
+        } else {
+            0.
         };
-        let filled = knob * 0.5 + (w - knob) * value;
-        let x = if self.rtl { w - filled } else { 0. };
+        let (motion, pose) = self.driver(key);
+        let lift = pose.map_or(0., |p| p.lift);
+        let knob = if style == Track::Volume { 0. } else { 37. };
+        let travel = w - knob;
+        let filled = knob * 0.5 + travel * value;
+        let h = match style {
+            Track::Standard => 6. + lift * 1.5,
+            Track::Adaptive => 14.,
+            Track::Volume => 40. + 4. * lift,
+        };
         let track = el()
             .absolute(0., (52. - h) * 0.5)
             .size(w, h)
             .radius(h * 0.5)
-            .fill(self.ink().alpha(0.17))
+            .fill(g.ink().alpha(0.16))
             .clip_rounded(h * 0.5)
             .child(
-                el().absolute(x, 0.)
+                el().absolute(0., 0.)
                     .size(filled, h)
                     .fill(if style == Track::Volume {
-                        self.ink()
+                        g.ink()
                     } else {
-                        self.accent()
+                        g.accent()
                     }),
             );
         let mut visual = el().size(w, 52.).child(track);
         if style == Track::Adaptive && (0.04..=0.5).contains(&step) {
             for n in 1..(1. / step).ceil() as i32 {
                 let t = n as f32 * step;
-                let x = knob * 0.5 + (w - knob) * if self.rtl { 1. - t } else { t };
-                visual = visual.child(el().absolute(x - 1.5, 24.5).size(3., 3.).radius(1.5).fill(
-                    if t <= value {
-                        Color::WHITE
-                    } else {
-                        self.muted()
-                    },
-                ));
+                let x = knob * 0.5 + travel * t;
+                visual = visual.child(
+                    el().absolute(x - 1.5, 24.5)
+                        .size(3., 3.)
+                        .radius(1.5)
+                        .fill(if t <= value { Color::WHITE } else { g.muted() }),
+                );
             }
         }
         if knob > 0. {
-            let left = if self.rtl {
-                w - filled - knob * 0.5
+            let tw = (knob + 10. * lift) * pose.map_or(1., |p| p.scale_x);
+            let th = (24. + 8. * lift) * pose.map_or(1., |p| p.scale_y);
+            let lens = el().absolute(filled - tw / 2., 26. - th / 2.);
+            let lens = if self.bind.is_none() && !g.reduced_motion {
+                lens.group_press_scale_xy(1.2, 1.19)
             } else {
-                filled - knob * 0.5
+                lens
             };
-            let lens = el()
-                .absolute(left, 13.)
-                .size(knob, 26.)
-                .radius(13.)
-                .fill(Color::WHITE.alpha(0.85))
-                .shadow(2., 7., Color::BLACK.alpha(0.2));
-            visual = visual.child(
-                self.material(lens, 13., Material::Clear)
-                    .group_press_scale_xy(1.26, 1.23),
-            );
+            visual = visual.child(g.thumb(lens, tw, th, lift, Color::WHITE));
         }
         let mut slider = Slider::new(key, value)
             .knob_size(knob)
             .label(name)
             .value_text(format!("{:.0}%", 100. * value))
             .keyboard_step(if step > 0. { step } else { 0.05 });
-        if step.is_finite() && step > 0. {
-            slider = slider.step(step.min(1.));
+        if step > 0. {
+            slider = slider.step(step);
         }
         if style == Track::Volume {
             slider = slider.knobless(true);
         }
-        slider
-            .on_change(change)
+        let follow = motion.clone();
+        let control = slider
+            .on_change_tx(move |s: &mut S, v, done, tx| {
+                if done {
+                    follow.release(s, value * travel, v * travel);
+                } else {
+                    follow.follow(s, value * travel, v * travel);
+                }
+                if step > 0. && !done && (v - value).abs() > step * 0.4 {
+                    tx.haptic(Haptic::Selection);
+                }
+                change(s, v, done);
+            })
             .content(visual)
             .build()
             .press_group()
+            .dir(if g.rtl {
+                rune::Direction::Rtl
+            } else {
+                rune::Direction::Ltr
+            });
+        motion.observe(control, value * travel)
     }
 
-    pub fn segments<S: 'static>(
-        self,
+    pub fn segments(
+        &self,
         key: &str,
         options: &[impl AsRef<str>],
         w: f32,
         selected: usize,
         select: impl Fn(&mut S, usize) + 'static,
     ) -> El {
+        let g = self.glass;
         let n = options.len();
         if n == 0 {
             return el();
         }
-        let cell = (w - 8.).max(1.) / n as f32;
+        let cell = (w - 4.).max(1.) / n as f32;
         let selected = selected.min(n - 1);
-        let display = |i: usize| if self.rtl { n - 1 - i } else { i };
+        let initial = selected as f32 * cell;
+        let last = (n - 1) as f32 * cell;
+        let display = move |x: f32| if g.rtl { last - x } else { x };
+        let (motion, pose) = self.driver(key);
+        let x = pose.map_or(initial, |p| p.center);
+        let lift = pose.map_or(0., |p| p.lift);
+        let thumb_w = cell * pose.map_or(1., |p| p.scale_x);
+        let thumb_h = 32. * pose.map_or(1., |p| p.scale_y) + lift * 5.;
         let indicator = el()
-            .key("selection")
-            .absolute(4. + cell * display(selected) as f32, 4.)
-            .size(cell, 40.)
-            .radius(20.)
-            .fill(if self.dark {
-                Color::srgb(0x535560)
+            .key(format!("{key}-selection"))
+            .absolute(2. + display(x) + (cell - thumb_w) * 0.5, 18. - thumb_h / 2.);
+        let indicator = if !g.reduced_motion && self.bind.is_none() {
+            indicator.reflow_motion(motion::SNAPPY)
+        } else {
+            indicator
+        };
+        let indicator = g.thumb(
+            indicator,
+            thumb_w,
+            thumb_h,
+            lift,
+            if g.dark {
+                Color::srgb(0x52545b)
             } else {
                 Color::WHITE
-            })
-            .shadow(1.5, 4., Color::BLACK.alpha(0.12));
-        let indicator = if self.reduced_motion {
-            indicator
-        } else {
-            indicator.reflow_motion(motion::SNAPPY)
-        };
-        let mut group = el()
-            .key(key)
-            .size(w, 48.)
-            .role("tablist")
-            .radius(24.)
-            .fill(self.ink().alpha(0.10))
-            .child(indicator);
+            },
+        );
+        let mut group = el().key(key).size(w, 48.).role("tablist").child(
+            el().absolute(0., 6.)
+                .size(w, 36.)
+                .radius(18.)
+                .fill(g.ink().alpha(0.115))
+                .child(indicator),
+        );
         let select = Rc::new(select);
         for (i, opt) in options.iter().enumerate() {
             let go = select.clone();
             let name = opt.as_ref();
-            group = group.child(
-                el().key(format!("{key}-{i}"))
-                    .absolute(4. + display(i) as f32 * cell, 0.)
-                    .size(cell, 48.)
-                    .center()
-                    .role("tab")
-                    .focusable(true)
-                    .label(name)
-                    .a11y_selected(i == selected)
-                    .on_press(move |s: &mut S, tx: &mut Tx| {
+            let target = i as f32 * cell;
+            let tap = motion.clone();
+            let b = el()
+                .key(format!("{key}-{i}"))
+                .absolute(2. + display(target), 0.)
+                .size(cell, 48.)
+                .center()
+                .role("tab")
+                .focusable(true)
+                .label(name)
+                .a11y_selected(i == selected)
+                .on_press(move |s: &mut S, tx: &mut Tx| {
+                    tap.release(s, initial, target);
+                    if i != selected {
+                        tx.haptic(Haptic::Selection);
                         go(s, i);
-                        if i != selected {
-                            tx.haptic(Haptic::Selection);
-                        }
-                    })
-                    .child(
-                        label(
-                            name,
-                            if cell < 88. { 13. } else { 15. },
-                            if selected == i { 620. } else { 490. },
-                            self.ink(),
-                        )
-                        .a11y_hidden(),
-                    ),
-            );
+                    }
+                })
+                .child(
+                    label(
+                        name,
+                        if cell < 88. { 12. } else { 14. },
+                        if selected == i { 600. } else { 500. },
+                        g.ink(),
+                    )
+                    .a11y_hidden(),
+                );
+            group = group.child(motion.observe(b, initial));
         }
         group
             .claims_drag_axis(true)
-            .drag_threshold(5.)
+            .drag_threshold(3.)
             .on_drag(move |s: &mut S, d, tx| {
-                if d.phase != Phase::Up || d.cancelled() {
-                    return;
+                let offset = display(d.x - 2. - cell * 0.5);
+                let clamped = offset.clamp(0., last);
+                let index = (clamped / cell).round() as usize;
+                if d.phase == Phase::Down {
+                    d.data = selected as f32;
                 }
-                let pos = (((d.x - 4.) / cell).floor() as usize).min(n - 1);
-                let i = if self.rtl { n - 1 - pos } else { pos };
-                if i != selected {
-                    select(s, i);
-                    tx.haptic(Haptic::Selection);
+                if d.phase != Phase::Up {
+                    if d.data as usize != index {
+                        tx.haptic(Haptic::Selection);
+                        d.data = index as f32;
+                    }
+                    motion.follow(
+                        s,
+                        initial,
+                        clamped + crate::dynamics::rubber_band(offset - clamped, 7.),
+                    );
+                } else {
+                    let i = if d.cancelled() {
+                        selected
+                    } else {
+                        index.min(n - 1)
+                    };
+                    motion.release(s, initial, i as f32 * cell);
+                    if i != selected {
+                        select(s, i);
+                    }
                 }
             })
     }
-
+}
+impl Glass {
     pub fn stepper<S: 'static>(
         self,
         key: &str,

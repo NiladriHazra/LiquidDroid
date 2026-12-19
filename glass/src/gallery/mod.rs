@@ -78,6 +78,8 @@ pub struct Studio {
     modal: Presentation,
     reaction: Option<usize>,
     refreshed: u32,
+    motion: crate::ControlMotion,
+    system_reduced: std::cell::Cell<bool>,
     last: Option<f64>,
 }
 
@@ -117,6 +119,8 @@ impl Default for Studio {
             modal: Presentation::default(),
             reaction: None,
             refreshed: 0,
+            motion: Default::default(),
+            system_reduced: Default::default(),
             last: None,
         }
     }
@@ -137,12 +141,29 @@ impl Studio {
         self.page = PageState::default();
     }
     fn poll(&mut self, now: f64, tx: &mut Tx) -> bool {
-        let dt = (now - self.last.replace(now).unwrap_or(now)).max(0.);
-        let updated = bridge::poll(self, dt, tx);
+        // An idle poll can be seconds old on the first input after sleep.
+        // Start newly armed springs with a fresh clock instead of snapping them to rest.
+        let dt = self
+            .last
+            .replace(now)
+            .map_or(0., |before| (now - before).clamp(0., 0.1));
+        let mut updated = bridge::poll(self, dt, tx);
+        let reduced = self.system_reduced.get()
+            || self
+                .custom
+                .as_ref()
+                .map_or(self.glass.reduced_motion, bridge::Scene::reduces_motion);
+        if self.motion.tick(dt, reduced) {
+            updated = true;
+            tx.wake_after(Duration::ZERO);
+        }
         if self.custom.is_some() {
+            if !updated {
+                self.last = None;
+            }
             return updated;
         }
-        let reduced = self.glass.reduced_motion;
+
         let mut changed = updated | self.tabs.tick(dt, reduced);
         changed |= self.sheet.tick(dt, reduced);
         changed |= self.detail.tick(dt, reduced);
@@ -152,8 +173,13 @@ impl Studio {
         }
         if changed {
             tx.wake_after(Duration::ZERO);
+        } else {
+            self.last = None;
         }
         changed
+    }
+    fn controls(&self, g: Glass) -> crate::Controls<'_, Self> {
+        g.controls(&self.motion, |s: &mut Studio| &mut s.motion)
     }
 }
 fn panel(g: Glass, w: f32, content: El) -> El {
@@ -177,7 +203,7 @@ fn studio(s: &Studio, g: Glass, w: f32) -> El {
             "Sun position",
             g.value_pill(&format!("{}%", (100. * s.light).round() as i32)),
         ))
-        .child(g.slider(
+        .child(s.controls(g).slider(
             "light",
             "Sun position",
             inner,
@@ -199,15 +225,19 @@ fn studio(s: &Studio, g: Glass, w: f32) -> El {
             ),
         ))
         .child(
-            g.switch("save", "Favorite", inner, s.saved, |s: &mut Studio, v| {
-                s.saved = v
-            }),
+            s.controls(g)
+                .switch("save", "Favorite", inner, s.saved, |s: &mut Studio, v| {
+                    s.saved = v
+                }),
         );
     col()
         .w(w)
         .gap(14.)
         .child(art::scene(s, g, w))
-        .child(g.segments("sky", &SKIES, w, s.sky, |s: &mut Studio, n| s.sky = n))
+        .child(
+            s.controls(g)
+                .segments("sky", &SKIES, w, s.sky, |s: &mut Studio, n| s.sky = n),
+        )
         .child(panel(g, w, settings))
         .child(
             row()
@@ -228,7 +258,7 @@ fn studio(s: &Studio, g: Glass, w: f32) -> El {
                 )),
         )
         .child(g.section_title("Volume"))
-        .child(g.slider(
+        .child(s.controls(g).slider(
             "volume",
             "Volume",
             w,
@@ -238,7 +268,7 @@ fn studio(s: &Studio, g: Glass, w: f32) -> El {
             |s: &mut Studio, v, _| s.volume = v,
         ))
         .child(g.section_title("Intensity"))
-        .child(g.slider(
+        .child(s.controls(g).slider(
             "intensity",
             "Intensity",
             w,
@@ -476,18 +506,19 @@ fn settings(s: &Studio, g: Glass, w: f32) -> El {
     let toggles = col()
         .w(inner)
         .child(
-            g.switch("dark", "Dark mode", inner, g.dark, |s: &mut Studio, v| {
-                s.appearance = Some(v)
-            }),
+            s.controls(g)
+                .switch("dark", "Dark mode", inner, g.dark, |s: &mut Studio, v| {
+                    s.appearance = Some(v)
+                }),
         )
-        .child(g.switch(
+        .child(s.controls(g).switch(
             "reduce",
             "Reduce motion",
             inner,
             g.reduced_motion,
             |s: &mut Studio, v| s.glass.reduced_motion = v,
         ))
-        .child(g.switch(
+        .child(s.controls(g).switch(
             "solid",
             "Reduce transparency",
             inner,
@@ -495,15 +526,16 @@ fn settings(s: &Studio, g: Glass, w: f32) -> El {
             |s: &mut Studio, v| s.glass.reduced_transparency = v,
         ))
         .child(
-            g.switch("rtl", "Right to left", inner, g.rtl, |s: &mut Studio, v| {
-                s.glass.rtl = v
-            }),
+            s.controls(g)
+                .switch("rtl", "Right to left", inner, g.rtl, |s: &mut Studio, v| {
+                    s.glass.rtl = v
+                }),
         );
     col()
         .w(w)
         .gap(16.)
         .child(g.section_title("Glass quality"))
-        .child(g.segments(
+        .child(s.controls(g).segments(
             "quality",
             &["Frosted", "Balanced", "Full"],
             w,
@@ -688,8 +720,9 @@ fn valid_name(value: &str) -> bool {
 }
 
 fn view(s: &Studio, cx: &mut Cx<Studio>) -> El {
+    s.system_reduced.set(cx.system_reduced_motion());
     if let Some(scene) = &s.custom {
-        return scene.view(cx);
+        return scene.view(cx, &s.motion);
     }
     let mut g = s.glass;
     g.dark = s.appearance.unwrap_or(cx.system_dark());
@@ -780,14 +813,17 @@ fn view(s: &Studio, cx: &mut Cx<Studio>) -> El {
             .w(w)
             .gap(15.)
             .pt(15.)
-            .child(g.segments("sheet-sky", &SKIES, w, s.sky, |s: &mut Studio, i| s.sky = i))
+            .child(
+                s.controls(g)
+                    .segments("sheet-sky", &SKIES, w, s.sky, |s: &mut Studio, i| s.sky = i),
+            )
             .child(pair(
                 g,
                 w,
                 "Sun position",
                 g.progress("Light", s.light, true),
             ))
-            .child(g.slider(
+            .child(s.controls(g).slider(
                 "sheet-light",
                 "Sun position",
                 w,
@@ -796,11 +832,13 @@ fn view(s: &Studio, cx: &mut Cx<Studio>) -> El {
                 0.,
                 |s: &mut Studio, v, _| s.light = v,
             ))
-            .child(
-                g.switch("sheet-save", "Favorite", w, s.saved, |s: &mut Studio, v| {
-                    s.saved = v
-                }),
-            )
+            .child(s.controls(g).switch(
+                "sheet-save",
+                "Favorite",
+                w,
+                s.saved,
+                |s: &mut Studio, v| s.saved = v,
+            ))
             .child(art::scene(s, g, w))
             .child(g.button(
                 "finish",
