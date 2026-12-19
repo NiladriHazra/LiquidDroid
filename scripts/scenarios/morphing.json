@@ -1,0 +1,10 @@
+{
+  "events": [
+    {"t": 0.30, "type": "tap", "key": "fluid-toggle", "hold": 0.09},
+    {"t": 1.12, "type": "tap", "key": "fluid-tools-1", "hold": 0.11},
+    {"t": 1.80, "type": "tap", "key": "fluid-toggle", "hold": 0.07},
+    {"t": 2.54, "type": "tap", "key": "fluid-tools-0", "hold": 0.10},
+    {"t": 3.09, "type": "tap", "key": "fluid-tools-2", "hold": 0.10},
+    {"t": 3.87, "type": "tap", "key": "fluid-toggle", "hold": 0.10}
+  ]
+}

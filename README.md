@@ -46,7 +46,7 @@ fun Playback() {
 }
 ```
 
-The surface samples its own Rune content. It cannot refract a sibling Android View or Compose subtree. For a Kotlin sample, long-press the gallery icon and open the mixer, or start it directly.
+The surface samples its own Rune content, including a photo passed to [`scene.withBackdrop`](docs/components.md#photos). It cannot refract a sibling Android View or Compose subtree. For a Kotlin sample, long-press the gallery icon and open the mixer. Choose **Preset** to edit text or try a photo. You can also launch the sample directly.
 
 ```sh
 adb -s "$ANDROID_SERIAL" shell am start -S -n dev.runedroid.gallery/.GalleryActivity --ez kotlin true
@@ -85,6 +85,12 @@ Set `ANDROID_HOME`, install SDK Build Tools 37.0.0 and build both packages. The 
 ```sh
 ./gradlew --max-workers=1 :liquid:assembleRelease :gallery:assembleDemo
 python3 scripts/check-android.py
+```
+
+On a dedicated test device with the gallery installed, run the following check. It restarts the gallery, uses Android's accessibility tree to locate controls, and saves captures of the gallery and Kotlin mixer.
+
+```sh
+python3 scripts/device-smoke.py --serial "$ANDROID_SERIAL" --output build/device-captures
 ```
 
 ### License

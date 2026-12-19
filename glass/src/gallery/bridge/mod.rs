@@ -12,10 +12,17 @@ use rows::Order;
 thread_local! {
     // Rune's Android host and LiquidView live on the same main looper.
     static NEXT: RefCell<Option<Option<Scene>>> = const {RefCell::new(None)};
+    static PHOTO: RefCell<Option<Option<Vec<u8>>>> = const {RefCell::new(None)};
+    static SYSTEM_DARK: std::cell::Cell<Option<bool>> = const {std::cell::Cell::new(None)};
+    static APPEARANCE_CHANGED: std::cell::Cell<bool> = const {std::cell::Cell::new(false)};
     static EVENTS: RefCell<Vec<u8>> = const {RefCell::new(Vec::new())};
 }
 
-const SYMBOLS: [&rune::Icon; 17] = [
+pub(super) fn system_dark(cx: &Cx<Studio>) -> bool {
+    SYSTEM_DARK.get().unwrap_or_else(|| cx.system_dark())
+}
+
+const SYMBOLS: [&rune::Icon; 32] = [
     &ic::GLASS,
     &ic::STUDIO,
     &ic::LIST,
@@ -33,6 +40,21 @@ const SYMBOLS: [&rune::Icon; 17] = [
     &ic::SOUND,
     &ic::GRID,
     &ic::BUBBLE,
+    &ic::PLUS,
+    &ic::MINUS,
+    &ic::NEXT,
+    &ic::EDIT,
+    &ic::RESET,
+    &ic::BUTTON,
+    &ic::SHEET,
+    &ic::DIAL,
+    &ic::TYPE,
+    &ic::QUIET,
+    &ic::MUTE,
+    &ic::MAGNIFIER,
+    &ic::SOFT,
+    &ic::AUTO,
+    &ic::STRONG,
 ];
 
 fn symbol(code: &str) -> Option<&'static rune::Icon> {
@@ -55,6 +77,12 @@ pub(super) fn tuning() -> Scene {
 pub(super) fn places() -> Scene {
     fixture(include_str!(
         "../../../../liquid/src/test/resources/places.hex"
+    ))
+}
+#[cfg(any(test, not(target_os = "android")))]
+pub(super) fn reading() -> Scene {
+    fixture(include_str!(
+        "../../../../liquid/src/test/resources/reading.hex"
     ))
 }
 #[cfg(any(test, not(target_os = "android")))]
@@ -137,6 +165,7 @@ enum Model {
     Edit(Box<TextEdit>),
     Search(Box<FloatingSearch>),
     Order(Box<Order>),
+    Reader(Box<crate::Magnifier>, f32),
     Text(crate::TextRole),
     Wheel(Box<WheelPickerState>, Vec<WheelOption<usize>>),
     Date(Box<DatePickerState>),
@@ -220,6 +249,28 @@ impl Node {
             33 if rows::valid_actions(options) => Model::Plain,
             34 if value.is_empty() => Model::Order(Box::new(Order::parse(options)?)),
             35 if options.is_empty() => Model::Plain,
+            36 if options.len() == 1 && !value.trim().is_empty() => {
+                let zoom = options[0].parse::<f32>().ok()?;
+                if !(1.1..=4.).contains(&zoom) {
+                    return None;
+                }
+                Model::Reader(Box::default(), zoom)
+            }
+            37 if options.len() == 4 && options.iter().all(|v| !v.trim().is_empty()) => {
+                Model::Edit(Box::new(TextEdit::new(value.clone())))
+            }
+            38 => {
+                if !options.len().is_multiple_of(2)
+                    || !(4..=10).contains(&options.len())
+                    || !(-8.0..=72.0).contains(&value.parse::<f32>().ok()?)
+                    || options
+                        .chunks_exact(2)
+                        .any(|pair| pair[0].trim().is_empty() || symbol(&pair[1]).is_none())
+                {
+                    return None;
+                }
+                Model::Plain
+            }
             29 if options.len() != 1 => return None,
             22 => {
                 let count = options.first()?.parse::<usize>().ok()?;
@@ -278,6 +329,7 @@ struct DetachedEditors {
     time: Option<Box<TimeWheelState>>,
     wheel: Option<Box<WheelPickerState>>,
     sort: Option<Box<SortableState>>,
+    reader: Option<Box<crate::Magnifier>>,
 }
 #[derive(Default)]
 pub(super) struct Scene {
@@ -375,13 +427,19 @@ impl Scene {
         }
         r.0.is_empty().then_some(scene)
     }
-    fn edit(&mut self, id: i32) -> &mut TextEdit {
+    pub(super) fn edit(&mut self, id: i32) -> &mut TextEdit {
         let Self { nodes, orphans, .. } = self;
         match nodes.get_mut(&id).map(|v| &mut v.model) {
             Some(Model::Edit(v)) => v,
             _ => orphans
                 .edit
                 .get_or_insert_with(|| Box::new(TextEdit::new(""))),
+        }
+    }
+    fn reader(&mut self, id: i32) -> &mut crate::Magnifier {
+        match self.nodes.get_mut(&id).map(|n| &mut n.model) {
+            Some(Model::Reader(r, _)) => r,
+            _ => self.orphans.reader.get_or_insert_with(Box::default),
         }
     }
     fn search_mut(&mut self, id: i32) -> &mut FloatingSearch {
@@ -489,6 +547,10 @@ impl Scene {
         }
         for (&id, node) in &mut self.nodes {
             let value = match &mut node.model {
+                Model::Reader(lens, _) => {
+                    changed |= lens.tick(dt, reduced);
+                    continue;
+                }
                 Model::Edit(v) if v.text != node.value => v.text.clone(),
                 Model::Search(search) => {
                     changed |= search.tick(dt, reduced);
@@ -524,7 +586,7 @@ impl Scene {
             dark: match (f >> 2) & 3 {
                 1 => false,
                 2 => true,
-                _ => cx.system_dark(),
+                _ => system_dark(cx),
             },
             quality: match f & 3 {
                 0 => Quality::Frosted,
@@ -542,6 +604,13 @@ impl Scene {
     }
     pub(super) fn reduces_motion(&self) -> bool {
         self.flags & 16 != 0
+    }
+    pub(super) fn chrome(&self) -> rune::ColorScheme {
+        match (self.flags >> 2) & 3 {
+            1 => rune::ColorScheme::Light,
+            2 => rune::ColorScheme::Dark,
+            _ => rune::ColorScheme::System,
+        }
     }
     fn footer(&self, g: Glass, w: f32) -> (Option<El>, f32) {
         if self.nav.is_none() && self.search.is_none() {
@@ -619,12 +688,11 @@ impl Scene {
         cx.press_on_return();
         let b = Bounds::from_window(cx);
         let w = (b.width - 36.).clamp(1., 550.);
-        let mut content = col().w(w).gap(14.);
-        for &key in &self.order {
-            content = content.child(self.entry(key, w, g, motion));
-        }
+        let content = self.content(w, g, motion, self.background != 0 || lagoon.has_host());
         let (width, height) = cx.window_size();
-        let backdrop = if self.background == 0 {
+        let backdrop = if let Some(image) = lagoon.host(width, height, g) {
+            image
+        } else if self.background == 0 {
             el().size(width, height).fill(g.grouped_background())
         } else if self.background == 4 {
             lagoon.view(width, height, g, 0.)
@@ -641,16 +709,19 @@ impl Scene {
             )
         };
         let (footer, extra) = self.footer(g, w);
-        let mut root = backdrop.child(g.scaffold(
-            cx,
-            "custom",
-            &self.title,
-            &self.page,
-            |s: &mut Studio| &mut s.scene().page,
-            |_| {},
-            content.pb(extra),
-            footer,
-        ));
+        let mut root = el()
+            .size(width, height)
+            .child(backdrop.absolute(0., 0.).inert())
+            .child(g.scaffold(
+                cx,
+                "custom",
+                &self.title,
+                &self.page,
+                |s: &mut Studio| &mut s.scene().page,
+                |_| {},
+                content.pb(extra),
+                footer,
+            ));
         if let Some(id) = self.open {
             let n = &self.nodes[&id].spec;
             let p = self.visible.progress();
@@ -753,6 +824,49 @@ impl Node {
         let stacked = |e: El| col().w(w).gap(4.).child(title()).child(e);
         match &self.model {
             Model::Text(role) => g.text(name, *role).key(k).w(w).wrap(),
+            Model::Reader(lens, zoom) => {
+                let inner = (w - 32.).max(1.);
+                let content = g.grouped(
+                    col()
+                        .w(w)
+                        .min_h(164.)
+                        .px(16.)
+                        .py(22.)
+                        .gap(12.)
+                        .child(g.text(name, crate::TextRole::Headline).w(inner).wrap())
+                        .child(g.text(val, crate::TextRole::Body).w(inner).wrap()),
+                    24.,
+                );
+                g.magnifying_area(
+                    k,
+                    name,
+                    [w, 164.],
+                    *zoom,
+                    content,
+                    lens,
+                    move |s: &mut Studio| s.scene().reader(id),
+                )
+            }
+            Model::Edit(edit) if *kind == 37 => col()
+                .w(w)
+                .gap(8.)
+                .child(
+                    g.field(k, name, w, Field::Text, edit, move |s: &mut Studio| {
+                        s.scene().edit(id)
+                    }),
+                )
+                .child(g.selection_bar(
+                    &format!("{key}-selection"),
+                    w,
+                    edit,
+                    move |s: &mut Studio| s.scene().edit(id),
+                    crate::inputs::SelectionLabels {
+                        select_all: &options[0],
+                        cut: &options[1],
+                        copy: &options[2],
+                        paste: &options[3],
+                    },
+                )),
             Model::Order(order) => stacked(order.view(id, k, name, g)),
             Model::Search(_) => el(), // Pinned to the safe area by Scene::footer.
             Model::Edit(edit) => g.field(
@@ -897,6 +1011,16 @@ impl Node {
                 27 => g.search_token(k, name, trigger),
                 29 => g.unavailable_keyed(k, name, val, &options[0], trigger),
                 33 => rows::swipe(&self.spec, k, w, g, swipe),
+                38 => {
+                    let actions = options
+                        .chunks_exact(2)
+                        .map(|pair| crate::ToolbarAction {
+                            label: &pair[0],
+                            icon: symbol(&pair[1]).unwrap_or(&ic::MORE),
+                        })
+                        .collect::<Vec<_>>();
+                    g.action_group(k, name, w, val.parse().unwrap_or(8.), &actions, select)
+                }
                 _ => el(),
             },
         }
@@ -920,7 +1044,12 @@ fn emit(id: i32, text: &str) {
 }
 
 pub(super) fn poll(s: &mut Studio, dt: f64, tx: &mut Tx) -> bool {
-    let mut dirty = false;
+    let mut dirty = APPEARANCE_CHANGED.take();
+    if let Some(photo) = PHOTO.take() {
+        s.lagoon.set_host(photo);
+        dirty = true;
+    }
+    dirty |= s.lagoon.host_changed();
     if let Some(mut next) = NEXT.take() {
         if let (Some(old), Some(new)) = (&mut s.custom, &mut next) {
             new.reconcile(old);
@@ -940,6 +1069,37 @@ pub(super) fn poll(s: &mut Studio, dt: f64, tx: &mut Tx) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn each_tap_is_delivered_once_after_the_frame_commits() {
+        let s = Studio {
+            custom: Some(example()),
+            ..Default::default()
+        };
+        let mut ui = rune::Runtime::new(
+            s,
+            super::super::view,
+            (390., 844.),
+            rune::Env::new(false, 1.),
+        );
+        ui.poll = Some(Studio::poll);
+        ui.frame(0.);
+        for (index, key) in ["rd-1", "rd-3-2"].into_iter().enumerate() {
+            let time = 0.1 + index as f64 * 0.1;
+            let (x, y) = ui.find(key).unwrap();
+            EVENTS.take();
+            ui.touch(1, rune::TouchPhase::Started, x, y, time);
+            ui.frame(1. / 60.);
+            ui.touch(1, rune::TouchPhase::Ended, x, y, time + 0.03);
+            assert!(EVENTS.take().is_empty());
+            ui.frame(1. / 60.);
+            let batch = EVENTS.take();
+            let expected = if index == 0 { "true" } else { "2" };
+            assert_eq!(batch.len(), 8 + expected.len());
+            assert_eq!(&batch[8..], expected.as_bytes());
+            ui.frame(1. / 60.);
+            assert!(EVENTS.take().is_empty());
+        }
+    }
     fn mixer() -> Vec<u8> {
         let s = include_str!("../../../../liquid/src/test/resources/mixer.hex").trim();
         (0..s.len())

@@ -336,6 +336,71 @@ fn kotlin_mixer_drives_the_native_controls() {
 }
 
 #[test]
+fn merged_buttons_keep_logical_targets_through_a_split() {
+    let mut s = Studio::default();
+    catalog::open_merging(&mut s);
+    let mut d = Device::new(s);
+    let left = d.center("fluid-tools-0");
+    let middle = d.center("fluid-tools-1");
+    assert!(middle.0 - left.0 >= 48.);
+    d.tap("fluid-tools-1");
+    assert!(d.ui.state.saved);
+    d.tap("fluid-toggle");
+    d.wait(3);
+    d.tap("fluid-tools-1");
+    assert!(!d.ui.state.saved);
+    d.wait(65);
+    assert!(d.center("fluid-tools-0").0 < left.0 - 20.);
+    assert!((d.center("fluid-tools-1").0 - middle.0).abs() < 0.2);
+    d.tap("fluid-tools-1");
+    assert!(d.ui.state.saved);
+    d.tap("fluid-tools-2");
+    assert_eq!(d.ui.state.appearance, Some(true));
+}
+
+#[test]
+fn magnifier_pins_moves_and_dismisses_on_cancel() {
+    let mut d = Device::new(Studio {
+        custom: Some(bridge::reading()),
+        ..Default::default()
+    });
+    let p = d.center("rd-1");
+    assert!(d.ui.find("rd-1-lens").is_none());
+    d.tap("rd-1");
+    d.wait(48);
+    let center = d.center("rd-1-lens");
+    assert!(center.1 < p.1);
+    d.tap("rd-1");
+    d.wait(48);
+    assert!(d.ui.find("rd-1-lens").is_none());
+    d.touch(Started, p);
+    d.wait(44);
+    d.touch(Moved, (p.0 + 70., p.1 + 15.));
+    d.wait(32);
+    let moved = d.center("rd-1-lens");
+    assert!(moved.0 > center.0 + 45.);
+    d.touch(Cancelled, p);
+    d.wait(45);
+    assert!(d.ui.find("rd-1-lens").is_none());
+}
+
+#[test]
+fn selection_action_keeps_keyboard_focus_and_replaces_text() {
+    let mut d = Device::new(Studio {
+        custom: Some(bridge::reading()),
+        ..Default::default()
+    });
+    d.tap("rd-2");
+    d.wait(5);
+    d.tap("rd-2-selection-all");
+    d.wait(5);
+    assert!(d.ui.ime_area().is_some());
+    d.ui.ime(rune::Ime::Commit("Twilight".into()));
+    d.wait(5);
+    assert_eq!(d.ui.state.custom.as_mut().unwrap().edit(2).text, "Twilight");
+}
+
+#[test]
 fn kotlin_row_drags_are_confined_to_the_grip() {
     let mut d = Device::new(Studio {
         custom: Some(bridge::library()),

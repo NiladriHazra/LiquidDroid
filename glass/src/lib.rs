@@ -1,12 +1,16 @@
 //! RuneDroid controls render in a single Rune scene.
+mod actions;
 pub mod controls;
+pub use actions::ToolbarAction;
 mod typography;
 pub use typography::TextRole;
 mod interaction;
 pub use interaction::{ControlMotion, Controls};
 pub mod dynamics;
 pub mod inputs;
+mod magnifier;
 mod material;
+pub use magnifier::{LoupeGeometry, Magnifier};
 mod optics;
 mod quality;
 pub use quality::AdaptiveQuality;

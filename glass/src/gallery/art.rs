@@ -50,7 +50,6 @@ pub(super) fn scene(s: &Studio, g: Glass, w: f32) -> El {
         .label("Move glass lens")
         .focusable(true)
         .on_press(|s: &mut Studio| s.lens = [1. - s.lens[0], 1. - s.lens[1]])
-        .touch_drag_axis(true)
         .on_drag(move |s: &mut Studio, drag, _| {
             if drag.phase == Phase::Down {
                 drag.data_xy = s.lens;
@@ -84,10 +83,75 @@ pub(super) fn pearl_spec() -> ShaderSpec {
 pub(super) struct Lagoon {
     cache: Option<rune::ImageCache>,
     image: std::cell::OnceCell<rune::Image>,
+    host: Option<rune::Image>,
+    waiting_for_host: bool,
 }
 impl Lagoon {
     pub(super) fn setup(&mut self, wake: rune::Waker) {
         self.cache = Some(rune::ImageCache::new(wake));
+    }
+    pub(super) fn set_host(&mut self, bytes: Option<Vec<u8>>) {
+        let limits = rune::ImageLimits::new()
+            .with_max_encoded_bytes(4_194_304)
+            .with_max_side(4096)
+            .with_max_pixels(8_000_000)
+            .with_max_alloc(32_000_000)
+            .with_first_frame_only(true)
+            .with_mips(false);
+        self.host = self.cache.as_ref().zip(bytes).map(|(cache, bytes)| {
+            let image = cache.load_with_limits(bytes, limits);
+            image.warm();
+            image
+        });
+        self.waiting_for_host = self.host.is_some();
+    }
+    /// A decoder wake alone does not make the view dirty. Publish readiness
+    /// once so the next frame does not have to wait for another touch.
+    pub(super) fn host_changed(&mut self) -> bool {
+        if self.waiting_for_host
+            && self
+                .host
+                .as_ref()
+                .is_some_and(|i| i.is_ready() || i.error().is_some())
+        {
+            self.waiting_for_host = false;
+            return true;
+        }
+        false
+    }
+    pub(super) fn has_host(&self) -> bool {
+        self.host.as_ref().is_some_and(|i| i.error().is_none())
+    }
+    pub(super) fn host(&self, w: f32, h: f32, g: Glass) -> Option<El> {
+        let image = self
+            .host
+            .as_ref()
+            .filter(|image| image.is_ready() && image.error().is_none())?;
+        let scrim = if g.dark { Color::BLACK } else { Color::WHITE };
+        Some(
+            el().size(w, h)
+                .child(
+                    el().absolute(0., 0.)
+                        .size(w, h)
+                        .pixels_fit(image.pixels(), rune::SurfaceFit::Fill)
+                        .a11y_hidden(),
+                )
+                .child(
+                    el().absolute(0., 0.)
+                        .size(w, h)
+                        .linear_gradient(
+                            PI,
+                            [
+                                (0., scrim.alpha(0.76)),
+                                (0.14, scrim.alpha(0.56)),
+                                (0.25, scrim.alpha(0.04)),
+                                (0.94, scrim.alpha(0.04)),
+                                (1., scrim.alpha(0.48)),
+                            ],
+                        )
+                        .a11y_hidden(),
+                ),
+        )
     }
     pub(super) fn view(&self, w: f32, h: f32, g: Glass, shift: f32) -> El {
         let base = el().size(w, h).clip_rounded(0.).linear_gradient(
@@ -103,6 +167,7 @@ impl Lagoon {
         };
         let image = self.image.get_or_init(|| {
             let image = cache.load(&include_bytes!("../../assets/lagoon.jpg")[..]);
+            image.warm();
             // A one-frame desktop export has no asynchronous wake cycle.
             #[cfg(not(target_os = "android"))]
             if std::env::args().any(|s| s == "--snap") {
@@ -126,13 +191,37 @@ impl Lagoon {
                     [
                         (0., Color::BLACK.alpha(0.29)),
                         (0.18, Color::BLACK.alpha(if g.dark { 0.15 } else { 0. })),
-                        (1., Color::BLACK.alpha(if g.dark { 0.33 } else { 0. })),
+                        (0.90, Color::BLACK.alpha(if g.dark { 0.33 } else { 0. })),
+                        (1., Color::BLACK.alpha(0.43)),
                     ],
                 )
                 .a11y_hidden(),
         )
     }
 }
+#[test]
+fn host_backdrop_decodes_once_falls_back_on_failure_and_detaches() {
+    let mut photos = Lagoon::default();
+    photos.setup(std::sync::Arc::new(|| {}));
+    let g = Glass::default();
+    photos.set_host(Some(include_bytes!("../../assets/lagoon.jpg").to_vec()));
+    let image = photos.host.as_ref().unwrap();
+    let [w, h] = image.wait().unwrap();
+    assert!(w > 300 && h > 600);
+    assert!(photos.host_changed());
+    assert!(!photos.host_changed());
+    assert!(photos.host(390., 844., g).is_some());
+    assert!(photos.image.get().is_none());
+    photos.set_host(Some(vec![0xff, 0xd8, 0xff, 0xe0]));
+    assert!(photos.host.as_ref().unwrap().wait().is_err());
+    assert!(photos.host_changed());
+    assert!(!photos.has_host());
+    assert!(photos.host(390., 844., g).is_none());
+    photos.set_host(None);
+    assert!(!photos.host_changed());
+    assert!(photos.host.is_none());
+}
+
 pub(super) fn wallpaper(w: f32, h: f32, g: Glass, s: &Studio) -> El {
     if s.wallpaper == 3 {
         return s.lagoon.view(w, h, g, s.shift);
@@ -206,5 +295,15 @@ pub(super) fn grid(w: f32, h: f32, g: Glass) -> El {
             style,
         ));
     }
-    base
+    base.child(g.magnifier(
+        "grid-zoom",
+        Bounds {
+            x: 0.,
+            y: 0.,
+            width: w,
+            height: h,
+        },
+        &crate::Magnifier::at([195., 798.]),
+        2.,
+    ))
 }

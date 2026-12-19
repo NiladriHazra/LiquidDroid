@@ -1,21 +1,36 @@
 package dev.runedroid.gallery
 
+import android.content.ContentResolver
+import android.graphics.Bitmap
+import android.graphics.ImageDecoder
+import android.net.Uri
 import android.os.Bundle
+import android.widget.TextView
+import android.view.Gravity
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
+import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.enableEdgeToEdge
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.viewinterop.AndroidView
 import dev.runedroid.liquid.ButtonStyle
+import dev.runedroid.liquid.GlassBackdrop
 import dev.runedroid.liquid.GlassIcon
 import dev.runedroid.liquid.GlassQuality
+import dev.runedroid.liquid.LiquidView
 import dev.runedroid.liquid.ReorderItem
 import dev.runedroid.liquid.RuneDroid
 import dev.runedroid.liquid.SliderStyle
@@ -23,15 +38,62 @@ import dev.runedroid.liquid.SwipeAction
 import dev.runedroid.liquid.Tab
 import dev.runedroid.liquid.TextRole
 import dev.runedroid.liquid.liquidScene
+import java.io.ByteArrayOutputStream
+import java.io.IOException
 import kotlin.math.roundToInt
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 
 class GalleryActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
+        // Keep the system launch view while linking. Never block pre-draw
+        // since Rune needs a live SurfaceView to present its first frame.
+        var cover: android.window.SplashScreenView? = null
+        var visible = false
+        fun reveal() {
+            visible = true
+            cover?.remove()
+            cover = null
+        }
+        splashScreen.setOnExitAnimationListener { view ->
+            if (visible) view.remove() else {
+                cover = view
+                view.postDelayed({ if (cover === view) reveal() }, 3000)
+            }
+        }
         val fromKotlin = intent.getBooleanExtra("kotlin", false) || intent.action == "dev.runedroid.gallery.MIXER"
         setContent {
-            if (fromKotlin) Mixer() else RuneDroid(null, Modifier.fillMaxSize())
+            var failed by remember { mutableStateOf(false) }
+            val ready by produceState(false) {
+                try {
+                    withContext(Dispatchers.IO) { LiquidView.preloadRenderer() }
+                } catch (_: UnsatisfiedLinkError) {
+                    failed = true
+                    reveal()
+                }
+                value = true
+            }
+            if (!ready) return@setContent
+            if (failed) {
+                AndroidView(
+                    factory = { ctx ->
+                        TextView(ctx).apply {
+                            gravity = Gravity.CENTER
+                            text = getString(R.string.renderer_error)
+                            textSize = 18f
+                            setPadding(48, 0, 48, 0)
+                        }
+                    },
+                    modifier = Modifier.fillMaxSize(),
+                )
+                return@setContent
+            }
+            val presented: () -> Unit = { reveal(); reportFullyDrawn() }
+            val error: (String) -> Unit = { failed = true; reveal() }
+            if (fromKotlin) Mixer(presented, error)
+            else RuneDroid(null, Modifier.fillMaxSize(), presented, error)
         }
     }
 }
@@ -41,9 +103,40 @@ private val formats = listOf("Mono", "Stereo", "Surround")
 private val sources = listOf("Microphone", "Line in", "USB")
 private val factoryPresets = listOf("Blue hour", "Aurora", "Horizon")
 
+// The system picker grants access to one user-selected photo. Resize and
+// normalize its orientation off the UI thread before handing it to Rune.
+private fun preparePhoto(resolver: ContentResolver, uri: Uri): GlassBackdrop? {
+    return try {
+        val bitmap = ImageDecoder.decodeBitmap(ImageDecoder.createSource(resolver, uri)) { decoder, info, _ ->
+            decoder.allocator = ImageDecoder.ALLOCATOR_SOFTWARE
+            val side = maxOf(info.size.width, info.size.height)
+            if (side > 2048) {
+                val scale = 2048.0 / side
+                decoder.setTargetSize(
+                    (info.size.width * scale).roundToInt().coerceAtLeast(1),
+                    (info.size.height * scale).roundToInt().coerceAtLeast(1),
+                )
+            }
+        }
+        try {
+            val buffer = ByteArrayOutputStream()
+            if (!bitmap.compress(Bitmap.CompressFormat.JPEG, 90, buffer)) return null
+            GlassBackdrop.jpeg(buffer.toByteArray())
+        } finally {
+            bitmap.recycle()
+        }
+    } catch (_: IOException) {
+        null
+    } catch (_: SecurityException) {
+        null
+    } catch (_: IllegalArgumentException) {
+        null
+    }
+}
+
 /** A fully controlled Kotlin screen. The active control keeps its motion state while Kotlin updates labels. */
 @Composable
-private fun Mixer() {
+private fun Mixer(presented: () -> Unit, error: (String) -> Unit) {
     var tab by rememberSaveable { mutableIntStateOf(0) }
     var spatial by rememberSaveable { mutableStateOf(true) }
     var level by rememberSaveable { mutableFloatStateOf(0.65f) }
@@ -56,6 +149,21 @@ private fun Mixer() {
     var order by rememberSaveable { mutableStateOf(intArrayOf(0, 1, 2)) }
     var favorites by rememberSaveable { mutableIntStateOf(1) }
     var query by rememberSaveable { mutableStateOf("") }
+    var uri by rememberSaveable { mutableStateOf<Uri?>(null) }
+    var backdrop by remember { mutableStateOf<GlassBackdrop?>(null) }
+    var failed by remember { mutableStateOf(false) }
+    val resolver = LocalContext.current.contentResolver
+    val choosePhoto = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) {
+        if (it != null) uri = it
+    }
+    LaunchedEffect(uri) {
+        failed = false
+        val selected = uri
+        backdrop = if (selected == null) null else withContext(Dispatchers.IO) {
+            preparePhoto(resolver, selected)
+        }
+        failed = selected != null && backdrop == null
+    }
     val tabs = listOf(
         Tab("Mixer", GlassIcon.Controls),
         Tab("Preset", GlassIcon.List),
@@ -80,7 +188,7 @@ private fun Mixer() {
                 separation = it
             }
         } else if (tab == 1) {
-            field(8, "Preset name", preset) { preset = it }
+            editor(8, "Preset name", preset) { preset = it }
             picker(9, "Balance", listOf("Left", "Center", "Right"), balance) { balance = it }
             row(10, "Room", rooms[room]) { tab = 0 }
             alert(11, "Reset preset?", "Restore the original name, sound and input.", "Reset", "Cancel") {
@@ -96,6 +204,10 @@ private fun Mixer() {
                 }
             }
             button(12, "Done", ButtonStyle.Prominent) { tab = 0 }
+            section(40, "Backdrop")
+            button(41, if (uri == null) "Choose photo" else "Change photo") { choosePhoto.launch("image/*") }
+            if (failed) text(42, "Couldn’t open this photo. Try another image.", TextRole.Footnote)
+            if (uri != null) button(43, "Remove photo") { uri = null }
         } else {
             val visible = order.filter { factoryPresets[it].contains(query.trim(), ignoreCase = true) }
             if (visible.isEmpty()) {
@@ -125,5 +237,5 @@ private fun Mixer() {
         }
         navigationBar(13, tabs, tab) { tab = it }
     }
-    RuneDroid(scene, Modifier.fillMaxSize())
+    RuneDroid(scene.withBackdrop(backdrop), Modifier.fillMaxSize(), presented, error)
 }

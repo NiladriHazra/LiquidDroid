@@ -4,6 +4,8 @@ RuneDroid renders a screen in one Rune window. The Kotlin entry points run on th
 
 ## Hosting from Android
 
+For a cold start, the gallery calls `LiquidView.preloadRenderer()` on a worker thread. This optional step loads the shared library before UI construction. Create and release the actual view on the main thread. The Compose host accepts an `onFirstFrame` callback for the first presentation and an `onRenderError` callback for terminal renderer failures. The gallery keeps the system launch view until a frame arrives or a short timeout expires.
+
 Use [RuneDroid](../liquid/src/main/kotlin/dev/runedroid/liquid/RuneDroid.kt) inside Compose or create a `LiquidView` for the Android View system. Only one active view is supported per process. For a manually hosted view, add it as a lifecycle observer, forward Back to the view and call `release()` when the view leaves its owner. The composable handles those responsibilities.
 
 [LiquidScene](../liquid/src/main/kotlin/dev/runedroid/liquid/LiquidScene.kt) encodes a screen as an ordered list of keyed items. A packet contains a version, appearance flags, background, title and entries. Each entry carries an ID, kind, label, initial value and optional strings. Text uses UTF-8. The limits are 256 items, 255 strings per options list, 65,535 bytes per string and 1 MiB per packet. Use stable IDs across revisions. Give a new control a fresh ID when its meaning changes.
@@ -20,6 +22,14 @@ Touch, keyboard and accessibility actions enter Rune through its Android host. K
 4. Draw sharp text and symbols above the optical layer. Keep a control's content after the material in paint order. Painting a solid fill under a clear lens hides the scene that should be refracted.
 
 A scene with no optical surfaces takes the normal Rune draw path. There is no screen readback to Kotlin. The implementation does not guarantee a dedicated application render thread. The UI looper still drives Rune, so GPU shading alone cannot remove the cost of layout, input handling or a slow application callback.
+
+## Local effects
+
+The Android host sends a new photo only when the `GlassBackdrop` instance changes. It copies the encoded data through JNI with the scene update. Rune decodes it on a worker, prepares a GPU texture and wakes the view. No Android bitmap is captured during a drag.
+
+The [magnifier](../glass/src/magnifier.rs) follows the finger with an immediate source position and a spring for the lens itself. Its capture rectangle encloses both the magnified source and the destination because Rune also uses that rectangle to clip the draw. The [shader](../glass/src/lens.wgsl) takes a single filtered sample per pixel and keeps the interior neutral. Keep secure input outside any sampling area.
+
+The [toolbar](../glass/src/actions.rs) uses a single optical pass for two to five circular buttons. At each pixel the two nearest circles determine the contour, including the narrow bridge as they separate. Each action remains a separate accessible button.
 
 ## Material and motion choices
 

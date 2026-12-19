@@ -8,6 +8,22 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class LiquidSceneTest {
+    @Test fun backdropIsImmutableAndIndependentOfControlPackets() {
+        val bytes = byteArrayOf(-1, -40, -1, -32)
+        val photo = GlassBackdrop.jpeg(bytes)
+        bytes[3] = 0
+        assertEquals(-32, photo.encoded[3].toInt())
+        val base = liquidScene("Photo") { text(1, "Lagoon") }
+        val scene = base.withBackdrop(photo)
+        assertSame(base.packet, scene.packet)
+        assertSame(base.listeners, scene.listeners)
+        assertSame(scene, scene.withBackdrop(photo))
+        assertNull(scene.withBackdrop(null).backdrop)
+        assertThrows(IllegalArgumentException::class.java) { GlassBackdrop.jpeg(byteArrayOf()) }
+        assertThrows(IllegalArgumentException::class.java) { GlassBackdrop.jpeg(ByteArray(16)) }
+        assertThrows(IllegalArgumentException::class.java) { GlassBackdrop.jpeg(ByteArray(4_194_305)) }
+    }
+
     private fun batch(vararg events: Pair<Int, String>): ByteArray {
         val bytes = ByteArrayOutputStream()
         DataOutputStream(bytes).use { output ->
@@ -80,6 +96,34 @@ class LiquidSceneTest {
         assertEquals(listOf("open", "use", "delete", "aurora", "false", "0 to 2"), events)
     }
 
+    @Test fun readingCardAndSelectionBarUseTheNativeScene() {
+        var caption = ""
+        val scene = liquidScene("Reading", appearance = GlassAppearance.Light) {
+            magnifiedText(1, "Island notes", "Sunlight turns the shallows a vivid turquoise. Touch and hold to magnify this passage.", 2f)
+            editor(2, "Caption", "Golden hour") { caption = it }
+        }
+        val expected = checkNotNull(javaClass.getResource("/reading.hex")).readText().trim()
+        assertEquals(expected, scene.packet.joinToString("") { "%02x".format(it) })
+        scene.dispatch(batch(2 to "Golden 🌅"))
+        assertEquals("Golden 🌅", caption)
+    }
+
+    @Test fun toolbarActionsValidateLabelsAndKeepLogicalOrder() {
+        val items = listOf(ToolbarAction("Save", GlassIcon.Heart), ToolbarAction("Zoom", GlassIcon.Magnifier))
+        var selected = -1
+        val scene = liquidScene("Toolbar", rightToLeft = true) {
+            actionGroup(10, "Actions", items, -8f) { selected = it }
+        }
+        scene.dispatch(batch(10 to "1"))
+        assertEquals(1, selected)
+        assertThrows(IllegalArgumentException::class.java) {
+            liquidScene("Toolbar") { actionGroup(10, "Actions", items.take(1)) {} }
+        }
+        assertThrows(IllegalArgumentException::class.java) {
+            liquidScene("Toolbar") { actionGroup(10, "Actions", items, Float.NaN) {} }
+        }
+    }
+
     @Test fun typedEventsAreOrderedAndUseUtf8ByteLengths() {
         val output = mutableListOf<Any>()
         val scene = liquidScene("試験") {
@@ -118,6 +162,8 @@ class LiquidSceneTest {
         invalid { group(1, "Settings") { group(2, "More") { section(3, "Test") } } }
         invalid { group(1, "Header") { floatingSearch(2, "Search", "") {} } }
         invalid { swipeRow(1, "Test") {} }
+        invalid { magnifiedText(1, "Details", "Invalid zoom", Float.NaN) }
+        invalid { editor(1, "Text", "", SelectionLabels(paste = "  ")) {} }
         invalid { reorderableList(1, "Order", listOf(ReorderItem(1, "A"), ReorderItem(1, "B"))) { _, _ -> } }
     }
 

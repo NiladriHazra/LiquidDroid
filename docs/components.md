@@ -11,6 +11,8 @@ Open the directory at the top left of Materials. Search for a component or jump 
 - **Lists** lets you filter scenes, swipe a row, drag to reorder places and react to messages.
 - **Pickers** contains a kinetic wheel, color selection, a calendar and a time wheel.
 - **Layers** demonstrates anchored content, modal choices and sheets. Drag the sheet between heights or dismiss it with Back.
+- **Magnifier** enlarges the live picture under your finger. Hold and move across the caption, or tap to pin the lens.
+- **Morphing** demonstrates a shared glass contour. Move the slider or tap the button to split and rejoin the three actions.
 
 ## API map
 
@@ -21,10 +23,13 @@ The Kotlin column lists functions on [SceneBuilder](../liquid/src/main/kotlin/de
 | Set appearance and motion | `liquidScene`, `GlassQuality`, `GlassAppearance`, `GlassBackground` | [Glass, Material, Quality](../glass/src/material.rs) |
 | Style text | `text`, `TextRole` | [TextRole, style, text](../glass/src/typography.rs) |
 | Present a glass surface | `surface` | [material, panel, surface](../glass/src/material.rs) |
+| Supply a photograph | `GlassBackdrop.jpeg`, `LiquidScene.withBackdrop` | [ImageCache and pixels_fit](../glass/src/gallery/art.rs) |
 | Trigger an action | `button`, `iconButton` | [button, button_sized, icon_button](../glass/src/controls.rs) |
+| Merge or separate actions | `actionGroup`, `ToolbarAction` | [action_group](../glass/src/actions.rs) |
 | Set a value | `toggle`, `stepper`, `slider`, `steppedSlider`, `adaptiveSlider`, `segments` | [switch, stepper, slider, segments](../glass/src/controls.rs), [adaptive_slider](../glass/src/controls/adaptive.rs) |
 | Show activity or status | `badge`, `activity`, `progress`, `pageControl`, `unavailable` | [badge, activity, progress, page_control, unavailable_keyed](../glass/src/controls.rs) |
 | Edit or search | `field`, `searchToken`, `floatingSearch` | [field, search_token](../glass/src/inputs.rs), [floating_search](../glass/src/inputs/search.rs) |
+| Select or inspect text | `editor`, `SelectionLabels`, `magnifiedText` | [selection_bar](../glass/src/inputs/selection.rs), [magnifying_area, magnifier](../glass/src/magnifier.rs) |
 | Pick a value | `picker`, `calendar`, `timePicker`, `colorPicker` | [picker, calendar, date_wheel, time_wheel, color_well, color_picker](../glass/src/inputs.rs) |
 | Organize content | `section`, `group`, `row`, `swipeRow`, `reorderableList`, `message` | [group, list_row, swipe_row, reorderable, section_index, message, reactions](../glass/src/lists.rs) |
 | Navigate | `navigationBar`, `Tab.badge`, `tabRow` | [scaffold, navigation, toolbar, tab_bar, tab_bar_badged, scrollable_tabs, scroll_edges](../glass/src/navigation.rs) |
@@ -58,6 +63,31 @@ floatingSearch(104, "Search scenes", query) { query = it }
 A group consumes one ID in addition to its children. It takes at least one row. Keep groups, floating search, navigation and empty states at page level. Each row in a `reorderableList` needs a stable positive `ReorderItem.key` unique within that list. For each move, remove the element at the first index and insert it at the second index. A list takes up to 127 entries.
 
 Each page can have one floating search field. Opening it expands the field above the keyboard and gives it focus. Closing clears the query. A badge update keeps the current tab and its motion. A navigation bar and search share the bottom row on wide layouts.
+
+## Photos
+
+Prepare an upright JPEG once and retain its `GlassBackdrop` instance across scene updates. Use up to 4 MiB of encoded data, 4096 pixels on the longest side and 8 million pixels in total. The gallery's [photo picker](../gallery/src/main/kotlin/dev/runedroid/gallery/GalleryActivity.kt) handles orientation and resizing on Android.
+
+```kotlin
+// Prepare once on a worker thread.
+val photo = GlassBackdrop.jpeg(bytes)
+
+// Reuse the photo when Kotlin state changes.
+val scene = liquidScene("Field notes") {
+    magnifiedText(1, "Notes", notes, zoom = 2f)
+    editor(2, "Caption", caption) { caption = it }
+    actionGroup(3, "Actions", listOf(
+        ToolbarAction("Favorite", GlassIcon.Heart),
+        ToolbarAction("Edit", GlassIcon.Edit),
+    ), spacing = spacing) { index -> handleAction(index) }
+}.withBackdrop(photo)
+```
+
+The renderer center-crops the image. The selected background remains visible during decoding or if decoding fails. Pass `null` to remove the photo. Choose a photo and appearance with enough contrast for the foreground.
+
+An action group accepts two to five buttons. Change spacing from −8 to 72 logical points to join or separate the outlines. Each button keeps a distinct hit target. Reduced transparency and Frosted quality use individual surfaces.
+
+The magnifier supports zoom factors from 1.1 to 4. The editing toolbar reads the clipboard only on Paste. Cut waits for a successful copy before deleting the selection. Both operations discard late replies when the text, field or selection has changed.
 
 ## Composition limits
 

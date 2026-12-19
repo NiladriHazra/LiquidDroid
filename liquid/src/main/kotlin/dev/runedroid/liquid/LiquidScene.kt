@@ -11,7 +11,16 @@ import kotlin.math.roundToInt
 public class LiquidScene internal constructor(
     internal val packet: ByteArray,
     internal val listeners: Map<Int, (String) -> Unit>,
+    internal val backdrop: GlassBackdrop? = null,
 ) {
+    /**
+     * Draw a host-provided photo behind this scene. The selected GlassBackground
+     * is visible until decoding completes, on decode failure or when cleared.
+     * Reuse the same GlassBackdrop across scene revisions.
+     */
+    public fun withBackdrop(image: GlassBackdrop?): LiquidScene =
+        if (backdrop === image) this else LiquidScene(packet, listeners, image)
+
     // An event batch already resides in memory. Decode each UTF-8 slice in
     // place so a continuous drag doesn't allocate a buffered stream per frame.
     internal fun dispatch(data: ByteArray) {
@@ -35,9 +44,32 @@ public class LiquidScene internal constructor(
             (this[offset + 3].toInt() and 255)
 }
 
+/**
+ * Immutable JPEG payload. The native cache decodes off the UI thread with a
+ * 4096 px / 8 megapixel budget. Prepare once, preferably off the main thread.
+ */
+public class GlassBackdrop private constructor(internal val encoded: ByteArray) {
+    public companion object {
+        @JvmStatic
+        public fun jpeg(bytes: ByteArray): GlassBackdrop {
+            require(bytes.size in 4..4_194_304) { "Backdrop JPEG must fit in 4 MiB" }
+            val copy = bytes.copyOf()
+            require(copy[0] == 0xff.toByte() && copy[1] == 0xd8.toByte() && copy[2] == 0xff.toByte()) {
+                "Expected a JPEG backdrop"
+            }
+            return GlassBackdrop(copy)
+        }
+    }
+}
+
 public enum class GlassBackground { Grouped, Pearl, Glacier, Coast, Lagoon }
 public enum class SurfaceStyle { Regular, Clear, Panel }
-public enum class GlassIcon { Glass, Controls, List, Eyedropper, Layers, Moon, Sun, More, Heart, Close, Check, Search, Back, Shuffle, Volume, Grid, Message }
+public enum class GlassIcon {
+    Glass, Controls, List, Eyedropper, Layers, Moon, Sun, More, Heart, Close, Check, Search, Back, Shuffle,
+    Volume, Grid, Message, Plus, Minus, Next, Edit, Reset, Button, Sheet, Dial, Type, Quiet, Mute, Magnifier,
+    Soft, Auto, Strong,
+}
+public data class ToolbarAction(val label: String, val icon: GlassIcon)
 public data class Tab(val title: String, val icon: GlassIcon, val badge: String? = null)
 
 /** Automatic uses Rune's measured update and encode cost relative to display refresh. */
@@ -56,6 +88,11 @@ public class SwipeAction(public val title: String, public val destructive: Boole
 public data class ReorderItem(val key: Int, val title: String) {
     init { require(key > 0 && title.isNotBlank()) }
 }
+
+public data class SelectionLabels(
+    val selectAll: String = "Select All", val cut: String = "Cut",
+    val copy: String = "Copy", val paste: String = "Paste",
+)
 
 /**
  * Creates an initial scene or a new revision. Native gesture state lives in Rust.
@@ -128,6 +165,19 @@ public class SceneBuilder internal constructor() {
     public fun section(id: Int, title: String) = item(id, 1, title)
     public fun text(id: Int, text: String, role: TextRole = TextRole.Body) =
         item(id, 32, text, role.ordinal.toString())
+
+    /** A reading card. Touch and hold to magnify text, or tap to pin a lens. */
+    public fun magnifiedText(id: Int, title: String, text: String, zoom: Float = 1.8f) {
+        require(text.isNotBlank() && zoom in 1.1f..4f)
+        item(id, 36, title, text, listOf(zoom.toString()))
+    }
+
+    /** A single-line field with a selection toolbar. Reads the clipboard only on Paste. */
+    public fun editor(id: Int, title: String, text: String, labels: SelectionLabels = SelectionLabels(), onEdit: (String) -> Unit) {
+        val options = listOf(labels.selectAll, labels.cut, labels.copy, labels.paste)
+        require(options.none(String::isBlank))
+        item(id, 37, title, text, options, onEdit)
+    }
 
     /** Renders a titled, inset group. Child keys still belong to the whole scene. */
     public fun group(id: Int, title: String, content: SceneBuilder.() -> Unit) {
@@ -260,6 +310,15 @@ public class SceneBuilder internal constructor() {
 
     public fun iconButton(id: Int, title: String, icon: GlassIcon, onClick: () -> Unit) =
         item(id, 26, title, icon.ordinal.toString()) { onClick() }
+
+    /** Animate spacing from -8 to 72 points to join and separate the glass outlines. */
+    public fun actionGroup(
+        id: Int, title: String, actions: List<ToolbarAction>, spacing: Float = 8f, onSelect: (Int) -> Unit,
+    ) {
+        require(actions.size in 2..5 && actions.none { it.label.isBlank() } && spacing in -8f..72f)
+        val options = actions.flatMap { listOf(it.label, it.icon.ordinal.toString()) }
+        item(id, 38, title, spacing.toString(), options) { onSelect(it.toInt()) }
+    }
 
     public fun searchToken(id: Int, title: String, onRemove: () -> Unit) =
         item(id, 27, title) { onRemove() }

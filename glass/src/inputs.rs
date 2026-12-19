@@ -7,6 +7,8 @@ use rune_kit::{
 };
 mod search;
 pub use search::FloatingSearch;
+mod selection;
+pub use selection::SelectionLabels;
 
 #[derive(Clone, Copy, Default)]
 pub enum Field {

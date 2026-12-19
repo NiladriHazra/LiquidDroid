@@ -62,6 +62,7 @@ pub struct Studio {
     lagoon: art::Lagoon,
     recommendation: std::rc::Rc<std::cell::Cell<Quality>>,
     appearance: Option<bool>,
+    chrome: Option<rune::ColorScheme>,
     page: PageState,
     tabs: TabState,
     detail: Navigation,
@@ -108,6 +109,7 @@ impl Default for Studio {
             lagoon: Default::default(),
             recommendation: Default::default(),
             appearance: None,
+            chrome: None,
             page: PageState::default(),
             tabs: TabState::default(),
             detail: Navigation::default(),
@@ -172,6 +174,25 @@ impl Studio {
             .replace(now)
             .map_or(0., |before| (now - before).clamp(0., 0.1));
         let mut updated = bridge::poll(self, dt, tx);
+        let scheme = if let Some(scene) = &self.custom {
+            scene.chrome()
+        } else if self.tabs.selected() == 0
+            && self.wallpaper == 3
+            && !self.detail.mounted()
+            && !self.catalog.navigation.mounted()
+        {
+            rune::ColorScheme::Dark
+        } else {
+            match self.appearance {
+                Some(true) => rune::ColorScheme::Dark,
+                Some(false) => rune::ColorScheme::Light,
+                None => rune::ColorScheme::System,
+            }
+        };
+        if self.chrome != Some(scheme) {
+            self.chrome = Some(scheme);
+            tx.set_color_scheme(scheme);
+        }
         let reduced = self.system_reduced.get()
             || self
                 .custom
@@ -800,7 +821,7 @@ fn view(s: &Studio, cx: &mut Cx<Studio>) -> El {
     if s.adaptive {
         g.quality = s.recommendation.get();
     }
-    g.dark = s.appearance.unwrap_or(cx.system_dark());
+    g.dark = s.appearance.unwrap_or_else(|| bridge::system_dark(cx));
     g.text_scale = cx.system_text_scale();
     g.reduced_motion |= cx.system_reduced_motion();
     g.reduced_transparency |= cx.system_reduced_transparency() || cx.system_increased_contrast();
@@ -980,6 +1001,14 @@ pub fn launch() {
             ("places", |s| s.custom = Some(bridge::places())),
             #[cfg(not(target_os = "android"))]
             ("library", |s| s.custom = Some(bridge::library())),
+            #[cfg(not(target_os = "android"))]
+            ("reading", |s| s.custom = Some(bridge::reading())),
+            #[cfg(not(target_os = "android"))]
+            ("loupe", catalog::open_magnifier),
+            #[cfg(not(target_os = "android"))]
+            ("merging", catalog::open_merging),
+            #[cfg(not(target_os = "android"))]
+            ("separated", catalog::open_separated),
             #[cfg(not(target_os = "android"))]
             ("tuning", |s| {
                 s.custom = Some(bridge::tuning());

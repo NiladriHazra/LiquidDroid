@@ -16,6 +16,8 @@ enum Destination {
     Settings,
     Sheets,
     Input,
+    Editing,
+    Merging,
 }
 
 struct Entry {
@@ -25,7 +27,7 @@ struct Entry {
     destination: Destination,
 }
 
-const LIBRARY: [Entry; 12] = {
+const LIBRARY: [Entry; 14] = {
     use Destination::*;
     [
         Entry {
@@ -100,6 +102,18 @@ const LIBRARY: [Entry; 12] = {
             terms: "light dark preferences settings quality reduce motion transparency rtl contrast",
             destination: Settings,
         },
+        Entry {
+            name: "Magnifier",
+            icon: &ic::MAGNIFIER,
+            terms: "loupe zoom reading text editing selection copy paste",
+            destination: Editing,
+        },
+        Entry {
+            name: "Morphing",
+            icon: &ic::MORPH,
+            terms: "liquid merge split action group motion toolbar animation",
+            destination: Merging,
+        },
     ]
 };
 
@@ -116,6 +130,10 @@ pub(super) struct Catalog {
     topic: TextEdit,
     scope: usize,
     include_saved: bool,
+    loupe: crate::Magnifier,
+    note: TextEdit,
+    gap: crate::dynamics::Spring,
+    photo: usize,
 }
 
 impl Default for Catalog {
@@ -133,15 +151,29 @@ impl Default for Catalog {
             topic: TextEdit::new(""),
             scope: 0,
             include_saved: false,
+            loupe: Default::default(),
+            note: TextEdit::new("A day at the lagoon"),
+            gap: crate::dynamics::Spring::at(0.18),
+            photo: 3,
         }
     }
 }
 
 impl Catalog {
     pub(super) fn tick(&mut self, dt: f64, reduced: bool) -> bool {
-        self.navigation.tick(dt, reduced)
+        let spacing = self.gap.active();
+        if spacing {
+            if reduced {
+                self.gap.finish();
+            } else {
+                self.gap.step(dt, 0.38);
+            }
+        }
+        spacing
+            | self.navigation.tick(dt, reduced)
             | self.detail.tick(dt, reduced)
             | self.query.tick(dt, reduced)
+            | self.loupe.tick(dt, reduced)
     }
 }
 
@@ -294,6 +326,8 @@ pub(super) fn present(s: &Studio, g: Glass, b: Bounds, size: (f32, f32), page: E
             Destination::Feedback => feedback(s, g, w),
             Destination::Tools => tools(s, g, w),
             Destination::Input => search(s, g, w),
+            Destination::Editing => editing(s, g, w),
+            Destination::Merging => merging(s, g, w),
             Destination::Settings => settings(s, g, w),
             _ => el(),
         };
@@ -317,6 +351,158 @@ pub(super) fn present(s: &Studio, g: Glass, b: Bounds, size: (f32, f32), page: E
     )
 }
 
+fn merging(s: &Studio, g: Glass, w: f32) -> El {
+    use crate::ToolbarAction;
+    let y = 295.;
+    let image = match s.catalog.photo {
+        3 => s.lagoon.view(w, y, g, 0.),
+        i => art::backdrop(w, y, g, i, s.sky, s.light, s.bands, 0.),
+    };
+    let actions = [
+        ToolbarAction {
+            label: "Change background",
+            icon: &ic::SHUFFLE,
+        },
+        ToolbarAction {
+            label: if s.saved {
+                "Remove favorite"
+            } else {
+                "Favorite"
+            },
+            icon: if s.saved { &ic::CHECK } else { &ic::HEART },
+        },
+        ToolbarAction {
+            label: "Switch appearance",
+            icon: if g.dark { &ic::SUN } else { &ic::MOON },
+        },
+    ];
+    let progress = s.catalog.gap.position().clamp(0., 1.);
+    let distance = progress * 55. - 8.;
+    let group = g.action_group(
+        "fluid-tools",
+        "Photo actions",
+        w,
+        distance,
+        &actions,
+        move |s: &mut Studio, i| match i {
+            0 => s.catalog.photo = (s.catalog.photo + 1) % 4,
+            1 => s.saved = !s.saved,
+            _ => s.appearance = Some(!g.dark),
+        },
+    );
+    let card = el()
+        .size(w, y)
+        .clip_rounded(30.)
+        .child(image)
+        .child(group.absolute(0., y * 0.5 - 28.));
+    let inner = w - 32.;
+    let controls = col()
+        .w(inner)
+        .gap(2.)
+        .child(pair(
+            g,
+            inner,
+            "Spacing",
+            g.value_pill(&format!("{distance:.0} pt")),
+        ))
+        .child(s.controls(g).slider(
+            "fluid-gap",
+            "Spacing",
+            inner,
+            progress,
+            Track::Standard,
+            0.,
+            |s: &mut Studio, v, _| s.catalog.gap = crate::dynamics::Spring::at(v),
+        ));
+    let open = progress < 0.5;
+    let instructions = "Adjust the spacing, then try changing the photo or saving a favorite.";
+    col()
+        .w(w)
+        .gap(16.)
+        .child(card)
+        .child(panel(g, w, controls))
+        .child(g.button(
+            "fluid-toggle",
+            if open {
+                "Separate buttons"
+            } else {
+                "Bring together"
+            },
+            w,
+            Emphasis::Prominent,
+            move |s: &mut Studio| s.catalog.gap.retarget(if open { 0.9 } else { 0.08 }),
+        ))
+        .child(g.footnote(instructions, w))
+}
+
+fn editing(s: &Studio, g: Glass, w: f32) -> El {
+    let lens = &s.catalog.loupe;
+    let h = 294.;
+    let card = el()
+        .size(w, h)
+        .radius(28.)
+        .clip_rounded(28.)
+        .child(s.lagoon.view(w, h, g, 0.))
+        .child(el().absolute(0., 0.).size(w, h).linear_gradient(
+            std::f32::consts::PI,
+            [(0., Color::BLACK.alpha(0.)), (1., Color::BLACK.alpha(0.63))],
+        ))
+        .child(label("Anse du Sud", 23., 650., Color::WHITE).absolute(22., h - 78.))
+        .child(label("Indian Ocean", 15., 520., Color::WHITE).absolute(22., h - 42.));
+    col()
+        .w(w)
+        .gap(14.)
+        .child(g.magnifying_area(
+            "loupe",
+            "Magnify the beach photograph",
+            [w, h],
+            2.,
+            card,
+            lens,
+            |s: &mut Studio| &mut s.catalog.loupe,
+        ))
+        .child(g.footnote(
+            "Hold and drag over the photo to magnify. Tap to pin the lens or hide it.",
+            w,
+        ))
+        .child(g.section_title("Caption"))
+        .child(g.field(
+            "caption",
+            "Photo caption",
+            w,
+            Field::Text,
+            &s.catalog.note,
+            |s: &mut Studio| &mut s.catalog.note,
+        ))
+        .child(g.selection_bar(
+            "caption-actions",
+            w,
+            &s.catalog.note,
+            |s: &mut Studio| &mut s.catalog.note,
+            Default::default(),
+        ))
+}
+
+#[cfg(any(test, not(target_os = "android")))]
+pub(super) fn open_magnifier(s: &mut Studio) {
+    s.appearance = Some(false);
+    s.catalog.navigation.push();
+    s.catalog.navigation.tick(0., true);
+    s.catalog.selected = 12;
+    s.catalog.detail.push();
+    s.catalog.detail.tick(0., true);
+    s.catalog.loupe = crate::Magnifier::at([138., 230.]);
+}
+#[cfg(any(test, not(target_os = "android")))]
+pub(super) fn open_merging(s: &mut Studio) {
+    open_magnifier(s);
+    s.catalog.selected = 13;
+}
+#[cfg(not(target_os = "android"))]
+pub(super) fn open_separated(s: &mut Studio) {
+    open_merging(s);
+    s.catalog.gap = crate::dynamics::Spring::at(0.9);
+}
 fn buttons(s: &Studio, g: Glass, w: f32) -> El {
     let mut list = col().w(w).gap(14.).child(pair(
         g,

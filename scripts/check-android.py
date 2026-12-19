@@ -39,7 +39,7 @@ def verify(aar, apk):
                 check(segments and min(segments) >= 16384, f"{entry} has insufficient ELF alignment")
                 if entry == "lib/" + library:
                     symbols = subprocess.check_output([readelf,"--dyn-syms","--wide",path], text=True)
-                    for symbol in ["JNI_OnLoad", "Java_dev_runedroid_liquid_NativeScene_submit", "Java_dev_runedroid_liquid_NativeScene_events"]:
+                    for symbol in ["JNI_OnLoad", "Java_dev_runedroid_liquid_NativeScene_submit", "Java_dev_runedroid_liquid_NativeScene_events", "Java_dev_runedroid_liquid_NativeScene_appearance"]:
                         check(symbol in symbols, f"Missing {symbol}")
                 print(f"{path.name} passed ELF checks ({len(segments)} segments)")
     subprocess.run([tools / "zipalign", "-c", "-P", "16", "4", apk], check=True)

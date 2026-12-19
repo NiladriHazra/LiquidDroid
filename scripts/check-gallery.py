@@ -2,8 +2,8 @@
 """Probe contrast on live Rune captures, including controls below glass overlays."""
 from argparse import ArgumentParser
 from pathlib import Path
-from PIL import Image
-from statistics import mean, pstdev
+from PIL import Image, ImageChops
+from statistics import mean, median, pstdev
 
 def values(image, box):
     patch=image.crop(box)
@@ -42,6 +42,27 @@ def check(directory):
     assert sigma(grid,182)>3*sigma(grid,398), "Regular should obscure more detail than clear"
     assert sigma(solid,182)<1, "Reduced transparency leaked source pixels"
     print(f"Grid passed, edge displacement {displacement}px relative to blur alone")
+
+    def pitch(y):
+        edges = [x for x in range(137, 253)
+                 if grid.getpixel((x, y)) < 117 <= grid.getpixel((x - 1, y))]
+        assert len(edges) >= 3, f"Missing grid lines at y={y}"
+        return median(right - left for left, right in zip(edges, edges[1:]))
+
+    source, lens = pitch(799), pitch(739)
+    assert source == 16 and abs(lens / source - 2) <= 0.05, "Incorrect loupe zoom"
+    assert grid.getpixel((195,746)) > 241, "Lens failed to sample the offset white bar"
+    print(f"Magnifier passed, source pitch {source}px, lens pitch {lens}px")
+
+    merged, split = (Image.open(directory / f"{name}.png").convert("RGB")
+                     for name in ("merging", "separated"))
+    diff = ImageChops.difference(merged, split).convert("L")
+    for x in (166, 224):
+        neck = mean(values(diff, (x-1, 273, x+1, 282)))
+        outside = mean(values(diff, (x-1, 250, x+1, 257)))
+        assert neck > 8 and outside < 2, f"Unexpected glass join at x={x}"
+    assert mean(values(diff, (188, 263, 205, 292))) < 2, "Center action moved during split"
+    print("Toolbar passed, both bridges split without displacing the center button")
 
 if __name__=="__main__":
     args=ArgumentParser(description=__doc__)

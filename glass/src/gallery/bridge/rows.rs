@@ -139,6 +139,48 @@ impl Scene {
         order.rows.insert(to, moved);
         emit(id, &format!("{from},{to}"));
     }
+    /// Protect related text and controls together. One low-cost fill keeps
+    /// busy photographs from bleeding into labels or dimming the whole image.
+    pub(super) fn content(
+        &self,
+        w: f32,
+        g: Glass,
+        motion: &crate::ControlMotion,
+        on_image: bool,
+    ) -> El {
+        let mut body = col().w(w).gap(14.);
+        let mut card = None;
+        let inset = ((w - 282.) * 0.5).clamp(0., 16.);
+        for &id in &self.order {
+            let kind = self.nodes[&id].spec.kind;
+            if on_image && !matches!(kind, 2 | 17..=19 | 23 | 25 | 26 | 38) {
+                let group = card.take().unwrap_or_else(|| {
+                    col()
+                        .w(w)
+                        .gap(12.)
+                        .px(inset)
+                        .py(14.)
+                        .radius(26.)
+                        .continuous_corners()
+                        .fill(
+                            g.body()
+                                .alpha(if g.reduced_transparency { 1. } else { 0.89 }),
+                        )
+                        .border(0.65, g.ink().alpha(0.11))
+                });
+                card = Some(group.child(self.entry(id, w - inset * 2., g, motion)));
+            } else {
+                if let Some(group) = card.take() {
+                    body = body.child(group);
+                }
+                body = body.child(self.entry(id, w, g, motion));
+            }
+        }
+        if let Some(group) = card {
+            body = body.child(group);
+        }
+        body
+    }
     pub(super) fn entry(&self, id: i32, w: f32, g: Glass, motion: &crate::ControlMotion) -> El {
         let item = &self.nodes[&id];
         let Some(children) = self.groups.get(&id) else {

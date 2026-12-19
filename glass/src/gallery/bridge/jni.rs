@@ -1,16 +1,30 @@
-//! Two main-looper JNI entry points. Byte arrays are copied with region calls.
+//! Main-looper JNI entry points. Byte arrays are copied with region calls.
 //! No references, JNIEnv pointers or pinned Java arrays are retained.
-use super::{EVENTS, NEXT, Scene};
+use super::{EVENTS, NEXT, PHOTO, Scene};
 use rune_core::android_ffi::{JNI_FALSE, JNI_TRUE, JNIEnv, jboolean, jbyteArray, jobject};
 use std::ptr;
 
-// SAFETY: called by ART as NativeScene.submit(ByteArray?). All JNI array accesses
+// A window chrome override can change Rune's effective color scheme.
+// Keep the actual Android setting independent from photo contrast.
+#[unsafe(no_mangle)]
+extern "system" fn Java_dev_runedroid_liquid_NativeScene_appearance(
+    _: *mut JNIEnv,
+    _: jobject,
+    dark: jboolean,
+) {
+    super::SYSTEM_DARK.set(Some(dark != JNI_FALSE));
+    super::APPEARANCE_CHANGED.set(true);
+}
+
+// SAFETY: called by ART as NativeScene.submit(ByteArray?, Boolean, ByteArray?). All JNI array accesses
 // are bounded by the length returned for the same local reference.
 #[unsafe(no_mangle)]
 unsafe extern "system" fn Java_dev_runedroid_liquid_NativeScene_submit(
     env: *mut JNIEnv,
     _: jobject,
     packet: jbyteArray,
+    update_photo: jboolean,
+    photo: jbyteArray,
 ) -> jboolean {
     let next = if packet.is_null() {
         None
@@ -32,6 +46,30 @@ unsafe extern "system" fn Java_dev_runedroid_liquid_NativeScene_submit(
         };
         Some(scene)
     };
+    // Publish together only after both inputs validate. Replacing a control
+    // never recopies the photo, even if a submission is still pending.
+    if update_photo != JNI_FALSE || next.is_none() {
+        let bytes = if photo.is_null() || next.is_none() {
+            None
+        } else {
+            let api = unsafe { &**env };
+            let n = unsafe { api.GetArrayLength.unwrap()(env, photo) };
+            if !(4..=4_194_304).contains(&n) {
+                return JNI_FALSE;
+            }
+            let mut data = vec![0_u8; n as usize];
+            unsafe {
+                api.GetByteArrayRegion.unwrap()(env, photo, 0, n, data.as_mut_ptr().cast());
+            }
+            if unsafe { api.ExceptionCheck.unwrap()(env) } != 0
+                || !data.starts_with(&[0xff, 0xd8, 0xff])
+            {
+                return JNI_FALSE;
+            }
+            Some(data)
+        };
+        PHOTO.set(Some(bytes));
+    }
     NEXT.set(Some(next));
     EVENTS.with_borrow_mut(Vec::clear);
     JNI_TRUE

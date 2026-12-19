@@ -1,6 +1,7 @@
 package dev.runedroid.liquid
 
 import android.content.Context
+import android.content.res.Configuration
 import android.os.Looper
 import android.view.accessibility.AccessibilityEvent
 import android.view.accessibility.AccessibilityManager
@@ -13,6 +14,7 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.viewinterop.AndroidView
@@ -23,7 +25,8 @@ import dev.rune.RuneView
 import java.lang.ref.WeakReference
 
 internal object NativeScene {
-    external fun submit(packet: ByteArray?): Boolean
+    external fun submit(packet: ByteArray?, updatePhoto: Boolean, photo: ByteArray?): Boolean
+    external fun appearance(dark: Boolean)
     external fun events(): ByteArray?
 }
 
@@ -41,6 +44,7 @@ public class LiquidView private constructor(context: Context) :
 
     override fun onAttachedToWindow() {
         super.onAttachedToWindow()
+        updateAppearance(resources.configuration)
         services?.addAccessibilityStateChangeListener(onServiceChanged)
         prepareTree = services?.isEnabled == true
         if (prepareTree && !released) postWake()
@@ -49,6 +53,17 @@ public class LiquidView private constructor(context: Context) :
     override fun onDetachedFromWindow() {
         services?.removeAccessibilityStateChangeListener(onServiceChanged)
         super.onDetachedFromWindow()
+    }
+
+    override fun onConfigurationChanged(newConfig: Configuration) {
+        super.onConfigurationChanged(newConfig)
+        updateAppearance(newConfig)
+    }
+
+    private fun updateAppearance(config: Configuration) {
+        if (released) return
+        NativeScene.appearance((config.uiMode and Configuration.UI_MODE_NIGHT_MASK) == Configuration.UI_MODE_NIGHT_YES)
+        postWake()
     }
 
     // Rune activates its virtual tree lazily on the first node query. Prepare
@@ -67,6 +82,13 @@ public class LiquidView private constructor(context: Context) :
 
     public companion object {
         private var owner: WeakReference<LiquidView>? = null
+        /** Optionally load the native library on a worker before creating the view.
+         * Rune's Android host and window are still created on the main thread. */
+        @JvmStatic
+        public fun preloadRenderer() {
+            System.loadLibrary("runedroid_glass")
+        }
+
 
         @JvmStatic
         public fun create(context: Context): LiquidView {
@@ -78,8 +100,10 @@ public class LiquidView private constructor(context: Context) :
 
     public fun submit(scene: LiquidScene?) {
         check(!released && Looper.myLooper() == Looper.getMainLooper())
-        if (current?.packet?.contentEquals(scene?.packet) != true && (current != null || scene != null)) {
-            check(NativeScene.submit(scene?.packet)) { "Invalid RuneDroid scene" }
+        val updatePhoto = current?.backdrop !== scene?.backdrop
+        if (updatePhoto || current?.packet?.contentEquals(scene?.packet) != true && (current != null || scene != null)) {
+            val photo = if (updatePhoto) scene?.backdrop?.encoded else null
+            check(NativeScene.submit(scene?.packet, updatePhoto, photo)) { "Invalid RuneDroid scene" }
             postWake()
         }
         current = scene
@@ -106,23 +130,36 @@ public class LiquidView private constructor(context: Context) :
         check(Looper.myLooper() == Looper.getMainLooper())
         released = true
         current = null
+        onFirstFrame = null
+        onRenderError = null
         services?.removeAccessibilityStateChangeListener(onServiceChanged)
         onBackGestureInterceptChanged = null
-        NativeScene.submit(null)
+        NativeScene.submit(null, true, null)
         onDestroy()
         owner = null
     }
 }
 
 @Composable
-public fun RuneDroid(scene: LiquidScene?, modifier: Modifier = Modifier) {
+public fun RuneDroid(
+    scene: LiquidScene?,
+    modifier: Modifier = Modifier,
+    onFirstFrame: (() -> Unit)? = null,
+    onRenderError: ((String) -> Unit)? = null,
+) {
     val owner = LocalLifecycleOwner.current
+    val presented by rememberUpdatedState(onFirstFrame)
+    val failed by rememberUpdatedState(onRenderError)
     val dispatcher = LocalOnBackPressedDispatcherOwner.current?.onBackPressedDispatcher
     var surface by remember { mutableStateOf<LiquidView?>(null) }
     AndroidView(
         modifier = modifier,
         factory = { context ->
-            LiquidView.create(context).also { surface = it }
+            LiquidView.create(context).also { view ->
+                view.onFirstFrame = { presented?.invoke() }
+                view.onRenderError = { failed?.invoke(it) }
+                surface = view
+            }
         },
         update = { it.submit(scene) },
         onRelease = { it.release() },
