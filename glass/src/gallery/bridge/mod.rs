@@ -665,7 +665,7 @@ impl Node {
                     trigger,
                 ),
                 27 => g.search_token(k, name, trigger),
-                29 => g.unavailable(name, val, &options[0], trigger),
+                29 => g.unavailable_keyed(k, name, val, &options[0], trigger),
                 _ => el(),
             },
         }

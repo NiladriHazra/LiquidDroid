@@ -258,6 +258,7 @@ impl Glass {
                     .key(key)
                     .absolute(x, y)
                     .size(w, h)
+                    .instant_entrances()
                     .clip_rounded(32.)
                     .items_center(),
                 32.,

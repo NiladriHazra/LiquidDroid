@@ -1,0 +1,42 @@
+# Rendering and input
+
+RuneDroid renders a screen in one Rune window. The Kotlin entry points run on the Android main looper. The library owns the Android surface, touch dispatch, keyboard and frame scheduling. Rust owns the widget tree, layout, gesture state and graphics commands. The GPU executes the backdrop filters and optical shader through Rune and wgpu. There is no extra JNI round trip for every glass pane.
+
+## Hosting from Android
+
+Use [RuneDroid](../liquid/src/main/kotlin/dev/runedroid/liquid/RuneDroid.kt) inside Compose or create a `LiquidView` for the Android View system. Only one active view is supported per process. For a manually hosted view, add it as a lifecycle observer, forward Back to the view and call `release()` when the view leaves its owner. The composable handles those responsibilities.
+
+[LiquidScene](../liquid/src/main/kotlin/dev/runedroid/liquid/LiquidScene.kt) encodes a screen as an ordered list of keyed items. A packet contains a version, appearance flags, background, title and entries. Each entry carries an ID, kind, label, initial value and optional strings. Text uses UTF-8. The limits are 256 items, 255 strings per options list, 65,535 bytes per string and 1 MiB per packet. Use stable IDs across revisions. Give a new control a fresh ID when its meaning changes.
+
+The [native parser](../glass/src/gallery/bridge/mod.rs) validates the complete packet before replacing the active scene. A changed callback with an identical packet needs no native submission. Reconciliation retains compatible native control models and live values. A host-provided replacement value overrides the old one. Selection and keyboard composition can therefore survive an unrelated label update.
+
+Touch, keyboard and accessibility actions enter Rune through its Android host. Kotlin callbacks run on the main thread after the native frame returns. Keep them short. Avoid disk access or decoding images there. For a high-frequency value, update application state only when other screen content needs it. See the [mixer](../gallery/src/main/kotlin/dev/runedroid/gallery/GalleryActivity.kt) for controlled values and saveable state.
+
+## Rendering order
+
+1. Draw the background and the scene content behind each control. The gallery uses original procedural artwork. The initial software frame has a matching palette while the GPU warms up.
+2. Blur the sampled region using Rune's pooled backdrop operations. Capture and blur apply inside this window. A glass surface cannot read another Compose subtree, Android window or arbitrary pixels from another process.
+3. The [compositor](../glass/src/optics.rs) gathers visible effect instances, uploads their geometry and material data together and reuses GPU resources for the device. The [lens shader](../glass/src/lens.wgsl) computes the edge distance in logical points, bends the sample coordinates, adds directional reflections and uses the active contact to light the glass.
+4. Draw sharp text and symbols above the optical layer. Keep a control's content after the material in paint order. Painting a solid fill under a clear lens hides the scene that should be refracted.
+
+A scene with no optical surfaces takes the normal Rune draw path. There is no screen readback to Kotlin. The implementation does not guarantee a dedicated application render thread. The UI looper still drives Rune, so GPU shading alone cannot remove the cost of layout, input handling or a slow application callback.
+
+## Material and motion choices
+
+| Option | Behavior |
+| --- | --- |
+| Regular | More diffusion and tint behind text and icons |
+| Clear | Lighter diffusion with a broader refracting edge over colorful artwork |
+| Panel | Higher opacity for forms and long text |
+| Frosted | Backdrop blur and an edge stroke, with refraction disabled |
+| Balanced | Optical controls, cheaper panels and fewer blur passes for small lenses |
+| Full | Optical panels and stronger scroll edge treatment |
+| Reduced transparency | Opaque fills with visible boundaries |
+
+Use regular glass for floating controls, a solid grouped background for dense rows and clear glass for images with predictable contrast. A full-screen stack of transparent layers increases overdraw. Keep the number of visible optical surfaces small, especially on a mid-range GPU.
+
+[ControlMotion](../glass/src/interaction.rs) shares a transient lens between related controls. The [spring model](../glass/src/dynamics.rs) integrates elapsed time, retains velocity when retargeted and switches to the target immediately under reduced motion. Direct drags and predictive back events must not be animated a second time by layout. A canceled back preview restores its original detent or detail page.
+
+## Extension points
+
+The Kotlin builder covers the common screen composition model. For custom composition, implement a Rune view in Rust. Use `Glass::from_system(cx)` as the starting point, place the scene inside the safe area, install `GlassCompositor::default()` and advance active motion from the host poll hook. The [gallery host](../glass/src/gallery/mod.rs) demonstrates this setup. The independent [weekly example](../rune-demo) and [optional series helper](../native) can be evaluated separately.

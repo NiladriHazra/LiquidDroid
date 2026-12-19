@@ -99,13 +99,28 @@ pub(super) fn backdrop(
         2 => [light, sky as f32, bands as f32, w / h.max(1.)],
         _ => [f32::from(g.dark), sky as f32, w / h.max(1.), shift],
     };
-    el().size(w, h).fill(g.grouped_background()).child(
-        el().absolute(0., 0.)
-            .size(w, h)
-            .shader(ElementShader::new(shader).uniforms(ShaderUniforms::default().vec4(values)))
-            .cache()
-            .a11y_hidden(),
-    )
+    // Rune can present a software frame before its GPU shaders are ready.
+    // Mirror the palette to prevent a bright flash during that handoff.
+    let palette = match (wallpaper, g.dark) {
+        (2, _) => {
+            let [a, b, _, _, e] = SKIES[sky.min(2)];
+            [a, b, e]
+        }
+        (1, true) => [0x06172a, 0x205897, 0x0d1435],
+        (1, false) => [0xb8def4, 0x65bdee, 0x4149a6],
+        (_, true) => [0x202e48, 0x3a5983, 0x121f38],
+        (_, false) => [0xc7ad8c, 0xecdac5, 0x666474],
+    }
+    .map(Color::srgb);
+    el().size(w, h)
+        .linear_gradient(PI, [(0., palette[0]), (0.47, palette[1]), (1., palette[2])])
+        .child(
+            el().absolute(0., 0.)
+                .size(w, h)
+                .shader(ElementShader::new(shader).uniforms(ShaderUniforms::default().vec4(values)))
+                .cache()
+                .a11y_hidden(),
+        )
 }
 
 /// A known spatial frequency makes it possible to distinguish refraction

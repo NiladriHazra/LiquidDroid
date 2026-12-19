@@ -7,7 +7,7 @@ use rune::{
     wgpu as gpu,
 };
 
-const RECORD: usize = 96;
+const RECORD: usize = 112;
 const LABEL: Option<&str> = Some("RuneDroid glass");
 
 struct Resources {
@@ -200,6 +200,34 @@ impl Resources {
     }
 }
 
+// Pressure is an optical cue. Sample the host pointer once per frame. No
+// extra input handlers, allocations or JNI calls are needed for each button.
+#[derive(Default)]
+struct Contact {
+    center: [f32; 2],
+    release: Option<f64>,
+    active: bool,
+}
+
+impl Contact {
+    fn sample(&mut self, point: Option<(f32, f32)>, scale: f32, now: f64) -> [f32; 4] {
+        let pressure = if let Some((x, y)) = point {
+            self.center = [x * scale, y * scale];
+            self.release = None;
+            self.active = true;
+            1.
+        } else if self.active {
+            let start = *self.release.get_or_insert(now);
+            let t = (1. - (now - start) / 0.17).clamp(0., 1.) as f32;
+            self.active = t > 0.;
+            t * t
+        } else {
+            0.
+        };
+        [self.center[0], self.center[1], pressure, 0.]
+    }
+}
+
 /// Install once with `App::compositor`. Buffers grow only when the number of
 /// simultaneous controls passes the previous allocation.
 #[derive(Default)]
@@ -207,10 +235,12 @@ pub struct GlassCompositor {
     resources: Option<Resources>,
     paint_indices: Vec<u32>,
     records: Vec<u8>,
+    contact: Contact,
 }
 impl<S: 'static> Compositor<S> for GlassCompositor {
     fn release_gpu(&mut self) {
         self.resources = None;
+        self.contact = Contact::default();
     }
     fn draws_own(&self) -> bool {
         false
@@ -219,6 +249,14 @@ impl<S: 'static> Compositor<S> for GlassCompositor {
         let window = [frame.size.0 as f32, frame.size.1 as f32];
         let encoded = f32::from(frame.srgb_blend());
         let stops = frame.rt.fade_stops();
+        let pointer = if frame.rt.pressing() || frame.rt.pointer_captured() {
+            frame.rt.pointer()
+        } else {
+            None
+        };
+        let contact = self
+            .contact
+            .sample(pointer, frame.rt.input_scale(), frame.rt.clock());
         self.records.clear();
         self.paint_indices.clear();
         let paint = frame.rt.paint_buffers_mut();
@@ -240,6 +278,7 @@ impl<S: 'static> Compositor<S> for GlassCompositor {
                 [quad.radii[0].abs() / scale, scale, quad.fill[3], encoded],
                 quad.uv,
                 [window[0], window[1], stops[0], stops[1]],
+                contact,
             ] {
                 for f in fields {
                     self.records.extend_from_slice(&f.to_le_bytes());
@@ -274,5 +313,23 @@ impl<S: 'static> Compositor<S> for GlassCompositor {
         if resources.pipelines.len() != before {
             frame.note_pipeline_compiled();
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::Contact;
+    #[test]
+    fn optical_contact_uses_physical_pixels_and_expires_on_release() {
+        let mut point = Contact::default();
+        assert_eq!(point.sample(None, 2., 0.), [0.; 4]);
+        assert_eq!(
+            point.sample(Some((41., 100.)), 2., 0.1),
+            [82., 200., 1., 0.]
+        );
+        assert_eq!(point.sample(None, 2., 0.2)[2], 1.);
+        assert!((point.sample(None, 2., 0.285)[2] - 0.25).abs() < 0.0001);
+        assert_eq!(point.sample(None, 2., 0.4)[2], 0.);
+        assert_eq!(point.sample(Some((11., 2.)), 3., 0.5), [33., 6., 1., 0.]);
     }
 }

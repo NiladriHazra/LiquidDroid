@@ -211,6 +211,8 @@ fn rtl_slider_uses_the_same_direction_for_paint_and_input() {
     d.drag((p.0 - 15., p.1), (p.0 - 108., p.1), false);
     assert!(d.ui.state.light > 0.83, "light={}", d.ui.state.light);
     d.wait(55);
+    let thumb = d.center("light-thumb");
+    assert!(thumb.0 < p.0 - 86., "RTL thumb {thumb:?}, center {p:?}");
     assert_eq!(d.ui.state.motion.preview("light", false), None);
 }
 
@@ -290,4 +292,17 @@ fn predictive_back_tracks_cancels_and_commits_each_surface() {
             }
         }
     }
+}
+
+#[test]
+fn active_touch_is_visible_to_the_optical_pass() {
+    let mut d = Device::new(Studio::default());
+    let p = d.center("tune");
+    d.touch(Started, p);
+    d.wait(4);
+    assert!(d.ui.pressing() || d.ui.pointer_captured());
+    assert_eq!(d.ui.pointer(), Some(p));
+    d.touch(Cancelled, p);
+    assert!(!d.ui.pressing() && !d.ui.pointer_captured());
+    assert!(!d.ui.state.sheet.mounted());
 }

@@ -2,7 +2,7 @@ use super::*;
 
 /// The same pair of samples over three independent backdrops. Horizontal
 /// movement changes the source behind both samples without moving the labels.
-fn sample(g: Glass, w: f32, h: f32, style: Material) -> El {
+fn sample(g: Glass, w: f32, h: f32, style: Material, photo: bool) -> El {
     let clear = style == Material::Clear;
     let name = if clear { "Clear" } else { "Regular" };
     let base = el()
@@ -28,13 +28,13 @@ fn sample(g: Glass, w: f32, h: f32, style: Material) -> El {
             }
         });
     let mut pane = g.material(base, 34., style);
-    let ink = if clear && !g.reduced_transparency {
+    let ink = if clear && !g.reduced_transparency && (g.dark || photo) {
         // Clear glass needs a local contrast layer over artwork.
         pane = pane.child(
             el().absolute(0., 0.)
                 .size(w, h)
                 .radius(34.)
-                .fill(Color::BLACK.alpha(if g.dark { 0.08 } else { 0.18 }))
+                .fill(Color::BLACK.alpha(if g.dark { 0.04 } else { 0.13 }))
                 .a11y_hidden(),
         );
         Color::WHITE
@@ -55,8 +55,8 @@ pub(super) fn page(s: &Studio, g: Glass, b: Bounds, window: (f32, f32), w: f32, 
         .gap(18.)
         .pt(14.)
         .pb(20.)
-        .child(sample(g, w, h, Material::Regular))
-        .child(sample(g, w, h, Material::Clear))
+        .child(sample(g, w, h, Material::Regular, s.wallpaper == 2))
+        .child(sample(g, w, h, Material::Clear, s.wallpaper == 2))
         .child(g.button(
             "open-detail",
             "Appearance",
@@ -95,12 +95,16 @@ pub(super) fn page(s: &Studio, g: Glass, b: Bounds, window: (f32, f32), w: f32, 
     let content = hero.child(row().gap(12.).center_y().child(strip).child(heart));
     el().size(width, height)
         .child(
-            col()
-                .absolute(x, b.y + 64.)
-                .size(w, (b.height - 64.).max(1.))
-                .scroll(ScrollSpec::default())
-                .key("materials-scroll")
-                .child(content.pb(116.)),
+            g.scroll_edges(
+                col()
+                    .absolute(x, b.y + 64.)
+                    .size(w, (b.height - 64.).max(1.))
+                    .scroll(ScrollSpec::default())
+                    .key("materials-scroll")
+                    .child(content.pb(116.)),
+                12.,
+                108.,
+            ),
         )
         .child(
             el().absolute(x, b.y + 9.)

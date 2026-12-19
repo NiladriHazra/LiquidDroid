@@ -236,6 +236,25 @@ impl Glass {
         tabs
     }
 
+    /// Adaptive edge dissolution. The first and last rows stay visible at rest.
+    /// Only the full tier allocates a separate progressive blur strip.
+    pub fn scroll_edges(self, viewport: El, top: f32, bottom: f32) -> El {
+        use rune::ScrollFade;
+        let edge = |length: f32| {
+            let fade = ScrollFade::strength(length).full_at(28.).stops(&[
+                (0.28, 0.025),
+                (0.57, 0.21),
+                (0.89, 0.91),
+            ]);
+            if self.quality == crate::Quality::Full && !self.reduced_transparency {
+                fade.blur(6.)
+            } else {
+                fade
+            }
+        };
+        viewport.scroll_fade(edge(top).with_end(edge(bottom)))
+    }
+
     /// Keep `content` unpadded at the top. Supplying `footer` pins it above the
     /// keyboard or navigation inset. Pull-to-refresh fires once on finger release.
     pub fn scaffold<S: 'static>(
@@ -293,7 +312,15 @@ impl Glass {
                 }
             })
             .child(body);
-        page = page.child(scroll);
+        page = page.child(self.scroll_edges(
+            scroll,
+            top + 65.,
+            if footer.is_some() {
+                bottom + 106.
+            } else {
+                bottom + 18.
+            },
+        ));
         if state.pull > 0. {
             page = page.child(
                 el().absolute(w / 2. - 12., top + 8.)

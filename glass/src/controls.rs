@@ -21,6 +21,15 @@ pub enum Track {
     Adaptive,
 }
 
+/// Visual heights vary independently of the 48 point minimum hit area.
+#[derive(Clone, Copy, Default, PartialEq, Eq, Debug)]
+pub enum ButtonSize {
+    Small,
+    Medium,
+    #[default]
+    Large,
+}
+
 pub fn label(s: impl Into<String>, size: f32, weight: f32, color: Color) -> El {
     text(s.into())
         .font(TextStyle::new(size, weight))
@@ -31,11 +40,11 @@ impl Glass {
     pub fn pressable(self, base: El) -> El {
         let base = base
             .focusable(true)
-            .press_brightness(if self.dark { 1.22 } else { 0.88 });
+            .press_brightness(if self.dark { 1.20 } else { 1.055 });
         if self.reduced_motion {
             base
         } else {
-            base.press_scale(0.958)
+            base.press_scale(1.026)
                 .press_motion(motion::SNAPPY, motion::PLAYFUL)
         }
     }
@@ -48,23 +57,62 @@ impl Glass {
         style: Emphasis,
         press: impl Fn(&mut S) + 'static,
     ) -> El {
-        let base = el()
-            .size(w.max(48.), 50.)
-            .radius(25.)
+        self.button_sized(key, name, w, style, ButtonSize::Large, press)
+    }
+
+    pub fn button_sized<S: 'static>(
+        self,
+        key: &str,
+        name: &str,
+        w: f32,
+        style: Emphasis,
+        size: ButtonSize,
+        press: impl Fn(&mut S) + 'static,
+    ) -> El {
+        let w = w.max(48.);
+        let (h, pt): (f32, f32) = match size {
+            ButtonSize::Small => (32., 14.),
+            ButtonSize::Medium => (40., 16.),
+            ButtonSize::Large => (50., 17.),
+        };
+        let r = h * 0.5;
+        let base = el().size(w, h).radius(r).center();
+        let (body, ink) = match style {
+            Emphasis::Regular => (self.surface(base, r), self.ink()),
+            emphasis => {
+                let color = if emphasis == Emphasis::Destructive {
+                    Color::srgb(0xc52329)
+                } else {
+                    Color::srgb(0x006bdd)
+                };
+                let body = if self.reduced_transparency || self.quality == crate::Quality::Frosted {
+                    base.fill(color)
+                } else {
+                    self.material(base, r, Material::Clear).child(
+                        el().absolute(0., 0.)
+                            .size(w, h)
+                            .radius(r)
+                            .fill(color.alpha(0.91))
+                            .border(0.6, Color::WHITE.alpha(0.18))
+                            .a11y_hidden(),
+                    )
+                };
+                (body, Color::WHITE)
+            }
+        };
+        let body = body.child(
+            self.chrome_label(name, pt, 550., ink)
+                .max_w(w - 16.)
+                .truncate()
+                .a11y_hidden(),
+        );
+        let hit = el()
+            .size(w, h.max(48.))
             .center()
             .key(key)
             .label(name)
             .role("button");
-        let (body, ink) = match style {
-            Emphasis::Regular => (self.surface(base, 25.), self.ink()),
-            Emphasis::Prominent => (base.fill(Color::srgb(0x0077ef)), Color::WHITE),
-            Emphasis::Destructive => (base.fill(Color::srgb(0xc52329)), Color::WHITE),
-        };
-        self.pressable(body).on_press(press).child(
-            self.chrome_label(name, 17., 540., ink)
-                .max_w((w - 18.).max(1.))
-                .a11y_hidden(),
-        )
+        self.pressable(hit).on_press(press).child(body)
     }
 
     pub fn icon_button<S: 'static>(
@@ -183,14 +231,15 @@ impl<S: 'static> crate::Controls<'_, S> {
         let track = el()
             .size(63., 28.)
             .radius(14.)
-            .fill(g.ink().alpha(0.21))
+            .fill(g.ink().alpha(if g.dark { 0.22 } else { 0.105 }))
             .child(
                 el().absolute(0., 0.)
                     .size(63., 28.)
                     .radius(14.)
                     .fill(Color::srgb(0x34c759).alpha(t)),
             )
-            .child(g.thumb(thumb, tw, th, lift, Color::WHITE));
+            .child(g.thumb(thumb, tw, th, lift, Color::WHITE))
+            .a11y_hidden();
         let change = Rc::new(change);
         let tap = change.clone();
         let tap_motion = motion.clone();
@@ -283,38 +332,63 @@ impl<S: 'static> crate::Controls<'_, S> {
             Track::Adaptive => 14.,
             Track::Volume => 40. + 4. * lift,
         };
-        let track = el()
+        let mut track = el()
             .absolute(0., (52. - h) * 0.5)
             .size(w, h)
             .radius(h * 0.5)
-            .fill(g.ink().alpha(0.16))
+            .fill(
+                g.ink()
+                    .alpha(if style == Track::Volume { 0.09 } else { 0.16 }),
+            )
             .clip_rounded(h * 0.5)
-            .child(
-                el().absolute(0., 0.)
-                    .size(filled, h)
-                    .fill(if style == Track::Volume {
-                        g.ink()
-                    } else {
-                        g.accent()
-                    }),
-            );
-        let mut visual = el().size(w, 52.).child(track);
+            .a11y_hidden();
+        let mut fill = el()
+            .absolute(0., 0.)
+            .size(filled, h)
+            .fill(if style == Track::Volume {
+                Color::WHITE
+            } else {
+                g.accent()
+            });
+        if style == Track::Volume {
+            // The filled and unfilled portions use the same glyph. Clipping
+            // each copy keeps its edges readable while the fill crosses it.
+            let speaker = if value <= 0.005 {
+                &crate::symbols::MUTE
+            } else if value < 0.5 {
+                &crate::symbols::QUIET
+            } else {
+                &crate::symbols::SOUND
+            };
+            let glyph = |c| {
+                icon(speaker, 21.)
+                    .absolute(14., (h - 21.) * 0.5)
+                    .color(c)
+                    .a11y_hidden()
+            };
+            track = track.child(glyph(g.ink()));
+            fill = fill.clip_rounded(0.).child(glyph(Color::srgb(0x151519)));
+        }
+        let mut visual = el().size(w, 52.).child(track.child(fill));
         if style == Track::Adaptive && (0.04..=0.5).contains(&step) {
-            for n in 1..(1. / step).ceil() as i32 {
-                let t = n as f32 * step;
+            for n in 0..=(1. / step).ceil() as i32 {
+                let t = (n as f32 * step).min(1.);
                 let x = knob * 0.5 + travel * t;
                 visual = visual.child(
                     el().absolute(x - 1.5, 24.5)
                         .size(3., 3.)
                         .radius(1.5)
-                        .fill(if t <= value { Color::WHITE } else { g.muted() }),
+                        .fill(if t <= value { Color::WHITE } else { g.muted() })
+                        .a11y_hidden(),
                 );
             }
         }
         if knob > 0. {
             let tw = (knob + 10. * lift) * pose.map_or(1., |p| p.scale_x);
             let th = (24. + 8. * lift) * pose.map_or(1., |p| p.scale_y);
-            let lens = el().absolute(filled - tw / 2., 26. - th / 2.);
+            let lens = el()
+                .key(format!("{key}-thumb"))
+                .absolute(filled - tw / 2., 26. - th / 2.);
             let lens = if self.bind.is_none() && !g.reduced_motion {
                 lens.group_press_scale_xy(1.2, 1.19)
             } else {
@@ -341,7 +415,7 @@ impl<S: 'static> crate::Controls<'_, S> {
                 } else {
                     follow.follow(s, value * travel, v * travel);
                 }
-                if step > 0. && !done && (v - value).abs() > step * 0.4 {
+                if step > 0. && (v - value).abs() > step * 0.4 {
                     tx.haptic(Haptic::Selection);
                 }
                 change(s, v, done);
@@ -429,12 +503,14 @@ impl<S: 'static> crate::Controls<'_, S> {
                     }
                 })
                 .child(
-                    label(
+                    g.chrome_label(
                         name,
                         if cell < 88. { 12. } else { 14. },
                         if selected == i { 600. } else { 500. },
                         g.ink(),
                     )
+                    .max_w((cell - 8.).max(1.))
+                    .truncate()
                     .a11y_hidden(),
                 );
             group = group.child(motion.observe(b, initial));
@@ -484,6 +560,11 @@ impl Glass {
     ) -> El {
         let mut body = row()
             .key(key)
+            .dir(if self.rtl {
+                rune::Direction::Rtl
+            } else {
+                rune::Direction::Ltr
+            })
             .h(48.)
             .radius(24.)
             .fill(self.ink().alpha(0.10))
@@ -498,11 +579,12 @@ impl Glass {
                 .size(62., 48.)
                 .center()
                 .label(format!(
-                    "{} {name}",
+                    "{} {name}, currently {value}",
                     if step < 0 { "Decrease" } else { "Increase" }
                 ))
                 .role("button")
                 .key(format!("{key}-{step}"))
+                .disabled(!enabled)
                 .child(
                     label(
                         symbol,
@@ -533,14 +615,17 @@ impl Glass {
         current: usize,
         select: impl Fn(&mut S, usize) + 'static,
     ) -> El {
-        let mut dots = row().key(key).role("tablist");
+        let mut dots = row().key(key).role("tablist").dir(if self.rtl {
+            rune::Direction::Rtl
+        } else {
+            rune::Direction::Ltr
+        });
         let select = Rc::new(select);
-        for idx in 0..count {
-            let i = if self.rtl { count - 1 - idx } else { idx };
+        for i in 0..count {
             let select = select.clone();
             dots = dots.child(
                 el().key(format!("{key}-{i}"))
-                    .size(44., 48.)
+                    .size(48., 48.)
                     .center()
                     .label(format!("Page {} of {count}", i + 1))
                     .role("tab")
@@ -565,7 +650,7 @@ impl Glass {
             .radius(11.)
             .fill(Color::srgb(0xce222b))
             .center()
-            .child(label(value, 12., 680., Color::WHITE))
+            .child(self.chrome_label(value, 12., 680., Color::WHITE))
     }
     pub fn progress(self, name: &str, amount: f32, circular: bool) -> El {
         let k = self.kit();
@@ -597,6 +682,16 @@ impl Glass {
         action: &str,
         press: impl Fn(&mut S) + 'static,
     ) -> El {
+        self.unavailable_keyed("retry", title, description, action, press)
+    }
+    pub fn unavailable_keyed<S: 'static>(
+        self,
+        key: &str,
+        title: &str,
+        description: &str,
+        action: &str,
+        press: impl Fn(&mut S) + 'static,
+    ) -> El {
         col()
             .w_full()
             .items_center()
@@ -606,6 +701,6 @@ impl Glass {
                 self.content_label(description, 16., 420., self.muted())
                     .wrap(),
             )
-            .child(self.button("retry", action, 160., Emphasis::Regular, press))
+            .child(self.button(key, action, 188., Emphasis::Regular, press))
     }
 }

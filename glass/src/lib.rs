@@ -12,7 +12,7 @@ pub mod overlays;
 pub use material::{Glass, Material, Quality};
 pub use optics::GlassCompositor;
 pub mod detents;
-pub use controls::{Emphasis, Track, label};
+pub use controls::{ButtonSize, Emphasis, Track, label};
 pub use rune;
 pub use rune_kit;
 pub mod gallery;
