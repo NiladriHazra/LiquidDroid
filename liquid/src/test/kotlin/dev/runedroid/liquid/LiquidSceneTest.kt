@@ -80,8 +80,22 @@ class LiquidSceneTest {
 
     @Test fun corruptEventDoesNotReachListener() {
         val scene = liquidScene("Glass") { field(1, "Name", "") { fail() } }
-        assertThrows(IllegalStateException::class.java) {
-            scene.dispatch(batch(1 to "gone").copyOf(9))
+        val event = batch(1 to "gone")
+        for (size in 1 until event.size) {
+            assertThrows(IllegalStateException::class.java) { scene.dispatch(event.copyOf(size)) }
         }
+        for (length in listOf(-1, Int.MIN_VALUE, Int.MAX_VALUE)) {
+            java.nio.ByteBuffer.wrap(event).putInt(4, length)
+            assertThrows(IllegalStateException::class.java) { scene.dispatch(event) }
+        }
+    }
+
+    @Test fun signedBytesInKeysAndLengthsPreserveEventBoundaries() {
+        val result = mutableListOf<String>()
+        val key = 0x7f80feff
+        val text = "波".repeat(128)
+        val scene = liquidScene("Name") { field(key, "Name", "") { result.add(it) } }
+        scene.dispatch(batch(77 to "stale", key to text, key to ""))
+        assertEquals(listOf(text, ""), result)
     }
 }

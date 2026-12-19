@@ -11,17 +11,27 @@ public class LiquidScene internal constructor(
     internal val packet: ByteArray,
     internal val listeners: Map<Int, (String) -> Unit>,
 ) {
+    // An event batch already resides in memory. Decode each UTF-8 slice in
+    // place so a continuous drag doesn't allocate a buffered stream per frame.
     internal fun dispatch(data: ByteArray) {
-        val input = data.inputStream().buffered().let { java.io.DataInputStream(it) }
-        while (input.available() > 0) {
-            val key = input.readInt()
-            val length = input.readInt()
-            check(length in 0..input.available())
-            val bytes = ByteArray(length)
-            input.readFully(bytes)
-            listeners[key]?.invoke(bytes.decodeToString())
+        var offset = 0
+        while (offset < data.size) {
+            check(data.size - offset >= 8) { "Truncated RuneDroid event header" }
+            val key = data.intAt(offset)
+            val length = data.intAt(offset + 4)
+            offset += 8
+            check(length in 0..(data.size - offset)) { "Invalid RuneDroid event length" }
+            val end = offset + length
+            listeners[key]?.invoke(data.decodeToString(offset, end))
+            offset = end
         }
     }
+
+    private fun ByteArray.intAt(offset: Int): Int =
+        (this[offset].toInt() shl 24) or
+            ((this[offset + 1].toInt() and 255) shl 16) or
+            ((this[offset + 2].toInt() and 255) shl 8) or
+            (this[offset + 3].toInt() and 255)
 }
 
 public enum class GlassBackground { Grouped, Pearl, Glacier, Coast }
