@@ -1,0 +1,11 @@
+{
+    "events": [
+        {"t":0.18,"type":"tap","key":"catalog","hold":0.08},
+        {"t":0.96,"type":"tap","key":"entry-2","hold":0.09},
+        {"t":1.75,"type":"tap","key":"add","hold":0.14},
+        {"t":2.13,"type":"tap","key":"plus","hold":0.08},
+        {"t":2.65,"type":"tap","key":"example-back","hold":0.09},
+        {"t":3.36,"type":"tap","key":"entry-1","hold":0.08},
+        {"t":4.17,"type":"tap","key":"tabs-0","hold":0.08}
+    ]
+}

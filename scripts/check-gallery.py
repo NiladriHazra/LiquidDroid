@@ -16,7 +16,7 @@ def check(directory):
         if im.size!=(390,844):
             raise ValueError(f"Use the 390 x 844 gallery at scale 1, got {im.size}")
         # Sample the glyphs themselves, excluding pill outlines and dividers.
-        for name,x in [("Pearl",73),("Glacier",165),("Coast",257)]:
+        for name,x in [("Pearl",61),("Glacier",131),("Coast",201),("Photo",271)]:
             patch=values(im,(x-25,659,x+25,677))
             ink=sum(v < 62 if theme=="light" else v>193 for v in patch)
             assert ink>35, f"{theme} {name} is obscured ({ink} pixels of clear ink)"

@@ -1,15 +1,18 @@
 //! Present these after page content, in the same Rune root as the sampled scene.
 use crate::{
-    Emphasis, Glass,
+    Glass,
     detents::destination,
     dynamics::{Spring, rubber_band},
     label,
 };
-use rune::{Color, El, Haptic, Phase, ScrollSpec, Tx, col, el, row};
-use std::rc::Rc;
+use rune::{Color, El, Haptic, Phase, ScrollSpec, col, el};
+mod alert;
+mod menu;
+pub use menu::MenuItem;
 
 /// Current sheet geometry expressed as a fraction of the maximum height.
-/// Only the grabber owns vertical pan. The body retains independent scrolling.
+/// Vertical movement on the medium sheet expands it. The large detent lets
+/// the content scroll independently. The handle always controls the sheet.
 #[derive(Default, Clone, Copy, Debug)]
 pub struct SheetState {
     height: Spring,
@@ -194,6 +197,33 @@ fn dim(level: f32) -> El {
         .fill(Color::BLACK.alpha(level.clamp(0., 1.)))
 }
 
+fn sheet_pan<S: 'static>(
+    base: El,
+    available: f32,
+    access: impl Fn(&mut S) -> &mut SheetState + Copy + 'static,
+) -> El {
+    base.touch_drag_axis(false)
+        .claims_drag_axis(false)
+        .drag_threshold(3.)
+        .on_drag(move |s: &mut S, d, tx| {
+            let sheet = access(s);
+            match d.phase {
+                Phase::Down => {
+                    d.data = sheet.fraction();
+                    sheet.pull(d.data, 0., available);
+                }
+                Phase::Move => sheet.pull(d.data, d.dy, available),
+                Phase::Up => {
+                    let from = sheet.detent;
+                    sheet.release(d.data, d.dy, d.velocity()[1], available, d.cancelled());
+                    if sheet.detent != from {
+                        tx.haptic(Haptic::Selection);
+                    }
+                }
+            }
+        })
+}
+
 impl Glass {
     /// Call from a root whose size matches the Rune window. Supply the same `SheetState`
     /// to the view and the mutable accessor. See `SheetState::tick` for the poll hook.
@@ -205,6 +235,21 @@ impl Glass {
         state: &SheetState,
         access: impl Fn(&mut S) -> &mut SheetState + Copy + 'static,
         content: El,
+    ) -> El {
+        self.bottom_sheet_with_footer(key, title, bounds, state, access, content, None)
+    }
+
+    /// A fixed primary action rests outside the body scroll area. Supply a
+    /// control up to 56 points tall. Compact keyboards preserve the scroll area.
+    pub fn bottom_sheet_with_footer<S: 'static>(
+        self,
+        key: &str,
+        title: &str,
+        bounds: Bounds,
+        state: &SheetState,
+        access: impl Fn(&mut S) -> &mut SheetState + Copy + 'static,
+        content: El,
+        footer: Option<El>,
     ) -> El {
         if !state.mounted() {
             return el().absolute(0., 0.);
@@ -233,25 +278,6 @@ impl Glass {
                     Detent::Large
                 });
             })
-            .claims_drag_axis(false)
-            .drag_threshold(3.)
-            .on_drag(move |s: &mut S, d, tx| {
-                let sheet = access(s);
-                match d.phase {
-                    Phase::Down => {
-                        d.data = sheet.fraction();
-                        sheet.pull(d.data, 0., available);
-                    }
-                    Phase::Move => sheet.pull(d.data, d.dy, available),
-                    Phase::Up => {
-                        let from = sheet.detent;
-                        sheet.release(d.data, d.dy, d.velocity()[1], available, d.cancelled());
-                        if sheet.detent != from {
-                            tx.haptic(Haptic::Selection);
-                        }
-                    }
-                }
-            })
             .child(
                 el().absolute((w - 38.) * 0.5, 7.)
                     .size(38., 5.)
@@ -272,11 +298,27 @@ impl Glass {
                 move |s: &mut S| access(s).dismiss(),
             )
             .absolute(if self.rtl { 14. } else { w - 62. }, 15.);
-        let body = col()
+        let handle = sheet_pan(handle, available, access);
+        let inner = (w - 32.).max(1.);
+        let reserve = if footer.is_some() { 68. } else { 0. };
+        let height = (h - 80. - reserve).max(1.);
+        let mut body = col()
             .key(format!("{key}-body"))
-            .size((w - 32.).max(1.), (h - 80.).max(1.))
-            .scroll(ScrollSpec::default())
-            .child(content);
+            .size(inner, height)
+            .clip_rounded(0.);
+        if state.target() == Detent::Large || available < 284. {
+            // A nested vertical scroller gets first refusal at full height.
+            body = body.child(
+                col()
+                    .key(format!("{key}-scroll"))
+                    .size(inner, height)
+                    .scroll(ScrollSpec::default())
+                    .child(content),
+            );
+        } else {
+            body = body.child(content);
+        }
+        let body = sheet_pan(body, available, access);
         let sheet = self
             .panel(
                 col()
@@ -322,165 +364,20 @@ impl Glass {
             .child(handle)
             .child(body)
             .child(close);
+        let sheet = if let Some(action) = footer {
+            let opacity = ((h - 86.) / 76.).clamp(0., 1.);
+            sheet.child(
+                el().key(format!("{key}-footer"))
+                    .absolute(16., h - 76.)
+                    .size(inner, 68.)
+                    .center()
+                    .opacity(opacity)
+                    .child(action),
+            )
+        } else {
+            sheet
+        };
         dim(state.fraction().min(0.7) * 0.46).child(sheet)
-    }
-
-    pub fn alert<S: 'static>(
-        self,
-        bounds: Bounds,
-        progress: f32,
-        title: &str,
-        message: &str,
-        confirm: &str,
-        cancel: &str,
-        on_result: impl Fn(&mut S, bool) + 'static,
-    ) -> El {
-        let f = Rc::new(on_result);
-        let dismiss = f.clone();
-        let no = f.clone();
-        let w = (bounds.width - 40.).clamp(1., 330.);
-        let p = progress.clamp(0., 1.);
-        let h = (191. + 100. * (self.text_scale - 1.).max(0.)).min(bounds.height);
-        let [x, y] = bounds.center();
-        let action_w = ((w - 42.) * 0.5).max(48.);
-        let buttons = row()
-            .gap(10.)
-            .dir(if self.rtl {
-                rune::Direction::Rtl
-            } else {
-                rune::Direction::Ltr
-            })
-            .child(
-                self.pressable(
-                    el().size(action_w, 50.)
-                        .center()
-                        .key("alert-cancel")
-                        .role("button")
-                        .label(cancel)
-                        .radius(25.)
-                        .fill(self.ink().alpha(0.065)),
-                )
-                .on_press(move |s: &mut S| no(s, false))
-                .child(label(cancel, 17., 530., self.ink()).a11y_hidden()),
-            )
-            .child(self.button(
-                "alert-confirm",
-                confirm,
-                action_w,
-                Emphasis::Prominent,
-                move |s: &mut S| f(s, true),
-            ));
-        let alert = self
-            .panel(
-                col()
-                    .key("alert")
-                    .size(w, h)
-                    .absolute(x - w * 0.5, y - h * 0.5)
-                    .items_center()
-                    .clip_rounded(32.)
-                    .role("alertdialog")
-                    .label(title)
-                    .modal(false, move |s: &mut S| dismiss(s, false)),
-                32.,
-            )
-            .scale(if self.reduced_motion {
-                1.
-            } else {
-                1. + 0.2 * (1. - p)
-            })
-            .child(
-                col()
-                    .size(w, h)
-                    .scroll(ScrollSpec::default())
-                    .items_center()
-                    .pt(23.)
-                    .pb(15.)
-                    .gap(11.)
-                    .child(
-                        self.content_label(title, 18., 650., self.ink())
-                            .w(w - 48.)
-                            .wrap(),
-                    )
-                    .child(
-                        self.content_label(message, 16., 420., self.muted())
-                            .w(w - 48.)
-                            .min_h(58.)
-                            .wrap(),
-                    )
-                    .child(buttons),
-            );
-        dim(p * 0.29).child(alert)
-    }
-
-    /// A menu can be cascaded by updating items in the selection callback.
-    pub fn menu<S: 'static>(
-        self,
-        key: &str,
-        bounds: Bounds,
-        anchor: impl Into<AnchorRect>,
-        progress: f32,
-        items: &[impl AsRef<str>],
-        select: impl Fn(&mut S, Option<usize>) + 'static,
-    ) -> El {
-        let cb = Rc::new(select);
-        let cancel = cb.clone();
-        let w = (bounds.width - 24.).clamp(1., 254.);
-        let row_h = (self.type_size(16.) * 1.5 + 26.).max(52.);
-        let h = (items.len() as f32 * row_h + 16.).min((bounds.height - 16.).max(1.));
-        let anchor = anchor.into();
-        let [x, y] = bounds.anchored(anchor, [w, h]);
-        let mut content = col()
-            .key("menu-list")
-            .size(w, h)
-            .scroll(ScrollSpec::default())
-            .py(8.)
-            .items_center();
-        for (i, option) in items.iter().enumerate() {
-            let f = cb.clone();
-            let title = option.as_ref();
-            let item = row()
-                .key(format!("{key}-{i}"))
-                .size((w - 16.).max(1.), row_h)
-                .radius(17.)
-                .center_y()
-                .role("menuitem")
-                .focusable(true)
-                .label(title)
-                .press_fill(self.ink().alpha(0.14))
-                .hover_fill(self.ink().alpha(0.085))
-                .on_press(move |s: &mut S, tx: &mut Tx| {
-                    tx.haptic(Haptic::Selection);
-                    f(s, Some(i));
-                })
-                .child(
-                    self.content_label(title, 16., 510., self.ink())
-                        .max_w((w - 46.).max(1.))
-                        .truncate()
-                        .ml(14.)
-                        .a11y_hidden(),
-                );
-            content = content.child(item);
-        }
-        let p = progress.clamp(0., 1.);
-        let frame = self
-            .panel(
-                col().key(key).absolute(x, y).size(w, h).clip_rounded(25.),
-                25.,
-            )
-            .role("menu")
-            .origin(
-                ((anchor.0[0] + anchor.0[2] * 0.5 - x) / w).clamp(0., 1.),
-                if y < anchor.0[1] { 1. } else { 0. },
-            )
-            .opacity((p * 2.25).min(1.))
-            .scale(if self.reduced_motion {
-                1.
-            } else {
-                0.71 + p * 0.29
-            })
-            .modal(true, move |s: &mut S| cancel(s, None))
-            .child(content);
-        dim(0.055 * p).child(frame)
     }
 
     pub fn popover<S: 'static>(

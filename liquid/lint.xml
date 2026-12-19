@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="utf-8"?>
+<lint>
+    <!-- Only the pinned dependency copied by scripts/android.sh is scoped
+         here. Revisit these two paths when updating the Rune revision. -->
+    <issue id="MissingPermission">
+        <!-- Network status is optional. RuneView catches failures for hosts
+             without ACCESS_NETWORK_STATE. UserPresence handles SecurityException
+             and the library does not request biometric authorization. -->
+        <ignore path="build/rune/kotlin/dev/rune/RuneView.kt" />
+        <ignore path="build/rune/kotlin/dev/rune/RuneUserPresence.kt" />
+    </issue>
+    <issue id="NewApi">
+        <!-- RuneActivity calls its isolated OnBackAnimationCallback factory
+             only under SDK_INT >= 34. Our host uses AndroidX instead. -->
+        <ignore path="build/rune/kotlin/dev/rune/RuneActivity.kt" />
+    </issue>
+</lint>

@@ -76,6 +76,11 @@ glyph!(MUTE, "M3 9h4l5-4v14l-5-4H3zM16 9l6 6m0-6-6 6");
 glyph!(PLUS, "M12 4v16M4 12h16");
 glyph!(MINUS, "M4 12h16");
 glyph!(NEXT, "M9 4l8 8-8 8");
+glyph!(
+    EDIT,
+    "M16.5 4.5l3 3 M4 20l4.5-1L21 6.5a1.5 1.5 0 0 0 0-2l-1.5-1.5a1.5 1.5 0 0 0-2 0L5 15.5z"
+);
+glyph!(RESET, "M3 4v6h6 M3.7 9a8.6 8.6 0 1 1 .9 8");
 glyph!(BUTTON, "M7 6h10a6 6 0 0 1 0 12H7A6 6 0 0 1 7 6ZM8 12h8");
 glyph!(
     SHEET,

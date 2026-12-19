@@ -94,6 +94,55 @@ fn track_slider_switch_and_segments_by_touch() {
 }
 
 #[test]
+fn slider_and_sheet_follow_every_sample_after_touch_slop() {
+    let mut d = Device::new(Studio::default());
+    d.tap("tabs-1");
+    d.wait(55);
+    let start = d.center("light-thumb");
+    d.touch(Started, start);
+    // Rune waits for eight points on a scrollable surface to distinguish a
+    // horizontal adjustment from vertical scrolling or an unsteady tap.
+    d.touch(Moved, (start.0 + 7., start.1));
+    assert!((d.center("light-thumb").0 - start.0).abs() < 1.);
+    let mut slider_lag = 0_f32;
+    for offset in [9., 17., 27., 37., 47., 57., 67., 77., 87.] {
+        let point = (start.0 + offset, start.1);
+        d.touch(Moved, point);
+        slider_lag = slider_lag.max((point.0 - d.center("light-thumb").0).abs());
+    }
+    d.touch(Ended, (start.0 + 87., start.1));
+    d.tap("tabs-0");
+    d.wait(55);
+    d.tap("tune");
+    d.wait(55);
+    let grip = d.center("sheet-handle");
+    d.touch(Started, grip);
+    let mut sheet_lag = 0_f32;
+    for offset in [10., 22., 34., 46., 58., 70., 82., 94., 106.] {
+        let point = (grip.0, grip.1 - offset);
+        d.touch(Moved, point);
+        sheet_lag = sheet_lag.max((point.1 - d.center("sheet-handle").1).abs());
+    }
+    d.touch(Ended, (grip.0, grip.1 - 106.));
+    assert!(
+        slider_lag < 2. && sheet_lag < 2.,
+        "max drag difference in points, slider {slider_lag}, sheet {sheet_lag}"
+    );
+}
+
+#[test]
+fn vertical_scroll_starting_on_slider_preserves_value() {
+    let mut d = Device::new(Studio::default());
+    d.tap("tabs-1");
+    d.wait(55);
+    let start = d.center("light-thumb");
+    let original = d.ui.state.light;
+    d.drag(start, (start.0 + 21., start.1 - 125.), false);
+    assert_eq!(d.ui.state.light, original);
+    assert!(d.center("light-thumb").1 < start.1 - 35.);
+}
+
+#[test]
 fn sheet_drags_between_stops_and_returns_on_cancellation() {
     let mut d = Device::new(Studio::default());
     d.tap("tune");
@@ -110,6 +159,47 @@ fn sheet_drags_between_stops_and_returns_on_cancellation() {
     d.tap("sheet-close");
     d.wait(60);
     assert!(!d.ui.state.sheet.mounted());
+}
+
+#[test]
+fn sheet_body_expands_but_a_horizontal_slider_keeps_control() {
+    let mut d = Device::new(Studio::default());
+    d.tap("tune");
+    d.wait(60);
+    let slider = d.center("sheet-light");
+    let (x, y) = d.center("finish");
+    d.drag(slider, (slider.0 + 85., slider.1), false);
+    d.wait(60);
+    assert!(d.ui.state.light > 0.7);
+    assert_eq!(d.ui.state.sheet.target(), Detent::Medium);
+    let (cx, cy) = d.center("sheet-body");
+    let start = (cx, cy + 114.);
+    d.drag(start, (start.0, start.1 - 260.), false);
+    d.wait(60);
+    assert_eq!(d.ui.state.sheet.target(), Detent::Large);
+    let after = d.center("finish");
+    assert!((x - after.0).abs() < 1. && (y - after.1).abs() < 1.);
+}
+
+#[test]
+fn accessibility_type_stacks_alert_actions_in_logical_order() {
+    let mut s = Studio::default();
+    s.open(Popup::Alert);
+    s.modal.tick(0., true);
+    let mut ui = Runtime::new(s, view, (320., 680.), Env::new(false, 1.));
+    ui.poll = Some(Studio::poll);
+    ui.set_system_text_scale(1.75);
+    ui.frame(0.);
+    let mut d = Device { ui, time: 0. };
+    let (xc, yc) = d.center("alert-confirm");
+    let (xn, yn) = d.center("alert-cancel");
+    assert!(
+        (xc - xn).abs() < 1. && yn > yc + 50. && yn < 650.,
+        "confirm {xc},{yc} cancel {xn},{yn}"
+    );
+    d.tap("alert-cancel");
+    d.wait(40);
+    assert!(d.ui.state.popup.is_none());
 }
 
 #[test]
@@ -246,6 +336,24 @@ fn kotlin_mixer_drives_the_native_controls() {
 }
 
 #[test]
+fn kotlin_row_drags_are_confined_to_the_grip() {
+    let mut d = Device::new(Studio {
+        custom: Some(bridge::library()),
+        ..Default::default()
+    });
+    d.tap("rd-1");
+    d.wait(10);
+    let start = d.center("rd-6-grip-10");
+    let end = d.center("rd-6-grip-30");
+    d.drag(start, end, true);
+    d.wait(50);
+    assert!((d.center("rd-6-grip-10").1 - start.1).abs() < 1.);
+    d.drag(start, end, false);
+    d.wait(60);
+    assert!(d.center("rd-6-grip-10").1 > d.center("rd-6-grip-20").1);
+}
+
+#[test]
 fn adaptive_capsule_obeys_grab_offset_and_cancel() {
     let mut d = Device::new(Studio {
         custom: Some(bridge::tuning()),
@@ -351,6 +459,55 @@ fn catalog_opens_examples_and_preserves_state_on_back() {
     d.wait(60);
     assert_eq!(d.ui.state.tabs.selected(), 1);
     assert!(!d.ui.state.catalog.navigation.mounted());
+}
+
+#[test]
+fn floating_search_focuses_and_filters_with_the_keyboard_open() {
+    let mut d = Device::new(Studio::default());
+    d.tap("catalog");
+    d.wait(50);
+    let closed = d.center("catalog-filter");
+    d.tap("catalog-filter");
+    d.wait(55);
+    assert!(d.ui.state.catalog.query.editor.focused);
+    for inset in [42., 137., 224., 283., 310.] {
+        d.ui.set_keyboard_inset(inset);
+        d.wait(1);
+        let point = d.center("catalog-filter-input");
+        assert!(
+            (closed.1 - inset - point.1).abs() < 1.,
+            "inset={inset}, position={point:?}"
+        );
+    }
+    let editing = d.center("catalog-filter-input");
+    assert!(editing.1 <= closed.1 - 300., "{closed:?} to {editing:?}");
+    d.ui.ime(rune::Ime::Commit("slider".into()));
+    d.wait(4);
+    assert_eq!(d.ui.state.catalog.query.editor.text, "slider");
+    assert!(d.ui.find("entry-1").is_some());
+    assert!(d.ui.find("entry-2").is_none());
+    d.tap("catalog-filter-close");
+    d.wait(55);
+    assert!(d.ui.state.catalog.query.editor.text.is_empty());
+    assert!(d.ui.find("entry-2").is_some());
+}
+
+#[test]
+fn search_and_tabs_share_the_footer_without_intercepting_touches() {
+    let mut d = Device::new(Studio {
+        custom: Some(bridge::places()),
+        ..Default::default()
+    });
+    d.tap("navigation-1");
+    d.wait(55);
+    d.tap("rd-2");
+    d.wait(55);
+    assert!(d.ui.find("navigation-1").is_none());
+    assert!(d.ui.ime_area().is_some());
+    d.tap("rd-2-close");
+    d.wait(55);
+    d.tap("navigation-0");
+    assert!(d.ui.find("rd-2").is_some());
 }
 
 #[test]

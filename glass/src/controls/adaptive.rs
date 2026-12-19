@@ -148,6 +148,9 @@ impl<S: 'static> Controls<'_, S> {
             })
             .content(content)
             .build()
+            .touch_drag_axis(true)
+            .claims_drag_axis(true)
+            .drag_threshold(3.)
             .press_group()
             .dir(if g.rtl {
                 rune::Direction::Rtl

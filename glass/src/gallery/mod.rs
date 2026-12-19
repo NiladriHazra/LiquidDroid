@@ -8,7 +8,7 @@ use crate::{
     inputs::Field,
     label,
     navigation::{Navigation, PageState, Tab, TabState},
-    overlays::{Bounds, Detent, Presentation, SheetState},
+    overlays::{Bounds, Detent, MenuItem, Presentation, SheetState},
     symbols as ic,
 };
 use rune::{App, AppSpec, Color, Cx, El, Phase, ScrollSpec, TextEdit, Tx, col, el, icon, row};
@@ -58,6 +58,9 @@ pub struct Studio {
     custom: Option<bridge::Scene>,
     detached: bridge::Scene,
     glass: Glass,
+    adaptive: bool,
+    lagoon: art::Lagoon,
+    recommendation: std::rc::Rc<std::cell::Cell<Quality>>,
     appearance: Option<bool>,
     page: PageState,
     tabs: TabState,
@@ -101,6 +104,9 @@ impl Default for Studio {
             custom: None,
             detached: Default::default(),
             glass: Glass::default(),
+            adaptive: cfg!(target_os = "android"),
+            lagoon: Default::default(),
+            recommendation: Default::default(),
             appearance: None,
             page: PageState::default(),
             tabs: TabState::default(),
@@ -523,10 +529,14 @@ const REACTIONS: [(&str, &str); 4] = [
 
 fn settings(s: &Studio, g: Glass, w: f32) -> El {
     let inner = w - 32.;
-    let k = match s.glass.quality {
-        Quality::Frosted => 0,
-        Quality::Balanced => 1,
-        Quality::Full => 2,
+    let k = if s.adaptive {
+        3
+    } else {
+        match s.glass.quality {
+            Quality::Frosted => 0,
+            Quality::Balanced => 1,
+            Quality::Full => 2,
+        }
     };
     let toggles = col()
         .w(inner)
@@ -562,11 +572,14 @@ fn settings(s: &Studio, g: Glass, w: f32) -> El {
         .child(g.section_title("Glass quality"))
         .child(s.controls(g).segments(
             "quality",
-            &["Frosted", "Balanced", "Full"],
+            &["Frosted", "Balanced", "Full", "Auto"],
             w,
             k,
             |s: &mut Studio, i| {
-                s.glass.quality = [Quality::Frosted, Quality::Balanced, Quality::Full][i]
+                s.adaptive = i == 3;
+                if !s.adaptive {
+                    s.glass.quality = [Quality::Frosted, Quality::Balanced, Quality::Full][i];
+                }
             },
         ))
         .child(g.footnote(
@@ -574,6 +587,11 @@ fn settings(s: &Studio, g: Glass, w: f32) -> El {
                 "Blur and tint without lens distortion.",
                 "Refraction on floating controls, blur on panels.",
                 "Refraction on controls and panels.",
+                match g.quality {
+                    Quality::Frosted => "Frosted while rendering is under load.",
+                    Quality::Balanced => "Balanced while measuring frame times.",
+                    Quality::Full => "Full detail while frame times are low.",
+                },
             ][k],
             w,
         ))
@@ -619,12 +637,19 @@ fn popup(s: &Studio, g: Glass, b: Bounds, kind: Popup, cx: &Cx<Studio>) -> El {
                 s.close();
             },
         ),
-        Popup::Menu => g.menu(
+        Popup::Menu => g.menu_items(
             "menu",
             b,
             anchor,
             p,
-            &["Choose scene  ›", "Rename collection", "Reset scene"],
+            &[
+                MenuItem::new("Choose scene").icon(&ic::LAYERS).submenu(),
+                MenuItem::new("Rename collection").icon(&ic::EDIT),
+                MenuItem::new("Reset scene")
+                    .icon(&ic::RESET)
+                    .destructive()
+                    .separated(),
+            ],
             |s: &mut Studio, i| match i {
                 Some(0) => s.open(Popup::Submenu),
                 Some(1) => s.open(Popup::Edit),
@@ -632,12 +657,17 @@ fn popup(s: &Studio, g: Glass, b: Bounds, kind: Popup, cx: &Cx<Studio>) -> El {
                 _ => s.close(),
             },
         ),
-        Popup::Submenu => g.menu(
+        Popup::Submenu => g.menu_items(
             "scenes",
             b,
             anchor,
             p,
-            &["‹  Back", "Sunrise", "Lagoon", "Twilight"],
+            &[
+                MenuItem::new("Back").icon(if g.rtl { &ic::NEXT } else { &ic::BACK }),
+                MenuItem::new(SKIES[0]).checked(s.sky == 0).separated(),
+                MenuItem::new(SKIES[1]).checked(s.sky == 1),
+                MenuItem::new(SKIES[2]).checked(s.sky == 2),
+            ],
             |s: &mut Studio, i| match i {
                 Some(0) => s.open(Popup::Menu),
                 Some(i) => {
@@ -764,9 +794,12 @@ fn valid_name(value: &str) -> bool {
 fn view(s: &Studio, cx: &mut Cx<Studio>) -> El {
     s.system_reduced.set(cx.system_reduced_motion());
     if let Some(scene) = &s.custom {
-        return scene.view(cx, &s.motion);
+        return scene.view(cx, &s.motion, s.recommendation.get(), &s.lagoon);
     }
     let mut g = s.glass;
+    if s.adaptive {
+        g.quality = s.recommendation.get();
+    }
     g.dark = s.appearance.unwrap_or(cx.system_dark());
     g.text_scale = cx.system_text_scale();
     g.reduced_motion |= cx.system_reduced_motion();
@@ -785,10 +818,11 @@ fn view(s: &Studio, cx: &mut Cx<Studio>) -> El {
     } else {
         el().size(width, height).fill(g.grouped_background())
     };
-    let bar = g.tab_bar(
+    let bar = g.tab_bar_badged(
         "tabs",
         w,
         &TABS,
+        &["", "", if s.saved { "1" } else { "" }],
         &s.tabs,
         |s: &mut Studio| &mut s.tabs,
         |s: &mut Studio, i| s.select(i),
@@ -890,7 +924,7 @@ fn view(s: &Studio, cx: &mut Cx<Studio>) -> El {
                 s.saved,
                 |s: &mut Studio, v| s.saved = v,
             ));
-        let content = col()
+        let mut content = col()
             .w(w)
             .gap(14.)
             .pt(6.)
@@ -907,26 +941,30 @@ fn view(s: &Studio, cx: &mut Cx<Studio>) -> El {
                     .radius(24.)
                     .fill(g.ink().alpha(0.052))
                     .child(rail),
-            )
-            .child(g.button(
-                "finish",
-                "Use as wallpaper",
-                w,
-                Emphasis::Prominent,
-                |s: &mut Studio| {
-                    s.wallpaper = 2;
-                    s.select(0);
-                    s.sheet.dismiss();
-                },
-            ))
-            .child(art::scene(s, g, w));
-        root = root.child(g.bottom_sheet(
+            );
+        if s.sheet.fraction() > 0.6 {
+            let reveal = ((s.sheet.fraction() - 0.6) * 4.).clamp(0., 1.);
+            content = content.child(art::scene(s, g, w).opacity(reveal));
+        }
+        let apply = g.button(
+            "finish",
+            "Apply scene",
+            w,
+            Emphasis::Prominent,
+            |s: &mut Studio| {
+                s.wallpaper = 2;
+                s.select(0);
+                s.sheet.dismiss();
+            },
+        );
+        root = root.child(g.bottom_sheet_with_footer(
             "sheet",
             "Fine tune",
             b,
             &s.sheet,
             |s: &mut Studio| &mut s.sheet,
             content,
+            Some(apply),
         ));
     }
     if let Some(kind) = s.popup {
@@ -938,6 +976,10 @@ fn view(s: &Studio, cx: &mut Cx<Studio>) -> El {
 pub fn launch() {
     let spec = AppSpec::<Studio> {
         scenes: &[
+            #[cfg(not(target_os = "android"))]
+            ("places", |s| s.custom = Some(bridge::places())),
+            #[cfg(not(target_os = "android"))]
+            ("library", |s| s.custom = Some(bridge::library())),
             #[cfg(not(target_os = "android"))]
             ("tuning", |s| {
                 s.custom = Some(bridge::tuning());
@@ -993,6 +1035,10 @@ pub fn launch() {
                 s.wallpaper = 1;
                 s.appearance = Some(false);
             }),
+            ("photo", |s| {
+                s.wallpaper = 3;
+                s.appearance = Some(false);
+            }),
             ("coast", |s| {
                 s.wallpaper = 2;
                 s.appearance = Some(false);
@@ -1005,11 +1051,22 @@ pub fn launch() {
                 s.open(Popup::Alert);
                 s.modal.tick(0., true);
             }),
+            ("alert-light", |s| {
+                s.appearance = Some(false);
+                s.open(Popup::Alert);
+                s.modal.tick(0., true);
+            }),
+            ("sheet-large", |s| {
+                s.appearance = Some(false);
+                s.sheet.show(Detent::Large);
+                s.sheet.tick(0., true);
+            }),
             ("opaque", |s| s.glass.reduced_transparency = true),
             ("rtl", |s| s.glass.rtl = true),
             ("full", |s| s.glass.quality = Quality::Full),
             ("frosted", |s| s.glass.quality = Quality::Frosted),
         ],
+        setup: Some(|s, wake| s.lagoon.setup(wake)),
         poll: Some(Studio::poll),
         ..AppSpec::new(
             "RuneDroid Liquid Glass",
@@ -1018,7 +1075,15 @@ pub fn launch() {
             view,
         )
     };
+    let recommendation = std::rc::Rc::new(std::cell::Cell::new(Quality::Balanced));
+    let initial_quality = recommendation.clone();
+    let mut budget = crate::AdaptiveQuality::default();
     App::new(spec)
+        .init(move || Studio {
+            recommendation: initial_quality,
+            ..Studio::default()
+        })
+        .on_frame_encoded(move |frame| recommendation.set(budget.observe(frame)))
         .prewarm_shaders([art::pearl_spec(), art::coast_spec(), art::ribbon_spec()])
         .compositor(GlassCompositor::default())
         .run();

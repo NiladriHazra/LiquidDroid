@@ -1,6 +1,6 @@
 use super::*;
 
-/// The same pair of samples over three independent backdrops. Horizontal
+/// The same pair of samples over four independent backdrops. Horizontal
 /// movement changes the source behind both samples without moving the labels.
 fn sample(g: Glass, w: f32, h: f32, style: Material, photo: bool) -> El {
     let clear = style == Material::Clear;
@@ -13,7 +13,8 @@ fn sample(g: Glass, w: f32, h: f32, style: Material, photo: bool) -> El {
         .role("button")
         .focusable(true)
         .label(format!("{name} glass, change wallpaper"))
-        .on_press(|s: &mut Studio| s.wallpaper = (s.wallpaper + 1) % 3)
+        .on_press(|s: &mut Studio| s.wallpaper = (s.wallpaper + 1) % 4)
+        .touch_drag_axis(true)
         .claims_drag_axis(true)
         .drag_threshold(4.)
         .on_drag(move |s: &mut Studio, d, _| {
@@ -34,7 +35,7 @@ fn sample(g: Glass, w: f32, h: f32, style: Material, photo: bool) -> El {
             el().absolute(0., 0.)
                 .size(w, h)
                 .radius(34.)
-                .fill(Color::BLACK.alpha(if g.dark { 0.04 } else { 0.13 }))
+                .fill(Color::BLACK.alpha(if photo { 0.32 } else { 0.04 }))
                 .a11y_hidden(),
         );
         Color::WHITE
@@ -55,8 +56,8 @@ pub(super) fn page(s: &Studio, g: Glass, b: Bounds, window: (f32, f32), w: f32, 
         .gap(18.)
         .pt(14.)
         .pb(20.)
-        .child(sample(g, w, h, Material::Regular, s.wallpaper == 2))
-        .child(sample(g, w, h, Material::Clear, s.wallpaper == 2))
+        .child(sample(g, w, h, Material::Regular, s.wallpaper >= 2))
+        .child(sample(g, w, h, Material::Clear, s.wallpaper >= 2))
         .child(g.button(
             "open-detail",
             "Appearance",
@@ -71,7 +72,7 @@ pub(super) fn page(s: &Studio, g: Glass, b: Bounds, window: (f32, f32), w: f32, 
             Emphasis::Prominent,
             |s: &mut Studio| s.sheet.show(Detent::Medium),
         ));
-    let labels = ["Pearl", "Glacier", "Coast"];
+    let labels = ["Pearl", "Glacier", "Coast", "Photo"];
     let strip = g
         .surface(el().size(w - 60., 52.).center(), 26.)
         .child(s.controls(g).segments(
@@ -110,7 +111,16 @@ pub(super) fn page(s: &Studio, g: Glass, b: Bounds, window: (f32, f32), w: f32, 
             el().absolute(x, b.y + 9.)
                 .size(w, 48.)
                 .center()
-                .child(label("Materials", 17., 640., g.ink())),
+                .child(label(
+                    "Materials",
+                    17.,
+                    640.,
+                    if s.wallpaper == 3 {
+                        Color::WHITE
+                    } else {
+                        g.ink()
+                    },
+                )),
         )
         .child(
             g.icon_button("catalog", "All components", &ic::GRID, |s: &mut Studio| {

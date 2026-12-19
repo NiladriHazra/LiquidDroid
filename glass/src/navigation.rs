@@ -20,6 +20,7 @@ pub struct TabState {
     selected: usize,
     preview: usize,
     lens: Lens,
+    dragging: bool,
 }
 const CELL: f32 = 88.;
 impl Default for TabState {
@@ -33,6 +34,7 @@ impl TabState {
             selected,
             preview: selected,
             lens: Lens::at(selected as f32 * CELL),
+            dragging: false,
         }
     }
     pub fn selected(self) -> usize {
@@ -41,7 +43,15 @@ impl TabState {
     pub fn select(&mut self, index: usize) {
         self.selected = index;
         self.preview = index;
+        self.dragging = false;
         self.lens.target(index as f32 * CELL, false);
+    }
+    fn pressing(&mut self, index: usize, held: bool) {
+        if self.dragging {
+            return;
+        }
+        self.preview = if held { index } else { self.selected };
+        self.lens.target(self.preview as f32 * CELL, held);
     }
     pub fn tick(&mut self, dt: f64, reduced: bool) -> bool {
         let changed = self.lens.active();
@@ -104,6 +114,20 @@ impl Glass {
         access: impl Fn(&mut S) -> &mut TabState + Copy + 'static,
         change: impl Fn(&mut S, usize) + 'static,
     ) -> El {
+        self.tab_bar_badged(key, w, items, &[], state, access, change)
+    }
+
+    /// Badge strings follow the logical tab order. An empty value omits the badge.
+    pub fn tab_bar_badged<S: 'static>(
+        self,
+        key: &str,
+        w: f32,
+        items: &[Tab<'_>],
+        badges: &[&str],
+        state: &TabState,
+        access: impl Fn(&mut S) -> &mut TabState + Copy + 'static,
+        change: impl Fn(&mut S, usize) + 'static,
+    ) -> El {
         let n = items.len();
         if n == 0 {
             return el();
@@ -148,16 +172,20 @@ impl Glass {
             };
             let x = 6. + cell * (if rtl { n - 1 - i } else { i }) as f32;
             let cb = change.clone();
-            let tab = col()
+            let badge = badges.get(i).filter(|s| !s.trim().is_empty());
+            let mut tab = col()
                 .key(format!("{key}-{i}"))
                 .absolute(x, 3.)
                 .size(cell, 60.)
                 .center()
                 .gap(1.)
                 .role("tab")
-                .label(item.label)
                 .a11y_selected(selected)
                 .focusable(true)
+                .on_pressing_change(move |s: &mut S, held, tx: &mut Tx| {
+                    access(s).pressing(i, held);
+                    tx.wake_after(std::time::Duration::ZERO);
+                })
                 .on_press(move |s: &mut S, tx: &mut Tx| {
                     if access(s).selected != i {
                         tx.haptic(Haptic::Selection);
@@ -167,11 +195,39 @@ impl Glass {
                 })
                 .child(icon(item.icon, 23.).color(c).a11y_hidden())
                 .child(
-                    label(item.label, if cell < 74. { 10.5 } else { 11.5 }, 600., c).a11y_hidden(),
+                    self.chrome_label(item.label, if cell < 74. { 10.5 } else { 11.5 }, 600., c)
+                        .max_w((cell - 3.).max(1.))
+                        .truncate()
+                        .a11y_hidden(),
                 );
+            tab = if let Some(value) = badge {
+                let width = (11. + value.chars().count() as f32 * 6.).clamp(18., 34.);
+                let bx = if rtl {
+                    cell * 0.5 - 5. - width
+                } else {
+                    cell * 0.5 + 5.
+                };
+                tab.label(format!("{}, {value}", item.label)).child(
+                    el().absolute(bx.clamp(0., (cell - width).max(0.)), 1.)
+                        .size(width, 18.)
+                        .radius(9.)
+                        .center()
+                        .fill(Color::srgb(0xe43238))
+                        .a11y_hidden()
+                        .child(
+                            label(*value, 11., 640., Color::WHITE)
+                                .max_w(width - 4.)
+                                .truncate()
+                                .a11y_hidden(),
+                        ),
+                )
+            } else {
+                tab.label(item.label)
+            };
             bar = bar.child(tab);
         }
-        bar.claims_drag_axis(true)
+        bar.touch_drag_axis(true)
+            .claims_drag_axis(true)
             .drag_threshold(3.)
             .on_drag(move |s: &mut S, d, tx| {
                 let end = (n - 1) as f32;
@@ -186,6 +242,7 @@ impl Glass {
                         change(s, index);
                     }
                 } else {
+                    tab.dragging = true;
                     if index != tab.preview {
                         tx.haptic(Haptic::Selection);
                     }
@@ -340,7 +397,11 @@ impl Glass {
             );
         }
         if let Some(footer) = footer {
-            page = page.child(footer.absolute(x, (h - bottom - 78.).max(0.)));
+            page = page.child(
+                footer
+                    .absolute(x, (h - bottom - 78.).max(0.))
+                    .instant_changes(),
+            );
         }
         page
     }
@@ -359,9 +420,13 @@ impl Glass {
         }
         let p = state.progress.position().clamp(0., 1.);
         let sign = if self.rtl { -1. } else { 1. };
+        // Bound the outgoing subtree before drawing any glass. A backdrop
+        // capture outside this rectangle can retain old labels while the
+        // incoming page is moving. Keep the subtree for scroll restoration.
+        let left = if self.rtl { w * p } else { 0. };
         let back = el()
             .size(w, h)
-            .absolute(-0.3 * w * p * sign, 0.)
+            .absolute(-0.3 * w * p * sign - left, 0.)
             .child(underlay)
             .child(
                 el().absolute(0., 0.)
@@ -369,10 +434,19 @@ impl Glass {
                     .fill(Color::BLACK.alpha(0.10 * p)),
             )
             .a11y_hidden();
+        let back = el()
+            .key("navigation-underlay")
+            .absolute(left, 0.)
+            .size(w * (1. - p), h)
+            .clip_rounded(0.)
+            .a11y_hidden()
+            .child(back);
         let detail = el()
             .key("navigation-detail")
             .absolute((1. - p) * w * sign, 0.)
             .size(w, h)
+            .fill(self.grouped_background())
+            .clip_rounded(0.)
             .modal(false, move |s: &mut S| access(s).pop())
             .on_back_gesture(move |s: &mut S, event, tx| {
                 // Predictive back already supplies an eased progress value.

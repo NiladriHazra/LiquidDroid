@@ -41,6 +41,45 @@ class LiquidSceneTest {
         assertEquals(expected, scene.packet.joinToString("") { "%02x".format(it) })
     }
 
+    @Test fun floatingSearchAndBadgedTabsShareTheBottomEdge() {
+        var term = ""
+        var selected = 0
+        val scene = liquidScene("Places", quality = GlassQuality.Automatic, appearance = GlassAppearance.Light) {
+            row(1, "Lagoon", "Coast") {}
+            floatingSearch(2, "Find places", "") { term = it }
+            navigationBar(3, listOf(Tab("Places", GlassIcon.Glass), Tab("Saved", GlassIcon.Heart, "3")), 0) {
+                selected = it
+            }
+        }
+        val expected = checkNotNull(javaClass.getResource("/places.hex")).readText().trim()
+        assertEquals(expected, scene.packet.joinToString("") { "%02x".format(it) })
+        scene.dispatch(batch(2 to "Lagoon", 3 to "1"))
+        assertEquals("Lagoon", term)
+        assertEquals(1, selected)
+    }
+
+    @Test fun groupedRowsKeepKeysAndDeliverSwipeAndReorderEvents() {
+        val events = mutableListOf<String>()
+        val scene = liquidScene("Library", appearance = GlassAppearance.Light) {
+            group(4, "Presets") {
+                swipeRow(1, "Blue hour", "Studio",
+                    leading = SwipeAction("Use") { events.add("use") },
+                    trailing = SwipeAction("Delete", destructive = true) { events.add("delete") },
+                ) { events.add("open") }
+                row(2, "Aurora", "Hall") { events.add("aurora") }
+                toggle(3, "Sync presets", true) { events.add(it.toString()) }
+            }
+            text(5, "Drag a handle to change the playback order.", TextRole.Footnote)
+            reorderableList(6, "Playback order", listOf(
+                ReorderItem(10, "Blue hour"), ReorderItem(20, "Aurora"), ReorderItem(30, "Horizon"),
+            )) { from, to -> events.add("$from to $to") }
+        }
+        val expected = checkNotNull(javaClass.getResource("/library.hex")).readText().trim()
+        assertEquals(expected, scene.packet.joinToString("") { "%02x".format(it) })
+        scene.dispatch(batch(1 to "0", 1 to "1", 1 to "2", 2 to "", 3 to "false", 6 to "0,2", 6 to "0,3"))
+        assertEquals(listOf("open", "use", "delete", "aurora", "false", "0 to 2"), events)
+    }
+
     @Test fun typedEventsAreOrderedAndUseUtf8ByteLengths() {
         val output = mutableListOf<Any>()
         val scene = liquidScene("試験") {
@@ -69,11 +108,17 @@ class LiquidSceneTest {
         invalid { steppedSlider(1, "Step", 0f, 0) {} }
         invalid { adaptiveSlider(1, "Focus", 1f, listOf("Low", "High")) {} }
         invalid { adaptiveSlider(1, "Focus", Float.POSITIVE_INFINITY, listOf("Low", "Mid", "High")) {} }
+        invalid { floatingSearch(1, "Places", "") {}; floatingSearch(2, "Names", "") {} }
         invalid { stepper(1, "Value", 5, 0..2) {} }
         invalid { field(1, "Name", "🫧".repeat(17_000)) {} }
         invalid { repeat(257) { section(it + 1, "Label") } }
         invalid { menu(1, "List", List(256) { "Entry" }) {} }
         invalid { navigationBar(1, listOf(Tab("Only", GlassIcon.Grid)), 0) {} }
+        invalid { group(2, "Empty") {} }
+        invalid { group(1, "Settings") { group(2, "More") { section(3, "Test") } } }
+        invalid { group(1, "Header") { floatingSearch(2, "Search", "") {} } }
+        invalid { swipeRow(1, "Test") {} }
+        invalid { reorderableList(1, "Order", listOf(ReorderItem(1, "A"), ReorderItem(1, "B"))) { _, _ -> } }
     }
 
     @Test fun newListenerWithSameVisualModelStillReceivesEvents() {

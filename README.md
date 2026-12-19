@@ -19,6 +19,8 @@ adb -s "$ANDROID_SERIAL" shell am start -n dev.runedroid.gallery/.GalleryActivit
 
 The default build optimizes the native renderer. Pass `-PruneProfile=debug` for development builds. The library archive is at `liquid/build/outputs/aar/liquid-release.aar`.
 
+Run `./gradlew --max-workers=1 :gallery:assembleDemo` for an installable, minified preview signed with the local debug key. The APK is at `gallery/build/outputs/apk/demo/gallery-demo.apk`. Open Photo on the Materials screen and drag across the clear pane to see the image move under the glass. Open the grid in the top corner to browse the components.
+
 ### Compose
 
 Add `implementation(project(":liquid"))` to an Android module in this build. Use one active surface per host. Give each control a stable, positive key.
@@ -74,6 +76,15 @@ Start with the [gallery](glass/src/gallery/mod.rs) for the host, input model and
 cargo test --locked --manifest-path glass/Cargo.toml --lib
 cargo run --locked --manifest-path glass/Cargo.toml --bin runedroid-glass
 ./gradlew :liquid:testDebugUnitTest
+```
+
+### Check the packages
+
+Set `ANDROID_HOME`, install SDK Build Tools 37.0.0 and build both packages. The checker compares the APK and AAR renderer, checks the JNI exports and consumer rules, verifies the bundled notices and checks the APK signature and 16 KB alignment.
+
+```sh
+./gradlew --max-workers=1 :liquid:assembleRelease :gallery:assembleDemo
+python3 scripts/check-android.py
 ```
 
 ### License

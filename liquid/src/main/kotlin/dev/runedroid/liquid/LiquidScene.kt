@@ -35,16 +35,27 @@ public class LiquidScene internal constructor(
             (this[offset + 3].toInt() and 255)
 }
 
-public enum class GlassBackground { Grouped, Pearl, Glacier, Coast }
+public enum class GlassBackground { Grouped, Pearl, Glacier, Coast, Lagoon }
 public enum class SurfaceStyle { Regular, Clear, Panel }
 public enum class GlassIcon { Glass, Controls, List, Eyedropper, Layers, Moon, Sun, More, Heart, Close, Check, Search, Back, Shuffle, Volume, Grid, Message }
-public data class Tab(val title: String, val icon: GlassIcon)
+public data class Tab(val title: String, val icon: GlassIcon, val badge: String? = null)
 
-public enum class GlassQuality { Frosted, Balanced, Full }
+/** Automatic uses Rune's measured update and encode cost relative to display refresh. */
+public enum class GlassQuality { Frosted, Balanced, Full, Automatic }
 public enum class GlassAppearance { System, Light, Dark }
 public enum class SliderStyle { Standard, Volume, Adaptive }
 public enum class ButtonStyle { Regular, Prominent, Destructive }
 public enum class ButtonSize { Small, Medium, Large }
+public enum class TextRole { LargeTitle, Title, Title2, Title3, Headline, Body, Callout, Subheadline, Footnote, Caption, Caption2 }
+
+public class SwipeAction(public val title: String, public val destructive: Boolean = false, public val onTrigger: () -> Unit) {
+    init { require(title.isNotBlank()) }
+}
+
+/** Keys are local to the list and stay fixed when labels or positions change. */
+public data class ReorderItem(val key: Int, val title: String) {
+    init { require(key > 0 && title.isNotBlank()) }
+}
 
 /**
  * Creates an initial scene or a new revision. Native gesture state lives in Rust.
@@ -79,11 +90,14 @@ public class SceneBuilder internal constructor() {
     private val listeners = linkedMapOf<Int, (String) -> Unit>()
     private val keys = mutableSetOf<Int>()
     private var pinned = false
+    private var bottomSearch = false
+    private var inGroup = false
 
     private fun item(
         id: Int, type: Int, label: String, initial: String = "", options: List<String> = emptyList(),
         listener: ((String) -> Unit)? = null,
     ) {
+        require(!inGroup || type !in 28..31) { "Place navigation, floating search and empty states outside groups" }
         require(id > 0 && keys.add(id)) { "Use a different positive key for each component" }
         require(options.size <= 255 && keys.size <= 256)
         require(label.isNotBlank()) { "Provide an accessible name" }
@@ -112,6 +126,46 @@ public class SceneBuilder internal constructor() {
     }
 
     public fun section(id: Int, title: String) = item(id, 1, title)
+    public fun text(id: Int, text: String, role: TextRole = TextRole.Body) =
+        item(id, 32, text, role.ordinal.toString())
+
+    /** Renders a titled, inset group. Child keys still belong to the whole scene. */
+    public fun group(id: Int, title: String, content: SceneBuilder.() -> Unit) {
+        require(!inGroup) { "Groups cannot be nested" }
+        val start = keys.size
+        inGroup = true
+        try { content() } finally { inGroup = false }
+        val count = keys.size - start
+        require(count > 0) { "A group needs at least one row" }
+        item(id, 35, title, count.toString())
+    }
+
+    /** Leading and trailing actions mirror in right-to-left layouts. */
+    public fun swipeRow(
+        id: Int, title: String, subtitle: String = "",
+        leading: SwipeAction? = null, trailing: SwipeAction? = null, onClick: () -> Unit,
+    ) {
+        require(leading != null || trailing != null)
+        val options = listOf(leading, trailing).flatMap { listOf(it?.title.orEmpty(), if (it?.destructive == true) "1" else "0") }
+        item(id, 33, title, subtitle, options) {
+            when (it) {
+                "0" -> onClick()
+                "1" -> leading?.onTrigger?.invoke()
+                "2" -> trailing?.onTrigger?.invoke()
+            }
+        }
+    }
+
+    /** [onMove] receives the original index and the final index after insertion. */
+    public fun reorderableList(id: Int, title: String, rows: List<ReorderItem>, onMove: (Int, Int) -> Unit) {
+        require(rows.size in 1..127 && rows.map { it.key }.toSet().size == rows.size)
+        val options = rows.flatMap { listOf(it.key.toString(), it.title) }
+        item(id, 34, title, options = options) {
+            val from = it.substringBefore(',').toInt()
+            val to = it.substringAfter(',').toInt()
+            if (from in rows.indices && to in rows.indices && from != to) onMove(from, to)
+        }
+    }
     public fun button(id: Int, title: String, style: ButtonStyle = ButtonStyle.Regular, onClick: () -> Unit) =
         item(id, 2, title, style.ordinal.toString()) { onClick() }
     public fun button(id: Int, title: String, size: ButtonSize,
@@ -174,7 +228,16 @@ public class SceneBuilder internal constructor() {
         item(id, 17, title, options = options) { onSelect(it.toInt()) }
     }
     public fun alert(id: Int, title: String, message: String, confirm: String, cancel: String, onResult: (Boolean) -> Unit) =
-        item(id, 18, title, message, listOf(confirm, cancel)) { onResult(it.toBooleanStrict()) }
+        alert(id, title, message, confirm, cancel, false, onResult)
+
+    public fun alert(
+        id: Int, title: String, message: String, confirm: String, cancel: String, destructive: Boolean,
+        onResult: (Boolean) -> Unit,
+    ) {
+        require(confirm.isNotBlank() && cancel.isNotBlank())
+        val options = if (destructive) listOf(confirm, cancel, "1") else listOf(confirm, cancel)
+        item(id, 18, title, message, options) { onResult(it.toBooleanStrict()) }
+    }
     public fun sheet(id: Int, title: String, actions: List<String>, onSelect: (Int) -> Unit) {
         require(actions.isNotEmpty() && actions.none(String::isBlank))
         item(id, 19, title, options = actions) { onSelect(it.toInt()) }
@@ -201,12 +264,25 @@ public class SceneBuilder internal constructor() {
     public fun searchToken(id: Int, title: String, onRemove: () -> Unit) =
         item(id, 27, title) { onRemove() }
 
+    /** Adds a trailing action which expands to a focused field. Closing clears the query. */
+    public fun floatingSearch(id: Int, title: String, query: String, onEdit: (String) -> Unit) {
+        require(!bottomSearch) { "Use one floating search per screen" }
+        bottomSearch = true
+        item(id, 31, title, query, listener = onEdit)
+    }
+
     public fun navigationBar(id: Int, tabs: List<Tab>, selected: Int, onChange: (Int) -> Unit) {
         require(!pinned && tabs.size in 2..5 && selected in tabs.indices && tabs.none { it.title.isBlank() })
         pinned = true
-        item(id, 28, "Navigation", selected.toString(), tabs.flatMap { listOf(it.title, it.icon.ordinal.toString()) }) {
-            onChange(it.toInt())
+        val badged = tabs.any { !it.badge.isNullOrBlank() }
+        val entries = buildList {
+            tabs.forEach { tab ->
+                add(tab.title)
+                add(tab.icon.ordinal.toString())
+                if (badged) add(tab.badge.orEmpty())
+            }
         }
+        item(id, if (badged) 30 else 28, "Navigation", selected.toString(), entries) { onChange(it.toInt()) }
     }
 
     public fun unavailable(id: Int, title: String, description: String, action: String, onClick: () -> Unit) =

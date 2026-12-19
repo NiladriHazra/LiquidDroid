@@ -26,7 +26,7 @@ androidComponents.onVariants { variant ->
 val buildRune = tasks.register<Exec>("buildRune") {
     workingDir(rootDir)
     commandLine("bash", "scripts/android.sh", providers.gradleProperty("runeProfile").getOrElse("release"))
-    inputs.files(fileTree("../glass/src"), file("../glass/Cargo.lock"), file("../glass/Cargo.toml"),
+    inputs.files(fileTree("../glass/src"), fileTree("../glass/assets"), file("../glass/Cargo.lock"), file("../glass/Cargo.toml"),
         file("../glass/build.rs"), file("../scripts/android.sh"), file("../rust-toolchain.toml"))
     inputs.property("profile", providers.gradleProperty("runeProfile").getOrElse("release"))
     outputs.dir("build/rune")

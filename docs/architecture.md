@@ -31,11 +31,18 @@ A scene with no optical surfaces takes the normal Rune draw path. There is no sc
 | Frosted | Backdrop blur and an edge stroke, with refraction disabled |
 | Balanced | Optical controls, cheaper panels and fewer blur passes for small lenses |
 | Full | Optical panels and stronger scroll edge treatment |
+| Automatic | Starts at Balanced and adjusts to observed update and encode cost |
 | Reduced transparency | Opaque fills with visible boundaries |
 
 Use regular glass for floating controls, a solid grouped background for dense rows and clear glass for images with predictable contrast. A full-screen stack of transparent layers increases overdraw. Keep the number of visible optical surfaces small, especially on a mid-range GPU.
 
 [ControlMotion](../glass/src/interaction.rs) shares a transient lens between related controls. The [spring model](../glass/src/dynamics.rs) integrates elapsed time, retains velocity when retargeted and switches to the target immediately under reduced motion. Direct drags and predictive back events must not be animated a second time by layout. A canceled back preview restores its original detent or detail page.
+
+## Automatic quality
+
+The Android gallery and Mixer use [AdaptiveQuality](../glass/src/quality.rs). For custom Kotlin scenes, pass `quality = GlassQuality.Automatic` to `liquidScene`. The default for app scenes is Balanced. A Rust host can call `observe` from Rune's `on_frame_encoded` hook and use the result on the next redraw. No extra frame is requested to take a measurement.
+
+The controller considers only drawn frames that report a refresh rate and CPU timings. It ignores the first six samples. It steps down one level if at least six of the last 24 samples exceed 90% of the current frame budget. After a step down, promotion requires two seconds of cooldown followed by three seconds of sustained headroom, counted in sampled display intervals. A refresh rate change resets the headroom check and retains evidence of missed budgets. This signal measures CPU work during update and command encoding. Display latency, thermal headroom and GPU completion require separate hardware measurements.
 
 ## Extension points
 

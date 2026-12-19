@@ -266,6 +266,7 @@ impl<S: 'static> crate::Controls<'_, S> {
                 tap(s, !checked);
                 tx.haptic(Haptic::Selection);
             })
+            .touch_drag_axis(true)
             .claims_drag_axis(true)
             .drag_threshold(3.)
             .on_drag(move |s: &mut S, d, tx| {
@@ -425,6 +426,9 @@ impl<S: 'static> crate::Controls<'_, S> {
             })
             .content(visual)
             .build()
+            .touch_drag_axis(true)
+            .claims_drag_axis(true)
+            .drag_threshold(3.)
             .press_group()
             .dir(if g.rtl {
                 rune::Direction::Rtl
@@ -519,6 +523,7 @@ impl<S: 'static> crate::Controls<'_, S> {
             group = group.child(motion.observe(b, initial));
         }
         group
+            .touch_drag_axis(true)
             .claims_drag_axis(true)
             .drag_threshold(3.)
             .on_drag(move |s: &mut S, d, tx| {

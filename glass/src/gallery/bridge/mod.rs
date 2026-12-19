@@ -1,10 +1,13 @@
 //! The Android host submits a versioned, bounded scene only when its description changes.
 //! Pointer, scroll, text-edit and animation state stays in Rune between callbacks.
 use super::*;
+use crate::inputs::FloatingSearch;
 use std::{cell::RefCell, collections::BTreeMap};
 
 #[cfg(target_os = "android")]
 mod jni;
+mod rows;
+use rows::Order;
 
 thread_local! {
     // Rune's Android host and LiquidView live on the same main looper.
@@ -49,6 +52,18 @@ pub(super) fn tuning() -> Scene {
     ))
 }
 #[cfg(any(test, not(target_os = "android")))]
+pub(super) fn places() -> Scene {
+    fixture(include_str!(
+        "../../../../liquid/src/test/resources/places.hex"
+    ))
+}
+#[cfg(any(test, not(target_os = "android")))]
+pub(super) fn library() -> Scene {
+    fixture(include_str!(
+        "../../../../liquid/src/test/resources/library.hex"
+    ))
+}
+#[cfg(any(test, not(target_os = "android")))]
 fn fixture(data: &str) -> Scene {
     let fixture = data.trim();
     let bytes = (0..fixture.len())
@@ -85,6 +100,30 @@ struct Spec {
     initial: String,
     options: Vec<String>,
 }
+impl Spec {
+    fn tabs(&self) -> impl Iterator<Item = (&str, &str, &str)> {
+        self.options
+            .chunks_exact(if self.kind == 30 { 3 } else { 2 })
+            .map(|item| {
+                (
+                    item[0].as_str(),
+                    item[1].as_str(),
+                    item.get(2).map_or("", String::as_str),
+                )
+            })
+    }
+
+    fn same_control(&self, previous: &Self) -> bool {
+        if matches!(self.kind, 28 | 30) && matches!(previous.kind, 28 | 30) {
+            // Counts change independently of the active tab and any running lens motion.
+            return self
+                .tabs()
+                .map(|(name, glyph, _)| (name, glyph))
+                .eq(previous.tabs().map(|(name, glyph, _)| (name, glyph)));
+        }
+        previous.kind == self.kind && previous.options == self.options
+    }
+}
 
 struct Node {
     spec: Spec,
@@ -96,6 +135,9 @@ struct Node {
 enum Model {
     Plain,
     Edit(Box<TextEdit>),
+    Search(Box<FloatingSearch>),
+    Order(Box<Order>),
+    Text(crate::TextRole),
     Wheel(Box<WheelPickerState>, Vec<WheelOption<usize>>),
     Date(Box<DatePickerState>),
     Time(Box<TimeWheelState>),
@@ -157,18 +199,27 @@ impl Node {
                 Model::Plain
             }
             26 if symbol(&value).is_none() => return None,
-            28 => {
-                if options.len() % 2 != 0
-                    || !(4..=10).contains(&options.len())
-                    || value.parse::<usize>().ok()? >= options.len() / 2
+            28 | 30 => {
+                let stride = if spec.kind == 30 { 3 } else { 2 };
+                if !options.len().is_multiple_of(stride)
+                    || !(2..=5).contains(&(options.len() / stride))
+                    || value.parse::<usize>().ok()? >= options.len() / stride
                 {
                     return None;
                 }
-                for entry in options.chunks_exact(2) {
-                    symbol(&entry[1])?;
+                for (name, icon, _) in spec.tabs() {
+                    if name.trim().is_empty() {
+                        return None;
+                    }
+                    symbol(icon)?;
                 }
                 Model::Plain
             }
+            31 if options.is_empty() => Model::Search(Box::new(FloatingSearch::new(&value))),
+            32 if options.is_empty() => Model::Text(rows::role(&value)?),
+            33 if rows::valid_actions(options) => Model::Plain,
+            34 if value.is_empty() => Model::Order(Box::new(Order::parse(options)?)),
+            35 if options.is_empty() => Model::Plain,
             29 if options.len() != 1 => return None,
             22 => {
                 let count = options.first()?.parse::<usize>().ok()?;
@@ -196,7 +247,13 @@ impl Node {
             10 => Model::Time(Box::new(TimeWheelState::new(TimeValue::parse(&value)?))),
             11 => Model::Color(Hsv::from_hex(&value)?),
 
-            16 | 18 if options.len() != 2 => return None,
+            16 if options.len() != 2 => return None,
+            18 if !(2..=3).contains(&options.len())
+                || options[..2].iter().any(|s| s.trim().is_empty())
+                || options.get(2).is_some_and(|v| v != "1") =>
+            {
+                return None;
+            }
             17 | 19 if options.is_empty() => return None,
             1..=29 => Model::Plain,
             _ => return None,
@@ -216,20 +273,25 @@ impl Node {
 #[derive(Default)]
 struct DetachedEditors {
     edit: Option<Box<TextEdit>>,
+    search: Option<Box<FloatingSearch>>,
     date: Option<Box<DatePickerState>>,
     time: Option<Box<TimeWheelState>>,
     wheel: Option<Box<WheelPickerState>>,
+    sort: Option<Box<SortableState>>,
 }
 #[derive(Default)]
 pub(super) struct Scene {
     flags: u8,
     background: u8,
     nav: Option<i32>,
+    search: Option<i32>,
     tabs: TabState,
     orphans: DetachedEditors,
     title: String,
     order: Vec<i32>,
     nodes: BTreeMap<i32, Node>,
+    groups: BTreeMap<i32, Vec<i32>>,
+    swipe: SwipeState<usize>,
     open: Option<i32>,
     visible: Presentation,
     sheet: SheetState,
@@ -246,11 +308,11 @@ impl Scene {
             return None;
         }
         let flags = r.byte()?;
-        if flags & 0x80 != 0 || (flags >> 2) & 3 == 3 || flags & 3 == 3 {
+        if flags & 0x80 != 0 || (flags >> 2) & 3 == 3 || (version == 1 && flags & 3 == 3) {
             return None;
         }
         let background = if version > 1 { r.byte()? } else { 0 };
-        if background > 3 {
+        if background > 4 {
             return None;
         }
         let title = r.string()?;
@@ -285,11 +347,28 @@ impl Scene {
                     options,
                 })?,
             );
-            if kind == 28 {
+            if kind == 35 {
+                let count = scene.nodes[&id].value.parse::<usize>().ok()?;
+                let first = scene.order.len().checked_sub(count)?;
+                let children = scene.order.split_off(first);
+                if children.is_empty()
+                    || children
+                        .iter()
+                        .any(|k| matches!(scene.nodes[k].spec.kind, 28..=31 | 35))
+                {
+                    return None;
+                }
+                scene.groups.insert(id, children);
+                scene.order.push(id);
+            } else if matches!(kind, 28 | 30) {
                 if scene.nav.replace(id).is_some() {
                     return None;
                 }
                 scene.tabs = TabState::new(scene.nodes.get(&id)?.value.parse().ok()?);
+            } else if kind == 31 {
+                if scene.search.replace(id).is_some() {
+                    return None;
+                }
             } else {
                 scene.order.push(id);
             }
@@ -303,6 +382,13 @@ impl Scene {
             _ => orphans
                 .edit
                 .get_or_insert_with(|| Box::new(TextEdit::new(""))),
+        }
+    }
+    fn search_mut(&mut self, id: i32) -> &mut FloatingSearch {
+        let Self { nodes, orphans, .. } = self;
+        match nodes.get_mut(&id).map(|n| &mut n.model) {
+            Some(Model::Search(search)) => search,
+            _ => orphans.search.get_or_insert_with(Box::default),
         }
     }
     fn date(&mut self, id: i32) -> &mut DatePickerState {
@@ -334,10 +420,23 @@ impl Scene {
     }
     fn reconcile(&mut self, old: &mut Self) {
         self.page = old.page;
+        if old.nodes.values().filter(|n| n.spec.kind == 33).all(|n| {
+            self.nodes
+                .get(&n.spec.id)
+                .is_some_and(|new| new.spec.same_control(&n.spec))
+        }) {
+            self.swipe = std::mem::take(&mut old.swipe);
+        }
         for (key, node) in self.nodes.iter_mut() {
             if let Some(prev) = old.nodes.remove(key) {
-                if prev.spec.kind == node.spec.kind
-                    && prev.spec.options == node.spec.options
+                if let (Model::Order(new), Model::Order(prior)) = (&mut node.model, &prev.model)
+                    && new.rows == prior.rows
+                {
+                    // The host echoed a completed move. Keep focus and the ongoing drop spring.
+                    node.model = prev.model;
+                    continue;
+                }
+                if node.spec.same_control(&prev.spec)
                     && (prev.spec.initial == node.spec.initial || prev.value == node.spec.initial)
                 {
                     node.model = prev.model;
@@ -361,7 +460,7 @@ impl Scene {
         let Some(node) = self.nodes.get_mut(&id) else {
             return;
         };
-        if matches!(node.spec.kind, 3..=5 | 8 | 11 | 16 | 22 | 24 | 28) {
+        if matches!(node.spec.kind, 3..=5 | 8 | 11 | 16 | 22 | 24 | 28 | 30) {
             node.value.clone_from(&value);
         }
         emit(id, &value);
@@ -389,8 +488,15 @@ impl Scene {
             self.open = None;
         }
         for (&id, node) in &mut self.nodes {
-            let value = match &node.model {
+            let value = match &mut node.model {
                 Model::Edit(v) if v.text != node.value => v.text.clone(),
+                Model::Search(search) => {
+                    changed |= search.tick(dt, reduced);
+                    if search.editor.text == node.value {
+                        continue;
+                    }
+                    search.editor.text.clone()
+                }
                 Model::Date(d) if d.selected() != node.date => {
                     node.date = d.selected();
                     let Some(date) = node.date else {
@@ -412,7 +518,7 @@ impl Scene {
         }
         changed
     }
-    fn glass(&self, cx: &Cx<Studio>) -> Glass {
+    fn glass(&self, cx: &Cx<Studio>, recommendation: Quality) -> Glass {
         let f = self.flags;
         Glass {
             dark: match (f >> 2) & 3 {
@@ -423,6 +529,7 @@ impl Scene {
             quality: match f & 3 {
                 0 => Quality::Frosted,
                 2 => Quality::Full,
+                3 => recommendation,
                 _ => Quality::Balanced,
             },
             reduced_motion: f & 16 != 0 || cx.system_reduced_motion(),
@@ -436,19 +543,91 @@ impl Scene {
     pub(super) fn reduces_motion(&self) -> bool {
         self.flags & 16 != 0
     }
-    pub(super) fn view(&self, cx: &mut Cx<Studio>, motion: &crate::ControlMotion) -> El {
-        let g = self.glass(cx);
+    fn footer(&self, g: Glass, w: f32) -> (Option<El>, f32) {
+        if self.nav.is_none() && self.search.is_none() {
+            return (None, 0.);
+        }
+        let search = self.search.and_then(|id| {
+            let node = self.nodes.get(&id)?;
+            let Model::Search(state) = &node.model else {
+                return None;
+            };
+            Some((id, node.spec.name.as_str(), state.as_ref()))
+        });
+        let expanded = search.is_some_and(|(_, _, state)| state.mounted());
+        let mut row = el().size(w, 66.);
+        let mut extra = 0.;
+        if let Some(id) = self.nav
+            && !expanded
+        {
+            let spec = &self.nodes[&id].spec;
+            let mut tabs = Vec::with_capacity(5);
+            let mut badges = Vec::with_capacity(5);
+            for (name, glyph, badge) in spec.tabs() {
+                let Some(icon) = symbol(glyph) else {
+                    continue;
+                };
+                tabs.push(Tab { label: name, icon });
+                badges.push(badge);
+            }
+            // Keep each tab hit box at least 48 points wide where possible.
+            // On narrow phones give the search button its own row.
+            let gap = if search.is_none() {
+                0.
+            } else if w - 68. - 12. < tabs.len() as f32 * 48. {
+                extra = 66.;
+                0.
+            } else {
+                68.
+            };
+            row = row.child(
+                g.tab_bar_badged(
+                    "navigation",
+                    w - gap,
+                    &tabs,
+                    &badges,
+                    &self.tabs,
+                    |s: &mut Studio| &mut s.scene().tabs,
+                    move |s: &mut Studio, i| s.scene().event(id, i),
+                )
+                .absolute(if g.rtl { gap } else { 0. }, 0.),
+            );
+        }
+        if let Some((id, name, state)) = search {
+            row = row.child(
+                g.floating_search(
+                    &format!("rd-{id}"),
+                    name,
+                    w,
+                    state,
+                    move |s: &mut Studio| s.scene().search_mut(id),
+                )
+                .absolute(0., 5. - extra),
+            );
+        }
+        (Some(row), extra)
+    }
+    pub(super) fn view(
+        &self,
+        cx: &mut Cx<Studio>,
+        motion: &crate::ControlMotion,
+        recommendation: Quality,
+        lagoon: &art::Lagoon,
+    ) -> El {
+        let g = self.glass(cx, recommendation);
         cx.reduced_motion(g.reduced_motion);
         cx.press_on_return();
         let b = Bounds::from_window(cx);
         let w = (b.width - 36.).clamp(1., 550.);
         let mut content = col().w(w).gap(14.);
         for &key in &self.order {
-            content = content.child(self.nodes[&key].view(w, g, motion));
+            content = content.child(self.entry(key, w, g, motion));
         }
         let (width, height) = cx.window_size();
         let backdrop = if self.background == 0 {
             el().size(width, height).fill(g.grouped_background())
+        } else if self.background == 4 {
+            lagoon.view(width, height, g, 0.)
         } else {
             art::backdrop(
                 width,
@@ -461,29 +640,7 @@ impl Scene {
                 0.,
             )
         };
-        let footer = self.nav.and_then(|id| {
-            let items = self
-                .nodes
-                .get(&id)?
-                .spec
-                .options
-                .chunks_exact(2)
-                .filter_map(|pair| {
-                    Some(Tab {
-                        label: &pair[0],
-                        icon: symbol(&pair[1])?,
-                    })
-                })
-                .collect::<Vec<_>>();
-            Some(g.tab_bar(
-                "navigation",
-                w,
-                &items,
-                &self.tabs,
-                |s: &mut Studio| &mut s.scene().tabs,
-                move |s: &mut Studio, i| s.scene().event(id, i),
-            ))
-        });
+        let (footer, extra) = self.footer(g, w);
         let mut root = backdrop.child(g.scaffold(
             cx,
             "custom",
@@ -491,7 +648,7 @@ impl Scene {
             &self.page,
             |s: &mut Studio| &mut s.scene().page,
             |_| {},
-            content,
+            content.pb(extra),
             footer,
         ));
         if let Some(id) = self.open {
@@ -514,13 +671,18 @@ impl Scene {
                         None => close(s),
                     },
                 ),
-                18 => g.alert(
+                18 => g.alert_with_role(
                     b,
                     p,
                     &n.name,
                     &n.initial,
                     &n.options[0],
                     &n.options[1],
+                    if n.options.len() == 3 {
+                        Emphasis::Destructive
+                    } else {
+                        Emphasis::Prominent
+                    },
                     move |s: &mut Studio, v| {
                         s.scene().event(id, v);
                         close(s);
@@ -564,7 +726,13 @@ impl Scene {
 }
 
 impl Node {
-    fn view(&self, w: f32, g: Glass, motion: &crate::ControlMotion) -> El {
+    fn view(
+        &self,
+        w: f32,
+        g: Glass,
+        motion: &crate::ControlMotion,
+        swipe: &SwipeState<usize>,
+    ) -> El {
         let controls = g.controls(motion, |s: &mut Studio| &mut s.motion);
         let Spec {
             id,
@@ -584,6 +752,9 @@ impl Node {
         let title = || g.content_label(name, 16., 520., g.ink()).w(w).wrap();
         let stacked = |e: El| col().w(w).gap(4.).child(title()).child(e);
         match &self.model {
+            Model::Text(role) => g.text(name, *role).key(k).w(w).wrap(),
+            Model::Order(order) => stacked(order.view(id, k, name, g)),
+            Model::Search(_) => el(), // Pinned to the safe area by Scene::footer.
             Model::Edit(edit) => g.field(
                 k,
                 name,
@@ -725,6 +896,7 @@ impl Node {
                 ),
                 27 => g.search_token(k, name, trigger),
                 29 => g.unavailable_keyed(k, name, val, &options[0], trigger),
+                33 => rows::swipe(&self.spec, k, w, g, swipe),
                 _ => el(),
             },
         }
@@ -776,17 +948,62 @@ mod tests {
             .collect()
     }
     #[test]
+    fn badges_can_appear_and_disappear_during_selection() {
+        let mut first = places();
+        first.tabs.select(1);
+        first.event(3, 1);
+        let mut replacement = places();
+        let spec = &mut replacement.nodes.get_mut(&3).unwrap().spec;
+        spec.kind = 28;
+        spec.options = vec![
+            "Places".to_owned(),
+            "0".to_owned(),
+            "Saved".to_owned(),
+            "8".to_owned(),
+        ];
+        replacement.reconcile(&mut first);
+        assert_eq!(replacement.tabs.selected(), 1);
+        let mut third = places();
+        third.reconcile(&mut replacement);
+        assert_eq!(third.tabs.selected(), 1);
+        assert_eq!(third.nodes[&3].value, "1");
+    }
+
+    #[test]
+    fn floating_search_reports_edits_and_returns_to_tabs() {
+        EVENTS.with_borrow_mut(Vec::clear);
+        let mut s = places();
+        s.search_mut(2).open();
+        s.search_mut(2).editor.replace_text("海");
+        assert!(s.tick(1. / 60., true));
+        assert_eq!(s.nodes[&2].value, "海");
+        let batch = EVENTS.with_borrow_mut(std::mem::take);
+        assert_eq!(&batch[0..8], &[0, 0, 0, 2, 0, 0, 0, 3]);
+        assert_eq!(&batch[8..], "海".as_bytes());
+        let mut refreshed = places();
+        refreshed.reconcile(&mut s);
+        assert!(refreshed.search_mut(2).is_open());
+        assert_eq!(refreshed.search_mut(2).editor.text, "海");
+        refreshed.search_mut(2).close();
+        assert!(refreshed.tick(1. / 60., true));
+        assert_eq!(refreshed.nodes[&2].value, "");
+        assert!(!refreshed.search_mut(2).mounted());
+    }
+
+    #[test]
     fn validates_before_replacing_scene() {
         let packet = mixer();
         for i in 0..packet.len() {
             assert!(Scene::parse(&packet[..i]).is_none());
         }
         let mut changed = packet.clone();
-        for (i, v) in [(0, 255), (1, 3), (2, 17), (15, 0), (16, 200)] {
+        for (i, v) in [(0, 255), (1, 0x80), (1, 12), (2, 17), (15, 0), (16, 200)] {
             changed[i] = v;
             assert!(Scene::parse(&changed).is_none(), "{i}");
             changed[i] = packet[i];
         }
+        changed[1] = 3;
+        assert!(Scene::parse(&changed).is_some());
         changed.push(1);
         assert!(Scene::parse(&changed).is_none());
         let mut old = packet;

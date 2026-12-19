@@ -5,6 +5,8 @@ use rune_kit::{
     ColorPicker, DatePicker, DatePickerState, DateWheel, DateWheelState, Hsv, TextInput, TimeWheel,
     TimeWheelState, WheelIndicatorStyle, WheelOption, WheelPicker, WheelPickerState, glyphs,
 };
+mod search;
+pub use search::FloatingSearch;
 
 #[derive(Clone, Copy, Default)]
 pub enum Field {
@@ -18,6 +20,21 @@ impl Glass {
     pub fn field<S: 'static>(
         self,
         key: &str,
+        name: &str,
+        w: f32,
+        kind: Field,
+        edit: &TextEdit,
+        access: impl Fn(&mut S) -> &mut TextEdit + 'static,
+    ) -> El {
+        let mut base = self.panel(row().key(key).size(w, 52.).center_y(), 26.);
+        if matches!(kind, Field::Invalid) {
+            base = base.border(1.5, rune::Color::srgb(0xca3031));
+        }
+        base.child(self.editor(name, w, kind, edit, access))
+    }
+
+    fn editor<S: 'static>(
+        self,
         name: &str,
         w: f32,
         kind: Field,
@@ -41,11 +58,7 @@ impl Glass {
         if matches!(kind, Field::Invalid) {
             field = field.invalid(true);
         }
-        let mut base = self.panel(row().key(key).size(w, 52.).center_y(), 26.);
-        if matches!(kind, Field::Invalid) {
-            base = base.border(1.5, rune::Color::srgb(0xca3031));
-        }
-        base.child(el().w(w - 24.).ml(12.).child(field.build(&k)))
+        el().w((w - 24.).max(1.)).ml(12.).child(field.build(&k))
     }
 
     pub fn search_token<S: 'static>(

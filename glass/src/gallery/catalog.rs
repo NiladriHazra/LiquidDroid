@@ -1,6 +1,7 @@
 //! A searchable component directory. Direct destinations share the live gallery
 //! state. Pushed examples keep the search and scroll position when going back.
 use super::*;
+use crate::inputs::FloatingSearch;
 use crate::{ButtonSize, TextRole};
 use rune::Icon;
 
@@ -105,7 +106,7 @@ const LIBRARY: [Entry; 12] = {
 pub(super) struct Catalog {
     pub(super) navigation: Navigation,
     detail: Navigation,
-    query: TextEdit,
+    pub(super) query: FloatingSearch,
     selected: usize,
     hits: i32,
     progress: f32,
@@ -122,7 +123,7 @@ impl Default for Catalog {
         Self {
             navigation: Navigation::default(),
             detail: Navigation::default(),
-            query: TextEdit::new(""),
+            query: FloatingSearch::default(),
             selected: 2,
             hits: 0,
             progress: 0.62,
@@ -138,7 +139,9 @@ impl Default for Catalog {
 
 impl Catalog {
     pub(super) fn tick(&mut self, dt: f64, reduced: bool) -> bool {
-        self.navigation.tick(dt, reduced) | self.detail.tick(dt, reduced)
+        self.navigation.tick(dt, reduced)
+            | self.detail.tick(dt, reduced)
+            | self.query.tick(dt, reduced)
     }
 }
 
@@ -159,7 +162,7 @@ fn screen(
         .key(key)
         .scroll(ScrollSpec::default())
         .pt(8.)
-        .pb(32.)
+        .pb(if key == "library" { 102. } else { 32. })
         .gap(18.)
         .child(g.text(title, TextRole::LargeTitle).w(w).wrap())
         .child(content);
@@ -202,7 +205,7 @@ fn open(s: &mut Studio, index: usize) {
 }
 
 fn grid(s: &Studio, g: Glass, w: f32) -> El {
-    let query = s.catalog.query.text.trim().to_lowercase();
+    let query = s.catalog.query.editor.text.trim().to_lowercase();
     let columns = if w < 305. || g.text_scale > 1.34 {
         1
     } else if w >= 510. && g.text_scale <= 1.1 {
@@ -211,14 +214,7 @@ fn grid(s: &Studio, g: Glass, w: f32) -> El {
         2
     };
     let tile = (w - 12. * (columns - 1) as f32) / columns as f32;
-    let mut container = col().w(w).gap(16.).child(g.field(
-        "catalog-filter",
-        "Search components",
-        w,
-        Field::Search,
-        &s.catalog.query,
-        |s: &mut Studio| &mut s.catalog.query,
-    ));
+    let mut container = col().w(w).gap(16.);
     let mut items = row().w(w).gap(12.).flex_wrap().dir(if g.rtl {
         rune::Direction::Rtl
     } else {
@@ -264,7 +260,7 @@ fn grid(s: &Studio, g: Glass, w: f32) -> El {
             "No components found",
             "Try a name like slider or sheet.",
             "Clear search",
-            |s: &mut Studio| s.catalog.query.replace_text(""),
+            |s: &mut Studio| s.catalog.query.editor.replace_text(""),
         ));
     } else {
         container = container.child(items);
@@ -279,7 +275,17 @@ pub(super) fn present(s: &Studio, g: Glass, b: Bounds, size: (f32, f32), page: E
     let w = (b.width - 36.).clamp(1., 550.);
     let mut index = screen(g, b, size, "library", "Components", grid(s, g, w), |s| {
         s.catalog.navigation.pop()
-    });
+    })
+    .child(
+        g.floating_search(
+            "catalog-filter",
+            "Search components",
+            w,
+            &s.catalog.query,
+            |s: &mut Studio| &mut s.catalog.query,
+        )
+        .absolute(b.x + (b.width - w) * 0.5, b.y + (b.height - 72.).max(0.)),
+    );
     if s.catalog.detail.mounted() {
         let item = &LIBRARY[s.catalog.selected];
         let demo = match item.destination {

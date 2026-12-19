@@ -50,6 +50,7 @@ pub(super) fn scene(s: &Studio, g: Glass, w: f32) -> El {
         .label("Move glass lens")
         .focusable(true)
         .on_press(|s: &mut Studio| s.lens = [1. - s.lens[0], 1. - s.lens[1]])
+        .touch_drag_axis(true)
         .on_drag(move |s: &mut Studio, drag, _| {
             if drag.phase == Phase::Down {
                 drag.data_xy = s.lens;
@@ -77,7 +78,65 @@ pub(super) fn pearl_spec() -> ShaderSpec {
         .clone()
 }
 
+/// The renderer owns decoding and uploads. Keep one handle for the lifetime
+/// of the window, and defer even the encoded bytes until the photo is shown.
+#[derive(Default)]
+pub(super) struct Lagoon {
+    cache: Option<rune::ImageCache>,
+    image: std::cell::OnceCell<rune::Image>,
+}
+impl Lagoon {
+    pub(super) fn setup(&mut self, wake: rune::Waker) {
+        self.cache = Some(rune::ImageCache::new(wake));
+    }
+    pub(super) fn view(&self, w: f32, h: f32, g: Glass, shift: f32) -> El {
+        let base = el().size(w, h).clip_rounded(0.).linear_gradient(
+            PI,
+            [
+                (0., Color::srgb(0x055693)),
+                (0.4, Color::srgb(0x2caebb)),
+                (1., Color::srgb(0xe6c6ac)),
+            ],
+        );
+        let Some(cache) = &self.cache else {
+            return base;
+        };
+        let image = self.image.get_or_init(|| {
+            let image = cache.load(&include_bytes!("../../assets/lagoon.jpg")[..]);
+            // A one-frame desktop export has no asynchronous wake cycle.
+            #[cfg(not(target_os = "android"))]
+            if std::env::args().any(|s| s == "--snap") {
+                image.wait().expect("Decode gallery photo");
+            }
+            image
+        });
+        let margin = w * 0.09;
+        let x = margin * (shift * 0.5 - 1.);
+        base.child(
+            el().absolute(x, 0.)
+                .size(w + margin * 2., h)
+                .pixels_fit(image.pixels(), rune::SurfaceFit::Fill)
+                .a11y_hidden(),
+        )
+        .child(
+            el().absolute(0., 0.)
+                .size(w, h)
+                .linear_gradient(
+                    PI,
+                    [
+                        (0., Color::BLACK.alpha(0.29)),
+                        (0.18, Color::BLACK.alpha(if g.dark { 0.15 } else { 0. })),
+                        (1., Color::BLACK.alpha(if g.dark { 0.33 } else { 0. })),
+                    ],
+                )
+                .a11y_hidden(),
+        )
+    }
+}
 pub(super) fn wallpaper(w: f32, h: f32, g: Glass, s: &Studio) -> El {
+    if s.wallpaper == 3 {
+        return s.lagoon.view(w, h, g, s.shift);
+    }
     backdrop(w, h, g, s.wallpaper, s.sky, s.light, s.bands, s.shift)
 }
 pub(super) fn backdrop(

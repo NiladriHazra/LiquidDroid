@@ -355,10 +355,16 @@ dependencies = [
  "rune-codecs",
  "rune-core",
  "rune-deflate",
+ "rune-jpeg",
  "rune-objc",
  "rune-vector",
  "rune-win32",
 ]
+
+[[package]]
+name = "rune-jpeg"
+version = "0.1.0"
+source = "git+https://github.com/anomalyco/rune?rev=0d3b016b85bc78ebecd6634d0bed019a9b364b83#0d3b016b85bc78ebecd6634d0bed019a9b364b83"
 
 [[package]]
 name = "rune-json"

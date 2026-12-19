@@ -15,9 +15,13 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import dev.runedroid.liquid.ButtonStyle
 import dev.runedroid.liquid.GlassIcon
+import dev.runedroid.liquid.GlassQuality
+import dev.runedroid.liquid.ReorderItem
 import dev.runedroid.liquid.RuneDroid
 import dev.runedroid.liquid.SliderStyle
+import dev.runedroid.liquid.SwipeAction
 import dev.runedroid.liquid.Tab
+import dev.runedroid.liquid.TextRole
 import dev.runedroid.liquid.liquidScene
 import kotlin.math.roundToInt
 
@@ -35,7 +39,7 @@ class GalleryActivity : ComponentActivity() {
 private val rooms = listOf("Studio", "Hall", "Live")
 private val formats = listOf("Mono", "Stereo", "Surround")
 private val sources = listOf("Microphone", "Line in", "USB")
-private val tabs = listOf(Tab("Mixer", GlassIcon.Controls), Tab("Preset", GlassIcon.List))
+private val factoryPresets = listOf("Blue hour", "Aurora", "Horizon")
 
 /** A fully controlled Kotlin screen. The active control keeps its motion state while Kotlin updates labels. */
 @Composable
@@ -49,7 +53,21 @@ private fun Mixer() {
     var preset by rememberSaveable { mutableStateOf("Blue hour") }
     var balance by rememberSaveable { mutableIntStateOf(1) }
     var separation by rememberSaveable { mutableFloatStateOf(0.5f) }
-    val scene = liquidScene(tabs[tab].title) {
+    var order by rememberSaveable { mutableStateOf(intArrayOf(0, 1, 2)) }
+    var favorites by rememberSaveable { mutableIntStateOf(1) }
+    var query by rememberSaveable { mutableStateOf("") }
+    val tabs = listOf(
+        Tab("Mixer", GlassIcon.Controls),
+        Tab("Preset", GlassIcon.List),
+        Tab("Library", GlassIcon.Heart, favorites.countOneBits().takeIf { it > 0 }?.toString()),
+    )
+    fun applyPreset(index: Int) {
+        preset = factoryPresets[index]
+        room = index
+        tab = 0
+        query = ""
+    }
+    val scene = liquidScene(tabs[tab].title, quality = GlassQuality.Automatic) {
         if (tab == 0) {
             section(1, preset.ifBlank { "Untitled" })
             toggle(2, "Spatial audio", spatial) { spatial = it }
@@ -61,7 +79,7 @@ private fun Mixer() {
             adaptiveSlider(14, "Voice isolation", separation, listOf("Ambient", "Auto", "Voice"), true) {
                 separation = it
             }
-        } else {
+        } else if (tab == 1) {
             field(8, "Preset name", preset) { preset = it }
             picker(9, "Balance", listOf("Left", "Center", "Right"), balance) { balance = it }
             row(10, "Room", rooms[room]) { tab = 0 }
@@ -78,6 +96,32 @@ private fun Mixer() {
                 }
             }
             button(12, "Done", ButtonStyle.Prominent) { tab = 0 }
+        } else {
+            val visible = order.filter { factoryPresets[it].contains(query.trim(), ignoreCase = true) }
+            if (visible.isEmpty()) {
+                unavailable(20, "No matching presets", "Try a different name.", "Clear search") { query = "" }
+            } else {
+                group(21, "Presets") {
+                    visible.forEach { index ->
+                        val mask = 1 shl index
+                        val saved = favorites and mask != 0
+                        swipeRow(
+                            30 + index, factoryPresets[index], rooms[index] + if (saved) " · Favorite" else "",
+                            leading = SwipeAction("Apply") { applyPreset(index) },
+                            trailing = SwipeAction(if (saved) "Unsave" else "Save") { favorites = favorites xor mask },
+                        ) { applyPreset(index) }
+                    }
+                }
+                text(22, "Swipe to apply or save a preset.", TextRole.Footnote)
+                if (query.isBlank()) {
+                    reorderableList(23, "Preset order", order.map { ReorderItem(it + 1, factoryPresets[it]) }) { from, to ->
+                        val changed = order.toMutableList()
+                        changed.add(to, changed.removeAt(from))
+                        order = changed.toIntArray()
+                    }
+                }
+            }
+            floatingSearch(24, "Search presets", query) { query = it }
         }
         navigationBar(13, tabs, tab) { tab = it }
     }

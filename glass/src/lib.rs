@@ -8,6 +8,8 @@ pub mod dynamics;
 pub mod inputs;
 mod material;
 mod optics;
+mod quality;
+pub use quality::AdaptiveQuality;
 pub mod overlays;
 pub use material::{Glass, Material, Quality};
 pub use optics::GlassCompositor;
