@@ -6,6 +6,14 @@ Build a glass interface in Kotlin or Rust. Use a live Compose backdrop for contr
 
 [Compose guide](docs/compose.md) · [Install in another app](docs/local-bundle.md) · [Rune controls](docs/components.md) · [Rendering and input](docs/architecture.md)
 
+<p align="center">
+  <img src="docs/images/pearl.png" alt="Three sizes of Regular glass over Pearl in Compose" width="31%">
+  <img src="docs/images/lagoon.png" alt="Regular Large and Clear Large refracting a beach photograph in native Rune" width="31%">
+  <img src="docs/images/night.png" alt="The same Compose surfaces with Pearl in dark mode" width="31%">
+</p>
+
+These are Android 15 emulator captures. To try the middle example, open Browse, choose Rune gallery and tap Photo. Drag across Clear Large to move the shoreline under the lens.
+
 ### Run the gallery
 
 Install JDK 21, Android SDK 37.1, NDK 27.1.12297006, CMake 3.22.1, Git and Python 3. Set `JAVA_HOME` and `ANDROID_HOME`. Install Rust with rustup, then run these commands from the repository root.
