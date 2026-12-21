@@ -1,6 +1,8 @@
 .gradle/
 .kotlin/
 .research/
+__pycache__/
+examples/android/vendor/
 .signing/
 *.p12
 *.pkcs12

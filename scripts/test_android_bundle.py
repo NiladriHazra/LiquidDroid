@@ -17,11 +17,13 @@ spec.loader.exec_module(checker)
 PIN = "abc12345" * 5
 VERSION = "0.1.0-local.20261221000000"
 SOURCE = f"0.1.7-rd.{PIN[:12]}.20261221000000"
+VENDOR = "vendor/runedroid/"
+HELPER = VENDOR + "runedroid.settings.gradle"
 
 
 class BundleTest(unittest.TestCase):
     def setUp(self):
-        workspace = tempfile.TemporaryDirectory()
+        workspace = tempfile.TemporaryDirectory(dir=Path(__file__).resolve().parent)
         self.addCleanup(workspace.cleanup)
         root = Path(workspace.name)
         source = root / "dependencies/compose"
@@ -29,15 +31,20 @@ class BundleTest(unittest.TestCase):
         (source / "gradle.properties").write_text("VERSION_NAME=0.1.7\n")
         self.aar = root / "standalone.aar"
         self.aar.write_bytes(b"liquid")
-        self.files = {"coordinate.txt": "dev.runedroid:compose:" + VERSION,
-                      "compose-source-revision.txt": PIN}
+        self.starter = {"settings.gradle.kts": root / "settings.gradle.kts",
+                        HELPER: root / "runedroid.settings.gradle"}
+        self.files = {VENDOR + "coordinate.txt": "dev.runedroid:compose:" + VERSION,
+                      VENDOR + "compose-source-revision.txt": PIN}
+        for name, path in self.starter.items():
+            path.write_text("// " + name + "\n")
+            self.files[name] = path.read_bytes()
         modules = ["compose", "liquid"] + ["glasmio-" + c for c in checker.COMPONENTS]
         for name in modules:
             group, version = ("dev.runedroid", VERSION)
             if name.startswith("glasmio-"):
                 group, version = checker.SOURCE_GROUP, SOURCE
             base = f"{name}-{version}"
-            path = f"maven/{group.replace('.', '/')}/{name}/{version}/{base}"
+            path = f"{VENDOR}maven/{group.replace('.', '/')}/{name}/{version}/{base}"
             data = name.encode()
             artifact = dict(name=base + ".aar", url=base + ".aar", size=len(data),
                             sha256=hashlib.sha256(data).hexdigest())
@@ -59,12 +66,34 @@ class BundleTest(unittest.TestCase):
             if duplicate:
                 with warnings.catch_warnings():
                     warnings.simplefilter("ignore", UserWarning)
-                    z.writestr("coordinate.txt", self.files["coordinate.txt"])
-        with patch.object(checker, "ROOT", self.aar.parent), patch.object(checker, "source_revision", return_value=PIN):
+                    z.writestr(VENDOR + "coordinate.txt", self.files[VENDOR + "coordinate.txt"])
+        with patch.object(checker, "ROOT", self.aar.parent), \
+                patch.object(checker, "source_revision", return_value=PIN), \
+                patch.object(checker, "starter_files", return_value=self.starter):
             checker.verify_bundle(data, self.aar)
 
     def test_complete_export(self):
         self.verify()
+
+    def test_missing_starter_helper(self):
+        del self.files[HELPER]
+        with self.assertRaisesRegex(SystemExit, "Missing starter file: " + HELPER):
+            self.verify()
+
+    def test_changed_starter_helper(self):
+        self.files[HELPER] = b"// stale repository configuration\n"
+        with self.assertRaisesRegex(SystemExit, "Starter file differs from checkout: " + HELPER):
+            self.verify()
+
+    def test_unexpected_starter_file(self):
+        self.files["local.properties"] = b""
+        with self.assertRaisesRegex(SystemExit, "Unexpected starter bundle entries"):
+            self.verify()
+
+    def test_repository_must_live_under_vendor(self):
+        self.files["coordinate.txt"] = self.files.pop(VENDOR + "coordinate.txt")
+        with self.assertRaisesRegex(SystemExit, "Missing bundle coordinates"):
+            self.verify()
 
     def test_missing_source_artifact(self):
         del self.files[self.ui + ".pom"]
@@ -74,7 +103,7 @@ class BundleTest(unittest.TestCase):
     def test_wrong_revision_and_duplicate(self):
         with self.assertRaisesRegex(SystemExit, "Duplicate archive entry"):
             self.verify(duplicate=True)
-        self.files["compose-source-revision.txt"] = PIN[:-1] + "0"
+        self.files[VENDOR + "compose-source-revision.txt"] = PIN[:-1] + "0"
         with self.assertRaisesRegex(SystemExit, "source does not match"):
             self.verify()
 

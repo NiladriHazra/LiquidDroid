@@ -10,6 +10,8 @@ import re
 import subprocess
 from zipfile import ZipFile
 
+from bundle_layout import VENDOR, starter_files
+
 ROOT = Path(__file__).resolve().parents[1]
 SOURCE_GROUP = "io.github.neoruaa.glasmio"
 COMPONENTS = ("core", "glass", "ui", "icons", "preference", "scaffold")
@@ -33,7 +35,7 @@ def source_revision():
 
 
 def module_path(group, module, version):
-    return f"maven/{group.replace('.', '/')}/{module}/{version}/{module}-{version}"
+    return f"{VENDOR}maven/{group.replace('.', '/')}/{module}/{version}/{module}-{version}"
 
 
 def verify_module(repo, group, module, versions):
@@ -66,15 +68,21 @@ def verify_module(repo, group, module, versions):
 
 
 def verify_bundle(bundle, aar):
-    """Catch stale exports before mixing a new Gallery with an old local repository."""
+    """Check the standalone starter and its vendored Maven repository together."""
     with ZipFile(bundle) as repo:
         entries = unique_entries(repo)
         check(repo.testzip() is None, "Damaged Compose bundle")
-        check({"coordinate.txt", "compose-source-revision.txt"} <= entries, "Missing bundle coordinates or pin")
+        starter = starter_files()
+        for name, source in starter.items():
+            check(name in entries, f"Missing starter file: {name}")
+            check(repo.read(name) == source.read_bytes(), f"Starter file differs from checkout: {name}")
+        coordinate_path = VENDOR + "coordinate.txt"
+        pin_path = VENDOR + "compose-source-revision.txt"
+        check({coordinate_path, pin_path} <= entries, "Missing bundle coordinates or pin")
         pin = source_revision()
-        check(repo.read("compose-source-revision.txt").decode().strip() == pin,
+        check(repo.read(pin_path).decode().strip() == pin,
               "Bundle Compose source does not match the checkout")
-        coordinate = repo.read("coordinate.txt").decode().strip().split(":")
+        coordinate = repo.read(coordinate_path).decode().strip().split(":")
         check(len(coordinate) == 3 and coordinate[:2] == ["dev.runedroid", "compose"],
               "Unexpected Compose coordinate")
         version = coordinate[2]
@@ -85,14 +93,14 @@ def verify_bundle(bundle, aar):
         source_version = f"{match[1]}-rd.{pin[:12]}.{version.rsplit('.', 1)[1]}"
         versions = {("dev.runedroid", name): version for name in ("compose", "liquid")}
         versions.update({(SOURCE_GROUP, "glasmio-" + name): source_version for name in COMPONENTS})
-        expected = set()
+        expected = set(starter) | {coordinate_path, pin_path}
         for (group, module), revision in versions.items():
             base = module_path(group, module, revision)
             expected.update(base + "." + ext for ext in ("aar", "module", "pom"))
         missing = expected - entries
         check(not missing, f"Missing bundle files: {sorted(missing)}")
-        check(expected == {name for name in entries if name.startswith("maven/") and not name.endswith("/")},
-              "Unexpected Maven files in bundle")
+        extra = entries - expected
+        check(not extra, f"Unexpected starter bundle entries: {sorted(extra)}")
         for group, module in versions:
             try:
                 verify_module(repo, group, module, versions)
@@ -100,7 +108,7 @@ def verify_bundle(bundle, aar):
                 raise SystemExit(f"Invalid Gradle module metadata for {module}: {exc}") from exc
         path = module_path("dev.runedroid", "liquid", version) + ".aar"
         check(repo.read(path) == aar.read_bytes(), "Bundle and standalone Rune AAR differ")
-        print("Verified eight modules and their source pin. Compose bundle and standalone Rune AAR agree")
+        print("Verified starter files, eight modules and their source pin. Compose bundle and standalone Rune AAR agree")
 
 
 def verify(aar, apk):
@@ -139,7 +147,12 @@ def verify(aar, apk):
                 check(segments and min(segments) >= 16384, f"{entry} has insufficient ELF alignment")
                 if entry == "lib/" + library:
                     symbols = subprocess.check_output([readelf,"--dyn-syms","--wide",path], text=True)
-                    for symbol in ["JNI_OnLoad", "Java_dev_runedroid_liquid_NativeScene_submit", "Java_dev_runedroid_liquid_NativeScene_events", "Java_dev_runedroid_liquid_NativeScene_appearance"]:
+                    for symbol in [
+                        "JNI_OnLoad", "Java_dev_runedroid_liquid_NativeScene_submit",
+                        "Java_dev_runedroid_liquid_NativeScene_events",
+                        "Java_dev_runedroid_liquid_NativeScene_appearance",
+                        "Java_dev_runedroid_liquid_NativeScene_drawnFrames",
+                    ]:
                         check(symbol in symbols, f"Missing {symbol}")
                 print(f"{path.name} passed ELF checks ({len(segments)} segments)")
     subprocess.run([tools / "zipalign", "-c", "-P", "16", "4", apk], check=True)

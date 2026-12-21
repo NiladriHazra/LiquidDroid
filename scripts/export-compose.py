@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Export the release AARs and their Gradle dependency graph to a local ZIP."""
+"""Export a runnable Android starter with a self-contained local Maven repository."""
 import hashlib
 import io
 import json
@@ -9,6 +9,7 @@ import sys
 import tempfile
 from time import strftime, gmtime
 from zipfile import ZIP_DEFLATED, ZipFile
+from bundle_layout import VENDOR, starter_files
 
 ROOT = Path(__file__).resolve().parents[1]
 SOURCE = ROOT / "dependencies/compose"
@@ -44,7 +45,7 @@ def add_module(bundle, name, versions):
     release = build / "publications/release"
     aar = build / f"outputs/aar/{name}-release.aar"
     verify_aar(aar, name)
-    directory = f"maven/{group.replace('.', '/')}/{name}/{version}"
+    directory = f"{VENDOR}maven/{group.replace('.', '/')}/{name}/{version}"
     base = f"{name}-{version}"
     metadata = json.loads((release / "module.json").read_bytes())
     component = metadata["component"]
@@ -87,6 +88,10 @@ def main():
                *sys.argv[1:], f"-PruneExportVersion={version}", f"-PVERSION_NAME={source_version}"]
     for name in ARTIFACTS:
         project = (":compose-source:" if name in LIBRARIES else ":") + name
+        # We only ship the binary variants. Keep the normal publication tasks
+        # intact while avoiding six unused documentation sites on every export.
+        if name in LIBRARIES:
+            command.extend(["-x", f"{project}:javaDocReleaseGeneration"])
         for task in ("bundleReleaseAar", "generatePomFileForReleasePublication", "generateMetadataFileForReleasePublication"):
             command.append(f"{project}:{task}")
     subprocess.run(command, cwd=ROOT, check=True)
@@ -98,14 +103,10 @@ def main():
         with ZipFile(archive, "w", compression=ZIP_DEFLATED, compresslevel=1) as bundle:
             for name in ARTIFACTS:
                 add_module(bundle, name, versions)
-            bundle.writestr("coordinate.txt", coordinate + "\n")
-            bundle.writestr("compose-source-revision.txt", pin + "\n")
-            bundle.write(ROOT / "docs/local-bundle.md", "README.md")
-            bundle.write(ROOT / "LICENSE", "LICENSE")
-            for notice in sorted((ROOT / "docs/licenses").glob("*.txt")):
-                bundle.write(notice, f"licenses/{notice.name}")
-            for notice in ("LICENSE", "THIRD_PARTY_NOTICES.md", "licenses/Apache-2.0.txt"):
-                bundle.write(SOURCE / notice, "compose-source/" + notice)
+            bundle.writestr(VENDOR + "coordinate.txt", coordinate + "\n")
+            bundle.writestr(VENDOR + "compose-source-revision.txt", pin + "\n")
+            for name, source in starter_files().items():
+                bundle.write(source, name)
         archive.replace(target)
     print(f"{target}\n{coordinate}")
 

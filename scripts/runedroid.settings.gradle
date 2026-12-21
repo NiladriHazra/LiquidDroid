@@ -1,0 +1,33 @@
+// settings.gradle.kts: apply(from = "vendor/runedroid/runedroid.settings.gradle")
+def folder = new File(settingsDir, "vendor/runedroid")
+def coordinateFile = new File(folder, "coordinate.txt")
+def coordinate = coordinateFile.isFile() ? coordinateFile.getText("UTF-8").trim() : ""
+def repository = new File(folder, "maven")
+if (!repository.isDirectory() || !(coordinate ==~ /dev\.runedroid:compose:[\w.+-]+/)) {
+    throw new GradleException("Extract the complete RuneDroid package into vendor/runedroid.")
+}
+
+dependencyResolutionManagement {
+    repositories {
+        exclusiveContent {
+            forRepository {
+                maven {
+                    name = "RuneDroidLocal"
+                    url = repository.toURI()
+                }
+            }
+            filter {
+                includeModule("dev.runedroid", "compose")
+                includeModule("dev.runedroid", "liquid")
+                ["core", "glass", "icons", "ui", "preference", "scaffold"].each { part ->
+                    includeModule("io.github.neoruaa.glasmio", "glasmio-" + part)
+                }
+            }
+        }
+    }
+    versionCatalogs {
+        create("runedroid") {
+            library("compose", coordinate)
+        }
+    }
+}

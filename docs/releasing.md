@@ -10,7 +10,7 @@ For a **new app identity only**, use `python3 scripts/sign-gallery.py --init-key
 
 ## Build and verify
 
-Start with the [build prerequisites](../README.md#run-the-gallery). Increment `versionCode` for each update, and set the gallery version name to the release version. Use a clean checkout and the pinned submodule.
+Start with the [build prerequisites](../README.md#build-from-source). Increment `versionCode` for each update, and set the gallery version name to the release version. Use a clean checkout and the pinned submodule.
 
 ```sh
 git submodule update --init --recursive
@@ -27,6 +27,8 @@ python3 scripts/check-android.py \
 The signing script aligns a temporary copy, signs it and verifies that the resulting certificate belongs to the local identity before replacing the deliverable. Compare its SHA-256 fingerprint against the previous release before uploading.
 
 Install this exact APK on a dedicated test target and run the [device smoke test](../scripts/device-smoke.py). Check the launch screen, component search, press and release, light and dark modes, large text and rotation. Record [presentation intervals](../scripts/frame-benchmark/README.md) on a quiet device with screen recording off. Measure scene encoding separately.
+
+Extract the starter ZIP into a fresh directory and run `./gradlew assembleDebug lintDebug` there. Use its launcher to check that changing the theme in Compose, opening the native screen and returning preserves state. Test the signed gallery with `python3 scripts/device-smoke.py --serial "$ANDROID_SERIAL" --browse --output build/gallery-smoke` on a dedicated device. Disable Show FPS before the timed runs.
 
 ## Distribute
 
