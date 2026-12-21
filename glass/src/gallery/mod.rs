@@ -170,6 +170,16 @@ impl Default for Studio {
     }
 }
 impl Studio {
+    /// Users compare refraction on these samples. Under load, drop the extra
+    /// passes on surrounding controls first. Explicit quality overrides and
+    /// reduced transparency still apply to the whole screen.
+    fn sample_glass(&self, mut g: Glass) -> Glass {
+        if self.adaptive && g.quality == Quality::Frosted {
+            g.quality = Quality::Balanced;
+        }
+        g
+    }
+
     fn open(&mut self, p: Popup) {
         if p == Popup::Edit {
             self.draft.replace_text(self.name.text.clone());
@@ -893,6 +903,9 @@ fn view(s: &Studio, cx: &mut Cx<Studio>) -> El {
     if s.export_wallpaper {
         return art::wallpaper(width, height, g, s);
     }
+    if s.catalog.standalone {
+        return catalog::example(s, g, b, (width, height));
+    }
     let idx = s.tabs.selected();
     let mut root = if idx == 0 {
         art::wallpaper(width, height, g, s)
@@ -1163,6 +1176,10 @@ pub fn launch() {
             ("photo", |s| {
                 s.wallpaper = 3;
                 s.appearance = Some(false);
+            }),
+            ("photo-dark", |s| {
+                s.wallpaper = 3;
+                s.appearance = Some(true);
             }),
             ("coast", |s| {
                 s.wallpaper = 2;

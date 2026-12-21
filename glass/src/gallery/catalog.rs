@@ -23,9 +23,23 @@ enum Destination {
 
 struct Entry {
     name: &'static str,
+    caption: &'static str,
     icon: &'static Icon,
     terms: &'static str,
     destination: Destination,
+}
+
+impl Entry {
+    fn matches(&self, query: &str) -> bool {
+        if query.is_empty() {
+            return true;
+        }
+        let title = self.name.to_ascii_lowercase();
+        let caption = self.caption.to_ascii_lowercase();
+        query
+            .split_whitespace()
+            .all(|word| title.contains(word) || caption.contains(word) || self.terms.contains(word))
+    }
 }
 
 const LIBRARY: [Entry; 15] = {
@@ -33,91 +47,106 @@ const LIBRARY: [Entry; 15] = {
     [
         Entry {
             name: "Materials",
+            caption: "Regular and Clear",
             icon: &ic::GLASS,
             terms: "glass clear regular backdrop wallpaper refraction",
             destination: Tab(0),
         },
         Entry {
             name: "Controls",
+            caption: "Sliders and switches",
             icon: &ic::STUDIO,
             terms: "slider switch toggle volume stepper segments",
             destination: Tab(1),
         },
         Entry {
             name: "Buttons",
+            caption: "Styles and sizes",
             icon: &ic::BUTTON,
             terms: "icon emphasis action destructive size",
             destination: Buttons,
         },
         Entry {
             name: "Navigation",
-            icon: &ic::LAYERS,
+            caption: "Tabs and toolbars",
+            icon: &ic::GRID,
             terms: "toolbar tabs badge search",
             destination: Tools,
         },
         Entry {
             name: "Lists",
+            caption: "Swipe and reorder",
             icon: &ic::LIST,
             terms: "rows reorder swipe message conversation reaction section search",
             destination: Tab(2),
         },
         Entry {
             name: "Pickers",
+            caption: "Date, time and color",
             icon: &ic::PICK,
             terms: "calendar time date color wheel",
             destination: Tab(3),
         },
         Entry {
             name: "Search",
+            caption: "Tokens and filters",
             icon: &ic::SEARCH,
             terms: "token scope text field edit keyboard",
             destination: Input,
         },
         Entry {
             name: "Overlays",
-            icon: &ic::MORE,
+            caption: "Alerts and menus",
+            icon: &ic::LAYERS,
             terms: "alert dialog menu popover tooltip action sheet",
             destination: Tab(4),
         },
         Entry {
             name: "Sheets",
+            caption: "Drag to resize",
             icon: &ic::SHEET,
             terms: "detent expand drag collapse bottom",
             destination: Sheets,
         },
         Entry {
             name: "Indicators",
+            caption: "Progress and badges",
             icon: &ic::DIAL,
             terms: "activity progress spinner badge page",
             destination: Feedback,
         },
         Entry {
             name: "Typography",
+            caption: "Text styles",
             icon: &ic::TYPE,
             terms: "font sizes heading text dynamic styles",
             destination: Type,
         },
         Entry {
             name: "Appearance",
+            caption: "Theme and motion",
             icon: &ic::SUN,
             terms: "light dark preferences settings quality reduce motion transparency rtl contrast",
             destination: Settings,
         },
         Entry {
             name: "Magnifier",
+            caption: "Zoom and edit",
             icon: &ic::MAGNIFIER,
             terms: "loupe zoom reading text editing selection copy paste",
             destination: Editing,
         },
         Entry {
             name: "Morphing",
+            caption: "Merge and split",
             icon: &ic::MORPH,
             terms: "liquid merge split action group motion toolbar animation",
             destination: Merging,
         },
         Entry {
             name: "Glass study",
-            icon: &ic::GLASS,
+            caption: "Drag a lens",
+            icon: &ic::AUTO,
             terms: "lens refraction texture photo regular clear light",
             destination: Study,
         },
@@ -125,6 +154,7 @@ const LIBRARY: [Entry; 15] = {
 };
 
 pub(super) struct Catalog {
+    pub(super) standalone: bool,
     pub(super) navigation: Navigation,
     detail: Navigation,
     pub(super) query: FloatingSearch,
@@ -148,6 +178,7 @@ pub(super) struct Catalog {
 impl Default for Catalog {
     fn default() -> Self {
         Self {
+            standalone: false,
             navigation: Navigation::default(),
             detail: Navigation::default(),
             query: FloatingSearch::default(),
@@ -251,6 +282,46 @@ fn open(s: &mut Studio, index: usize) {
     }
 }
 
+/// A direct example owns the entire host surface and has no intermediate
+/// directory underneath it. An ordinary navigation push still pops locally.
+pub(super) fn start_at(s: &mut Studio, id: u8) {
+    let target = match id {
+        1 => Destination::Buttons,
+        2 => Destination::Editing,
+        3 => Destination::Merging,
+        4 => Destination::Study,
+        _ => return,
+    };
+    if let Some(index) = LIBRARY.iter().position(|item| item.destination == target) {
+        s.catalog.selected = index;
+        s.catalog.standalone = true;
+    }
+}
+
+fn close_detail(s: &mut Studio) {
+    if s.catalog.standalone {
+        bridge::close_example();
+    } else {
+        s.catalog.detail.pop();
+    }
+}
+
+#[test]
+fn gallery_links_land_directly_without_mounting_an_intermediate_page() {
+    for (id, name) in [
+        (1, "Buttons"),
+        (2, "Magnifier"),
+        (3, "Morphing"),
+        (4, "Glass study"),
+    ] {
+        let mut s = Studio::default();
+        start_at(&mut s, id);
+        assert_eq!(LIBRARY[s.catalog.selected].name, name);
+        assert!(s.catalog.standalone);
+        assert!(!s.catalog.navigation.mounted() && !s.catalog.detail.mounted());
+    }
+}
+
 fn grid(s: &Studio, g: Glass, w: f32) -> El {
     let query = s.catalog.query.editor.text.trim().to_lowercase();
     let columns = if w < 305. || g.text_scale > 1.34 {
@@ -260,38 +331,51 @@ fn grid(s: &Studio, g: Glass, w: f32) -> El {
     } else {
         2
     };
-    let tile = (w - 12. * (columns - 1) as f32) / columns as f32;
+    let gap = 10.;
+    let tile = (w - gap * (columns - 1) as f32) / columns as f32;
+    let inner = (tile - 28.).max(1.);
+    // Stack the symbol above the title when it would crowd the longest names.
+    let inline = inner >= 30. + 6. * g.type_size(16.);
     let mut container = col().w(w).gap(16.);
-    let mut items = row().w(w).gap(12.).flex_wrap().dir(if g.rtl {
+    let mut items = row().w(w).gap(gap).flex_wrap().dir(if g.rtl {
         rune::Direction::Rtl
     } else {
         rune::Direction::Ltr
     });
     let mut count = 0;
     for (index, entry) in LIBRARY.iter().enumerate() {
-        if !query.is_empty()
-            && !entry.name.to_lowercase().contains(&query)
-            && !entry.terms.contains(&query)
-        {
+        if !entry.matches(&query) {
             continue;
         }
         count += 1;
+        let heading = if inline {
+            row().center_y().gap(8.)
+        } else {
+            col().items_start().gap(5.)
+        }
+        .w(inner)
+        .child(icon(entry.icon, 22.).color(g.accent()).a11y_hidden())
+        .child(
+            g.content_label(entry.name, 16., 600., g.ink())
+                .w(if inline { inner - 30. } else { inner })
+                .wrap()
+                .a11y_hidden(),
+        );
         let content = col()
             .w(tile)
-            .min_h(if columns == 1 { 94. } else { 126. })
-            .padding(17.)
-            .gap(12.)
-            .justify_between()
+            .min_h(if columns == 1 { 82. } else { 76. })
+            .padding(14.)
+            .gap(6.)
             .items_start()
-            .child(icon(entry.icon, 28.).color(g.accent()).a11y_hidden())
+            .child(heading)
             .child(
-                g.content_label(entry.name, 16., 600., g.ink())
-                    .w((tile - 34.).max(1.))
+                g.content_label(entry.caption, 13., 400., g.muted())
+                    .w(inner)
                     .wrap()
                     .a11y_hidden(),
             );
         let item = g
-            .pressable(g.grouped(content, 27.))
+            .pressable(g.grouped(content, 22.))
             .key(format!("entry-{index}"))
             .role("button")
             .label(entry.name)
@@ -315,6 +399,27 @@ fn grid(s: &Studio, g: Glass, w: f32) -> El {
     container
 }
 
+pub(super) fn example(s: &Studio, g: Glass, b: Bounds, size: (f32, f32)) -> El {
+    let w = (b.width - 36.).clamp(1., 550.);
+    let item = &LIBRARY[s.catalog.selected];
+    let demo = match item.destination {
+        Destination::Buttons => buttons(s, g, w),
+        Destination::Type => typography(g, w),
+        Destination::Feedback => feedback(s, g, w),
+        Destination::Tools => tools(s, g, w),
+        Destination::Input => search(s, g, w),
+        Destination::Editing => editing(s, g, w),
+        Destination::Merging => merging(s, g, w),
+        Destination::Settings => settings(s, g, w),
+        _ => el(),
+    };
+    if item.destination == Destination::Study {
+        study(s, g, b, size)
+    } else {
+        screen(g, b, size, "example", item.name, demo, close_detail)
+    }
+}
+
 pub(super) fn present(s: &Studio, g: Glass, b: Bounds, size: (f32, f32), page: El) -> El {
     if !s.catalog.navigation.mounted() {
         return page;
@@ -334,25 +439,7 @@ pub(super) fn present(s: &Studio, g: Glass, b: Bounds, size: (f32, f32), page: E
         .absolute(b.x + (b.width - w) * 0.5, b.y + (b.height - 72.).max(0.)),
     );
     if s.catalog.detail.mounted() {
-        let item = &LIBRARY[s.catalog.selected];
-        let demo = match item.destination {
-            Destination::Buttons => buttons(s, g, w),
-            Destination::Type => typography(g, w),
-            Destination::Feedback => feedback(s, g, w),
-            Destination::Tools => tools(s, g, w),
-            Destination::Input => search(s, g, w),
-            Destination::Editing => editing(s, g, w),
-            Destination::Merging => merging(s, g, w),
-            Destination::Settings => settings(s, g, w),
-            _ => el(),
-        };
-        let detail = if item.destination == Destination::Study {
-            study(s, g, b, size)
-        } else {
-            screen(g, b, size, "example", item.name, demo, |s| {
-                s.catalog.detail.pop()
-            })
-        };
+        let detail = example(s, g, b, size);
         index = g.navigation(
             size,
             &s.catalog.detail,
@@ -373,6 +460,7 @@ pub(super) fn present(s: &Studio, g: Glass, b: Bounds, size: (f32, f32), page: E
 /// Keep the lens free of labels, so the same patch of the photograph can be
 /// inspected under both materials. The drag is normalized for rotation.
 fn study(s: &Studio, g: Glass, b: Bounds, (w, h): (f32, f32)) -> El {
+    let g = s.sample_glass(g);
     let image = match s.catalog.photo {
         3 => s.lagoon.view(w, h, g, 0.),
         i => art::backdrop(w, h, g, i, s.sky, s.light, s.bands, 0.),
@@ -421,17 +509,13 @@ fn study(s: &Studio, g: Glass, b: Bounds, (w, h): (f32, f32)) -> El {
             ];
         });
     let bar_w = (b.width - 40.).clamp(100., 304.);
-    let bar = g
-        .surface(
-            el().size(bar_w, 56.)
-                .center()
-                .shadow(3., 12., Color::BLACK.alpha(0.14)),
-            28.,
-        )
-        .child(s.controls(g).segments(
+    let bar = el()
+        .size(bar_w, 56.)
+        .center()
+        .child(s.controls(g).glass_segments(
             "study-material",
             &["Regular", "Clear"],
-            bar_w - 16.,
+            bar_w,
             usize::from(clear),
             |s: &mut Studio, i| s.catalog.clear = i == 1,
         ));
@@ -448,7 +532,7 @@ fn study(s: &Studio, g: Glass, b: Bounds, (w, h): (f32, f32)) -> El {
                 "example-back",
                 "Back",
                 if g.rtl { &ic::NEXT } else { &ic::BACK },
-                |s: &mut Studio| s.catalog.detail.pop(),
+                close_detail,
             )
             .absolute(if g.rtl { right } else { left }, b.y + 9.),
         )
@@ -903,5 +987,31 @@ fn search(s: &Studio, g: Glass, w: f32) -> El {
 impl Catalog {
     pub(super) fn hits(&self) -> i32 {
         self.hits
+    }
+}
+
+#[test]
+fn directory_search_finds_visible_captions_and_combines_terms() {
+    for entry in &LIBRARY {
+        assert!(
+            entry.matches(&entry.caption.to_ascii_lowercase()),
+            "{}",
+            entry.name
+        );
+    }
+    for (query, expected) in [
+        ("switches  slider", "Controls"),
+        ("filters saved", ""),
+        ("filters search", "Search"),
+        ("glass drag", "Glass study"),
+        ("alert menus", "Overlays"),
+    ] {
+        let mut hits = LIBRARY.iter().filter(|entry| entry.matches(query));
+        assert_eq!(
+            hits.next().map_or("", |entry| entry.name),
+            expected,
+            "{query}"
+        );
+        assert!(hits.next().is_none(), "{query}");
     }
 }

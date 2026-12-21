@@ -8,6 +8,18 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class LiquidSceneTest {
+    @Test fun galleryLinksUseStableWireIdsAndDispatchBackToTheirOwnListener() {
+        GalleryExample.entries.forEachIndexed { id, example ->
+            var dismissed = 0
+            val scene = galleryScene(example, GlassAppearance.Dark, reduceTransparency = true) { dismissed++ }
+            assertArrayEquals(byteArrayOf(0x52, 0x47, 1, id.toByte(), 40), scene.packet)
+            scene.dispatch(byteArrayOf(0, 0, 0, 1, 0, 0, 0, 0))
+            assertEquals(0, dismissed)
+            scene.dispatch(ByteArray(8))
+            assertEquals(1, dismissed)
+        }
+    }
+
     @Test fun materialsKeepTheirRustWireValues() {
         val scene = liquidScene("Materials", quality = GlassQuality.Full) {
             SurfaceStyle.entries.forEachIndexed { index, style ->

@@ -33,7 +33,7 @@ fn sample(g: Glass, w: f32, h: f32, style: Material, photo: bool) -> El {
                 s.shift = (d.data + adjust * 3.).clamp(-2., 2.);
             }
         });
-    let pane = g.material(base, 32., style);
+    let pane = g.material(el().size(w, h).center(), 32., style);
     let ink = if clear && photo && !g.reduced_transparency {
         Color::srgb(0x10141b)
     } else {
@@ -62,7 +62,7 @@ fn sample(g: Glass, w: f32, h: f32, style: Material, photo: bool) -> El {
         .gap(8.)
         .child(line(name, 22., 500., 1.))
         .child(line(detail, 15., 400., 0.71));
-    g.pressable(pane).child(captions)
+    g.pressable_pane(base, pane.child(captions))
 }
 
 pub(super) fn page(s: &Studio, g: Glass, b: Bounds, window: (f32, f32), w: f32, bar: El) -> El {
@@ -79,12 +79,13 @@ pub(super) fn page(s: &Studio, g: Glass, b: Bounds, window: (f32, f32), w: f32, 
         Material::RegularLarge,
     ];
     let grade = s.regular_size.min(styles.len() - 1);
-    let grade_picker = g
-        .material(el().size(w, 50.).center(), 25., Material::RegularSmall)
-        .child(s.controls(g).segments(
+    let grade_picker = el()
+        .size(w, 50.)
+        .center()
+        .child(s.controls(g).glass_segments(
             "grade",
             &["Small", "Medium", "Large"],
-            w - 14.,
+            w,
             grade,
             |s: &mut Studio, n| s.regular_size = n,
         ));
@@ -93,13 +94,14 @@ pub(super) fn page(s: &Studio, g: Glass, b: Bounds, window: (f32, f32), w: f32, 
     } else {
         Material::Clear
     };
+    let specimen = s.sample_glass(g);
     let hero = col()
         .w(w)
         .gap(20.)
         .pt(14.)
         .pb(20.)
-        .child(sample(g, w, h, styles[grade], s.wallpaper >= 2))
-        .child(sample(g, w, h, clear, s.wallpaper >= 2))
+        .child(sample(specimen, w, h, styles[grade], s.wallpaper >= 2))
+        .child(sample(specimen, w, h, clear, s.wallpaper >= 2))
         .child(grade_picker)
         .child(g.button(
             "open-detail",
@@ -116,12 +118,13 @@ pub(super) fn page(s: &Studio, g: Glass, b: Bounds, window: (f32, f32), w: f32, 
             |s: &mut Studio| s.sheet.show(Detent::Medium),
         ));
     let labels = ["Pearl", "Glacier", "Coast", "Photo"];
-    let strip = g
-        .surface(el().size(w - 60., 52.).center(), 26.)
-        .child(s.controls(g).segments(
+    let strip = el()
+        .size(w - 60., 52.)
+        .center()
+        .child(s.controls(g).glass_segments(
             "wallpaper",
             &labels,
-            w - 74.,
+            w - 60.,
             s.wallpaper,
             |s: &mut Studio, n| s.wallpaper = n,
         ));

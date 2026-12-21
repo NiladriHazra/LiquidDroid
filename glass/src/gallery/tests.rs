@@ -391,6 +391,57 @@ fn rtl_slider_uses_the_same_direction_for_paint_and_input() {
 }
 
 #[test]
+fn automatic_quality_preserves_the_study_lenses_and_explicit_preferences() {
+    let mut s = Studio {
+        adaptive: true,
+        ..Studio::default()
+    };
+    let g = Glass {
+        quality: Quality::Frosted,
+        ..Glass::default()
+    };
+    assert_eq!(s.sample_glass(g).quality, Quality::Balanced);
+    assert_eq!(g.quality, Quality::Frosted);
+    assert!(
+        s.sample_glass(Glass {
+            reduced_transparency: true,
+            ..g
+        })
+        .reduced_transparency
+    );
+    assert_eq!(
+        s.sample_glass(Glass {
+            quality: Quality::Full,
+            ..g
+        })
+        .quality,
+        Quality::Full
+    );
+    s.adaptive = false;
+    assert_eq!(s.sample_glass(g).quality, Quality::Frosted);
+}
+
+#[test]
+fn compact_segment_track_keeps_the_whole_touch_area() {
+    for rtl in [false, true] {
+        let mut s = Studio::default();
+        s.glass.rtl = rtl;
+        let mut d = Device::new(s);
+        for (idx, offset) in [(3, -23.), (1, 23.)] {
+            let (x, y) = d.center(&format!("wallpaper-{idx}"));
+            // The contact is inside the hit target but outside the painted 32 dp track.
+            let touch = (x, y + offset);
+            d.touch(Started, touch);
+            d.touch(Ended, touch);
+            d.wait(65);
+            assert_eq!(d.ui.state.wallpaper, idx);
+            let (cx, cy) = d.center("wallpaper-selection");
+            assert!((x - cx).abs() < 1. && (y - cy).abs() < 1.);
+        }
+    }
+}
+
+#[test]
 fn wallpaper_changes_and_preserves_the_material_layers() {
     let mut d = Device::new(Studio::default());
     let p = d.center("regular");

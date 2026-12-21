@@ -10,6 +10,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.*
+import androidx.compose.ui.BiasAlignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
@@ -26,6 +27,18 @@ internal class GalleryArtwork(private val resources: Resources, private val scop
     // Retain just the most recent pair. A screen displaying an evicted image
     // still owns its bitmap until the composition leaves the screen.
     private val images = LruCache<Int, Deferred<ImageBitmap>>(2)
+    // The directory shows all three backgrounds at once. Keep its smaller
+    // textures out of the full-resolution pair used by the material demos.
+    private val previews = mutableMapOf<Int, Deferred<ImageBitmap>>()
+
+    @MainThread
+    fun preview(@DrawableRes id: Int): Deferred<ImageBitmap> = previews.getOrPut(id) {
+        scope.async(Dispatchers.IO) {
+            val options = BitmapFactory.Options().apply { inSampleSize = if (id == R.drawable.lagoon) 2 else 4 }
+            requireNotNull(BitmapFactory.decodeResource(resources, id, options))
+                .apply { prepareToDraw() }.asImageBitmap()
+        }
+    }
 
     @MainThread
     fun load(@DrawableRes id: Int): Deferred<ImageBitmap> =
@@ -54,7 +67,14 @@ internal fun WithGalleryArtwork(
     // Keep drawing the real page behind the launch surface. No pre-draw
     // blocking, fixed splash delay or main-thread bitmap decoding.
     LaunchedEffect(images) {
-        if (initial == Page.Adaptive) {
+        if (initial == Page.Catalog) {
+            val first = images.preview(R.drawable.lagoon)
+            val mixer = images.preview(R.drawable.rune_pearl_dark)
+            val pearl = images.preview(imageId(false, dark))
+            first.await()
+            mixer.await()
+            pearl.await()
+        } else if (initial == Page.Adaptive) {
             val light = images.load(imageId(false, false))
             val shade = images.load(imageId(false, true))
             light.await()
@@ -67,6 +87,21 @@ internal fun WithGalleryArtwork(
         onPresented()
     }
     CompositionLocalProvider(LocalGalleryArtwork provides images, content = content)
+}
+
+@Composable
+internal fun PreviewWallpaper(photo: Boolean, dark: Boolean, modifier: Modifier = Modifier) {
+    val images = LocalGalleryArtwork.current
+    val target = imageId(photo, dark)
+    val image by produceState<ImageBitmap?>(null, images, target) {
+        value = images.preview(target).await()
+    }
+    image?.let {
+        Image(
+            it, null, modifier.fillMaxSize(), contentScale = ContentScale.Crop,
+            alignment = BiasAlignment(0f, if (photo) -.34f else 0f),
+        )
+    }
 }
 
 @Composable

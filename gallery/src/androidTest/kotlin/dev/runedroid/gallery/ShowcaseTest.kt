@@ -5,6 +5,9 @@ import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import dev.runedroid.gallery.components.Example
+import dev.runedroid.liquid.GalleryExample
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
@@ -32,7 +35,71 @@ class ShowcaseTest {
     private fun icon(text: String) = visible(hasContentDescription(text))
     private fun SemanticsNodeInteraction.tap() = performTouchInput { click() }
 
+    @Test fun directoryCoversEveryDemoAndFindsControlsByName() {
+        val pages = Page.entries.filter { it != Page.Catalog && it != Page.Search }
+        val indexed = Example.entries.mapNotNull { it.page }
+        assertEquals(pages.toSet(), indexed.toSet())
+        assertEquals(pages.size, indexed.size)
+        assertEquals(Example.entries.size, Example.entries.distinctBy { it.title }.size)
+        assertEquals(listOf(Example.Rune), Example.matching("nATive   gpu"))
+        assertEquals(listOf(Example.Presentations), Example.matching("bottom sheet"))
+        assertEquals(listOf(Example.Materials), Example.matching("Regular Small"))
+        assertEquals(listOf(Example.Controls), Example.matching("liquid glass switch"))
+        assertEquals(listOf(Example.Presentations), Example.matching("Recording quality"))
+        assertEquals(listOf(Example.Controls), Example.matching("head-tracking"))
+        assertEquals(listOf(Example.Lists), Example.matching("pull to refresh"))
+        val native = listOf(Example.Buttons, Example.Magnifier, Example.Morphing, Example.Study)
+        assertEquals(GalleryExample.entries, Example.entries.mapNotNull { it.demo })
+        assertEquals(emptyList<Example>(), Example.matching("!?"))
+        assertEquals(Example.Buttons, Example.matching("buttons").first())
+        assertEquals(Example.Magnifier, Example.matching("magnifier").first())
+        assertTrue(Example.matching("rune").containsAll(native))
+        for (example in native) {
+            assertEquals(example, Example.matching(example.title).first())
+            example.open({ error("Native example routed to a tab") }, { assertEquals(example, it) })
+        }
+        assertEquals(emptyList<Example>(), Example.matching("toggle", titlesOnly = true))
+        label("Rune gallery").assertIsDisplayed()
+        label("Kotlin mixer").assertIsDisplayed()
+        val field = visible(hasSetTextAction())
+        field.performTextInput("no such example")
+        label("No results").assertIsDisplayed()
+        field.performTextReplacement("toggle")
+        label("Switches, sliders, segments and steppers").tap()
+        icon("Spatial audio").assertIsDisplayed()
+        icon("Back").tap()
+        label("Kotlin mixer").assertIsDisplayed()
+        label("Rune gallery").assertIsDisplayed()
+    }
+
+    @Test fun sidebarRetainsPrimaryAndSecondaryKeywordMatchesExactlyOnce() {
+        for (query in listOf("", "slider", "toggle", "blur", "transparency", "audio", "bottom sheet", "xyz")) {
+            val (primary, other) = sidebarMatches(query, tabs)
+            val found = primary.mapNotNull { tab -> Example.entries.singleOrNull { it.page == tab.key } } + other
+            assertEquals(query, Example.matching(query).toSet(), found.toSet())
+            assertEquals(query, found.size, found.distinct().size)
+        }
+        assertEquals(listOf(Page.Catalog), sidebarMatches("browse", tabs).first.map { it.key })
+    }
+
+    @Test fun directoryLayoutSurvivesRecreationAndKeepsTheSameDestinations() {
+        icon("Show list").tap()
+        try {
+            val mixer = label("Kotlin mixer").fetchSemanticsNode().boundsInRoot
+            val gallery = label("Rune gallery").fetchSemanticsNode().boundsInRoot
+            assertTrue("List should put the mixer below the gallery", mixer.top >= gallery.bottom)
+            ui.activityRule.scenario.recreate()
+            icon("Show grid").assertIsDisplayed()
+            label("Adaptive Glass").assertIsDisplayed()
+        } finally {
+            icon("Show grid").tap()
+        }
+        icon("Show list").assertIsDisplayed()
+        label("Explore the native GPU renderer").assertIsDisplayed()
+    }
+
     @Test fun materialButtonReleasesStayOnTheSameBackdrop() {
+        icon("Materials").tap()
         val list = visible(hasScrollToIndexAction() and hasAnyDescendant(hasText("Regular Small")))
         list.performScrollToIndex(6)
         val origin = label("Glass Prominent").fetchSemanticsNode().boundsInRoot
@@ -55,9 +122,9 @@ class ShowcaseTest {
     }
 
     private fun openExample(title: String) {
-        icon("All components").tap()
         label("Rune gallery")
-        ui.onNodeWithText(title, useUnmergedTree = true).performScrollTo()
+        visible(hasTestTag("Component directory"))
+            .performScrollToNode(hasText(title))
         label(title).tap()
     }
 
@@ -72,6 +139,7 @@ class ShowcaseTest {
     }
 
     @Test fun adaptivePaneTracksAndRestoresItsPosition() {
+        icon("Materials").tap()
         label("Adaptive Glass").tap()
         val surface = icon("Adaptive glass surface")
         val start = surface.fetchSemanticsNode().boundsInRoot.center
@@ -154,8 +222,7 @@ class ShowcaseTest {
     }
 
     @Test fun gallerySheetAndAlertReturnToTheSamePage() {
-        icon("All components").tap()
-        label("Presentations").tap()
+        openExample("Presentations")
         label("Input").tap()
         label("Audio input").assertIsDisplayed()
         label("USB").tap()
@@ -165,6 +232,6 @@ class ShowcaseTest {
         label("Cancel").tap()
         label("USB").assertIsDisplayed()
         icon("Back").tap()
-        label("Rune gallery").assertIsDisplayed()
+        label("Presentations").assertIsDisplayed()
     }
 }

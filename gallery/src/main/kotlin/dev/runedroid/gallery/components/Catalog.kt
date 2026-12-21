@@ -30,23 +30,15 @@ import io.github.neoruaa.glasmio.ui.GlasmioListRow
 import io.github.neoruaa.glasmio.ui.GlasmioSliderTrackConfiguration
 import kotlin.math.roundToInt
 
-internal val directory = Page.entries.filterNot { it == Page.Catalog || it == Page.Search }
-
 @Composable
-internal fun CatalogExamples(go: (Page) -> Unit, openRune: (Boolean) -> Unit) {
-    Renderers(openRune)
-    Destinations(directory, go)
-}
-
-@Composable
-internal fun Destinations(pages: List<Page>, go: (Page) -> Unit) {
+internal fun Destinations(pages: List<Example>, go: (Page) -> Unit, openRune: (Example) -> Unit) {
     GlasmioGroupedList {
         pages.forEachIndexed { index, page ->
             GlasmioListRow(
-                title = page.label,
+                title = page.title,
                 subtitle = page.detail,
                 showTopSeparator = index != 0,
-                onClick = { go(page) },
+                onClick = { page.open(go, openRune) },
             )
         }
     }
@@ -63,7 +55,7 @@ private val diffusionTrack = GlasmioSliderTrackConfiguration(
 internal fun SettingsExamples(
     options: GalleryOptions,
     update: (GalleryOptions) -> Unit,
-    openRune: (Boolean) -> Unit,
+    openRune: (Example) -> Unit,
 ) {
     val glass = options.glass
     fun change(next: GlassSettings) = update(options.copy(glass = next))
@@ -143,15 +135,15 @@ private fun Endpoint(name: String, label: String, enabled: Boolean, onClick: () 
 }
 
 @Composable
-private fun Renderers(open: (Boolean) -> Unit) {
+private fun Renderers(open: (Example) -> Unit) {
     GlasmioGroupedList {
         GlasmioListRow(
-            "Rune gallery", subtitle = "Explore the native GPU renderer", systemName = "square.3.layers.3d",
-            onClick = { open(false) }, showTopSeparator = false,
+            Example.Rune.title, subtitle = Example.Rune.detail, systemName = "square.3.layers.3d",
+            onClick = { open(Example.Rune) }, showTopSeparator = false,
         )
         GlasmioListRow(
-            "Kotlin mixer", subtitle = "Edit a scene with live sound controls", systemName = "slider.horizontal.3",
-            onClick = { open(true) },
+            Example.Mixer.title, subtitle = Example.Mixer.detail, systemName = "slider.horizontal.3",
+            onClick = { open(Example.Mixer) },
         )
     }
 }

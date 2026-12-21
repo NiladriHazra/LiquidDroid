@@ -8,7 +8,7 @@ out=${1:-build/gallery-checks}
 mkdir -p "$out"
 cargo build --locked --manifest-path glass/Cargo.toml --bin runedroid-glass
 gallery="$CARGO_TARGET_DIR/debug/runedroid-glass"
-for scene in light dark photo glacier coast grid grid-frost grid-solid controls lists pickers \
+for scene in light dark photo photo-dark glacier coast grid grid-frost grid-solid controls lists pickers \
     layers menu catalog loupe reading merging separated tuning mixer places library \
     sheet sheet-large alert alert-light rtl opaque full frosted actions action-menu submenu \
     choice-sheet accessory study study-clear; do

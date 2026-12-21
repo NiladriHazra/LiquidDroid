@@ -23,7 +23,10 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.layout.boundsInWindow
 import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
@@ -72,21 +75,24 @@ internal enum class Page(val label: String, val detail: String) {
     Settings("Settings", "Appearance, accessibility and rendering"),
 }
 
-private val tabs = listOf(
+internal val tabs = listOf(
     GlasmioTabItem(Page.Catalog, "Browse", SfSymbol.House),
     GlasmioTabItem(Page.Glass, "Materials", SfSymbol.Layers),
     GlasmioTabItem(Page.Controls, "Controls", SfSymbol.Waveform),
     GlasmioTabItem(Page.Settings, "Settings", SfSymbol.Gearshape),
 )
+private val shortTabs = tabs.map { item ->
+    if (item.key == Page.Glass) item.copy(label = "Glass", badge = item.badge) else item
+}
 private val search = GlasmioTabItem(Page.Search, "Search", SfSymbol.Search)
 private val roots = tabs.mapTo(mutableSetOf()) { it.key }
 internal val LocalPageVisible = compositionLocalOf { true }
 
 @Composable
 internal fun Showcase(
-    initialPage: String?, preferences: GalleryPreferences, onPresented: () -> Unit, openRune: (Boolean) -> Unit,
+    initialPage: String?, preferences: GalleryPreferences, onPresented: () -> Unit, openRune: (Example) -> Unit,
 ) {
-    val initial = Page.entries.find { it.name.equals(initialPage, ignoreCase = true) } ?: Page.Glass
+    val initial = Page.entries.find { it.name.equals(initialPage, ignoreCase = true) } ?: Page.Catalog
     var photo by rememberSaveable { mutableStateOf(false) }
     val options = preferences.current
     val settings = options.glass
@@ -107,13 +113,15 @@ internal fun Showcase(
             LiquidGlassTheme(settings) {
                 GalleryNavigation(
                     initial = initial, options = options, photo = photo, dark = dark, setPhoto = { photo = it },
+                    openRune = openRune,
+                    changeLayout = { preferences.update(options.copy(compactCatalog = !options.compactCatalog)) },
                     flip = {
                         val theme = if (dark) GlassAppearance.Light else GlassAppearance.Dark
                         preferences.update(options.copy(glass = settings.copy(appearance = theme)))
                     },
                 ) { target, go ->
                     when (target) {
-                        Page.Catalog -> CatalogExamples(go, openRune)
+                        Page.Catalog -> Unit // Preview rows share the page's lazy list.
                         Page.Glass -> Unit // Material samples live in independent lazy items.
                         Page.Adaptive -> Unit // This page fills the canvas instead of scrolling.
                         Page.Controls -> ControlExamples()
@@ -143,6 +151,7 @@ private class PageScroll(val list: LazyListState, val title: State<Float>, val e
 @Composable
 private fun GalleryNavigation(
     initial: Page, options: GalleryOptions, photo: Boolean, dark: Boolean, setPhoto: (Boolean) -> Unit, flip: () -> Unit,
+    openRune: (Example) -> Unit, changeLayout: () -> Unit,
     content: @Composable (Page, (Page) -> Unit) -> Unit,
 ) {
     // Page identity is the same in the navigation entry, state holder and header.
@@ -206,10 +215,13 @@ private fun GalleryNavigation(
             searching -> searching = false
             current == Page.Adaptive -> study = false
             current != tab -> libraryDetail = null
-            else -> tab = Page.Glass
+            else -> {
+                tab = Page.Catalog
+                libraryDetail = null
+            }
         }
     }
-    BackHandler(enabled = path.size == 1 && current != Page.Glass, onBack = back)
+    BackHandler(enabled = path.size == 1 && current != Page.Catalog, onBack = back)
     val motion = remember {
         GlasmioNavHeaderMotion(current) { from, to, pop ->
             when {
@@ -234,13 +246,13 @@ private fun GalleryNavigation(
 
     GlasmioTextSelectionHost(backdrop = bar) {
         GalleryBrowser(
-            searching, current, path, layer, tabs, layout, ::open, ::chooseTab, back,
+            searching, current, path, layer, tabs, layout, ::open, ::chooseTab, back, openRune,
         ) { sidebar, progress, anchor, pop ->
             GlasmioNavigationScaffold(
                 motion = motion, contentBackdrop = layer,
                 header = { token ->
                     val target = token as Page
-                    header(target, scrolls.getValue(target), dark, flip, back,
+                    header(target, scrolls.getValue(target), dark, flip, back, options.compactCatalog, changeLayout,
                         if (target !in roots && target != Page.Search) pop(target) else null,
                     ) { open(Page.Catalog) }
                 },
@@ -263,7 +275,8 @@ private fun GalleryNavigation(
                         else GlasmioAdaptiveNavigationDefaults.PortraitLayoutSideMargin
                         GlasmioNavigationBarWithTrailingItem(
                             detachTrailingItem = !options.joinedSearch,
-                            items = tabs,
+                            items = if (LocalDensity.current.fontScale > 1.2f ||
+                                LocalConfiguration.current.screenWidthDp < 350) shortTabs else tabs,
                             trailingItem = search, selectedKey = top, style = style, backdrop = bar,
                             equalHorizontalTabs = true,
                             onSelected = ::chooseTab, onReselect = ::chooseTab, onExpand = nav::expand,
@@ -301,7 +314,7 @@ private fun GalleryNavigation(
                                 } else {
                                     ScrollPage(
                                         page, scrolls.getValue(page), padding, bottomPadding, dialogs,
-                                        photo, dark, setPhoto, ::open,
+                                    photo, dark, setPhoto, ::open, openRune, options.compactCatalog,
                                     ) {
                                         content(page, ::open)
                                     }
@@ -323,18 +336,26 @@ private fun GalleryNavigation(
 }
 
 private fun tabOf(page: Page): Page = when (page) {
-    Page.Glass, Page.Adaptive, Page.Search -> Page.Glass
+    Page.Glass, Page.Adaptive -> Page.Glass
     Page.Settings, Page.Controls -> page
     else -> Page.Catalog
 }
 
 private fun header(
     page: Page, state: PageScroll, dark: Boolean,
-    flip: () -> Unit, back: () -> Unit, pop: GlasmioHeaderAction?, browse: () -> Unit,
+    flip: () -> Unit, back: () -> Unit, compact: Boolean, changeLayout: () -> Unit,
+    pop: GlasmioHeaderAction?, browse: () -> Unit,
 ): GlasmioHeaderSpec {
     val directory = page == Page.Glass
     val first = if (directory) "All components" else "Back"
-    val leading = pop ?: GlasmioHeaderAction(first, first, first, if (directory) browse else back) {
+    val leading = if (page == Page.Catalog) {
+        GlasmioHeaderAction("layout", compact, if (compact) "Show grid" else "Show list", {
+            state.list.requestScrollToItem(0)
+            changeLayout()
+        }) {
+            SfIcon(if (compact) "square.grid.2x2" else "list.bullet", null, size = 19.dp)
+        }
+    } else pop ?: GlasmioHeaderAction(first, first, first, if (directory) browse else back) {
         if (directory) SfIcon("square.grid.2x2", null, size = 18.dp)
         else SfIcon(SfSymbol.ChevronBack, null, mirrored = true)
     }
@@ -351,7 +372,8 @@ private fun header(
 @Composable
 private fun ScrollPage(
     target: Page, scroll: PageScroll, inset: PaddingValues, bottom: Dp, dialogs: Backdrop,
-    photo: Boolean, dark: Boolean, setPhoto: (Boolean) -> Unit, go: (Page) -> Unit,
+    photo: Boolean, dark: Boolean, setPhoto: (Boolean) -> Unit, go: (Page) -> Unit, openRune: (Example) -> Unit,
+    compactCatalog: Boolean,
     content: @Composable () -> Unit,
 ) {
     val collapse = scroll.title
@@ -370,6 +392,7 @@ private fun ScrollPage(
                 },
             ) { body ->
                 val exampleRows = when (target) {
+                    Page.Catalog -> catalogRows(scroll.list, compactCatalog, go, openRune)
                     Page.Messages -> conversationRows(scroll.list)
                     Page.Type -> typographyRows()
                     else -> null
@@ -377,9 +400,15 @@ private fun ScrollPage(
                 LazyColumn(
                     state = scroll.list, flingBehavior = rememberGlasmioFlingBehavior(),
                     contentPadding = glasmioHorizontalContentPadding(body),
-                    verticalArrangement = Arrangement.spacedBy(if (target == Page.Messages) 8.dp else IosCardGroupSpacing),
+                    verticalArrangement = Arrangement.spacedBy(when (target) {
+                        Page.Messages -> 8.dp
+                        Page.Catalog -> 12.dp
+                        else -> IosCardGroupSpacing
+                    }),
                     horizontalAlignment = if (target == Page.Glass) Alignment.Start else Alignment.CenterHorizontally,
-                    modifier = Modifier.fillMaxSize().glasmioHorizontalEdgeToEdge()
+                    modifier = Modifier.fillMaxSize().then(
+                        if (target == Page.Catalog) Modifier.testTag("Component directory") else Modifier,
+                    ).glasmioHorizontalEdgeToEdge()
                         .consumeWindowInsets(body).imePadding(),
                 ) {
                     item("title") {
@@ -396,7 +425,10 @@ private fun ScrollPage(
                                 renderEffect = if (clip) {
                                     createAnimatedBlurComposeRenderEffect(blur, Shader.TileMode.CLAMP, size)
                                 } else null
-                            }.offset(y = (-10).dp).padding(horizontal = 4.dp, vertical = 6.dp),
+                            }.then(
+                                if (target == Page.Catalog) Modifier.offset(y = (-4).dp).padding(horizontal = 4.dp)
+                                else Modifier.offset(y = (-10).dp).padding(horizontal = 4.dp, vertical = 6.dp),
+                            ),
                         )
                     }
                     if (exampleRows != null) {
@@ -404,7 +436,7 @@ private fun ScrollPage(
                     } else if (target == Page.Glass) {
                         materialExamples(photo, setPhoto, go)
                     } else if (target == Page.Search) {
-                        searchLanding(go)
+                        searchLanding(go, openRune)
                     } else item("examples") {
                         Column(
                             Modifier.widthIn(max = 560.dp).fillMaxWidth(),

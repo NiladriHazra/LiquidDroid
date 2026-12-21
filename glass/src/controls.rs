@@ -1,6 +1,6 @@
 //! Controlled components. Keep application state in the Rune model.
 //! Keys are scoped by the caller, so a label can change without losing focus.
-use crate::{Glass, dynamics::LensProfile, interaction::Driver};
+use crate::{Glass, Material, dynamics::LensProfile, interaction::Driver};
 use rune::{Color, El, Haptic, Icon, Phase, Tx, col, el, icon, row, text, tok::motion};
 use rune_kit::{
     Progress, ProgressCircle, Spinner,
@@ -88,9 +88,18 @@ pub fn label(s: impl Into<String>, size: f32, weight: f32, color: Color) -> El {
 
 impl Glass {
     pub fn pressable(self, base: El) -> El {
-        let base = base
-            .focusable(true)
-            .press_brightness(if self.dark { 1.20 } else { 1.055 });
+        self.press_effect(base.focusable(true))
+    }
+
+    /// Keep pointer and accessibility bounds fixed while the visible pane springs.
+    pub(crate) fn pressable_pane(self, hit: El, face: El) -> El {
+        hit.focusable(true)
+            .press_group()
+            .child(self.press_effect(face.group_press().a11y_hidden()))
+    }
+
+    fn press_effect(self, base: El) -> El {
+        let base = base.press_brightness(if self.dark { 1.20 } else { 1.055 });
         if self.reduced_motion {
             base
         } else {
@@ -243,7 +252,7 @@ impl Glass {
             el().absolute(0., 0.)
                 .size(w, h)
                 .radius(r)
-                .fill(color.alpha(rest))
+                .fill(color.alpha(rest * color.a))
                 .a11y_hidden(),
         )
     }
@@ -468,13 +477,48 @@ impl<S: 'static> crate::Controls<'_, S> {
         selected: usize,
         select: impl Fn(&mut S, usize) + 'static,
     ) -> El {
+        self.segment_row(key, options, w, selected, None, select)
+    }
+
+    /// Put one optical track over a photo without a second outer capsule.
+    pub fn glass_segments(
+        &self,
+        key: &str,
+        options: &[impl AsRef<str>],
+        w: f32,
+        selected: usize,
+        select: impl Fn(&mut S, usize) + 'static,
+    ) -> El {
+        self.segment_row(
+            key,
+            options,
+            w,
+            selected,
+            Some(Material::RegularSmall),
+            select,
+        )
+    }
+
+    fn segment_row(
+        &self,
+        key: &str,
+        options: &[impl AsRef<str>],
+        w: f32,
+        selected: usize,
+        material: Option<Material>,
+        select: impl Fn(&mut S, usize) + 'static,
+    ) -> El {
+        // Keep the 48 dp gesture area independent of the compact visual track.
+        const HIT: f32 = 48.;
+        const TRACK: f32 = 32.;
+        const INSET: f32 = 2.;
         let g = self.glass;
         let n = options.len();
         if n == 0 {
             return el();
         }
         let cell = w.max(1.) / n as f32;
-        let face_width = (cell - 4.).max(1.);
+        let face_width = (cell - 2. * INSET).max(1.);
         let selected = selected.min(n - 1);
         let initial = selected as f32 * cell;
         let last = (n - 1) as f32 * cell;
@@ -482,10 +526,10 @@ impl<S: 'static> crate::Controls<'_, S> {
         let (motion, pose) = self.driver(key, LensProfile::Segment);
         let x = pose.map_or(initial, |p| p.center);
         let lift = pose.map_or(0., |p| p.lift);
-        let (thumb_w, thumb_h) = LensProfile::Segment.extent(face_width, 32., lift);
+        let (thumb_w, thumb_h) = LensProfile::Segment.extent(face_width, TRACK - 2. * INSET, lift);
         let indicator = el()
             .key(format!("{key}-selection"))
-            .absolute(display(x) + (cell - thumb_w) * 0.5, 18. - thumb_h / 2.);
+            .absolute(display(x) + (cell - thumb_w) * 0.5, (TRACK - thumb_h) * 0.5);
         let indicator = if !g.reduced_motion && self.bind.is_none() {
             indicator.reflow_motion(motion::SNAPPY)
         } else {
@@ -496,24 +540,34 @@ impl<S: 'static> crate::Controls<'_, S> {
             thumb_w,
             thumb_h,
             lift,
-            if g.dark {
-                Color::srgb(0x636366)
+            if g.dark && material.is_some() && !g.reduced_transparency {
+                Color::WHITE.alpha(0.26)
+            } else if g.dark {
+                Color::srgb(0x5a5a5f)
             } else {
                 Color::WHITE
             },
             LensProfile::Segment,
         );
-        let mut group = el().key(key).size(w, 48.).role("tablist").child(
-            el().absolute(0., 6.)
-                .size(w, 36.)
-                .radius(18.)
-                .fill(if g.dark {
-                    Color::WHITE.alpha(0.12)
-                } else {
-                    Color::srgb(0x767680).alpha(31. / 255.)
-                })
-                .child(indicator),
-        );
+        let rail = el().absolute(0., (HIT - TRACK) * 0.5).size(w, TRACK);
+        let wash = Color::srgb(0x767680).alpha(if g.dark { 0.24 } else { 31. / 255. });
+        let rail = if let Some(style) = material {
+            // Paint the same system fill over the live backdrop before lifting the thumb.
+            g.material(rail, TRACK * 0.5, style).child(
+                el().absolute(0., 0.)
+                    .size(w, TRACK)
+                    .radius(TRACK * 0.5)
+                    .fill(wash)
+                    .a11y_hidden(),
+            )
+        } else {
+            rail.radius(TRACK * 0.5).fill(wash)
+        };
+        let mut group = el()
+            .key(key)
+            .size(w, HIT)
+            .role("tablist")
+            .child(rail.child(indicator));
         let select = Rc::new(select);
         let secondary = if g.dark {
             Color::srgb(0xebebf5).alpha(178. / 255.)
@@ -531,7 +585,7 @@ impl<S: 'static> crate::Controls<'_, S> {
             let b = el()
                 .key(format!("{key}-{i}"))
                 .absolute(display(target), 0.)
-                .size(cell, 48.)
+                .size(cell, HIT)
                 .center()
                 .role("tab")
                 .focusable(true)
@@ -547,7 +601,7 @@ impl<S: 'static> crate::Controls<'_, S> {
                 .child(
                     g.chrome_label(
                         name,
-                        if cell < 88. { 12. } else { 13. },
+                        if cell < 64. { 12. } else { 13. },
                         if selected == i { 500. } else { 400. },
                         g.ink().mix(secondary, tint),
                     )

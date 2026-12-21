@@ -387,6 +387,7 @@ struct DetachedEditors {
 }
 #[derive(Default)]
 pub(super) struct Scene {
+    example: Option<u8>,
     flags: u8,
     background: u8,
     nav: Option<i32>,
@@ -407,6 +408,18 @@ pub(super) struct Scene {
 }
 impl Scene {
     fn parse(packet: &[u8]) -> Option<Self> {
+        // A separate fixed-size envelope keeps the version 1 and 2 component
+        // protocols untouched. A gallery request cannot carry custom nodes.
+        if let [b'R', b'G', 1, example @ 0..=4, flags] = *packet {
+            if flags & !0x2c != 0 || flags & 0x0c == 0x0c {
+                return None;
+            }
+            return Some(Self {
+                example: Some(example),
+                flags,
+                ..Self::default()
+            });
+        }
         if packet.len() > 1_048_576 {
             return None;
         }
@@ -1165,22 +1178,21 @@ impl Node {
                         6 => Material::ClearLarge,
                         _ => Material::Regular,
                     };
-                    let base = g.material(
-                        el().key(k)
-                            .size(w, 144.)
-                            .center()
-                            .role("button")
-                            .label(name),
-                        30.,
-                        style,
-                    );
-                    g.pressable(base).on_press(trigger).child(
+                    let hit = el()
+                        .key(k)
+                        .size(w, 144.)
+                        .center()
+                        .role("button")
+                        .label(name)
+                        .on_press(trigger);
+                    let pane = g.material(el().size(w, 144.).center(), 30., style).child(
                         g.content_label(name, 20., 600., g.ink())
                             .mt(2.)
                             .max_w((w - 32.).max(1.))
                             .wrap()
                             .a11y_hidden(),
-                    )
+                    );
+                    g.pressable_pane(hit, pane)
                 }
                 26 => g.icon_button(
                     k,
@@ -1212,6 +1224,12 @@ impl Studio {
     }
 }
 
+pub(super) fn close_example() {
+    // Control IDs start at 1. The host receives Back after Rune releases the
+    // scene borrow, using the same event queue as every other control.
+    emit(0, "");
+}
+
 fn emit(id: i32, text: &str) {
     EVENTS.with_borrow_mut(|events| {
         if text.len() + events.len() + 8 > 1_048_576 {
@@ -1231,6 +1249,24 @@ pub(super) fn poll(s: &mut Studio, dt: f64, tx: &mut Tx) -> bool {
     }
     dirty |= s.lagoon.host_changed();
     if let Some(mut next) = NEXT.take() {
+        if s.catalog.standalone {
+            s.catalog = catalog::Catalog::default();
+        }
+        if let Some((id, flags)) = next
+            .as_ref()
+            .and_then(|scene| scene.example.map(|id| (id, scene.flags)))
+        {
+            s.catalog = catalog::Catalog::default();
+            s.select(0);
+            s.appearance = match (flags >> 2) & 3 {
+                1 => Some(false),
+                2 => Some(true),
+                _ => None,
+            };
+            s.glass.reduced_transparency = flags & 32 != 0;
+            catalog::start_at(s, id);
+            next = None;
+        }
         if let (Some(old), Some(new)) = (&mut s.custom, &mut next) {
             new.reconcile(old);
         }
@@ -1249,6 +1285,30 @@ pub(super) fn poll(s: &mut Studio, dt: f64, tx: &mut Tx) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn gallery_envelope_rejects_unknown_routes_and_invalid_flags() {
+        for example in 0..=4 {
+            for flags in [0, 4, 8, 32, 36, 40] {
+                let scene = Scene::parse(&[b'R', b'G', 1, example, flags]).unwrap();
+                assert_eq!(scene.example, Some(example));
+                assert_eq!(scene.flags, flags);
+            }
+        }
+        for invalid in [
+            &b"RG\x01\x01"[..],
+            b"RG\x01\x01\x00x",
+            b"RG\x02\x00\x00",
+            b"RG\x01\x05\x00",
+            b"RG\x01\x01\x0c",
+            b"RG\x01\x01\x80",
+        ] {
+            assert!(Scene::parse(invalid).is_none());
+        }
+        EVENTS.with_borrow_mut(Vec::clear);
+        close_example();
+        assert_eq!(EVENTS.take(), [0; 8]);
+    }
 
     #[test]
     fn accepts_the_kotlin_materials_and_rejects_unknown_styles() {
