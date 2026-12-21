@@ -1,59 +1,70 @@
 package dev.runedroid.gallery
 
-import android.graphics.ImageDecoder
+import android.graphics.Shader
+import androidx.activity.compose.LocalActivity
 import androidx.activity.compose.BackHandler
-import androidx.compose.animation.AnimatedContent
-import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.spring
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
-import androidx.compose.animation.togetherWith
-import androidx.compose.foundation.Image
-import androidx.compose.foundation.background
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListState
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.material3.Text
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.ImageBitmap
-import androidx.compose.ui.graphics.asImageBitmap
-import androidx.compose.ui.layout.ContentScale
-import androidx.compose.ui.platform.LocalResources
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.graphics.TransformOrigin
+import androidx.compose.ui.graphics.layer.drawLayer
+import androidx.core.view.WindowCompat
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.nestedscroll.nestedScroll
+import androidx.compose.ui.layout.boundsInWindow
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.unit.LayoutDirection
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
-import dev.runedroid.compose.GlassSettings
-import dev.runedroid.compose.LiquidGlassHost
+import androidx.navigation3.runtime.NavEntry
+import dev.runedroid.compose.LiquidGlassTheme
 import dev.runedroid.gallery.components.*
 import dev.runedroid.liquid.GlassAppearance
+import io.github.neoruaa.glasmio.core.IosCardGroupSpacing
+import io.github.neoruaa.glasmio.core.IosPageHorizontalPadding
+import io.github.neoruaa.glasmio.core.IosTypography
 import io.github.neoruaa.glasmio.core.LocalGlassColors
+import io.github.neoruaa.glasmio.glass.*
+import io.github.neoruaa.glasmio.glass.render.Backdrop
+import io.github.neoruaa.glasmio.glass.render.configureGlassDynamicRange
+import io.github.neoruaa.glasmio.glass.render.backdrops.LayerBackdrop
+import io.github.neoruaa.glasmio.glass.render.backdrops.rememberLayerBackdrop
 import io.github.neoruaa.glasmio.icons.GlasmioIconProvider
 import io.github.neoruaa.glasmio.icons.SfIcon
 import io.github.neoruaa.glasmio.icons.SfSymbol
-import io.github.neoruaa.glasmio.scaffold.GlasmioAdaptiveNavigationDefaults
-import io.github.neoruaa.glasmio.scaffold.GlasmioNavigationBarWithTrailingItem
-import io.github.neoruaa.glasmio.scaffold.GlasmioScaffold
-import io.github.neoruaa.glasmio.scaffold.glasmioNavigationBarStyle
-import io.github.neoruaa.glasmio.ui.GlasmioIconButton
+import io.github.neoruaa.glasmio.scaffold.*
+import io.github.neoruaa.glasmio.scaffold.navigation.GlasmioNavDisplay
+import io.github.neoruaa.glasmio.scaffold.navigation.GlasmioNavHeaderMotion
 import io.github.neoruaa.glasmio.ui.GlasmioNavigationBarStyle
+import io.github.neoruaa.glasmio.ui.GlasmioSectionIndex
+import io.github.neoruaa.glasmio.ui.GlasmioTabBar
+import io.github.neoruaa.glasmio.ui.GlasmioTabBarDefaults
 import io.github.neoruaa.glasmio.ui.GlasmioTabItem
-import io.github.neoruaa.glasmio.ui.GlasmioTopBar
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.withContext
+import io.github.neoruaa.glasmio.ui.GlasmioTextSelectionHost
+import kotlinx.coroutines.launch
 
 internal enum class Page(val label: String, val detail: String) {
     Catalog("Components", "All components"),
     Glass("Materials", "Regular, Clear, buttons and fusion"),
+    Adaptive("Adaptive Glass", "Light and dark backgrounds"),
     Controls("Controls", "Switches, sliders, segments and steppers"),
     Navigation("Navigation", "Tab selection, badges and toolbars"),
     Lists("Lists", "Swipe, reorder and preferences"),
     Presentations("Presentations", "Menus, alerts, popovers and sheets"),
     Pickers("Pickers", "Calendar, color, date, time and wheels"),
     Type("Typography", "System sizes and text styles"),
-    Editing("Text editing", "Selection, magnification and input"),
+    Editing("Text Editing", "Selection, magnification and input"),
     Messages("Messages", "Bubbles, reactions and replies"),
     Indicators("Indicators", "Progress, pages and empty states"),
     Search("Search", "Find a component"),
@@ -67,136 +78,54 @@ private val tabs = listOf(
     GlasmioTabItem(Page.Settings, "Settings", SfSymbol.Gearshape),
 )
 private val search = GlasmioTabItem(Page.Search, "Search", SfSymbol.Search)
+private val roots = tabs.mapTo(mutableSetOf()) { it.key }
+internal val LocalPageVisible = compositionLocalOf { true }
 
 @Composable
-internal fun Showcase(initialPage: String?, openRune: (Boolean) -> Unit) {
-    var page by rememberSaveable {
-        mutableStateOf(Page.entries.find { it.name.equals(initialPage, true) } ?: Page.Glass)
-    }
-    var parent by rememberSaveable { mutableStateOf(Page.Glass) }
-    var scheme by rememberSaveable { mutableStateOf(GlassAppearance.System) }
+internal fun Showcase(
+    initialPage: String?, preferences: GalleryPreferences, onPresented: () -> Unit, openRune: (Boolean) -> Unit,
+) {
+    val initial = Page.entries.find { it.name.equals(initialPage, ignoreCase = true) } ?: Page.Glass
     var photo by rememberSaveable { mutableStateOf(false) }
-    var reduce by rememberSaveable { mutableStateOf(false) }
-    var adaptive by rememberSaveable { mutableStateOf(false) }
-    var diffusion by rememberSaveable { mutableFloatStateOf(.5f) }
-    val settings = GlassSettings(scheme, reduce, adaptiveColor = adaptive, diffusion = diffusion)
+    val options = preferences.current
+    val settings = options.glass
+    val scheme = settings.appearance
     val dark = if (scheme == GlassAppearance.System) isSystemInDarkTheme() else scheme == GlassAppearance.Dark
-    val pages = rememberSaveableStateHolder()
-    val gallery = page == Page.Glass
-    val canReturn = page != Page.Glass
-    val onBack = {
-        page = if (page in listOf(Page.Catalog, Page.Search, Page.Settings, Page.Controls)) Page.Glass else parent
+    val window = LocalActivity.current?.window
+    val hdr = options.hdr && !settings.reducedTransparency
+    LaunchedEffect(window, hdr) { window?.let { configureGlassDynamicRange(it, hdr) } }
+    SideEffect {
+        window?.let {
+            val bars = WindowCompat.getInsetsController(it, it.decorView)
+            bars.isAppearanceLightStatusBars = !dark
+            bars.isAppearanceLightNavigationBars = !dark
+        }
     }
-    fun navigate(target: Page) {
-        if (target == page) return
-        parent = if (page == Page.Search) Page.Search else Page.Catalog
-        page = target
-    }
-    BackHandler(enabled = canReturn) { onBack() }
-    GlasmioIconProvider {
-        LiquidGlassHost(
-            modifier = Modifier.fillMaxSize(),
-            settings = settings,
-            backdrop = {
-                if (gallery) Wallpaper(photo, dark)
-                else Spacer(Modifier.fillMaxSize().background(LocalGlassColors.current.groupedBackground))
-            },
-        ) {
-            val active = if (tabs.any { it.key == page } || page == Page.Search) page else Page.Catalog
-            val scroll = key(page) { rememberScrollState() }
-            var expanded by remember(page) { mutableStateOf(true) }
-            LaunchedEffect(scroll) {
-                var last = scroll.value
-                var distance = 0
-                snapshotFlow { scroll.value }.collect { now ->
-                    val dy = now - last
-                    if (dy.toLong() * distance < 0) distance = 0
-                    distance += dy
-                    if (now < 8 || distance < -48) expanded = true
-                    if (distance > 96) expanded = false
-                    last = now
-                }
-            }
-            val collapse = animateFloatAsState(
-                if (expanded) 0f else 1f, spring(dampingRatio = .89f, stiffness = 510f), label = "Tab size",
-            )
-            GlasmioScaffold(
-                containerColor = Color.Transparent,
-                edgeBlur = true,
-                topBar = {
-                    GlasmioTopBar(
-                        title = page.label,
-                        modifier = Modifier.fillMaxWidth().statusBarsPadding(),
-                        navigation = {
-                            if (canReturn) GlasmioIconButton(onClick = onBack) {
-                                SfIcon(SfSymbol.ChevronBack, "Back", mirrored = true)
-                            } else GlasmioIconButton(onClick = { navigate(Page.Catalog) }) {
-                                SfIcon("square.grid.2x2", "All components", size = 19.dp)
-                            }
-                        },
-                        actions = {
-                            GlasmioIconButton(onClick = {
-                                scheme = if (dark) GlassAppearance.Light else GlassAppearance.Dark
-                            }) {
-                                SfIcon(if (dark) "sun.max" else "moon", if (dark) "Light mode" else "Dark mode", size = 19.dp)
-                            }
-                        },
-                    )
-                },
-                bottomBar = {
-                    if (page != Page.Search) {
-                        val style = glasmioNavigationBarStyle()
-                        val side = if (style == GlasmioNavigationBarStyle.Horizontal)
-                            GlasmioAdaptiveNavigationDefaults.HorizontalLayoutSideMargin
-                        else GlasmioAdaptiveNavigationDefaults.PortraitLayoutSideMargin
-                        Box(Modifier.fillMaxWidth().navigationBarsPadding().padding(bottom = 10.dp),
-                            contentAlignment = Alignment.Center) {
-                            GlasmioNavigationBarWithTrailingItem(
-                                items = tabs, trailingItem = search, selectedKey = active,
-                                onSelected = ::navigate,
-                                onReselect = { if (page != it) navigate(it) else expanded = true },
-                                compactProgress = collapse, onExpand = { expanded = true }, style = style,
-                                modifier = Modifier.widthIn(max = 600.dp).fillMaxWidth().padding(horizontal = side),
-                            )
-                        }
-                    }
-                },
-            ) { padding ->
-                AnimatedContent(
-                    targetState = page, label = "Page",
-                    transitionSpec = { fadeIn() togetherWith fadeOut() },
-                    modifier = Modifier.fillMaxSize(),
-                ) { target ->
-                    pages.SaveableStateProvider(target.name) {
-                        val activeScroll = if (page == target) scroll else rememberScrollState()
-                        Column(
-                            modifier = Modifier.fillMaxSize().imePadding().verticalScroll(activeScroll)
-                                .padding(padding).padding(horizontal = 16.dp, vertical = 12.dp),
-                            horizontalAlignment = Alignment.CenterHorizontally,
-                        ) {
-                            Column(Modifier.widthIn(max = 560.dp).fillMaxWidth(),
-                                verticalArrangement = Arrangement.spacedBy(20.dp)) {
-                                when (target) {
-                                    Page.Catalog -> CatalogExamples(::navigate, openRune)
-                                    Page.Glass -> MaterialExamples(photo, { photo = it }, ::navigate)
-                                    Page.Controls -> ControlExamples()
-                                    Page.Pickers -> PickerExamples()
-                                    Page.Presentations -> PresentationExamples()
-                                    Page.Lists -> ListExamples()
-                                    Page.Settings -> SettingsExamples(
-                                        settings, { scheme = it }, { reduce = it },
-                                        { adaptive = it }, { diffusion = it }, openRune,
-                                    )
-                                    Page.Search -> SearchExamples(::navigate)
-                                    Page.Navigation -> NavigationExamples()
-                                    Page.Type -> TypeExamples()
-                                    Page.Editing -> EditingExamples()
-                                    Page.Messages -> MessageExamples()
-                                    Page.Indicators -> IndicatorExamples()
-                                }
-                            }
-                            Spacer(Modifier.height(32.dp))
-                        }
+    WithGalleryArtwork(initial, photo, dark, onPresented) {
+        GlasmioIconProvider {
+            LiquidGlassTheme(settings) {
+                GalleryNavigation(
+                    initial = initial, options = options, photo = photo, dark = dark, setPhoto = { photo = it },
+                    flip = {
+                        val theme = if (dark) GlassAppearance.Light else GlassAppearance.Dark
+                        preferences.update(options.copy(glass = settings.copy(appearance = theme)))
+                    },
+                ) { target, go ->
+                    when (target) {
+                        Page.Catalog -> CatalogExamples(go, openRune)
+                        Page.Glass -> Unit // Material samples live in independent lazy items.
+                        Page.Adaptive -> Unit // This page fills the canvas instead of scrolling.
+                        Page.Controls -> ControlExamples()
+                        Page.Pickers -> PickerExamples()
+                        Page.Presentations -> PresentationExamples()
+                        Page.Lists -> ListExamples()
+                        Page.Settings -> SettingsExamples(options, preferences::update, openRune)
+                        Page.Search -> Unit // Search groups are keyed lazy items.
+                        Page.Navigation -> NavigationExamples()
+                        Page.Type -> TypeExamples()
+                        Page.Editing -> Unit // The editor owns its own scrolling viewport.
+                        Page.Messages -> MessageExamples()
+                        Page.Indicators -> IndicatorExamples()
                     }
                 }
             }
@@ -204,26 +133,307 @@ internal fun Showcase(initialPage: String?, openRune: (Boolean) -> Unit) {
     }
 }
 
+private class PageScroll(val list: LazyListState, val title: State<Float>, val edge: State<Float>) {
+    val header = GlasmioHeaderScrollState(
+        collapseProgress = { title.value },
+        scrollEdgeProgress = { edge.value },
+    )
+}
+
 @Composable
-private fun Wallpaper(photo: Boolean, dark: Boolean) {
-    val resource = when {
-        photo -> R.drawable.lagoon
-        dark -> R.drawable.rune_pearl_dark
-        else -> R.drawable.rune_pearl_light
+private fun GalleryNavigation(
+    initial: Page, options: GalleryOptions, photo: Boolean, dark: Boolean, setPhoto: (Boolean) -> Unit, flip: () -> Unit,
+    content: @Composable (Page, (Page) -> Unit) -> Unit,
+) {
+    // Page identity is the same in the navigation entry, state holder and header.
+    var tab by rememberSaveable { mutableStateOf(tabOf(initial)) }
+    var libraryDetail by rememberSaveable { mutableStateOf(initial.takeIf { tab == Page.Catalog && it != tab }) }
+    var study by rememberSaveable { mutableStateOf(initial == Page.Adaptive) }
+    // Keep drag fractions outside the transient navigation scene. Bounds
+    // change on rotation, but the fraction of the available travel survives.
+    val paneX = rememberSaveable { mutableFloatStateOf(.5f) }
+    val paneY = rememberSaveable { mutableFloatStateOf(.5f) }
+    var searching by rememberSaveable { mutableStateOf(initial == Page.Search) }
+    val pages = rememberSaveableStateHolder()
+    val path = when {
+        searching -> listOf(Page.Search)
+        tab == Page.Catalog -> listOfNotNull(Page.Catalog, libraryDetail)
+        tab == Page.Glass && study -> listOf(Page.Glass, Page.Adaptive)
+        else -> listOf(tab)
     }
-    val resources = LocalResources.current
-    val image by produceState<ImageBitmap?>(null, resource, resources) {
-        value = withContext(Dispatchers.IO) {
-            ImageDecoder.decodeBitmap(ImageDecoder.createSource(resources, resource)) { decoder, info, _ ->
-                val metrics = resources.displayMetrics
-                val factor = maxOf(metrics.widthPixels.toFloat() / info.size.width,
-                    metrics.heightPixels.toFloat() / info.size.height).coerceAtMost(1f)
-                decoder.setTargetSize((info.size.width * factor).toInt().coerceAtLeast(1),
-                    (info.size.height * factor).toInt().coerceAtLeast(1))
-            }.asImageBitmap()
+    val current = path.last()
+    val top = path.first()
+    val scrolls = Page.entries.associateWith { target ->
+        key(target) {
+            val list = rememberLazyListState()
+            val title = rememberGlasmioHeaderCollapseState(list)
+            val edge = rememberGlasmioHeaderScrollEdgeState(list)
+            remember(list, title, edge) { PageScroll(list, title, edge) }
         }
     }
-    Box(Modifier.fillMaxSize().background(LocalGlassColors.current.groupedBackground)) {
-        image?.let { Image(it, contentDescription = null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop) }
+    val nav = rememberGlasmioNavigationScrollState(
+        scrolls.getValue(current).list,
+        enabled = !options.fixedNavigation && current != Page.Adaptive && current != Page.Editing,
+    )
+    val scope = rememberCoroutineScope()
+    fun chooseTab(target: Page) {
+        nav.expand()
+        if (target == Page.Search) {
+            searching = true
+            return
+        }
+        if (!searching && target == tab) {
+            if (current == tab) scope.launch { scrolls.getValue(current).list.animateScrollToItem(0) }
+            else if (tab == Page.Catalog) libraryDetail = null
+            else study = false
+        }
+        tab = target
+        searching = false
+    }
+    fun open(target: Page) {
+        nav.expand()
+        if (target != Page.Search) {
+            tab = tabOf(target)
+            if (tab == Page.Catalog) libraryDetail = target.takeUnless { it == tab }
+            if (tab == Page.Glass) study = target == Page.Adaptive
+        }
+        searching = false
+    }
+    val back: () -> Unit = {
+        nav.expand()
+        when {
+            searching -> searching = false
+            current == Page.Adaptive -> study = false
+            current != tab -> libraryDetail = null
+            else -> tab = Page.Glass
+        }
+    }
+    BackHandler(enabled = path.size == 1 && current != Page.Glass, onBack = back)
+    val motion = remember {
+        GlasmioNavHeaderMotion(current) { from, to, pop ->
+            when {
+                from == Page.Search || to == Page.Search || tabOf(from as Page) != tabOf(to as Page) ->
+                    GlasmioNavigationOperation.Tab
+                pop -> GlasmioNavigationOperation.Pop
+                else -> GlasmioNavigationOperation.Push
+            }
+        }
+    }
+    val layer = rememberLayerBackdrop()
+    val bar = rememberSharedGlassBackdrop(layer, layer)
+    val dialogs = rememberDetachedSharedGlassBackdrop(bar) { true }
+    val bottom = WindowInsets.navigationBars.union(WindowInsets.displayCutout.only(WindowInsetsSides.Bottom))
+    val margin = glasmioNavigationBarBottomMargin(bottom)
+    val style = glasmioNavigationBarStyle()
+    val layout = glasmioNavigationLayout()
+    val large = layout == GlasmioNavigationLayout.TopTabs
+    val rtl = LocalLayoutDirection.current == LayoutDirection.Rtl
+    val bottomPadding = bottom.asPaddingValues().calculateBottomPadding() +
+        if (large || current == Page.Search) 0.dp else margin + style.surfaceHeight
+
+    GlasmioTextSelectionHost(backdrop = bar) {
+        GalleryBrowser(
+            searching, current, path, layer, tabs, layout, ::open, ::chooseTab, back,
+        ) { sidebar, progress, anchor, pop ->
+            GlasmioNavigationScaffold(
+                motion = motion, contentBackdrop = layer,
+                header = { token ->
+                    val target = token as Page
+                    header(target, scrolls.getValue(target), dark, flip, back,
+                        if (target !in roots && target != Page.Search) pop(target) else null,
+                    ) { open(Page.Catalog) }
+                },
+                topBarPreferredWidth = if (large) GlasmioTabBarDefaults.preferredWidth(tabs) else null,
+                topBar = if (!large) null else { width ->
+                    GlasmioTabBar(
+                        items = tabs, selectedKey = top, onSelected = ::chooseTab, onReselect = ::chooseTab,
+                        searchKey = Page.Search, onSearchClick = { chooseTab(Page.Search) },
+                        onSidebarToggle = sidebar::toggleSidebar, onSearchBoundsChanged = anchor,
+                            sidebarToggleLabel = if (sidebar.sidebarExpanded) "Hide sidebar" else "Show sidebar",
+                            modifier = Modifier.widthIn(max = minOf(560.dp, width))
+                                .onGloballyPositioned { sidebar.tabBarBounds.value = it.boundsInWindow() },
+                            backdrop = bar,
+                    )
+                },
+                bottomBar = {
+                    if (!large && (current != Page.Search || progress.value < 1f)) {
+                        val side = if (style == GlasmioNavigationBarStyle.Horizontal)
+                            GlasmioAdaptiveNavigationDefaults.HorizontalLayoutSideMargin
+                        else GlasmioAdaptiveNavigationDefaults.PortraitLayoutSideMargin
+                        GlasmioNavigationBarWithTrailingItem(
+                            detachTrailingItem = !options.joinedSearch,
+                            items = tabs,
+                            trailingItem = search, selectedKey = top, style = style, backdrop = bar,
+                            equalHorizontalTabs = true,
+                            onSelected = ::chooseTab, onReselect = ::chooseTab, onExpand = nav::expand,
+                            compactProgress = nav.compactProgress,
+                            onItemBoundsChanged = { key, bounds -> if (key == Page.Search) anchor(bounds) },
+                            modifier = Modifier.align(Alignment.BottomCenter).widthIn(max = 620.dp)
+                                .graphicsLayer {
+                                    val p = progress.value.coerceIn(0f, 1f)
+                                    alpha = 1f - p
+                                    scaleX = 1f - .08f * p
+                                    scaleY = scaleX
+                                    transformOrigin = TransformOrigin(if (rtl) 0f else 1f, 1f)
+                                }
+                                .fillMaxWidth().padding(horizontal = side).padding(bottom = margin)
+                                .glasmioNavigationScrollHint(nav.scrollHintProgress).windowInsetsPadding(bottom),
+                        )
+                    }
+                },
+            ) { padding ->
+                // Retained entries keep their original content lambda. Dereference
+                // the latest page state, insets and callbacks when an entry draws.
+                val drawPage = rememberUpdatedState<@Composable (Page) -> Unit> { page ->
+                    val body = Modifier.fillMaxSize().then(
+                        if (page == current) Modifier.nestedScroll(nav.nestedScrollConnection) else Modifier,
+                    )
+                    pages.SaveableStateProvider(page.name) {
+                        CompositionLocalProvider(LocalPageVisible provides (current == page)) {
+                            Box(body) {
+                                if (page == Page.Adaptive) {
+                                    AdaptiveExample(padding.calculateTopPadding(), bottomPadding, paneX, paneY) { tone ->
+                                        Wallpaper(false, tone)
+                                    }
+                                } else if (page == Page.Editing) {
+                                    EditingPage(padding.calculateTopPadding(), bottomPadding)
+                                } else {
+                                    ScrollPage(
+                                        page, scrolls.getValue(page), padding, bottomPadding, dialogs,
+                                        photo, dark, setPhoto, ::open,
+                                    ) {
+                                        content(page, ::open)
+                                    }
+                                }
+                                GlasmioPageTitle(page)
+                            }
+                        }
+                    }
+                }
+                GlasmioNavDisplay(
+                    backStack = path, motion = motion, onBack = back, retainedTabKeys = roots,
+                    modifier = Modifier.fillMaxSize(),
+                ) { page ->
+                    NavEntry(key = page, contentKey = page) { drawPage.value(page) }
+                }
+            }
+        }
+    }
+}
+
+private fun tabOf(page: Page): Page = when (page) {
+    Page.Glass, Page.Adaptive, Page.Search -> Page.Glass
+    Page.Settings, Page.Controls -> page
+    else -> Page.Catalog
+}
+
+private fun header(
+    page: Page, state: PageScroll, dark: Boolean,
+    flip: () -> Unit, back: () -> Unit, pop: GlasmioHeaderAction?, browse: () -> Unit,
+): GlasmioHeaderSpec {
+    val directory = page == Page.Glass
+    val first = if (directory) "All components" else "Back"
+    val leading = pop ?: GlasmioHeaderAction(first, first, first, if (directory) browse else back) {
+        if (directory) SfIcon("square.grid.2x2", null, size = 18.dp)
+        else SfIcon(SfSymbol.ChevronBack, null, mirrored = true)
+    }
+    val toggle = GlasmioHeaderAction("scheme", dark, if (dark) "Light mode" else "Dark mode", flip) {
+        SfIcon(if (dark) "sun.max" else "moon", null)
+    }
+    return GlasmioHeaderSpec(
+        title = page.label, scrollState = state.header.takeUnless { page == Page.Adaptive || page == Page.Editing },
+        leading = listOf(GlasmioHeaderGroup("start", listOf(leading))),
+        trailing = listOf(GlasmioHeaderGroup("end", listOf(toggle))),
+    )
+}
+
+@Composable
+private fun ScrollPage(
+    target: Page, scroll: PageScroll, inset: PaddingValues, bottom: Dp, dialogs: Backdrop,
+    photo: Boolean, dark: Boolean, setPhoto: (Boolean) -> Unit, go: (Page) -> Unit,
+    content: @Composable () -> Unit,
+) {
+    val collapse = scroll.title
+    val edge = scroll.edge
+    val padding = PaddingValues(
+        start = IosPageHorizontalPadding, end = IosPageHorizontalPadding,
+        top = inset.calculateTopPadding(), bottom = bottom + if (target == Page.Search) 72.dp else 24.dp,
+    )
+    val page: @Composable (LayerBackdrop?) -> Unit = { artwork ->
+        CompositionLocalProvider(LocalBlurBackdrop provides dialogs) {
+            GlasmioPageBody(
+                contentPadding = padding, scrollBarState = scroll.list.takeUnless { target == Page.Search },
+                topBarBlurProgress = { edge.value },
+                background = artwork?.let { backdrop ->
+                    { Box(Modifier.fillMaxSize().drawWithContent { drawLayer(backdrop.graphicsLayer) }) }
+                },
+            ) { body ->
+                LazyColumn(
+                    state = scroll.list, flingBehavior = rememberGlasmioFlingBehavior(),
+                    contentPadding = glasmioHorizontalContentPadding(body),
+                    verticalArrangement = Arrangement.spacedBy(IosCardGroupSpacing),
+                    horizontalAlignment = if (target == Page.Glass) Alignment.Start else Alignment.CenterHorizontally,
+                    modifier = Modifier.fillMaxSize().glasmioHorizontalEdgeToEdge()
+                        .consumeWindowInsets(body).imePadding(),
+                ) {
+                    item("title") {
+                        Text(
+                            target.label, style = IosTypography.largeTitle, fontWeight = FontWeight.Bold,
+                            modifier = Modifier.widthIn(max = 560.dp).fillMaxWidth().graphicsLayer {
+                                val p = collapse.value.coerceIn(0f, 1f)
+                                alpha = 1f - p
+                                scaleX = 1f - .04f * p
+                                scaleY = scaleX
+                                transformOrigin = TransformOrigin(0f, .5f)
+                                val blur = 6.dp.toPx() * p
+                                clip = blur >= .5f
+                                renderEffect = if (clip) {
+                                    createAnimatedBlurComposeRenderEffect(blur, Shader.TileMode.CLAMP, size)
+                                } else null
+                            }.offset(y = (-10).dp).padding(horizontal = 4.dp, vertical = 6.dp),
+                        )
+                    }
+                    if (target == Page.Glass) {
+                        materialExamples(photo, setPhoto, go)
+                    } else if (target == Page.Search) {
+                        searchLanding(go)
+                    } else item("examples") {
+                        Column(
+                            Modifier.widthIn(max = 560.dp).fillMaxWidth(),
+                            verticalArrangement = Arrangement.spacedBy(IosCardGroupSpacing),
+                        ) { content() }
+                    }
+                }
+                if (target == Page.Search) {
+                    GlasmioSectionIndex(
+                        searchSections.keys.toList(), { scroll.list.requestScrollToItem(it + 1) },
+                        Modifier.align(Alignment.CenterEnd).imePadding().padding(
+                            top = body.calculateTopPadding(), bottom = body.calculateBottomPadding(),
+                        ),
+                    )
+                }
+            }
+        }
+    }
+    if (target == Page.Glass) {
+        GlasmioBackdropHost(
+            sampledContentClipped = true, modifier = Modifier.fillMaxSize(),
+            sampledContent = { source ->
+                // Keep one copy in the sampled layer. The page replays this layer
+                // for the screen and for windows that blur what is behind them.
+                Wallpaper(photo, dark, Modifier.drawWithContent {
+                    if (drawContext.graphicsLayer === source.graphicsLayer) drawContent()
+                }.graphicsLayer())
+            },
+            overlayContent = { page(it) },
+        )
+    } else {
+        GlasmioBackdropHost(
+            sampledColor = LocalGlassColors.current.groupedBackground,
+            modifier = Modifier.fillMaxSize(), overlayContent = {
+                if (target == Page.Lists) CollectionRefresh(inset.calculateTopPadding()) { page(null) }
+                else page(null)
+            },
+        )
     }
 }

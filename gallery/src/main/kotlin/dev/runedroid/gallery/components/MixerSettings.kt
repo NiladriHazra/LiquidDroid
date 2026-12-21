@@ -1,0 +1,265 @@
+package dev.runedroid.gallery.components
+
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.size
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.saveable.rememberSaveableStateHolder
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.ColorFilter
+import androidx.compose.ui.graphics.ColorMatrix
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import dev.runedroid.gallery.LocalPageVisible
+import io.github.neoruaa.glasmio.core.LocalGlassColors
+import io.github.neoruaa.glasmio.glass.GlassEmphasis
+import io.github.neoruaa.glasmio.icons.R as ListeningIcons
+import io.github.neoruaa.glasmio.icons.SfIcon
+import io.github.neoruaa.glasmio.ui.GlasmioButton
+import io.github.neoruaa.glasmio.ui.GlasmioButtonSize
+import io.github.neoruaa.glasmio.ui.GlasmioGroupedList
+import io.github.neoruaa.glasmio.ui.GlasmioListRow
+import io.github.neoruaa.glasmio.ui.GlasmioSegmentedControl
+import io.github.neoruaa.glasmio.ui.GlasmioSlider
+import io.github.neoruaa.glasmio.ui.GlasmioSliderStyle
+import io.github.neoruaa.glasmio.ui.GlasmioSliderTrackConfiguration
+import io.github.neoruaa.glasmio.ui.GlasmioSwitch
+import kotlinx.coroutines.delay
+import kotlin.math.roundToInt
+
+private val sections = listOf(0 to "Levels", 1 to "Listening", 2 to "Count-in")
+private val steps = GlasmioSliderTrackConfiguration(numberOfTicks = 5, allowsTickValuesOnly = true)
+private val magnets = steps.copy(allowsTickValuesOnly = false)
+private val panTrack = magnets.copy(
+    neutralValue = .5f,
+    ticks = magnets.ticks.drop(1).dropLast(1),
+)
+
+@Composable
+internal fun MixerSettings() {
+    var open by rememberSaveable { mutableStateOf(false) }
+    var enabled by rememberSaveable { mutableStateOf(true) }
+    var tab by rememberSaveable { mutableIntStateOf(0) }
+    val sectionsState = rememberSaveableStateHolder()
+    GlasmioGroupedList {
+        GlasmioListRow(
+            title = "Mixer settings",
+            subtitle = if (open) null else "Levels, listening modes and count-in",
+            modifier = Modifier.semantics { stateDescription = if (open) "Expanded" else "Collapsed" },
+            onClick = { open = !open },
+            showTopSeparator = false,
+            trailing = { SfIcon(if (open) "chevron.up" else "chevron.down", null, size = 15.dp) },
+        )
+        if (open) {
+            GlasmioListRow("Enable controls", trailing = {
+                GlasmioSwitch(enabled, { enabled = it }, Modifier.semantics { contentDescription = "Enable controls" })
+            })
+        }
+    }
+    if (!open) return
+    GlasmioSegmentedControl(sections, tab, { tab = it }, Modifier.fillMaxWidth())
+    // Keep one live set of lenses per profile and restore values when switching sections.
+    sectionsState.SaveableStateProvider(tab) {
+        when (tab) {
+            0 -> Equalizer(enabled)
+            1 -> ListeningMode(enabled)
+            else -> CountIn(enabled)
+        }
+    }
+}
+
+@Composable
+private fun Equalizer(enabled: Boolean) {
+    GlasmioGroupedList {
+        Level("Gain", .68f, enabled, symbols = true, first = true)
+        Level("Bass", .5f, enabled, track = steps)
+        Level("Treble", .75f, enabled, track = steps, symbols = true)
+        Level("Presence", .42f, enabled, track = magnets, symbols = true)
+        Pan(enabled)
+    }
+}
+
+@Composable
+private fun Level(
+    label: String, initial: Float, enabled: Boolean, track: GlasmioSliderTrackConfiguration? = null,
+    symbols: Boolean = false, first: Boolean = false,
+) {
+    var value by rememberSaveable { mutableFloatStateOf(initial) }
+    GlasmioListRow(
+        title = label,
+        detail = "${(value * 100).roundToInt()}%",
+        enabled = enabled,
+        showTopSeparator = !first,
+        adjustment = {
+            GlasmioSlider(
+                value = value,
+                onValueChange = { value = it },
+                modifier = Modifier.fillMaxWidth().semantics { contentDescription = label },
+                enabled = enabled,
+                trackConfiguration = track,
+                minimumValueContent = if (symbols) { { Speaker(false) } } else null,
+                maximumValueContent = if (symbols) { { Speaker(true) } } else null,
+            )
+        },
+    )
+}
+
+@Composable
+private fun Speaker(loud: Boolean) {
+    SfIcon(
+        if (loud) "speaker.wave.3" else "speaker", null, size = 22.dp,
+        tint = LocalGlassColors.current.secondaryContent, weight = FontWeight.Medium,
+    )
+}
+
+@Composable
+private fun Pan(enabled: Boolean) {
+    var value by rememberSaveable { mutableFloatStateOf(0f) }
+    val offset = (value * 100).roundToInt()
+    GlasmioListRow(
+        title = "Pan",
+        detail = when {
+            offset < 0 -> "Left ${-offset}%"
+            offset > 0 -> "Right $offset%"
+            else -> "Center"
+        },
+        enabled = enabled,
+        adjustment = {
+            GlasmioSlider(
+                value = value, onValueChange = { value = it },
+                modifier = Modifier.fillMaxWidth().semantics { contentDescription = "Pan" },
+                valueRange = -1f..1f, enabled = enabled, trackConfiguration = panTrack,
+                sliderStyle = GlasmioSliderStyle.Thumbless,
+            )
+        },
+    )
+}
+
+private val monitorLevels = listOf(0 to "Mute", 1 to "Quiet", 2 to "Medium", 3 to "Loud")
+private val modes = listOf(0 to "Off", 1 to "Ambient", 2 to "Adaptive", 3 to "Isolate")
+private val adaptiveLevels = listOf("More sound", "Balanced", "Less sound")
+
+@Composable
+private fun ListeningMode(enabled: Boolean) {
+    var volume by rememberSaveable { mutableIntStateOf(2) }
+    var mode by rememberSaveable { mutableIntStateOf(2) }
+    var strength by rememberSaveable { mutableFloatStateOf(.5f) }
+    Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(20.dp)) {
+        GlasmioSegmentedControl(
+            items = monitorLevels, selected = volume, onSelected = { volume = it },
+            enabled = enabled, modifier = Modifier.fillMaxWidth(), height = 50.dp,
+            itemContent = { level, _ ->
+                val speaker = when (level) {
+                    0 -> "speaker.slash.fill"
+                    1 -> "speaker.wave.1.fill"
+                    2 -> "speaker.wave.2.fill"
+                    else -> "speaker.wave.3.fill"
+                }
+                SfIcon(speaker, null, size = 25.dp)
+            },
+        )
+        GlasmioSegmentedControl(
+            items = modes, selected = mode, onSelected = { mode = it },
+            enabled = enabled, modifier = Modifier.fillMaxWidth(),
+            adaptiveItem = 2, adaptiveValue = strength, onAdaptiveValueChange = { strength = it },
+            hiddenItems = if (mode == 2) setOf(0) else emptySet(),
+            showLabels = true, adaptiveLabels = adaptiveLevels,
+            itemContent = { item, _ -> ListeningIcon(item) },
+        )
+    }
+}
+
+@Composable
+private fun ListeningIcon(mode: Int) {
+    val artwork = when (mode) {
+        0 -> ListeningIcons.drawable.glasmio_listening_off
+        1 -> ListeningIcons.drawable.glasmio_listening_transparency
+        2 -> ListeningIcons.drawable.glasmio_adaptive_audio
+        else -> ListeningIcons.drawable.glasmio_listening_anc
+    }
+    val palette = LocalGlassColors.current
+    // The crossed-out mode is two-tone. Invert both inks, preserving its alpha.
+    val filter = remember(mode, palette.content, palette.isDark) {
+        when {
+            mode != 0 -> ColorFilter.tint(palette.content)
+            !palette.isDark -> null
+            else -> ColorFilter.colorMatrix(ColorMatrix().apply {
+                for (channel in 0..2) {
+                    this[channel, channel] = -1f
+                    this[channel, 4] = 255f
+                }
+            })
+        }
+    }
+    Image(painterResource(artwork), contentDescription = null, modifier = Modifier.size(30.dp), colorFilter = filter)
+}
+
+@Composable
+private fun CountIn(enabled: Boolean) {
+    var beats by rememberSaveable { mutableIntStateOf(4) }
+    var beat by remember { mutableIntStateOf(0) }
+    val active = LocalPageVisible.current && enabled
+    val running = beat > 0
+    LaunchedEffect(active, running) {
+        if (active && running) {
+            // Visual count-in at 120 BPM. Navigation cancels this transient preview.
+            for (index in 1..beats) {
+                beat = index
+                delay(500)
+            }
+        }
+        beat = 0
+    }
+    Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        GlasmioGroupedList {
+            GlasmioListRow("Beats", detail = if (running) "$beat of $beats" else "$beats", showTopSeparator = false)
+        }
+        Row(
+            Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly,
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            GlasmioButtonSize.entries.forEach { size ->
+                val count = when (size) {
+                    GlasmioButtonSize.Small -> 3
+                    GlasmioButtonSize.Medium -> 4
+                    GlasmioButtonSize.Large -> 6
+                }
+                GlasmioButton(
+                    onClick = { beats = count }, enabled = enabled && !running, size = size,
+                    modifier = Modifier.semantics { contentDescription = "$count beats" },
+                ) { Text(count.toString()) }
+            }
+        }
+        GlasmioButton(
+            onClick = { beat = 1 }, enabled = enabled, loading = running, size = GlasmioButtonSize.Large,
+            emphasis = GlassEmphasis.Prominent, modifier = Modifier.fillMaxWidth().semantics {
+                if (running) contentDescription = "Counting beat $beat of $beats"
+            },
+        ) { Text("Start count-in") }
+        GlasmioButton(
+            onClick = { beat = 0 }, destructive = true, enabled = enabled && running,
+            size = GlasmioButtonSize.Large, modifier = Modifier.fillMaxWidth(),
+        ) { Text("Cancel") }
+        GlasmioButton(
+            onClick = { beat = 0; beats = 4 }, enabled = enabled, destructive = true,
+            size = GlasmioButtonSize.Large, emphasis = GlassEmphasis.Prominent, modifier = Modifier.fillMaxWidth(),
+        ) { Text("Reset count-in") }
+    }
+}

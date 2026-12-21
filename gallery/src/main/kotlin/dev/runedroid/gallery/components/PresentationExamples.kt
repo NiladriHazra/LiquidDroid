@@ -20,14 +20,16 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.TextFieldValue
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import io.github.neoruaa.glasmio.core.IosTypography
 import io.github.neoruaa.glasmio.core.LocalGlassColors
-import io.github.neoruaa.glasmio.glass.LocalGlassBackdrop
+import io.github.neoruaa.glasmio.glass.LocalBlurBackdrop
 import io.github.neoruaa.glasmio.glass.glasmioMenuAnchor
 import io.github.neoruaa.glasmio.glass.rememberGlasmioMenuAnchorState
 import io.github.neoruaa.glasmio.icons.SfIcon
@@ -44,18 +46,23 @@ import io.github.neoruaa.glasmio.ui.GlasmioCascadingMenuItem
 import io.github.neoruaa.glasmio.ui.GlasmioGroupedList
 import io.github.neoruaa.glasmio.ui.GlasmioIconButton
 import io.github.neoruaa.glasmio.ui.GlasmioListRow
+import io.github.neoruaa.glasmio.ui.GlasmioListRowText
 import io.github.neoruaa.glasmio.ui.GlasmioMenu
 import io.github.neoruaa.glasmio.ui.GlasmioMenuItem
+import io.github.neoruaa.glasmio.ui.GlasmioMenuSeparator
+import io.github.neoruaa.glasmio.ui.GlasmioMenuSwitchItem
 import io.github.neoruaa.glasmio.ui.GlasmioPopover
 import io.github.neoruaa.glasmio.ui.GlasmioSheetButton
 import io.github.neoruaa.glasmio.ui.GlasmioSheetTopToolbar
 import io.github.neoruaa.glasmio.ui.GlasmioTooltip
 import io.github.neoruaa.glasmio.ui.LocalGlasmioSheetContentPadding
+import io.github.neoruaa.glasmio.ui.rememberGlasmioSheetState
 
-private enum class PresetWindow { Room, Input, Info, Rename, Reset }
+private enum class PresetWindow { Room, Input, Info, Rename, Reset, Quality, Note }
 private val roomNames = listOf("Studio", "Loft", "Gallery", "Cathedral", "Club", "Theater", "Concert hall", "Arena")
 private val inputNames = listOf("Microphone", "Line in", "USB")
-private val outputNames = listOf("Headphones", "Speakers", "Monitor")
+private const val defaultOutput = "Headphones"
+private const val defaultFormat = "Stereo"
 private val channelNames = listOf("Mono", "Stereo", "Surround")
 private const val defaultName = "Blue hour"
 
@@ -64,8 +71,11 @@ fun PresentationExamples() {
     var name by rememberSaveable { mutableStateOf(defaultName) }
     var room by rememberSaveable { mutableStateOf(roomNames.first()) }
     var input by rememberSaveable { mutableStateOf(inputNames.first()) }
-    var output by rememberSaveable { mutableStateOf(outputNames.first()) }
-    var channels by rememberSaveable { mutableStateOf(channelNames[1]) }
+    var output by rememberSaveable { mutableStateOf(defaultOutput) }
+    var channels by rememberSaveable { mutableStateOf(defaultFormat) }
+    var normalize by rememberSaveable { mutableStateOf(false) }
+    var quality by rememberSaveable(stateSaver = RecordingQuality.Saver) { mutableStateOf(RecordingQuality()) }
+    var note by rememberSaveable { mutableStateOf("") }
     var favorite by rememberSaveable { mutableStateOf(false) }
     var window by rememberSaveable { mutableStateOf<PresetWindow?>(null) }
     var roomDraft by rememberSaveable { mutableStateOf(room) }
@@ -76,7 +86,7 @@ fun PresentationExamples() {
         window = PresetWindow.Rename
     }
     val reset: () -> Unit = { window = PresetWindow.Reset }
-    val backdrop = LocalGlassBackdrop.current
+    val backdrop = LocalBlurBackdrop.current
     val colors = LocalGlassColors.current
     val menuAnchor = rememberGlasmioMenuAnchorState()
     var more by remember { mutableStateOf(false) }
@@ -84,7 +94,8 @@ fun PresentationExamples() {
 
     Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(16.dp)) {
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
-            Text(name, Modifier.weight(1f).semantics { heading() }, style = IosTypography.title2, color = colors.content)
+            Text(name, Modifier.weight(1f).semantics { heading() }, style = IosTypography.title2,
+                color = colors.content, maxLines = 2, overflow = TextOverflow.Ellipsis)
             val favoriteAction = if (favorite) "Remove from favorites" else "Add to favorites"
             GlasmioTooltip(favoriteAction) {
                 GlasmioIconButton(onClick = { favorite = !favorite }) {
@@ -108,7 +119,8 @@ fun PresentationExamples() {
             GlasmioMenu(
                 expanded = formats,
                 onExpandedChange = { formats = it },
-                itemCount = channelNames.size,
+                itemCount = channelNames.size + 2,
+                separatorCount = 2,
                 reserveCheckmarkSpace = true,
                 modifier = Modifier.weight(1f),
                 backdrop = backdrop,
@@ -128,6 +140,18 @@ fun PresentationExamples() {
                         },
                     )
                 }
+                GlasmioMenuSeparator()
+                GlasmioMenuSwitchItem("Normalize", normalize, { normalize = it })
+                GlasmioMenuSeparator()
+                GlasmioMenuItem(
+                    title = "Reset format", systemName = "arrow.counterclockwise",
+                    enabled = normalize || channels != defaultFormat, destructive = true, backdrop = layer,
+                    onClick = {
+                        channels = defaultFormat
+                        normalize = false
+                        close()
+                    },
+                )
             }
             GlasmioPopover(
                 visible = window == PresetWindow.Info, onDismissRequest = dismiss,
@@ -140,15 +164,36 @@ fun PresentationExamples() {
                 },
             ) {
                 Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    Text(name, style = IosTypography.headline, color = LocalGlassColors.current.content)
+                    Text(name, style = IosTypography.headline, color = LocalGlassColors.current.content,
+                        maxLines = 2, overflow = TextOverflow.Ellipsis)
                     Text("$input → $output", style = IosTypography.body, color = LocalGlassColors.current.content)
                     Text("$room · $channels", style = IosTypography.subheadline, color = LocalGlassColors.current.secondaryContent)
+                    Text(quality.summary, style = IosTypography.subheadline)
+                    if (note.isNotBlank()) Text(note, style = IosTypography.body,
+                        maxLines = 2, overflow = TextOverflow.Ellipsis)
+                    GlasmioMenuSwitchItem("Normalize", normalize, { normalize = it })
                 }
             }
         }
         GlasmioGroupedList {
             GlasmioListRow("Rename preset", onClick = rename, showTopSeparator = false, showDisclosure = false)
             GlasmioListRow("Reset preset", titleColor = colors.destructive, onClick = reset, showDisclosure = false)
+        }
+        GlasmioGroupedList {
+            GlasmioListRow(
+                "Recording quality", subtitle = quality.summary, showTopSeparator = false,
+                onClick = { window = PresetWindow.Quality },
+            )
+            GlasmioListRow(
+                titleContent = { GlasmioListRowText("Session note", Modifier.fillMaxWidth()) },
+                subtitleContent = {
+                    GlasmioListRowText(
+                        note.ifBlank { "Add a note to this preset" }, Modifier.padding(end = 8.dp),
+                        secondary = true, maxLines = 2,
+                    )
+                },
+                onClick = { window = PresetWindow.Note },
+            )
         }
     }
 
@@ -158,12 +203,7 @@ fun PresentationExamples() {
             title = "Preset actions", expandedDescription = "Expanded", collapsedDescription = "Collapsed",
             backdrop = backdrop, onDismiss = { more = false },
             items = listOf(
-                GlasmioCascadingMenuItem(
-                    title = "Output", subtitle = output,
-                    children = outputNames.map { device ->
-                        GlasmioCascadingMenuItem(device, checked = device == output, onClick = { output = device })
-                    },
-                ),
+                outputMenu(output) { output = it },
                 GlasmioCascadingMenuItem("Favorite", checked = favorite, onClick = { favorite = !favorite }),
                 GlasmioCascadingMenuItem("Rename", systemName = "pencil", onClick = rename),
                 GlasmioCascadingMenuItem("Reset", destructive = true, separatorBefore = true, onClick = reset),
@@ -173,6 +213,14 @@ fun PresentationExamples() {
 
     RoomSheet(window == PresetWindow.Room, roomDraft, { roomDraft = it }, dismiss) {
         room = roomDraft
+        dismiss()
+    }
+    RecordingQualitySheet(window == PresetWindow.Quality, quality, dismiss) {
+        quality = it
+        dismiss()
+    }
+    SessionNoteSheet(window == PresetWindow.Note, note, dismiss) {
+        note = it
         dismiss()
     }
     GlasmioBottomSheet(
@@ -217,11 +265,27 @@ fun PresentationExamples() {
             name = defaultName
             room = roomNames.first()
             input = inputNames.first()
-            output = outputNames.first()
-            channels = channelNames[1]
+            output = defaultOutput
+            channels = defaultFormat
+            normalize = false
+            quality = RecordingQuality()
+            note = ""
             favorite = false
             dismiss()
         }, GlasmioAlertButtonRole.Destructive)),
+    )
+}
+
+private fun outputMenu(current: String, select: (String) -> Unit): GlasmioCascadingMenuItem {
+    fun route(label: String) = GlasmioCascadingMenuItem(
+        title = label, checked = current == label, onClick = { select(label) },
+    )
+    val monitors = GlasmioCascadingMenuItem(
+        title = "Monitors", children = listOf(route("Monitor A"), route("Monitor B")),
+    )
+    return GlasmioCascadingMenuItem(
+        title = "Output", subtitle = current,
+        children = listOf(route(defaultOutput), route("Speakers"), monitors),
     )
 }
 
@@ -237,7 +301,8 @@ private fun RoomSheet(
     val blurDistance = with(LocalDensity.current) { 28.dp.toPx() }
     GlasmioBottomSheet(
         visible = visible, title = "Room", skipPartiallyExpanded = false,
-        onDismissRequest = dismiss, backdrop = LocalGlassBackdrop.current,
+        sheetState = rememberGlasmioSheetState(skipPartiallyExpanded = false, mediumHeight = 360.dp),
+        onDismissRequest = dismiss, backdrop = LocalBlurBackdrop.current,
         topBarBlurProgress = (scroll.value / blurDistance).coerceIn(0f, 1f),
         topBar = {
             GlasmioSheetTopToolbar(
@@ -255,15 +320,16 @@ private fun RoomSheet(
 }
 
 @Composable
-private fun AudioChoices(options: List<String>, current: String, select: (String) -> Unit) {
+internal fun AudioChoices(options: List<String>, current: String, select: (String) -> Unit) {
     GlasmioGroupedList {
         options.forEachIndexed { index, choice ->
             GlasmioListRow(
                 choice, showTopSeparator = index > 0, showDisclosure = false,
+                modifier = Modifier.semantics { selected = choice == current },
                 onClick = { select(choice) },
                 trailing = {
                     if (choice == current) {
-                        SfIcon("checkmark", "Selected", tint = LocalGlassColors.current.accent, size = 18.dp)
+                        SfIcon("checkmark", null, tint = LocalGlassColors.current.accent, size = 18.dp)
                     }
                 },
             )

@@ -19,6 +19,7 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.Saver
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
@@ -26,6 +27,8 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import io.github.neoruaa.glasmio.ui.GlasmioCalendarView
 import io.github.neoruaa.glasmio.ui.GlasmioColorPicker
@@ -38,11 +41,20 @@ import io.github.neoruaa.glasmio.ui.GlasmioListRow
 import io.github.neoruaa.glasmio.ui.GlasmioPickerComponent
 import io.github.neoruaa.glasmio.ui.GlasmioPickerView
 import io.github.neoruaa.glasmio.ui.GlasmioSectionTitle
+import io.github.neoruaa.glasmio.ui.GlasmioSegmentedControl
+import io.github.neoruaa.glasmio.ui.GlasmioSwitch
+import java.time.Duration
 import java.time.LocalDate
 import java.time.LocalDateTime
 import java.time.YearMonth
 import java.time.format.DateTimeFormatter
 import java.time.format.DecimalStyle
+
+private val calendarModes = listOf(0 to "Single", 1 to "Inline", 2 to "Multiple")
+private val selectedDatesSaver = Saver<Set<LocalDate>, LongArray>(
+    save = { dates -> dates.map(LocalDate::toEpochDay).toLongArray() },
+    restore = { days -> days.mapTo(mutableSetOf(), LocalDate::ofEpochDay) },
+)
 
 /** The compact fields and the inline calendar edit the same local appointment. */
 @Composable
@@ -50,12 +62,10 @@ fun PickerExamples() {
     var day by rememberSaveable { mutableLongStateOf(LocalDate.now().plusDays(1).toEpochDay()) }
     var minutes by rememberSaveable { mutableIntStateOf(17 * 60 + 30) }
     val start = LocalDate.ofEpochDay(day).atTime(minutes / 60, minutes % 60)
-    var month by rememberSaveable { mutableLongStateOf(start.toLocalDate().withDayOfMonth(1).toEpochDay()) }
     var color by rememberSaveable { mutableIntStateOf(0xFFFF8A24.toInt()) }
     var editingColor by rememberSaveable { mutableStateOf(false) }
     fun chooseDay(value: LocalDate) {
         day = value.toEpochDay()
-        month = value.withDayOfMonth(1).toEpochDay()
     }
 
     Column(Modifier.fillMaxWidth()) {
@@ -100,21 +110,8 @@ fun PickerExamples() {
 
         SessionDuration(start)
 
-        GlasmioSectionTitle("Calendar", Modifier.padding(top = 14.dp))
-        GlasmioGroupedList {
-            GlasmioCalendarView(
-                date = start.toLocalDate(),
-                onDateChange = ::chooseDay,
-                visibleMonth = YearMonth.from(LocalDate.ofEpochDay(month)),
-                onVisibleMonthChange = { month = it.atDay(1).toEpochDay() },
-                modifier = Modifier.fillMaxWidth().padding(10.dp),
-                decoration = { date ->
-                    if (date.toEpochDay() == day) {
-                        Box(Modifier.size(5.dp).background(Color(color), CircleShape))
-                    }
-                },
-            )
-        }
+        SessionCalendar(start, Color(color), ::chooseDay)
+        SessionCountdown()
     }
 
     // Keep the sheet in composition until its own exit animation finishes.
@@ -125,6 +122,70 @@ fun PickerExamples() {
         onDismiss = { editingColor = false },
         title = "Event color",
     )
+}
+
+@Composable
+private fun SessionCalendar(start: LocalDateTime, marker: Color, setDay: (LocalDate) -> Unit) {
+    val date = start.toLocalDate()
+    var mode by rememberSaveable { mutableIntStateOf(0) }
+    var month by rememberSaveable(date) { mutableLongStateOf(date.withDayOfMonth(1).toEpochDay()) }
+    // Keep multiple selections independent of the primary date and parcel only epoch days.
+    var selected by rememberSaveable(stateSaver = selectedDatesSaver) {
+        mutableStateOf(emptySet<LocalDate>())
+    }
+    GlasmioSectionTitle("Calendar", Modifier.padding(top = 14.dp))
+    GlasmioSegmentedControl(
+        items = calendarModes, selected = mode, onSelected = { mode = it },
+        modifier = Modifier.fillMaxWidth().padding(bottom = 10.dp),
+    )
+    GlasmioGroupedList {
+        val calendar = Modifier.fillMaxWidth().padding(12.dp)
+        if (mode == 1) {
+            GlasmioDatePicker(
+                date = start, onDateChange = { setDay(it.toLocalDate()) }, modifier = calendar,
+                mode = GlasmioDatePickerMode.Date, style = GlasmioDatePickerStyle.Inline,
+            )
+        } else {
+            GlasmioCalendarView(
+                date = date, modifier = calendar,
+                visibleMonth = YearMonth.from(LocalDate.ofEpochDay(month)),
+                onVisibleMonthChange = { month = it.atDay(1).toEpochDay() },
+                selectedDates = if (mode == 2) selected else null,
+                onDateChange = { day ->
+                    if (mode == 0) {
+                        setDay(day)
+                    } else {
+                        selected = if (day in selected) selected - day else selected + day
+                    }
+                },
+                decoration = { day ->
+                    if (day == date) Box(Modifier.size(5.dp).background(marker, CircleShape))
+                },
+            )
+            if (mode == 2) {
+                GlasmioListRow("Selected dates", detail = selected.size.toString())
+            }
+        }
+    }
+}
+
+@Composable
+private fun SessionCountdown() {
+    var shown by rememberSaveable { mutableStateOf(false) }
+    var minutes by rememberSaveable { mutableLongStateOf(15L) }
+    GlasmioSectionTitle("Preparation", Modifier.padding(top = 14.dp))
+    GlasmioGroupedList {
+        GlasmioListRow("Countdown", showTopSeparator = false, trailing = {
+            GlasmioSwitch(shown, { shown = it }, Modifier.semantics { contentDescription = "Countdown" })
+        })
+        if (shown) {
+            GlasmioDatePicker(
+                countDownDuration = Duration.ofMinutes(minutes),
+                onCountDownDurationChange = { minutes = it.toMinutes() },
+                minuteInterval = 5, modifier = Modifier.fillMaxWidth(),
+            )
+        }
+    }
 }
 
 @Composable

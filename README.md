@@ -4,7 +4,7 @@ Build a glass interface in Kotlin or Rust. Use a live Compose backdrop for contr
 
 **Development preview** · Android 12+ · arm64-v8a
 
-[Compose guide](docs/compose.md) · [Rune controls](docs/components.md) · [Rendering and input](docs/architecture.md)
+[Compose guide](docs/compose.md) · [Install in another app](docs/local-bundle.md) · [Rune controls](docs/components.md) · [Rendering and input](docs/architecture.md)
 
 ### Run the gallery
 
@@ -20,7 +20,7 @@ adb -s "$ANDROID_SERIAL" shell am start -n dev.runedroid.gallery/.GalleryActivit
 
 The default build optimizes the native renderer. Pass `-PruneProfile=debug` for development builds. The library archive is at `liquid/build/outputs/aar/liquid-release.aar`.
 
-Run `./gradlew --max-workers=1 :gallery:assembleDemo` for an installable, minified preview signed with the local debug key. The APK is at `gallery/build/outputs/apk/demo/gallery-demo.apk`. Tap the Regular pane to cycle through three recipes. Tap Clear to switch between a photograph and an original wallpaper rendered by Rune. Open Browse for all the examples, including the native Rune gallery and the Kotlin mixer.
+Run `./gradlew --max-workers=1 :gallery:assembleDemo` for an installable, minified preview signed with the local debug key. The APK is at `gallery/build/outputs/apk/demo/gallery-demo.apk`. Scroll through the three Regular panes and Clear. Tap a pane to switch between a photograph and an original wallpaper rendered by Rune. Open Browse for the native Rune gallery and Kotlin mixer.
 
 ### Glass over Compose content
 
@@ -118,6 +118,8 @@ python3 scripts/device-smoke.py --serial "$ANDROID_SERIAL" --output build/device
 ```
 
 ### Check the glass
+
+Run `scripts/verify-components.sh` on macOS or Linux with JDK 21 and a C++17 compiler. It builds the host library used by component tests, runs the JVM suites and reports failures and skips. For Android tests, follow the [device instructions](docs/compose.md#check-the-rendering).
 
 On a Mac with Rust, Python 3 and Pillow, run `scripts/render-gallery.sh`. It renders the gallery into `build/gallery-checks` and checks contrast, edge displacement, the opaque fallback, magnification and toolbar spacing. A scripted drag checks the light on both sides of a lens and compares the released frame with the untouched surface. These are renderer checks. Use device measurements to evaluate Android frame pacing.
 

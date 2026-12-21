@@ -1,0 +1,264 @@
+package dev.runedroid.gallery.components
+
+import android.icu.text.BreakIterator
+import androidx.compose.foundation.background
+import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.layout.*
+import androidx.compose.material3.Text
+import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.listSaver
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.TextRange
+import androidx.compose.ui.text.input.TextFieldValue
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import com.kyant.capsule.ContinuousRoundedRectangle
+import dev.runedroid.compose.LiquidButton
+import dev.runedroid.gallery.LocalPageVisible
+import dev.runedroid.liquid.ButtonStyle
+import io.github.neoruaa.glasmio.core.IosTypography
+import io.github.neoruaa.glasmio.core.LocalGlassColors
+import io.github.neoruaa.glasmio.ui.GlasmioAlertButtonRole
+import io.github.neoruaa.glasmio.ui.GlasmioAlertButtonSpec
+import io.github.neoruaa.glasmio.ui.GlasmioAlertDialog
+import io.github.neoruaa.glasmio.ui.GlasmioAlertFieldGroup
+import io.github.neoruaa.glasmio.ui.GlasmioAlertTextField
+import io.github.neoruaa.glasmio.ui.GlasmioCascadingMenuItem
+import io.github.neoruaa.glasmio.ui.GlasmioGroupedList
+import io.github.neoruaa.glasmio.ui.GlasmioMessageBubble
+import io.github.neoruaa.glasmio.ui.GlasmioMessageContextMenu
+import io.github.neoruaa.glasmio.ui.GlasmioMessageReaction
+import io.github.neoruaa.glasmio.ui.GlasmioMessageReactionArtwork
+import io.github.neoruaa.glasmio.ui.GlasmioTextField
+import io.github.neoruaa.glasmio.ui.MessageBubbleDefaults
+
+private val reactions = listOf(
+    GlasmioMessageReaction("heart", "Love", "❤️", GlasmioMessageReactionArtwork.Heart),
+    GlasmioMessageReaction("yes", "Like", "👍", GlasmioMessageReactionArtwork.ThumbsUp),
+    GlasmioMessageReaction("no", "Dislike", "👎", GlasmioMessageReactionArtwork.ThumbsDown),
+    GlasmioMessageReaction("funny", "Laugh", "😄", GlasmioMessageReactionArtwork.Laugh),
+    GlasmioMessageReaction("wow", "Emphasize", "‼️", GlasmioMessageReactionArtwork.Exclamation),
+    GlasmioMessageReaction("ask", "Question", "❓", GlasmioMessageReactionArtwork.Question),
+)
+
+@Immutable
+private data class Message(
+    val id: Int,
+    val text: String,
+    val outgoing: Boolean,
+    val quote: String = "",
+    val pinned: Boolean = false,
+    val reaction: String = "",
+    val custom: String = "",
+    val edited: Boolean = false,
+)
+
+private val soundCheck = listOf(
+    Message(1, "Are you free for a sound check?", false),
+    Message(2, "Yes, just finishing the mix.", true),
+    Message(3, "I saved a seat by the window.", false),
+)
+
+// Save values with their bubble, including a quote snapshot if the source is later edited or deleted.
+private val threadSaver = listSaver<List<Message>, Any>(
+    // listSaver treats an empty list as "no state". Preserve an emptied conversation too.
+    save = { thread -> listOf(thread.size) + thread.flatMap { m ->
+        listOf(m.id, m.text, m.outgoing, m.quote, m.pinned, m.reaction, m.custom, m.edited)
+    } },
+    restore = { items -> items.drop(1).chunked(8).map { v ->
+        Message(v[0] as Int, v[1] as String, v[2] as Boolean, v[3] as String, v[4] as Boolean,
+            v[5] as String, v[6] as String, v[7] as Boolean)
+    } },
+)
+
+private enum class MessageAction(val label: String, val button: String) {
+    Reply("Reply", "Add to preview"),
+    Edit("Edit message", "Save"),
+    React("Add a reaction", "Add"),
+}
+
+@Composable
+internal fun MessageExamples() {
+    var thread by rememberSaveable(stateSaver = threadSaver) { mutableStateOf(soundCheck) }
+    var nextId by rememberSaveable { mutableIntStateOf(4) }
+    var mode by rememberSaveable { mutableStateOf(MessageAction.Reply) }
+    var targetId by rememberSaveable { mutableIntStateOf(0) }
+    var preview by rememberSaveable { mutableStateOf("") }
+    var draft by rememberSaveable(stateSaver = TextFieldValue.Saver) { mutableStateOf(TextFieldValue()) }
+    var expanded by remember { mutableIntStateOf(0) }
+    val visible = LocalPageVisible.current
+    LaunchedEffect(visible) {
+        if (!visible) {
+            targetId = 0
+            expanded = 0
+        }
+    }
+    fun update(message: Message) {
+        thread = thread.map { if (it.id == message.id) message else it }
+    }
+    fun send(text: String, quote: String = "") {
+        thread = thread + Message(nextId++, text.trim(), outgoing = true, quote = quote)
+    }
+    Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        thread.forEachIndexed { index, item ->
+            key(item.id) {
+                ConversationBubble(
+                    message = item,
+                    tail = thread.getOrNull(index + 1)?.outgoing != item.outgoing,
+                    open = visible && expanded == item.id,
+                    onOpenChange = { open ->
+                        if (open) expanded = item.id else if (expanded == item.id) expanded = 0
+                    },
+                    edit = { action ->
+                        val text = when (action) {
+                            MessageAction.Edit -> item.text
+                            MessageAction.React -> item.custom
+                            MessageAction.Reply -> ""
+                        }
+                        draft = TextFieldValue(text, TextRange(text.length))
+                        preview = item.text
+                        mode = action
+                        targetId = item.id
+                    },
+                    update = ::update,
+                    delete = { thread = thread.filterNot { it.id == item.id } },
+                )
+            }
+        }
+    }
+    MessageComposer { send(it) }
+    if (thread != soundCheck) {
+        LiquidButton("Reset conversation", { thread = soundCheck; expanded = 0; targetId = 0 })
+    }
+    val target = thread.firstOrNull { it.id == targetId }
+    val result = draft.text.trim()
+    val enabled = remember(result, mode) {
+        result.isNotEmpty() && (mode != MessageAction.React || BreakIterator.getCharacterInstance().run {
+            setText(result)
+            first()
+            next() == result.length
+        })
+    }
+    val dismiss = { targetId = 0 }
+    GlasmioAlertDialog(
+        visible = target != null && visible, title = mode.label, onDismissRequest = dismiss,
+        message = preview.takeUnless { mode == MessageAction.Edit },
+        buttons = listOf(
+            GlasmioAlertButtonSpec("Cancel", dismiss, GlasmioAlertButtonRole.Cancel),
+            GlasmioAlertButtonSpec(mode.button, {
+                if (target != null) {
+                    when (mode) {
+                        MessageAction.Reply -> send(result, target.text)
+                        MessageAction.Edit -> update(target.copy(text = result, edited = target.edited || result != target.text))
+                        MessageAction.React -> update(target.copy(custom = result, reaction = "custom"))
+                    }
+                }
+                dismiss()
+            }, enabled = enabled),
+        ),
+    ) {
+        GlasmioAlertFieldGroup {
+            GlasmioAlertTextField(
+                value = draft, onValueChange = { draft = it },
+                placeholder = if (mode == MessageAction.React) "One emoji" else "Message",
+                singleLine = mode == MessageAction.React, maxLines = if (mode == MessageAction.React) 1 else 4,
+                modifier = Modifier.semantics { contentDescription = mode.label },
+            )
+        }
+    }
+}
+
+// Typing should only invalidate this input panel, even for a long conversation.
+@Composable
+private fun MessageComposer(send: (String) -> Unit) {
+    var composer by rememberSaveable { mutableStateOf("") }
+    GlasmioGroupedList {
+        Column(Modifier.fillMaxWidth().padding(14.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            GlasmioTextField(
+                composer, { composer = it }, placeholder = "New message",
+                modifier = Modifier.fillMaxWidth().semantics { contentDescription = "New message" },
+            )
+            LiquidButton(
+                title = "Add to preview", enabled = composer.isNotBlank(), modifier = Modifier.fillMaxWidth(),
+                style = ButtonStyle.Prominent,
+                onClick = {
+                    send(composer)
+                    composer = ""
+                },
+            )
+        }
+    }
+}
+
+@Suppress("DEPRECATION")
+@Composable
+private fun ColumnScope.ConversationBubble(
+    message: Message,
+    tail: Boolean,
+    open: Boolean,
+    onOpenChange: (Boolean) -> Unit,
+    edit: (MessageAction) -> Unit,
+    update: (Message) -> Unit,
+    delete: () -> Unit,
+) {
+    val clipboard = LocalClipboardManager.current
+    val side = if (message.outgoing) Alignment.End else Alignment.Start
+    val options = if (message.custom.isEmpty()) reactions
+        else reactions + GlasmioMessageReaction("custom", message.custom, message.custom)
+    val actions = buildList {
+        add(GlasmioCascadingMenuItem("Reply", "arrowshape.turn.up.left", onClick = { edit(MessageAction.Reply) }))
+        if (message.outgoing) {
+            add(GlasmioCascadingMenuItem("Edit", "pencil", onClick = { edit(MessageAction.Edit) }))
+        }
+        add(GlasmioCascadingMenuItem("Copy", "document.on.clipboard", onClick = {
+            clipboard.setText(AnnotatedString(message.text))
+        }))
+        add(GlasmioCascadingMenuItem(
+            if (message.pinned) "Unpin" else "Pin", if (message.pinned) "pin.slash" else "pin",
+            onClick = { update(message.copy(pinned = !message.pinned)) },
+        ))
+        add(GlasmioCascadingMenuItem("Delete", "trash", destructive = true, separatorBefore = true, onClick = delete))
+    }
+    Column(Modifier.align(side).fillMaxWidth(.84f), horizontalAlignment = side) {
+        if (message.quote.isNotEmpty()) {
+            Text(
+                "“${message.quote}”", maxLines = 2, overflow = TextOverflow.Ellipsis,
+                style = IosTypography.footnote, color = LocalGlassColors.current.secondaryContent,
+                modifier = Modifier.padding(horizontal = 14.dp, vertical = 4.dp),
+            )
+        }
+        GlasmioMessageContextMenu(
+            outgoing = message.outgoing, expanded = open, onExpandedChange = onOpenChange, actions = actions,
+            shape = MessageBubbleDefaults.shape(message.outgoing, tail),
+            reactions = options, selectedReaction = message.reaction.ifEmpty { null },
+            onReaction = { update(message.copy(reaction = if (it.id == message.reaction) "" else it.id)) },
+            onMoreReactions = { edit(MessageAction.React) },
+        ) { show ->
+            GlasmioMessageBubble(
+                outgoing = message.outgoing, showTail = tail,
+                modifier = Modifier.combinedClickable(
+                    onClickLabel = "Message actions", onLongClickLabel = "Message actions",
+                    onClick = show, onLongClick = show,
+                ),
+            ) { Text(message.text) }
+        }
+        val stamp = options.firstOrNull { it.id == message.reaction }
+        val caption = listOfNotNull(
+            "Pinned".takeIf { message.pinned }, "Edited".takeIf { message.edited }, stamp?.emoji,
+        )
+        if (caption.isNotEmpty()) {
+            Text(
+                caption.joinToString(" · "), style = IosTypography.caption1,
+                modifier = Modifier.padding(4.dp).background(
+                    LocalGlassColors.current.secondaryContent.copy(alpha = .12f), ContinuousRoundedRectangle(12.dp),
+                ).padding(horizontal = 8.dp, vertical = 3.dp),
+            )
+        }
+    }
+}

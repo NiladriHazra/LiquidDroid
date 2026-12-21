@@ -29,6 +29,12 @@ def verify(aar, apk):
             for notice in sorted(licenses.glob("*.txt")):
                 original = notice.read_bytes()
                 check(classes.read(notice.name) == original == demo.read(notice.name), f"Missing notice {notice}")
+        source = licenses.parents[1] / "dependencies" / "compose"
+        for component in ("core", "glass", "ui", "icons", "preference", "scaffold"):
+            for notice in ("LICENSE", "THIRD_PARTY_NOTICES.md", "licenses/Apache-2.0.txt"):
+                path = f"META-INF/glasmio/glasmio-{component}/{notice}"
+                check(demo.read(path) == (source / notice).read_bytes(), f"Missing or outdated notice {path}")
+        check("lib/arm64-v8a/libglasmio_liquid_menu_sdf.so" in libs, "Missing native menu contour library")
         import tempfile
         with tempfile.TemporaryDirectory() as out:
             for entry in libs:

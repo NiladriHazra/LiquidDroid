@@ -4,7 +4,7 @@ The Compose host draws a live backdrop and a separate foreground in the same win
 
 ## Setup
 
-Initialize the pinned source dependency once per clone, then add the Compose module to the Android application.
+For an independent project, use the [local Android package](local-bundle.md). For an app in this checkout, initialize the pinned source dependency once per clone, then add the Compose module.
 
 ```sh
 git submodule update --init --recursive
@@ -56,13 +56,16 @@ The [showcase](../gallery/src/main/kotlin/dev/runedroid/gallery/Showcase.kt) pro
 | Screen | Behaviors |
 | --- | --- |
 | [Materials](../gallery/src/main/kotlin/dev/runedroid/gallery/components/Materials.kt) | Three regular recipes, Clear, button emphasis, grouped toolbar actions and glass fusion |
-| [Controls](../gallery/src/main/kotlin/dev/runedroid/gallery/components/ControlExamples.kt) | Switches, steppers, segments, tick marks, volume, adaptive slider, animated progress |
-| [Navigation and indicators](../gallery/src/main/kotlin/dev/runedroid/gallery/components/Navigation.kt) | Collapsing tabs, badges, scrollable tabs, button sizes, page scrubber and empty states |
-| [Lists](../gallery/src/main/kotlin/dev/runedroid/gallery/components/ListExamples.kt) | Preferences, filtering, swipe, undo and reordering |
-| [Presentations](../gallery/src/main/kotlin/dev/runedroid/gallery/components/PresentationExamples.kt) | Menus, checks, submenus, tooltip, popover, alerts, action sheet and detents |
-| [Pickers](../gallery/src/main/kotlin/dev/runedroid/gallery/components/PickerExamples.kt) | Combined wheels, color picker, date, time and calendar |
-| [Typography, text editing and messages](../gallery/src/main/kotlin/dev/runedroid/gallery/components/Reading.kt) | Text styles, selection, keyboard, message bubbles, reactions and context actions |
-| [Browse, search and settings](../gallery/src/main/kotlin/dev/runedroid/gallery/components/Catalog.kt) | Full-text filtering, appearance and diffusion controls |
+| [Adaptive Glass](../gallery/src/main/kotlin/dev/runedroid/gallery/components/Adaptive.kt) | Move one pane over a split light and dark background, using drag or accessibility actions |
+| [Controls](../gallery/src/main/kotlin/dev/runedroid/gallery/components/ControlExamples.kt) and [mixer](../gallery/src/main/kotlin/dev/runedroid/gallery/components/MixerSettings.kt) | Switches, steppers, segments, continuous and fixed stops, volume, adaptive listening and count-in |
+| [Navigation and indicators](../gallery/src/main/kotlin/dev/runedroid/gallery/components/Navigation.kt) | Collapsing tabs, badges, scrollable tabs, button sizes, a 16-track pager and scrubber, download progress and empty states |
+| [Lists](../gallery/src/main/kotlin/dev/runedroid/gallery/components/ListExamples.kt) | Preferences, grids, refresh, filtering, swipe, undo and reordering |
+| [Presentations](../gallery/src/main/kotlin/dev/runedroid/gallery/components/PresentationExamples.kt) and [recording sheets](../gallery/src/main/kotlin/dev/runedroid/gallery/components/RecordingSheets.kt) | Cascading menus, switches, popovers, alerts, action sheets and detents |
+| [Pickers](../gallery/src/main/kotlin/dev/runedroid/gallery/components/PickerExamples.kt) | Wheels, color, date, time, countdown, inline calendar and multiple dates |
+| [Typography and editing](../gallery/src/main/kotlin/dev/runedroid/gallery/components/Reading.kt) | Dynamic Type sizes, selection, keyboard and editing actions |
+| [Messages](../gallery/src/main/kotlin/dev/runedroid/gallery/components/Messages.kt) | Reactions, quotes, pins, editing and deletion |
+| [Browse and search](../gallery/src/main/kotlin/dev/runedroid/gallery/GalleryBrowser.kt) | Sidebar, floating field, scope control, section index and back menu |
+| [Settings](../gallery/src/main/kotlin/dev/runedroid/gallery/components/Catalog.kt) | Appearance, diffusion preview, navigation and display options |
 
 Open Browse and select Rune gallery for the [native scene API](components.md). The two renderers have separate input and graphics pipelines. Test a component in its intended renderer before using comparative timings.
 
@@ -79,4 +82,17 @@ adb -s "$ANDROID_SERIAL" shell am instrument -w dev.runedroid.gallery.test/andro
 
 [MaterialParityTest](../gallery/src/androidTest/kotlin/dev/runedroid/gallery/MaterialParityTest.kt) renders the same scene through the direct material APIs and the Compose host. It compares the in-app pixels, changes the background, presses a button, drags a slider and toggles a switch. The test covers these fixtures only. It does not measure frame rate or establish visual equivalence with a different operating system.
 
-The gallery ships an original pearl wallpaper. To regenerate both sizes of the light and dark artwork on a Mac, run `scripts/render-wallpaper.sh`. The Rust renderer exports each image directly from its shader. For local review builds, `-PgalleryWallpaperDirectory=path/to/images` accepts a directory with `ios27_wallpaper_light.png` and `ios27_wallpaper_dark.png`. Use images you have permission to use. Default builds use the original artwork in [gallery/art](../gallery/art).
+[ShowcaseTest](../gallery/src/androidTest/kotlin/dev/runedroid/gallery/ShowcaseTest.kt) opens the real gallery, recreates an activity while a pane is displaced, exercises search and tabs, and uses an action sheet and alert.
+
+The gallery ships an original Pearl wallpaper. To regenerate the light and dark artwork on a Mac, run `scripts/render-wallpaper.sh`. The Rust renderer exports each image directly from its shader. For local review builds, `-PgalleryWallpaperDirectory=path/to/images` accepts a directory with `ios27_wallpaper_light.png` and `ios27_wallpaper_dark.png`. Use images you have permission to use. Default builds use the original artwork in [gallery/art](../gallery/art).
+
+To check the gallery against the pinned source sample, use the same Android device, wallpaper, appearance, system font and default font scale for both debug builds. Capture unedited PNGs at 720 × 1560 pixels and 300 dpi. Let each transition settle. Compare the top of Materials, the end of the list, the ellipsis menu at the end and the initial Adaptive Glass pane separately.
+
+```sh
+# Requires Python 3 and Pillow
+for screen in top bottom menu adaptive; do
+    python3 scripts/compare-materials.py "$screen" "sample/$screen.png" "gallery/$screen.png" || exit 1
+done
+```
+
+The script prints a full-frame difference for context, including the status bar and app navigation. Each named region is checked independently against a mean absolute RGB error of at most 0.35 on a 0–255 scale. At most 0.5% of pixels may differ by more than three levels in any channel. There is no automatic alignment or color adjustment.

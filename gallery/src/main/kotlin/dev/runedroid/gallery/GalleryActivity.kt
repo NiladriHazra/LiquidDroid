@@ -51,18 +51,20 @@ class GalleryActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
-        val fromKotlin = intent.getBooleanExtra("kotlin", false) || intent.action == "dev.runedroid.gallery.MIXER"
-        if (!fromKotlin && !intent.getBooleanExtra("rune", false)) {
-            setContent {
-                Showcase(intent.getStringExtra("page")) { mixer ->
-                    startActivity(Intent(this, GalleryActivity::class.java)
-                        .putExtra(if (mixer) "kotlin" else "rune", true))
-                }
+        if (savedInstanceState != null && android.os.Build.VERSION.SDK_INT == 35) {
+            // Android 15 can keep a decor's original inset listener across
+            // Activity.recreate(). On an enforced edge-to-edge window a second
+            // setDecorFitsSystemWindows(false) is ignored. Keep layout under
+            // both bars without changing their visibility or icon appearance.
+            @Suppress("DEPRECATION")
+            with(window.decorView) {
+                systemUiVisibility = systemUiVisibility or android.view.View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN or
+                    android.view.View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION
             }
-            return
         }
-        // Keep the system launch view while linking. Never block pre-draw
-        // since Rune needs a live SurfaceView to present its first frame.
+        val fromKotlin = intent.getBooleanExtra("kotlin", false) || intent.action == "dev.runedroid.gallery.MIXER"
+        // Both renderers need a live surface to produce their first frame.
+        // Release the system launch view when the initial content is ready.
         var cover: android.window.SplashScreenView? = null
         var visible = false
         fun reveal() {
@@ -75,6 +77,19 @@ class GalleryActivity : ComponentActivity() {
                 cover = view
                 view.postDelayed({ if (cover === view) reveal() }, 3000)
             }
+        }
+        if (!fromKotlin && !intent.getBooleanExtra("rune", false)) {
+            setContent {
+                val preferences by produceState<GalleryPreferences?>(null) {
+                    value = withContext(Dispatchers.IO) { GalleryPreferences(applicationContext) }
+                }
+                val loaded = preferences ?: return@setContent
+                Showcase(intent.getStringExtra("page"), loaded, onPresented = { reveal(); reportFullyDrawn() }) { mixer ->
+                    startActivity(Intent(this, GalleryActivity::class.java)
+                        .putExtra(if (mixer) "kotlin" else "rune", true))
+                }
+            }
+            return
         }
         setContent {
             var failed by remember { mutableStateOf(false) }

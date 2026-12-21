@@ -27,10 +27,10 @@ import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.unit.dp
+import dev.runedroid.gallery.LocalPageVisible
 import io.github.neoruaa.glasmio.core.IosTypography
 import io.github.neoruaa.glasmio.core.LocalGlassColors
 import io.github.neoruaa.glasmio.glass.GlassEmphasis
-import io.github.neoruaa.glasmio.glass.LocalGlassBackdrop
 import io.github.neoruaa.glasmio.ui.GlasmioActivityIndicator
 import io.github.neoruaa.glasmio.ui.GlasmioAdaptiveSlider
 import io.github.neoruaa.glasmio.ui.GlasmioButton
@@ -79,7 +79,6 @@ fun ControlExamples() {
 
 @Composable
 private fun ProfileControls(page: Int) {
-    val backdrop = LocalGlassBackdrop.current
     val focus = LocalFocusManager.current
     var spatial by rememberSaveable { mutableStateOf(page != 1) }
     var tracking by rememberSaveable { mutableStateOf(page == 0) }
@@ -95,7 +94,6 @@ private fun ProfileControls(page: Int) {
                     GlasmioSwitch(
                         checked = spatial,
                         onCheckedChange = { spatial = it },
-                        backdrop = backdrop,
                         modifier = Modifier.semantics { contentDescription = "Spatial audio" },
                     )
                 },
@@ -108,7 +106,6 @@ private fun ProfileControls(page: Int) {
                         checked = spatial && tracking,
                         onCheckedChange = { tracking = it },
                         enabled = spatial,
-                        backdrop = backdrop,
                         modifier = Modifier.semantics { contentDescription = "Head tracking" },
                     )
                 },
@@ -138,18 +135,17 @@ private fun ProfileControls(page: Int) {
                 selected = room,
                 onSelected = { room = it },
                 modifier = Modifier.fillMaxWidth(),
-                backdrop = backdrop,
                 height = 36.dp,
             )
         }
         MixerSliders(page)
         FadePreview(name.ifBlank { profiles[page] }, seconds)
+        MixerSettings()
     }
 }
 
 @Composable
 private fun MixerSliders(page: Int) {
-    val backdrop = LocalGlassBackdrop.current
     var reverb by rememberSaveable { mutableFloatStateOf(0.45f - page * 0.1f) }
     var volume by rememberSaveable { mutableFloatStateOf(0.65f - page * 0.15f) }
     var isolation by rememberSaveable { mutableFloatStateOf(if (page == 1) 1f else 0.5f) }
@@ -161,7 +157,6 @@ private fun MixerSliders(page: Int) {
                     value = reverb,
                     onValueChange = { reverb = it },
                     modifier = Modifier.fillMaxWidth().semantics { contentDescription = "Reverb" },
-                    backdrop = backdrop,
                     isContinuous = true,
                 )
             }
@@ -178,7 +173,6 @@ private fun MixerSliders(page: Int) {
         GlasmioAdaptiveSlider(
             value = isolation,
             onValueChange = { isolation = it },
-            backdrop = backdrop,
             labels = isolationLevels,
             showLabels = true,
             discrete = true,
@@ -200,7 +194,6 @@ private fun MixerSliders(page: Int) {
                     onValueChange = { balance = it },
                     modifier = Modifier.fillMaxWidth().semantics { contentDescription = "Balance" },
                     trackConfiguration = balanceStops,
-                    backdrop = backdrop,
                 )
             }
         }
@@ -212,8 +205,9 @@ private fun FadePreview(name: String, seconds: Int) {
     var running by rememberSaveable(seconds) { mutableStateOf(false) }
     var elapsed by rememberSaveable(seconds) { mutableFloatStateOf(0f) }
     // Only this preview requests frames. Unmounting a profile pauses its clock.
-    LaunchedEffect(running, seconds) {
-        if (!running) return@LaunchedEffect
+    val visible = LocalPageVisible.current
+    LaunchedEffect(visible, running, seconds) {
+        if (!running || !visible) return@LaunchedEffect
         val start = withFrameNanos { it }
         val initial = elapsed
         while (elapsed < 1f) {

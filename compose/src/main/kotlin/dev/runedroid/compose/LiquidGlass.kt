@@ -25,6 +25,7 @@ import io.github.neoruaa.glasmio.glass.NavigationGlassMaterial
 import io.github.neoruaa.glasmio.ui.GlasmioButton
 import io.github.neoruaa.glasmio.ui.GlasmioButtonSize
 import io.github.neoruaa.glasmio.ui.GlasmioSlider
+import io.github.neoruaa.glasmio.ui.GlasmioSliderStyle
 import io.github.neoruaa.glasmio.ui.GlasmioSliderTrackConfiguration
 import io.github.neoruaa.glasmio.ui.GlasmioSwitch
 
@@ -93,6 +94,7 @@ public fun LiquidGlassHost(
 public typealias GlassRecipe = NavigationGlassMaterial
 public typealias GlassButtonSize = GlasmioButtonSize
 public typealias GlassTrack = GlasmioSliderTrackConfiguration
+public typealias GlassSliderStyle = GlasmioSliderStyle
 
 /** No additional fill, border, highlight or pointer recognizer around the material. */
 @Composable
@@ -124,6 +126,7 @@ public fun LiquidButton(
     size: GlassButtonSize = GlassButtonSize.Large,
     enabled: Boolean = true,
     loading: Boolean = false,
+    destructive: Boolean = style == ButtonStyle.Destructive,
     content: @Composable RowScope.() -> Unit,
 ) {
     GlasmioButton(
@@ -131,7 +134,7 @@ public fun LiquidButton(
         modifier = modifier,
         size = size,
         emphasis = if (style == ButtonStyle.Prominent) GlassEmphasis.Prominent else GlassEmphasis.Regular,
-        destructive = style == ButtonStyle.Destructive,
+        destructive = destructive,
         enabled = enabled,
         loading = loading,
         content = content,
@@ -145,8 +148,11 @@ public fun LiquidButton(
     modifier: Modifier = Modifier,
     style: ButtonStyle = ButtonStyle.Regular,
     enabled: Boolean = true,
+    size: GlassButtonSize = GlassButtonSize.Large,
+    loading: Boolean = false,
+    destructive: Boolean = style == ButtonStyle.Destructive,
 ) {
-    LiquidButton(onClick, modifier, style, enabled = enabled) { Text(title) }
+    LiquidButton(onClick, modifier, style, size, enabled, loading, destructive) { Text(title) }
 }
 
 /** Bind a standalone switch to the same live layer as the surrounding panes. */
@@ -168,6 +174,12 @@ public fun LiquidSlider(
     valueRange: ClosedFloatingPointRange<Float> = 0f..1f,
     track: GlassTrack? = null,
     enabled: Boolean = true,
+    sliderStyle: GlassSliderStyle = GlassSliderStyle.Default,
+    isContinuous: Boolean = true,
+    minimumValueContent: (@Composable () -> Unit)? = null,
+    maximumValueContent: (@Composable () -> Unit)? = null,
+    onDragStateChange: ((Boolean) -> Unit)? = null,
+    onValueChangeFinished: (() -> Unit)? = null,
 ) {
     GlasmioSlider(
         value = value,
@@ -176,6 +188,12 @@ public fun LiquidSlider(
         valueRange = valueRange,
         trackConfiguration = track,
         enabled = enabled,
+        sliderStyle = sliderStyle,
+        isContinuous = isContinuous,
+        minimumValueContent = minimumValueContent,
+        maximumValueContent = maximumValueContent,
+        onDragStateChange = onDragStateChange,
+        onValueChangeFinished = onValueChangeFinished,
         backdrop = LocalGlassBackdrop.current,
     )
 }

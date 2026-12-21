@@ -1,31 +1,37 @@
 package dev.runedroid.gallery.components
 
+import android.os.Build
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.material3.Text
 import androidx.compose.runtime.*
-import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.unit.dp
+import dev.runedroid.compose.GlassButtonSize
 import dev.runedroid.compose.GlassSettings
+import dev.runedroid.compose.LiquidButton
+import dev.runedroid.compose.LiquidGlassHost
 import dev.runedroid.compose.LiquidSlider
+import dev.runedroid.gallery.GalleryOptions
 import dev.runedroid.gallery.Page
+import dev.runedroid.gallery.Wallpaper
 import dev.runedroid.liquid.GlassAppearance
 import io.github.neoruaa.glasmio.core.IosTypography
 import io.github.neoruaa.glasmio.core.LocalGlassColors
 import io.github.neoruaa.glasmio.glass.LocalGlassBackdrop
-import io.github.neoruaa.glasmio.scaffold.GlasmioContentUnavailableConfiguration
-import io.github.neoruaa.glasmio.scaffold.GlasmioContentUnavailableView
+import io.github.neoruaa.glasmio.icons.SfIcon
 import io.github.neoruaa.glasmio.ui.GlasmioGroupedList
+import io.github.neoruaa.glasmio.ui.GlasmioSliderTrackConfiguration
 import io.github.neoruaa.glasmio.ui.GlasmioListRow
-import io.github.neoruaa.glasmio.ui.GlasmioSearchBar
 import io.github.neoruaa.glasmio.ui.GlasmioSegmentedControl
 import kotlin.math.roundToInt
 
-private val directory = Page.entries.filterNot { it == Page.Catalog || it == Page.Search }
+internal val directory = Page.entries.filterNot { it == Page.Catalog || it == Page.Search }
 
 @Composable
 internal fun CatalogExamples(go: (Page) -> Unit, openRune: (Boolean) -> Unit) {
@@ -34,7 +40,7 @@ internal fun CatalogExamples(go: (Page) -> Unit, openRune: (Boolean) -> Unit) {
 }
 
 @Composable
-private fun Destinations(pages: List<Page>, go: (Page) -> Unit) {
+internal fun Destinations(pages: List<Page>, go: (Page) -> Unit) {
     GlasmioGroupedList {
         pages.forEachIndexed { index, page ->
             GlasmioListRow(
@@ -47,66 +53,94 @@ private fun Destinations(pages: List<Page>, go: (Page) -> Unit) {
     }
 }
 
-@Composable
-internal fun SearchExamples(go: (Page) -> Unit) {
-    var query by rememberSaveable(stateSaver = TextFieldValue.Saver) { mutableStateOf(TextFieldValue()) }
-    var active by remember { mutableStateOf(true) }
-    val focus = LocalFocusManager.current
-    val results = remember(query.text) {
-        val words = query.text.trim().split(Regex("\\s+"))
-        directory.filter { page ->
-            words.all { word -> (page.label + " " + page.detail).contains(word, ignoreCase = true) }
-        }
-    }
-    GlasmioSearchBar(
-        query = query, onQueryChange = { query = it }, active = active, onActiveChange = { active = it },
-        onClose = { focus.clearFocus(); go(Page.Glass) }, placeholder = "Search components",
-        closeContentDescription = "Close search", onSearch = { focus.clearFocus() },
-        modifier = Modifier.fillMaxWidth(),
-    )
-    if (results.isEmpty()) {
-        GlasmioContentUnavailableView(
-            GlasmioContentUnavailableConfiguration.search("No results", "Try a control name, like slider."),
-            modifier = Modifier.heightIn(min = 240.dp),
-        )
-    } else Destinations(results) { focus.clearFocus(); go(it) }
-}
+private val diffusionTrack = GlasmioSliderTrackConfiguration(
+    ticks = listOf(0f to "Clear", .5f to "Default", 1f to "Tinted").map { (position, title) ->
+        GlasmioSliderTrackConfiguration.Tick(position, title)
+    },
+    allowsTickValuesOnly = false,
+)
 
 @Composable
 internal fun SettingsExamples(
-    settings: GlassSettings,
-    changeScheme: (GlassAppearance) -> Unit,
-    reduce: (Boolean) -> Unit,
-    adaptive: (Boolean) -> Unit,
-    diffuse: (Float) -> Unit,
+    options: GalleryOptions,
+    update: (GalleryOptions) -> Unit,
     openRune: (Boolean) -> Unit,
 ) {
+    val glass = options.glass
+    fun change(next: GlassSettings) = update(options.copy(glass = next))
     GlasmioSegmentedControl(
         items = GlassAppearance.entries.map { it to it.name },
-        selected = settings.appearance, onSelected = changeScheme,
+        selected = glass.appearance, onSelected = { change(glass.copy(appearance = it)) },
         modifier = Modifier.fillMaxWidth(), backdrop = LocalGlassBackdrop.current,
     )
     GlasmioGroupedList {
-        SettingSwitch("Reduce transparency", settings.reducedTransparency, false, reduce)
-        SettingSwitch("Adaptive color", settings.adaptiveColor, change = adaptive)
+        SettingSwitch("Reduce transparency", glass.reducedTransparency, false) {
+            change(glass.copy(reducedTransparency = it))
+        }
+        SettingSwitch("Adaptive color", glass.adaptiveColor) { change(glass.copy(adaptiveColor = it)) }
+        if (Build.VERSION.SDK_INT >= 33) {
+            SettingSwitch("Refraction", glass.refraction) { change(glass.copy(refraction = it)) }
+            if (LocalView.current.display?.isHdr == true) {
+                SettingSwitch("HDR highlights", options.hdr) { update(options.copy(hdr = it)) }
+            }
+        }
     }
+    Diffusion(glass) { change(glass.copy(diffusion = it)) }
     GlasmioGroupedList {
-        GlasmioListRow(
-            "Diffusion", detail = "${(settings.diffusion * 100).roundToInt()}%", showTopSeparator = false,
-        )
-        LiquidSlider(
-            settings.diffusion, diffuse,
-            modifier = Modifier.padding(start = 18.dp, end = 18.dp, bottom = 16.dp)
-                .fillMaxWidth().semantics { contentDescription = "Glass diffusion" },
-            enabled = !settings.reducedTransparency,
+        SettingSwitch("Group search with tabs", options.joinedSearch, false) {
+            update(options.copy(joinedSearch = it))
+        }
+        SettingSwitch("Keep tabs expanded", options.fixedNavigation) { update(options.copy(fixedNavigation = it)) }
+        GlasmioListRow("Reset appearance", showDisclosure = false, onClick = { update(GalleryOptions()) })
+    }
+    Renderers(openRune)
+}
+
+@Composable
+private fun Diffusion(glass: GlassSettings, commit: (Float) -> Unit) {
+    // Only the preview and its controls follow the drag. Rebuild the shared
+    // theme and write preferences once after release.
+    var preview by remember(glass.diffusion) { mutableFloatStateOf(glass.diffusion) }
+    val enabled = !glass.reducedTransparency
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        GlasmioGroupedList {
+            LiquidGlassHost(
+                modifier = Modifier.fillMaxWidth().height(108.dp),
+                settings = glass.copy(diffusion = preview),
+                backdrop = { Wallpaper(false, LocalGlassColors.current.isDark) },
+            ) {
+                LiquidButton("Default", { commit(.5f) }, Modifier.align(Alignment.Center).width(130.dp),
+                    enabled = enabled, size = GlassButtonSize.Medium)
+            }
+            GlasmioListRow("Diffusion", detail = "${(preview * 100).roundToInt()}%", showTopSeparator = false)
+            LiquidSlider(
+                value = preview, onValueChange = { preview = it }, track = diffusionTrack,
+                modifier = Modifier.padding(horizontal = 14.dp).fillMaxWidth().height(52.dp)
+                    .semantics { contentDescription = "Glass diffusion" },
+                enabled = enabled, onValueChangeFinished = { commit(preview) },
+                minimumValueContent = {
+                    Endpoint("capsule.on.rectangle.liquid.glass", "Clear", enabled) { commit(0f) }
+                },
+                maximumValueContent = {
+                    Endpoint("capsule.on.rectangle.fill", "Tinted", enabled) { commit(1f) }
+                },
+            )
+        }
+        Text(
+            if (enabled) "Drag toward Clear or Tinted. Tap Default to return to 50%."
+            else "Turn off Reduce transparency to adjust diffusion.",
+            style = IosTypography.footnote, color = LocalGlassColors.current.secondaryContent,
+            modifier = Modifier.padding(horizontal = 12.dp),
         )
     }
-    Text(
-        "Diffusion changes the balance between clear and tinted glass. Adaptive color responds to the scene under each surface.",
-        style = IosTypography.footnote, color = LocalGlassColors.current.secondaryContent,
-        modifier = Modifier.padding(horizontal = 12.dp),
-    )
-    Renderers(openRune)
+}
+
+@Composable
+private fun Endpoint(name: String, label: String, enabled: Boolean, onClick: () -> Unit) {
+    Box(
+        Modifier.size(32.dp).clickable(enabled = enabled, role = Role.Button, onClick = onClick),
+        contentAlignment = Alignment.Center,
+    ) { SfIcon(name, label, size = 22.dp) }
 }
 
 @Composable
