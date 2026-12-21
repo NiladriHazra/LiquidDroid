@@ -41,6 +41,16 @@ For a broad pane, `Clear` bends the outer 18 points and reaches up to 32.5 point
 
 The `large-panes` check in [the render suite](../scripts/render-gallery.sh) puts a white stripe 30 points inside a dark pane. The large transparent lens must show a second, narrow image of the stripe at the rim. The shallow lens must leave the rim dark. The same 3× capture checks continuous corners at radii of 46 and 48 points, on either side of the transition where the corner curves meet.
 
+For a comparison against a second renderer, use [compare-panes.py](../scripts/compare-panes.py) with Python 3 and Pillow. Take unscaled PNG screenshots at 1170 × 2532 pixels. Both screens should show the same center-cropped photo and light or dark gradient. The reference needs a second capture without the controls. Keep the lower third still in both reference frames.
+
+```sh
+python3 scripts/compare-panes.py reference.png bare-reference.png android.png
+```
+
+Use two 354 × 144 point panes at x = 18 with a 30 point corner radius. Place Regular at y = 149.5 and Clear at y = 307.5. This matches a 390 × 844 point viewport with a 24 point status inset, normal type size and two consecutive `surface` calls in a titled Rune scene. For a SwiftUI reference, use [interactive glass effects](https://developer.apple.com/documentation/swiftui/applying-liquid-glass-to-custom-views) on continuous rounded rectangles. The background tint is white in light appearance and black in dark appearance. Use gradient stops of 76%, 56%, 4%, 4% and 48% opacity at 0%, 14%, 25%, 94% and 100% of the display height.
+
+The script checks that the unobstructed reference background stayed fixed, converts tagged colors to sRGB and compares the original pixel positions. The score excludes the outer two points and the center label rectangle. The edge band extends to 28 points inside the contour. Each region reports its pixel count, mean absolute channel error and mean signed difference per channel. Positive bias means the Android channel is brighter. A small error in one scene gives no information about frame timing or other components.
+
 The compositor reads the pointer once per frame. Only lenses containing the contact receive its position. A critically damped spring raises the light at 10 Hz. A slower 2 Hz spring expands and fades it on release. The compositor stops requesting frames once the light settles. A new press starts its own light, including during a previous release.
 
 Thumbs on sliders and switches use their own optical pass. The resting body fades over the live rail. Their blur decreases to zero at full lift. A touch starts a resting lens with 8.33 ms of spring motion so even a first frame with zero elapsed time can show contact. A second press preserves a moving lens’s momentum. The lift starts to settle no sooner than 220 ms after contact, even after a quick tap. The action and haptic can finish on release while that animation continues. Reduced motion skips the wait.
