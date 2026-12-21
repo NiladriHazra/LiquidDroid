@@ -2,7 +2,7 @@
 //! without committing its preview or starting a second animation clock.
 use crate::{
     Glass,
-    dynamics::{Lens, LensPose},
+    dynamics::{Lens, LensPose, LensProfile},
 };
 use rune::{El, Tx};
 use std::rc::Rc;
@@ -61,24 +61,33 @@ impl Glass {
 
 pub(crate) struct Driver<S> {
     binding: Option<(Rc<str>, fn(&mut S) -> &mut ControlMotion)>,
+    profile: LensProfile,
 }
 impl<S> Clone for Driver<S> {
     fn clone(&self) -> Self {
         Self {
             binding: self.binding.clone(),
+            profile: self.profile,
         }
     }
 }
 impl<S: 'static> Controls<'_, S> {
-    pub(crate) fn driver(&self, key: &str) -> (Driver<S>, Option<LensPose>) {
+    pub(crate) fn driver(&self, key: &str, profile: LensProfile) -> (Driver<S>, Option<LensPose>) {
         match self.bind {
             Some((motion, access)) => (
                 Driver {
                     binding: Some((Rc::from(key), access)),
+                    profile,
                 },
                 motion.preview(key, self.glass.reduced_motion),
             ),
-            None => (Driver { binding: None }, None),
+            None => (
+                Driver {
+                    binding: None,
+                    profile,
+                },
+                None,
+            ),
         }
     }
 }
@@ -93,7 +102,7 @@ impl<S: 'static> Driver<S> {
                 return;
             }
             state.focus = Some(key.clone());
-            state.lens = Lens::at(initial);
+            state.lens = Lens::for_control(initial, self.profile);
         }
         state.down = down;
         state.drag = drag;

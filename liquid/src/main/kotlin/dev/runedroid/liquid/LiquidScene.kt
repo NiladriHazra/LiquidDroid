@@ -63,7 +63,8 @@ public class GlassBackdrop private constructor(internal val encoded: ByteArray) 
 }
 
 public enum class GlassBackground { Grouped, Pearl, Glacier, Coast, Lagoon }
-public enum class SurfaceStyle { Regular, Clear, Panel }
+/** The first three wire values are stable. Regular uses the large pane recipe. */
+public enum class SurfaceStyle { Regular, Clear, Panel, RegularSmall, RegularMedium, RegularLarge }
 public enum class GlassIcon {
     Glass, Controls, List, Eyedropper, Layers, Moon, Sun, More, Heart, Close, Check, Search, Back, Shuffle,
     Volume, Grid, Message, Plus, Minus, Next, Edit, Reset, Button, Sheet, Dial, Type, Quiet, Mute, Magnifier,

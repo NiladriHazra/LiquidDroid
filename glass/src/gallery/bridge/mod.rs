@@ -218,7 +218,8 @@ impl Node {
             None
         };
         let model = match spec.kind {
-            2 | 25 if !matches!(value.as_str(), "0" | "1" | "2") => return None,
+            2 if !matches!(value.as_str(), "0" | "1" | "2") => return None,
+            25 if !matches!(value.as_str(), "0" | "1" | "2" | "3" | "4" | "5") => return None,
             2 if !options.is_empty()
                 && (options.len() != 1 || !matches!(options[0].as_str(), "0" | "1" | "2")) =>
             {
@@ -601,12 +602,24 @@ impl Scene {
             }
         }
     }
+    // Kotlin receives value changes only. Rune also sends the final value
+    // on release and restores the pre-drag value on cancellation.
+    fn slider_event(&mut self, id: i32, value: f32) {
+        let Some(node) = self.nodes.get_mut(&id) else {
+            return;
+        };
+        if node.spec.kind != 4 || node.value.parse::<f32>() == Ok(value) {
+            return;
+        }
+        node.value = value.to_string();
+        emit(id, &node.value);
+    }
     fn event(&mut self, id: i32, value: impl ToString) {
         let value = value.to_string();
         let Some(node) = self.nodes.get_mut(&id) else {
             return;
         };
-        if matches!(node.spec.kind, 3..=5 | 8 | 11 | 16 | 22 | 24 | 28 | 30) {
+        if matches!(node.spec.kind, 3 | 5 | 8 | 11 | 16 | 22 | 24 | 28 | 30) {
             node.value.clone_from(&value);
         }
         emit(id, &value);
@@ -971,7 +984,7 @@ impl Node {
         let unit = val.parse::<f32>().unwrap_or(0.).clamp(0., 1.);
         let trigger = move |s: &mut Studio| s.scene().event(id, "");
         let select = move |s: &mut Studio, i: usize| s.scene().event(id, i);
-        let title = || g.content_label(name, 16., 520., g.ink()).w(w).wrap();
+        let title = || g.content_label(name, 16., 400., g.ink()).w(w).wrap();
         let stacked = |e: El| col().w(w).gap(4.).child(title()).child(e);
         match &self.model {
             Model::Text(role) => g.text(name, *role).key(k).w(w).wrap(),
@@ -1086,7 +1099,7 @@ impl Node {
                     unit,
                     [&options[2], &options[3], &options[4]],
                     options[1] == "2",
-                    move |s: &mut Studio, v, _| s.scene().event(id, v),
+                    move |s: &mut Studio, v, _| s.scene().slider_event(id, v),
                 )),
                 4 => stacked(
                     controls.slider(
@@ -1104,7 +1117,7 @@ impl Node {
                             .and_then(|s| s.parse::<u16>().ok())
                             .filter(|n| *n > 0)
                             .map_or(0., |n| 1. / n as f32),
-                        move |s: &mut Studio, v, _| s.scene().event(id, v),
+                        move |s: &mut Studio, v, _| s.scene().slider_event(id, v),
                     ),
                 ),
                 5 => controls.segments(k, options, w, index, select),
@@ -1141,6 +1154,9 @@ impl Node {
                     let style = match index {
                         1 => Material::Clear,
                         2 => Material::Panel,
+                        3 => Material::RegularSmall,
+                        4 => Material::RegularMedium,
+                        5 => Material::RegularLarge,
                         _ => Material::Regular,
                     };
                     let base = g.material(
@@ -1154,6 +1170,7 @@ impl Node {
                     );
                     g.pressable(base).on_press(trigger).child(
                         g.content_label(name, 20., 600., g.ink())
+                            .mt(2.)
                             .max_w((w - 32.).max(1.))
                             .wrap()
                             .a11y_hidden(),
@@ -1277,6 +1294,83 @@ mod tests {
             assert!(EVENTS.take().is_empty());
         }
     }
+    #[test]
+    fn slider_events_preserve_numeric_changes_without_replaying_the_release() {
+        let mut scene = tuning();
+        EVENTS.take();
+        scene.nodes.get_mut(&1).unwrap().value = "0.500".into();
+        scene.slider_event(1, 0.5);
+        assert!(EVENTS.take().is_empty());
+        let adjacent = f32::from_bits(0.5_f32.to_bits() + 1);
+        scene.slider_event(1, adjacent);
+        assert!(!EVENTS.take().is_empty());
+        scene.slider_event(1, adjacent);
+        assert!(EVENTS.take().is_empty());
+        // Two taps on the same button must still reach Kotlin.
+        scene.event(3, "");
+        scene.event(3, "");
+        assert_eq!(EVENTS.take().len(), 16);
+    }
+
+    #[test]
+    fn live_sliders_emit_once_per_change_and_once_per_cancel_restore() {
+        use rune::TouchPhase::{Cancelled, Ended, Moved, Started};
+
+        for (id, offset, before, after) in [(1_i32, 116., "0.5", "1"), (2, 100., "0.25", "0.5")] {
+            for cancel in [false, true] {
+                let state = Studio {
+                    custom: Some(tuning()),
+                    ..Default::default()
+                };
+                let mut ui = rune::Runtime::new(
+                    state,
+                    super::super::view,
+                    (390., 844.),
+                    rune::Env::new(false, 1.),
+                );
+                ui.poll = Some(Studio::poll);
+                ui.frame(0.);
+                let (x, y) = ui.find(&format!("rd-{id}-thumb")).unwrap();
+                EVENTS.take();
+                ui.touch(1, Started, x, y, 0.1);
+                ui.frame(1. / 60.);
+                ui.touch(1, Moved, x + offset, y, 0.14);
+                ui.frame(1. / 60.);
+                let live = EVENTS.take();
+                assert_eq!(live.len(), 8 + after.len());
+                assert_eq!(&live[..4], &id.to_be_bytes());
+                assert_eq!(&live[8..], after.as_bytes());
+                ui.touch(
+                    1,
+                    if cancel { Cancelled } else { Ended },
+                    x + offset,
+                    y,
+                    0.18,
+                );
+                ui.frame(1. / 60.);
+                let terminal = EVENTS.take();
+                if cancel {
+                    assert_eq!(terminal.len(), 8 + before.len());
+                    assert_eq!(&terminal[8..], before.as_bytes());
+                } else {
+                    assert!(terminal.is_empty(), "Duplicate slider event for {id}");
+                }
+                let expected = if cancel { before } else { after };
+                assert_eq!(ui.state.scene().nodes[&id].value, expected);
+                for _ in 0..65 {
+                    ui.frame(1. / 60.);
+                }
+                assert!(
+                    ui.state
+                        .motion
+                        .preview(&format!("rd-{id}"), false)
+                        .is_none()
+                );
+                assert!(EVENTS.take().is_empty());
+            }
+        }
+    }
+
     fn mixer() -> Vec<u8> {
         let s = include_str!("../../../../liquid/src/test/resources/mixer.hex").trim();
         (0..s.len())
@@ -1352,7 +1446,7 @@ mod tests {
     fn native_values_survive_unrelated_recomposition_and_respect_replacements() {
         EVENTS.with_borrow_mut(Vec::clear);
         let mut starting = example();
-        starting.event(2, "0.63");
+        starting.slider_event(2, 0.63);
         let mut next = example();
         next.title = "New title".into();
         next.reconcile(&mut starting);

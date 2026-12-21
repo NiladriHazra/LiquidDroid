@@ -27,6 +27,31 @@ def check_contact(path):
     assert abs(change(23, 292)) < 1, "Contact highlight remained after release"
     print(f"Moving light passed, luma change {left:.1f} and {right:.1f}, settled to baseline")
 
+def check_controls(path):
+    """A held thumb must reveal the rail below it, then return to solid white."""
+    with Image.open(path) as source:
+        frames = source.convert("RGB")
+    assert frames.size == (3 * 390 + 8, 4 * 276 + 12), "Expected 12 controls frames"
+
+    def sample(frame, x, y):
+        left = (frame % 3) * 394 + x
+        top = (frame // 3) * 280 + y
+        patch = frames.crop((left - 2, top - 2, left + 3, top + 3))
+        return tuple(mean(values(channel, (0, 0, 5, 5))) for channel in patch.split())
+
+    assert min(sample(0, 312, 241)) > 246, "Switch thumb should start solid"
+    assert 178 < min(sample(2, 312, 241)) < 226, "Held switch lost its gray rail"
+    assert min(sample(5, 332, 241)) > 246, "Released switch stayed translucent"
+    r, g, _ = sample(5, 298, 241)
+    assert g - r > 100, "Switch failed to toggle after release"
+    assert min(sample(0, 211, 141)) > 246, "Slider thumb should start solid"
+    for frame, x in ((6, 267), (7, 277), (8, 119)):
+        r, _, b = sample(frame, x, 141)
+        assert b - r > 90, f"Moving slider hid the active rail on frame {frame}"
+    assert min(sample(11, 119, 141)) > 246, "Slider did not settle after release"
+    print("Held switch and slider revealed their rails and settled to solid thumbs")
+
+
 def check(directory):
     for theme in ("light","dark"):
         with Image.open(directory/f"{theme}.png") as source:
@@ -35,10 +60,10 @@ def check(directory):
             raise ValueError(f"Use the 390 x 844 gallery at scale 1, got {im.size}")
         # Sample the glyphs themselves, excluding pill outlines and dividers.
         for name,x in [("Pearl",61),("Glacier",131),("Coast",201),("Photo",271)]:
-            patch=values(im,(x-25,659,x+25,677))
+            patch=values(im,(x-25,641,x+25,659))
             ink=sum(v < 62 if theme=="light" else v>193 for v in patch)
             assert ink>35, f"{theme} {name} is obscured ({ink} pixels of clear ink)"
-        for name,box in [("Regular",(146,164,244,187)),("Clear",(153,378,237,401))]:
+        for name,box in [("Regular Large",(42,127,190,151)),("Clear",(42,295,101,319))]:
             p=sorted(values(im,box))
             delta=p[-30]-p[29]
             assert delta>70,f"{theme} {name} lacks label contrast ({delta})"
@@ -52,9 +77,18 @@ def check(directory):
                           for name in ("grid", "grid-frost", "grid-solid"))
     def trough(image, x0, x1):
         return min(range(x0,x1), key=lambda x: image.getpixel((x,182)))
-    # Identical source and blur. The optical edge displaces a vertical bar.
-    displacement=trough(frost,41,57)-trough(grid,41,57)
-    assert 2 <= displacement <= 10, f"Expected a bent rim, measured {displacement}px"
+    # At x=35 the 18-point Clear lens starts. The circular arc folds the
+    # first interior line twice. Check both images of that line so a flat
+    # surface, a translation, or a single blurred line cannot pass.
+    source_line=trough(frost,41,57)
+    edge_line=trough(grid,37,44)
+    inner_line=trough(grid,46,53)
+    displacement=source_line-edge_line
+    assert 9 <= displacement <= 11, f"Expected the outside ray at x=39±1, measured {edge_line}"
+    assert abs(inner_line-source_line) <= 2, f"Lost the inner ray at x={source_line}"
+    peak=grid.getpixel((44,182))
+    assert peak - max(grid.getpixel((x,182)) for x in (edge_line,inner_line)) > 12, "Clear rays merged"
+    assert frost.getpixel((edge_line,182)) > grid.getpixel((edge_line,182)) + 42, "Missing optical return"
     assert abs(trough(grid,154,168)-trough(frost,154,168)) <= 1, "The center should stay stable"
     sigma=lambda image,y: pstdev(values(image,(80,y,310,y+6)))
     assert sigma(grid,182)>3*sigma(grid,398), "Regular should obscure more detail than clear"
@@ -86,7 +120,10 @@ if __name__=="__main__":
     args=ArgumentParser(description=__doc__)
     args.add_argument("directory",type=Path)
     args.add_argument("--contact", type=Path, help="Optional 4 × 6 contact scenario strip")
+    args.add_argument("--controls", type=Path, help="Optional 3 × 4 controls scenario strip")
     options = args.parse_args()
     check(options.directory)
     if options.contact:
         check_contact(options.contact)
+    if options.controls:
+        check_controls(options.controls)

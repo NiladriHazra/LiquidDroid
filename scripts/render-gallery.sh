@@ -16,4 +16,6 @@ for scene in light dark photo glacier coast grid grid-frost grid-solid controls 
 done
 "$gallery" --scene grid --scale 1 --script scripts/scenarios/contact.json \
     --frames 72 --fps 60 --strip "$out/contact.png" --crop 0,100,390,186 --every 3 --cols 4
-python3 scripts/check-gallery.py "$out" --contact "$out/contact.png"
+"$gallery" --scene controls --scale 1 --script scripts/scenarios/controls.json \
+    --frames 120 --fps 60 --strip "$out/lift.png" --crop 0,360,390,276 --every 10 --cols 3
+python3 scripts/check-gallery.py "$out" --contact "$out/contact.png" --controls "$out/lift.png"

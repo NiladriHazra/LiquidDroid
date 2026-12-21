@@ -112,6 +112,49 @@ fn track_slider_switch_and_segments_by_touch() {
 }
 
 #[test]
+fn segment_drag_preserves_off_center_grab_and_restores_on_cancel() {
+    for rtl in [false, true] {
+        let mut s = Studio::default();
+        s.glass.rtl = rtl;
+        let mut d = Device::new(s);
+        d.tap("tabs-1");
+        d.wait(42);
+        let center = d.center("sky-1");
+        let start = (center.0 + 32., center.1);
+        d.touch(Started, start);
+        d.touch(Moved, (start.0 + 17., start.1));
+        d.wait(24);
+        let resting = d.center("sky-selection").0;
+        assert!(
+            (resting - center.0 - 17.).abs() < 1.5,
+            "rtl={rtl} center={center:?} x={resting}"
+        );
+        let end = d.center("sky-2");
+        d.touch(Moved, end);
+        d.touch(Cancelled, end);
+        d.wait(65);
+        assert_eq!(d.ui.state.sky, 1);
+        assert!((d.center("sky-selection").0 - center.0).abs() < 1.);
+        d.drag(center, end, false);
+        assert_eq!(d.ui.state.sky, 2);
+        d.wait(65);
+        assert!((d.center("sky-selection").0 - end.0).abs() < 1.);
+    }
+}
+
+#[test]
+fn segment_drag_starting_in_an_unselected_cell_does_not_steal_the_indicator() {
+    let mut d = Device::new(Studio::default());
+    d.tap("tabs-1");
+    let start = d.center("sky-0");
+    let end = d.center("sky-2");
+    d.drag(start, end, false);
+    assert_eq!(d.ui.state.sky, 1);
+    d.tap("sky-0");
+    assert_eq!(d.ui.state.sky, 0);
+}
+
+#[test]
 fn slider_and_sheet_follow_every_sample_after_touch_slop() {
     let mut d = Device::new(Studio::default());
     d.tap("tabs-1");
@@ -330,6 +373,11 @@ fn wallpaper_changes_and_preserves_the_material_layers() {
     let p = d.center("regular");
     d.drag(p, (p.0 - 63., p.1), false);
     assert!(d.ui.state.shift < 0.);
+    for idx in [0, 1, 2] {
+        d.tap(&format!("grade-{idx}"));
+        assert_eq!(d.ui.state.regular_size, idx);
+        assert_eq!(d.ui.state.wallpaper, 0);
+    }
     d.tap("clear");
     assert_eq!(d.ui.state.wallpaper, 1);
     d.tap("wallpaper-2");

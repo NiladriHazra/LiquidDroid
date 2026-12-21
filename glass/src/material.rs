@@ -1,4 +1,5 @@
 //! In-scene optical materials. Text and controls are painted after the lens slot.
+use crate::dynamics::LensProfile;
 use rune::{BackdropBlur, Color, El, el};
 use rune_kit::Kit;
 
@@ -21,6 +22,44 @@ pub enum Material {
     Regular,
     Clear,
     Panel,
+    RegularSmall,
+    RegularMedium,
+    RegularLarge,
+}
+
+impl Material {
+    // In logical points. The background is filtered before the optical
+    // shader, so one unit should stay one point across display densities.
+    fn diffusion(self, control: bool) -> f32 {
+        if control {
+            return 3.5;
+        }
+        match self {
+            Self::Clear => 0.78,
+            Self::Regular | Self::RegularSmall | Self::RegularMedium | Self::RegularLarge => 12.25,
+            Self::Panel => 12.,
+        }
+    }
+
+    // Negative tags request a shadow outside the actual contour. Do not
+    // tint the interior or treat a smaller recipe as more transparent.
+    fn optical_tag(self, control: bool) -> f32 {
+        match self {
+            Self::Clear => 1.,
+            Self::RegularSmall => -1.,
+            Self::RegularMedium | Self::RegularLarge => -2.,
+            _ if control => 0.38,
+            _ => 0.,
+        }
+    }
+
+    fn support(self) -> f32 {
+        match self {
+            Self::RegularSmall => 17.,
+            Self::RegularMedium | Self::RegularLarge => 57.,
+            _ => 2.,
+        }
+    }
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -76,6 +115,53 @@ impl Glass {
             tint.map(|v| v & 0xffffff),
         )
     }
+    /// Thumb and indicator lenses read the rail beneath them. Their resting
+    /// paint fades on top of the optical pass, so it is never in the sample.
+    pub(crate) fn moving_lens(
+        self,
+        base: El,
+        r: f32,
+        profile: LensProfile,
+        lift: f32,
+        color: Color,
+    ) -> El {
+        if self.reduced_transparency {
+            return base.fill(color);
+        }
+        if self.quality == Quality::Frosted {
+            return self.material(base, r, Material::Clear);
+        }
+        let rest = (1. - lift).clamp(0., 1.);
+        let (tag, below, sigma) = match profile {
+            LensProfile::Switch => (4u32, 50. - 41. * lift, 6. * rest),
+            LensProfile::Slider => (5, 0., 6. * rest),
+            LensProfile::Segment => (6, 9. * lift, 0.),
+            LensProfile::Tab => (7, 9. * lift, if rest > 0. { 2. } else { 0. }),
+            LensProfile::Free => return base.fill(color),
+        };
+        // The expanded copy is only needed along the outgoing ray. Keep
+        // the bilinear support in bounds and skip the pyramid at full lift.
+        let lens = el()
+            .absolute(0., 0.)
+            .w_full()
+            .h_full()
+            .radius(r)
+            .effect(LENS | 0x400 | tag)
+            .effect_data([lift, below, f32::from(self.dark), tag as f32])
+            .effect_bleed((below.abs() + 2.).max(17.))
+            .effect_backdrop(true)
+            .effect_backdrop_bounded(true)
+            .effect_backdrop_coalesce(true)
+            .effect_fallback(color)
+            .a11y_hidden();
+        let base = if sigma > 0.05 {
+            base.backdrop_blur(BackdropBlur::new(sigma))
+        } else {
+            base
+        };
+        base.child(lens)
+    }
+
     fn make_material(
         self,
         base: El,
@@ -112,15 +198,7 @@ impl Glass {
                 }
             }
         };
-        let blur = if thin {
-            2.15
-        } else if clear {
-            0.8
-        } else if panel {
-            12.
-        } else {
-            5.
-        };
+        let blur = style.diffusion(thin);
         if self.quality == Quality::Frosted || (panel && self.quality == Quality::Balanced) {
             if color.is_some() {
                 return base.fill(body).border(0.7, edge);
@@ -130,6 +208,9 @@ impl Glass {
                 .fill(body.alpha(tint))
                 .border(0.75, edge);
         }
+        // A second, wider sample on full-quality Clear panels keeps low
+        // frequencies soft without applying the wider blur to fine detail.
+        let scatter = clear && self.quality == Quality::Full;
         // Absolute first child: content added by callers receives neither blur nor distortion.
         let lens = el()
             .absolute(0., 0.)
@@ -140,18 +221,12 @@ impl Glass {
             .effect_data([
                 // All sRGB24 values + 1 are exactly representable in f32.
                 // Negative values request tint without a second compositing pass.
-                color.map_or(blur, |v| -((v + 1) as f32)),
+                color.map_or(if scatter { 0. } else { blur }, |v| -((v + 1) as f32)),
                 tint,
                 f32::from(self.dark),
-                if clear {
-                    1.
-                } else if thin {
-                    0.38
-                } else {
-                    0.
-                },
+                style.optical_tag(thin),
             ])
-            .effect_bleed(2.)
+            .effect_bleed(style.support())
             .effect_backdrop(true)
             .effect_backdrop_bounded(true)
             .effect_backdrop_coalesce(true)

@@ -69,6 +69,7 @@ pub struct Studio {
     catalog: catalog::Catalog,
     sky: usize,
     wallpaper: usize,
+    regular_size: usize,
     calibration: bool,
     #[cfg(not(target_os = "android"))]
     export_wallpaper: bool,
@@ -121,6 +122,7 @@ impl Default for Studio {
             catalog: Default::default(),
             sky: 1,
             wallpaper: 0,
+            regular_size: 2,
             calibration: false,
             #[cfg(not(target_os = "android"))]
             export_wallpaper: false,

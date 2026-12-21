@@ -3,6 +3,35 @@
 use crate::{Glass, label};
 use rune::{Color, El, TextStyle};
 
+pub(crate) fn platform_style(size: f32, weight: f32) -> TextStyle {
+    let style = TextStyle::new(size, weight);
+    // Rune resolves the installed family, with its built-in sans fallback.
+    // No device fonts or font data cross the Kotlin bridge.
+    #[cfg(target_os = "android")]
+    let style = style
+        .family(rune::Family::Named("Roboto"))
+        .tracking(tracking(size));
+    style
+}
+
+// Spacing is specified in logical points. Preserve space for small
+// captions while tightening body text and opening large display titles.
+#[cfg(target_os = "android")]
+fn tracking(size: f32) -> f32 {
+    match size.round() as i32 {
+        ..=11 => 0.06,
+        12 => 0.,
+        13..=14 => -0.08,
+        15 => -0.23,
+        16 => -0.31,
+        17..=19 => -0.43,
+        20..=21 => -0.45,
+        22..=25 => -0.26,
+        26..=31 => 0.38,
+        _ => 0.40,
+    }
+}
+
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum TextRole {
     LargeTitle,
@@ -22,16 +51,16 @@ impl TextRole {
     pub fn metrics(self) -> (f32, f32) {
         match self {
             Self::LargeTitle => (34., 700.),
-            Self::Title => (28., 640.),
-            Self::Title2 => (22., 600.),
-            Self::Title3 => (20., 600.),
-            Self::Headline => (17., 620.),
-            Self::Body => (17., 430.),
-            Self::Callout => (16., 430.),
-            Self::Subheadline => (15., 440.),
-            Self::Footnote => (13., 430.),
-            Self::Caption => (12., 460.),
-            Self::Caption2 => (11., 470.),
+            Self::Title => (28., 600.),
+            Self::Title2 => (22., 500.),
+            Self::Title3 => (20., 500.),
+            Self::Headline => (17., 590.),
+            Self::Body => (17., 400.),
+            Self::Callout => (16., 400.),
+            Self::Subheadline => (15., 400.),
+            Self::Footnote => (13., 400.),
+            Self::Caption => (12., 400.),
+            Self::Caption2 => (11., 400.),
         }
     }
 }
@@ -50,7 +79,11 @@ impl Glass {
     }
     pub fn style(self, role: TextRole) -> TextStyle {
         let (size, weight) = role.metrics();
-        TextStyle::new(self.type_size(size), weight)
+        let size = self.type_size(size);
+        let style = platform_style(size, weight);
+        #[cfg(not(target_os = "android"))]
+        let style = style.tracking(size * if size >= 24. { -0.019 } else { -0.009 });
+        style
     }
     pub fn text(self, value: impl Into<String>, role: TextRole) -> El {
         rune::text(value.into())

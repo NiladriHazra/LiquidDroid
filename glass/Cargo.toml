@@ -11,7 +11,7 @@ publish = false
 crate-type = ["rlib", "cdylib"]
 
 [dependencies]
-rune = { git = "https://github.com/anomalyco/rune", rev = "0d3b016b85bc78ebecd6634d0bed019a9b364b83", default-features = false, features = ["accessibility", "cpu-boot", "embedded-fonts", "layer-effects", "partial-damage", "retained-paint", "wgsl-compiler", "text-edit", "text-selection", "icons", "jpeg"] }
+rune = { git = "https://github.com/anomalyco/rune", rev = "0d3b016b85bc78ebecd6634d0bed019a9b364b83", default-features = false, features = ["accessibility", "cpu-boot", "embedded-fonts", "layer-effects", "partial-damage", "retained-paint", "wgsl-compiler", "text-edit", "text-selection", "icons", "jpeg", "icc"] }
 rune-kit = { git = "https://github.com/anomalyco/rune", rev = "0d3b016b85bc78ebecd6634d0bed019a9b364b83", default-features = false, features = ["wheel-picker", "extra-widgets", "swipe-row", "sortable"] }
 
 [target.'cfg(not(target_os = "android"))'.dependencies]

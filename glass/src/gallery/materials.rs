@@ -4,12 +4,16 @@ use super::*;
 /// movement changes the source behind both samples without moving the labels.
 fn sample(g: Glass, w: f32, h: f32, style: Material, photo: bool) -> El {
     let clear = style == Material::Clear;
-    let name = if clear { "Clear" } else { "Regular" };
+    let (name, detail) = match style {
+        Material::RegularSmall => ("Regular Small", "Compact surfaces"),
+        Material::RegularMedium => ("Regular Medium", "Floating controls"),
+        Material::Clear => ("Clear", "Minimal diffusion"),
+        _ => ("Regular Large", "Large surfaces"),
+    };
     let base = el()
         .key(if clear { "clear" } else { "regular" })
         .size(w, h)
         .center()
-        .shadow(4., 13., Color::BLACK.alpha(if clear { 0.13 } else { 0.16 }))
         .role("button")
         .focusable(true)
         .label(format!("{name} glass, change wallpaper"))
@@ -28,31 +32,65 @@ fn sample(g: Glass, w: f32, h: f32, style: Material, photo: bool) -> El {
                 s.shift = (d.data + adjust * 3.).clamp(-2., 2.);
             }
         });
-    let pane = g.material(base, 34., style);
-    let white = clear && !g.reduced_transparency && (g.dark || photo);
-    let mut caption = label(name, 21., 600., if white { Color::WHITE } else { g.ink() });
-    if clear && !g.reduced_transparency {
-        // Give the glyphs contrast without darkening the entire optical surface.
-        let shadow = if white { Color::BLACK } else { Color::WHITE };
-        caption = caption
-            .text_shadow(0., 0.75, 3., shadow.alpha(0.70))
-            .text_shadow(0., 0., 10., shadow.alpha(0.43));
-    }
-    g.pressable(pane).child(caption.a11y_hidden())
+    let pane = g.material(base, 32., style);
+    let ink = if clear && photo && !g.reduced_transparency {
+        Color::srgb(0x10141b)
+    } else {
+        g.ink()
+    };
+    let line = |text: &str, size: f32, weight: f32, alpha: f32| {
+        let caption = g
+            .content_label(text, size, weight, ink.alpha(alpha))
+            .max_w((w - 48.).max(1.))
+            .truncate()
+            .a11y_hidden();
+        if clear && !g.reduced_transparency {
+            let shadow = if !g.dark || photo {
+                Color::WHITE
+            } else {
+                Color::BLACK
+            };
+            caption.text_shadow(0., 0.5, 4., shadow.alpha(0.62))
+        } else {
+            caption
+        }
+    };
+    let captions = col()
+        .w((w - 48.).max(1.))
+        .items_start()
+        .gap(8.)
+        .child(line(name, 22., 500., 1.))
+        .child(line(detail, 15., 400., 0.71));
+    g.pressable(pane).child(captions)
 }
 
 pub(super) fn page(s: &Studio, g: Glass, b: Bounds, window: (f32, f32), w: f32, bar: El) -> El {
     let (width, height) = window;
     let x = b.x + (b.width - w) * 0.5;
-    let usable = (b.height - 156.).max(1.);
-    let h = ((usable - 257.) * 0.5).clamp(108., 196.);
+    let h = (g.type_size(22.) + g.type_size(15.) + 64.).max(148.);
+    let styles = [
+        Material::RegularSmall,
+        Material::RegularMedium,
+        Material::RegularLarge,
+    ];
+    let grade = s.regular_size.min(styles.len() - 1);
+    let grade_picker = g
+        .material(el().size(w, 50.).center(), 25., Material::RegularSmall)
+        .child(s.controls(g).segments(
+            "grade",
+            &["Small", "Medium", "Large"],
+            w - 14.,
+            grade,
+            |s: &mut Studio, n| s.regular_size = n,
+        ));
     let hero = col()
         .w(w)
-        .gap(18.)
+        .gap(20.)
         .pt(14.)
         .pb(20.)
-        .child(sample(g, w, h, Material::Regular, s.wallpaper >= 2))
+        .child(sample(g, w, h, styles[grade], s.wallpaper >= 2))
         .child(sample(g, w, h, Material::Clear, s.wallpaper >= 2))
+        .child(grade_picker)
         .child(g.button(
             "open-detail",
             "Appearance",
@@ -93,8 +131,11 @@ pub(super) fn page(s: &Studio, g: Glass, b: Bounds, window: (f32, f32), w: f32, 
         .child(
             g.scroll_edges(
                 col()
-                    .absolute(x, b.y + 64.)
-                    .size(w, (b.height - 64.).max(1.))
+                    // Keep the scroll viewport wider than the plate. The
+                    // exterior shadow must be free to reach the safe edges.
+                    .absolute(b.x, b.y + 64.)
+                    .size(b.width, (b.height - 64.).max(1.))
+                    .items_center()
                     .scroll(ScrollSpec::default())
                     .key("materials-scroll")
                     .child(content.pb(116.)),
@@ -109,7 +150,7 @@ pub(super) fn page(s: &Studio, g: Glass, b: Bounds, window: (f32, f32), w: f32, 
                 .child(label(
                     "Materials",
                     17.,
-                    640.,
+                    500.,
                     if s.wallpaper == 3 {
                         Color::WHITE
                     } else {
@@ -123,5 +164,5 @@ pub(super) fn page(s: &Studio, g: Glass, b: Bounds, window: (f32, f32), w: f32, 
             })
             .absolute(x, b.y + 9.),
         )
-        .child(bar.absolute(x, b.y + (b.height - 80.).max(0.)))
+        .child(bar.absolute(x, b.y + (b.height - 74.).max(0.)))
 }

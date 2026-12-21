@@ -47,6 +47,9 @@ impl Spring {
     /// Exact underdamped solution with fixed damping ratio 0.8. A new target
     /// preserves the existing speed, including when a finger reverses direction.
     pub fn step(&mut self, seconds: f64, response: f64) {
+        self.integrate(seconds, response, 0.8, 0.0001);
+    }
+    fn integrate(&mut self, seconds: f64, response: f64, damping: f64, tolerance: f64) {
         if !self.active() || !(seconds > 0.0 && seconds.is_finite()) {
             return;
         }
@@ -55,17 +58,54 @@ impl Spring {
             return;
         }
         let omega = std::f64::consts::TAU / response.clamp(0.04, 2.0);
-        let (decay, frequency) = (0.8 * omega, 0.6 * omega);
-        let (sin, cos) = (frequency * seconds).sin_cos();
+        let decay = damping * omega;
+        let frequency = (1. - damping * damping).max(0.).sqrt() * omega;
+        let (scaled, cos) = if frequency == 0. {
+            // lim sin(wt)/w = t at critical damping.
+            (seconds, 1.)
+        } else {
+            let (sin, cos) = (frequency * seconds).sin_cos();
+            (sin / frequency, cos)
+        };
         let envelope = (-decay * seconds).exp();
         let delta = self.x - self.target;
-        let scaled = sin / frequency;
         self.x = self.target + envelope * (delta * cos + (self.velocity + decay * delta) * scaled);
         self.velocity = envelope
             * (self.velocity * cos - (decay * self.velocity + omega * omega * delta) * scaled);
-        if (self.x - self.target).abs() < 0.0001 && self.velocity.abs() < 0.001 {
+        if (self.x - self.target).abs() < tolerance && self.velocity.abs() < 10. * tolerance {
             self.finish();
         }
+    }
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub(crate) enum LensProfile {
+    #[default]
+    Free,
+    Switch,
+    Slider,
+    Segment,
+    Tab,
+}
+
+impl LensProfile {
+    fn step_lift(self, spring: &mut Spring, seconds: f64, up: bool) {
+        match self {
+            Self::Free => spring.step(seconds, if up { 0.155 } else { 0.225 }),
+            Self::Slider | Self::Switch if up => spring.integrate(seconds, 0.27, 0.625, 0.001),
+            Self::Slider | Self::Switch => spring.integrate(seconds, 0.50, 0.70, 0.001),
+            Self::Tab | Self::Segment => spring.integrate(seconds, 0.25, 1., 0.001),
+        }
+    }
+    pub(crate) fn extent(self, width: f32, height: f32, lift: f32) -> (f32, f32) {
+        let (dw, dh) = match self {
+            Self::Switch => (width * (58. / 37. - 1.), height * (38.333333 / 24. - 1.)),
+            Self::Slider => (width * 0.55, height * 0.55),
+            Self::Segment => (24., 16.),
+            Self::Tab => (16., 16.),
+            Self::Free => (0., 0.),
+        };
+        (width + dw * lift, height + dh * lift)
     }
 }
 
@@ -87,6 +127,8 @@ pub struct Lens {
     lift: Spring,
     sample: f64,
     held: bool,
+    profile: LensProfile,
+    remaining: f64,
 }
 
 impl Lens {
@@ -100,15 +142,38 @@ impl Lens {
     }
     pub fn target(&mut self, x: f32, held: bool) {
         self.center.retarget(x);
+        if held && !self.held && self.profile != LensProfile::Free {
+            self.remaining = 0.22;
+        }
         self.held = held;
-        self.lift.retarget(if held { 1. } else { 0. });
+        if held {
+            self.lift.retarget(1.);
+        } else if self.remaining <= 0. && !self.waiting_for_center() {
+            self.lift.retarget(0.);
+        }
+    }
+    pub(crate) fn for_control(x: f32, profile: LensProfile) -> Self {
+        Self {
+            profile,
+            ..Self::at(x)
+        }
+    }
+    fn waiting_for_center(&self) -> bool {
+        matches!(self.profile, LensProfile::Segment | LensProfile::Tab)
+            && (self.center.target - self.center.x).abs() > 8.
+            && self.lift.target > 0.
     }
     pub fn active(self) -> bool {
-        self.center.active() || self.lift.active() || self.sample != self.center.target
+        self.center.active()
+            || self.lift.active()
+            || self.sample != self.center.target
+            || self.remaining > 0.
     }
     pub fn advance(&mut self, dt: f64, reduced: bool) -> LensPose {
         if reduced || (dt.is_finite() && dt > 2.0) {
             self.center.finish();
+            self.remaining = 0.;
+            self.lift.retarget(if self.held { 1. } else { 0. });
             self.lift.finish();
             self.sample = self.center.target;
         } else if self.active() && dt.is_finite() && dt > 0.0 {
@@ -117,8 +182,28 @@ impl Lens {
             if (self.sample - self.center.target).abs() < 0.0001 {
                 self.sample = self.center.target;
             }
-            self.center.step(dt, if self.held { 0.116 } else { 0.245 });
-            self.lift.step(dt, if self.held { 0.155 } else { 0.225 });
+            match self.profile {
+                LensProfile::Switch => self.center.integrate(dt, 0.30, 0.75, 0.022),
+                LensProfile::Slider => self.center.integrate(dt, 0.19869, 1., 0.001),
+                LensProfile::Segment | LensProfile::Tab => {
+                    self.center
+                        .integrate(dt, if self.held { 0.20 } else { 0.40 }, 0.85, 0.05)
+                }
+                LensProfile::Free => self.center.step(dt, if self.held { 0.116 } else { 0.245 }),
+            }
+            // Split a frame at the minimum lifetime. Only the visual effect
+            // waits for lift. Selection and haptics complete on pointer up.
+            let rise = dt.min(self.remaining);
+            self.remaining -= rise;
+            if self.held || self.waiting_for_center() {
+                self.profile.step_lift(&mut self.lift, dt, true);
+            } else {
+                self.profile.step_lift(&mut self.lift, rise, true);
+                if self.remaining <= 0. {
+                    self.lift.retarget(0.);
+                    self.profile.step_lift(&mut self.lift, dt - rise, false);
+                }
+            }
         }
         self.pose(reduced)
     }
@@ -133,9 +218,20 @@ impl Lens {
                 lift: 0.,
             };
         }
-        let lift = self.lift.position().clamp(0., 1.);
+        let lift = self.lift.position().clamp(
+            0.,
+            if self.profile == LensProfile::Free {
+                1.
+            } else {
+                1.15
+            },
+        );
         let stretch = 1.0 + 0.15 * (self.center.speed().abs() / 1100.).tanh();
-        let zoom = 1.0 + lift * 0.105;
+        let zoom = if self.profile == LensProfile::Free {
+            1.0 + lift * 0.105
+        } else {
+            1.
+        };
         LensPose {
             center: self.center.position(),
             sample: self.sample as f32,
@@ -157,6 +253,50 @@ pub fn rubber_band(distance: f32, limit: f32) -> f32 {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn optical_extents_do_not_apply_a_second_zoom() {
+        let (w, h) = LensProfile::Switch.extent(37., 24., 1.);
+        assert!((w - 58.).abs() < 0.001 && (h - 38.33333).abs() < 0.001);
+        let (w, h) = LensProfile::Slider.extent(37., 24., 1.);
+        assert!((w - 57.35).abs() < 0.001 && (h - 37.2).abs() < 0.001);
+        assert_eq!(LensProfile::Tab.extent(64., 50., 1.), (80., 66.));
+        assert_eq!(LensProfile::Segment.extent(80., 32., 1.), (104., 48.));
+    }
+    #[test]
+    fn quick_tap_retains_lift_and_commits_position_independently() {
+        for profile in [LensProfile::Slider, LensProfile::Switch] {
+            for hz in [30, 60, 90, 120, 240] {
+                let mut lens = Lens::for_control(0., profile);
+                lens.target(0., true);
+                let dt = 1. / hz as f64;
+                lens.advance(dt, false);
+                lens.target(22., false);
+                for _ in 1..hz / 5 {
+                    lens.advance(dt, false);
+                }
+                let p = lens.pose(false);
+                assert!(p.center > 20. && p.lift > 1., "{hz}: {p:?}");
+                for _ in 0..hz {
+                    lens.advance(dt, false);
+                }
+                assert!(!lens.active(), "{hz}: {lens:?}");
+                assert_eq!(lens.pose(false).lift, 0.);
+            }
+        }
+    }
+    #[test]
+    fn long_hold_releases_right_away_and_reduced_motion_skips_wait() {
+        let mut lens = Lens::for_control(15., LensProfile::Slider);
+        lens.target(20., true);
+        lens.advance(1., false);
+        lens.target(20., false);
+        assert!(lens.advance(0.1, false).lift < 0.7);
+        lens.target(40., true);
+        lens.advance(0.05, false);
+        lens.target(10., false);
+        assert_eq!(lens.advance(0., true), Lens::at(10.).pose(false));
+        assert!(!lens.active());
+    }
     #[test]
     fn same_motion_at_different_display_rates() {
         let mut reference = Lens::at(31.);

@@ -1,6 +1,6 @@
 //! Input surfaces preserve Rune's native IME, focus, selection, undo and accessibility.
 use crate::{Glass, label};
-use rune::{El, TextEdit, TextStyle, col, el, row};
+use rune::{El, TextEdit, col, el, row};
 use rune_kit::{
     ColorPicker, DatePicker, DatePickerState, DateWheel, DateWheelState, Hsv, TextInput, TimeWheel,
     TimeWheelState, WheelIndicatorStyle, WheelOption, WheelPicker, WheelPickerState, glyphs,
@@ -48,7 +48,10 @@ impl Glass {
             .label(name)
             .placeholder(name)
             .height(48.)
-            .text_style(TextStyle::new(self.type_size(17.).min(29.), 430.))
+            .text_style(crate::typography::platform_style(
+                self.type_size(17.).min(29.),
+                430.,
+            ))
             .plain()
             .on_edit(access);
         if !edit.text.is_empty() {

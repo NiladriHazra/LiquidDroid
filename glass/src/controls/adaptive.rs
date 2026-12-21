@@ -64,7 +64,7 @@ impl<S: 'static> Controls<'_, S> {
         } else {
             value
         };
-        let (motion, pose) = self.driver(key);
+        let (motion, pose) = self.driver(key, LensProfile::Segment);
         let cell = (w - 6.) / 3.;
         let travel = 2. * cell;
         let selected = (value * 2.).round() as usize;
@@ -74,8 +74,7 @@ impl<S: 'static> Controls<'_, S> {
         } else {
             value * travel
         };
-        let tw = cell * pose.map_or(1., |p| p.scale_x);
-        let th = 46. * pose.map_or(1., |p| p.scale_y);
+        let (tw, th) = LensProfile::Segment.extent(cell, 46., lift);
         let mut rail =
             el().size(w, 52.)
                 .radius(26.)
@@ -88,7 +87,7 @@ impl<S: 'static> Controls<'_, S> {
         } else {
             Color::WHITE
         };
-        rail = rail.child(g.thumb(thumb, tw, th, lift, ink));
+        rail = rail.child(g.thumb(thumb, tw, th, lift, ink, LensProfile::Segment));
         let mut labels = row().w(w).px(3.);
         for (i, symbol) in [&symbols::SOFT, &symbols::AUTO, &symbols::STRONG]
             .into_iter()
@@ -125,38 +124,11 @@ impl<S: 'static> Controls<'_, S> {
             Some(names) if step == 0.5 => names[selected].to_owned(),
             _ => format!("{:.0}%", value * 100.),
         };
-        let mut slider = Slider::new(key, value)
+        let slider = Slider::new(key, value)
             .knob_size(cell + 6.)
             .label(name)
-            .keyboard_step(if step > 0. { step } else { 0.05 })
-            .value_text(value_text);
-        if step > 0. {
-            slider = slider.step(step);
-        }
-        let follow = motion.clone();
-        let control = slider
-            .on_change_tx(move |s: &mut S, v, done, tx| {
-                if done {
-                    follow.release(s, value * travel, v * travel);
-                } else {
-                    follow.follow(s, value * travel, v * travel);
-                }
-                if step > 0. && (v - value).abs() > step * 0.4 {
-                    tx.haptic(Haptic::Selection);
-                }
-                change(s, v, done);
-            })
-            .content(content)
-            .build()
-            .touch_drag_axis(true)
-            .claims_drag_axis(true)
-            .drag_threshold(3.)
-            .press_group()
-            .dir(if g.rtl {
-                rune::Direction::Rtl
-            } else {
-                rune::Direction::Ltr
-            });
-        motion.observe(control, value * travel)
+            .value_text(value_text)
+            .content(content);
+        bind_slider(motion, slider, value, travel, step, g.rtl, change)
     }
 }

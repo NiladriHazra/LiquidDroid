@@ -19,6 +19,8 @@ Open the directory at the top left of Materials. Search for a component or jump 
 
 ## API map
 
+Use `SurfaceStyle.RegularSmall` for compact controls. Use `RegularMedium` or `RegularLarge` for a floating surface. They share the same behavior at equal dimensions. Choose `Clear` when you need the texture beneath the glass to show through. In the Rune gallery, select one of the three sizes to compare it with Clear over the same moving image. The original `Regular`, `Clear` and `Panel` values keep their original wire numbers.
+
 The Kotlin column lists functions on [SceneBuilder](../liquid/src/main/kotlin/dev/runedroid/liquid/LiquidScene.kt). The Rust column lists public entry points in the linked modules. The Rust API also supports arbitrary child views and custom layout.
 
 | Task | Kotlin | Rust |

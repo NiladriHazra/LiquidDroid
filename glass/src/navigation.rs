@@ -2,7 +2,7 @@
 mod accessory;
 use crate::{
     Glass, Material,
-    dynamics::{Lens, Spring},
+    dynamics::{Lens, LensProfile, Spring},
     label,
 };
 pub use accessory::TabAccessory;
@@ -35,7 +35,7 @@ impl TabState {
         Self {
             selected,
             preview: selected,
-            lens: Lens::at(selected as f32 * CELL),
+            lens: Lens::for_control(selected as f32 * CELL, LensProfile::Tab),
             dragging: false,
         }
     }
@@ -152,24 +152,20 @@ impl Glass {
             logical
         };
         let left = 6. + cell * coordinate.clamp(-0.08, (n - 1) as f32 + 0.08);
+        let (width, height) = LensProfile::Tab.extent(cell, 50., pose.lift);
         let face = el()
-            .absolute(left, 5.)
-            .size(cell, 56.)
-            .radius(28.)
-            .scale_xy(pose.scale_x, pose.scale_y)
-            .fill(Color::WHITE.alpha(if self.dark { 0.16 } else { 0.57 }));
+            .absolute(left + (cell - width) * 0.5, (58. - height) * 0.5)
+            .size(width, height)
+            .radius(height * 0.5)
+            .scale_xy(pose.scale_x, pose.scale_y);
         let face = if pose.lift > 0.01 {
-            self.material(face, 28., Material::Clear)
+            // Keep the moving rail out of its own source capture.
+            self.moving_lens(face, height * 0.5, LensProfile::Tab, pose.lift, self.body())
         } else {
-            face
+            face.fill(self.ink().alpha(if self.dark { 0.15 } else { 0.10 }))
         };
         let mut bar = self
-            .surface(
-                el().key(key)
-                    .size(w, 66.)
-                    .shadow(2., 9., Color::BLACK.alpha(0.10)),
-                33.,
-            )
+            .material(el().key(key).size(w, 58.), 29., Material::RegularSmall)
             .role("tablist")
             .child(face);
         for (i, item) in items.iter().enumerate() {
@@ -185,7 +181,7 @@ impl Glass {
             let mut tab = col()
                 .key(format!("{key}-{i}"))
                 .absolute(x, 3.)
-                .size(cell, 60.)
+                .size(cell, 52.)
                 .center()
                 .gap(1.)
                 .role("tab")
@@ -204,7 +200,7 @@ impl Glass {
                 })
                 .child(icon(item.icon, 23.).color(c).a11y_hidden())
                 .child(
-                    self.chrome_label(item.label, if cell < 74. { 10.5 } else { 11.5 }, 600., c)
+                    self.chrome_label(item.label, if cell < 74. { 10. } else { 11. }, 500., c)
                         .max_w((cell - 3.).max(1.))
                         .truncate()
                         .a11y_hidden(),
@@ -446,7 +442,7 @@ impl Glass {
                     .child(el().absolute(0., top).size(w, 52.).center().child(label(
                         title,
                         17.,
-                        640.,
+                        500.,
                         self.ink().alpha(state.collapse),
                     ))),
             );

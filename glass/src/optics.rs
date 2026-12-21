@@ -10,6 +10,15 @@ use rune::{
 const RECORD: usize = 112;
 const LABEL: Option<&str> = Some("RuneDroid glass");
 
+// The storage buffer is read-only in WGSL. Keep its exact bytes until the
+// buffer is replaced, swapping scratch space instead of copying each update.
+fn upload_panes(previous: &mut Vec<u8>, staged: &mut Vec<u8>, write: impl FnOnce(&[u8])) {
+    if previous.as_slice() != staged.as_slice() {
+        write(staged);
+        std::mem::swap(previous, staged);
+    }
+}
+
 struct Resources {
     key: DeviceKey,
     layout: gpu::BindGroupLayout,
@@ -20,6 +29,7 @@ struct Resources {
     sampler: gpu::Sampler,
     capacity: usize,
     buffer: gpu::Buffer,
+    uploaded: Vec<u8>,
 }
 impl Resources {
     fn storage(device: &gpu::Device, capacity: usize) -> gpu::Buffer {
@@ -95,15 +105,19 @@ impl Resources {
             sampler,
             capacity,
             buffer: Self::storage(device, capacity),
+            uploaded: Vec::with_capacity(capacity),
         }
     }
-    fn upload(&mut self, device: &gpu::Device, queue: &gpu::Queue, bytes: &[u8]) {
+    fn upload(&mut self, device: &gpu::Device, queue: &gpu::Queue, bytes: &mut Vec<u8>) {
         if self.capacity < bytes.len() {
             self.capacity = bytes.len().next_power_of_two();
             self.buffer = Self::storage(device, self.capacity);
+            self.uploaded = Vec::with_capacity(self.capacity);
             self.bindings.clear();
         }
-        queue.write_buffer(&self.buffer, 0, bytes);
+        upload_panes(&mut self.uploaded, bytes, |payload| {
+            queue.write_buffer(&self.buffer, 0, payload);
+        });
     }
     fn draw(
         &mut self,
@@ -205,36 +219,57 @@ impl Resources {
 #[derive(Default)]
 struct Contact {
     center: [f32; 2],
-    release: Option<f64>,
-    active: bool,
+    start: Option<f64>,
+    release: Option<(f64, f32)>,
 }
 
 impl Contact {
-    // Keep press lighting off distant panes. The shader's maximum light
-    // radius is 108 points, measured in the local display scale.
-    fn reaches(point: [f32; 4], rect: [f32; 4], scale: f32) -> bool {
-        if point[2] <= 0. {
-            return false;
-        }
-        let dx = (point[0] - rect[0]).clamp(0., rect[2]) + rect[0] - point[0];
-        let dy = (point[1] - rect[1]).clamp(0., rect[3]) + rect[1] - point[1];
-        dx * dx + dy * dy < (108. * scale).powi(2)
+    // Center, bounds and GPU samples are all in physical pixels. Expanding
+    // light stays inside the plate, never crossing a gap between controls.
+    fn reaches(point: [f32; 4], rect: [f32; 4]) -> bool {
+        point[2] > 0.
+            && point[0] >= rect[0]
+            && point[1] >= rect[1]
+            && point[0] < rect[0] + rect[2]
+            && point[1] < rect[1] + rect[3]
+    }
+
+    // Residual of a critically damped spring initially at rest. Evaluate
+    // against the input clock so a skipped frame cannot slow the animation.
+    fn residual(age: f64, hz: f64) -> f32 {
+        let t = (age * hz * std::f64::consts::TAU).clamp(0., 16.);
+        ((1. + t) * (-t).exp()) as f32
     }
     fn sample(&mut self, point: Option<(f32, f32)>, scale: f32, now: f64) -> [f32; 4] {
-        let pressure = if let Some((x, y)) = point {
+        let (pressure, expansion) = if let Some((x, y)) = point {
             self.center = [x * scale, y * scale];
-            self.release = None;
-            self.active = true;
-            1.
-        } else if self.active {
-            let start = *self.release.get_or_insert(now);
-            let t = (1. - (now - start) / 0.17).clamp(0., 1.) as f32;
-            self.active = t > 0.;
-            t * t
+            if self.release.take().is_some() {
+                self.start = Some(now);
+            }
+            let start = *self.start.get_or_insert(now);
+            let remaining = Self::residual(now - start, 10.);
+            (
+                if remaining < 0.001 {
+                    1.
+                } else {
+                    1. - remaining
+                },
+                0.,
+            )
+        } else if let Some(start) = self.start {
+            let (up, intensity) = *self
+                .release
+                .get_or_insert_with(|| (now, 1. - Self::residual(now - start, 10.)));
+            let remaining = Self::residual(now - up, 2.);
+            if intensity * remaining <= 0.001 {
+                *self = Self::default();
+                return [0.; 4];
+            }
+            (intensity * remaining, 1. - remaining)
         } else {
-            0.
+            return [0.; 4];
         };
-        [self.center[0], self.center[1], pressure, 0.]
+        [self.center[0], self.center[1], pressure, expansion]
     }
 }
 
@@ -282,7 +317,7 @@ impl<S: 'static> Compositor<S> for GlassCompositor {
                 continue;
             }
             self.paint_indices.push(idx as u32);
-            let light = if Contact::reaches(contact, quad.rect, scale) {
+            let light = if Contact::reaches(contact, quad.rect) {
                 illuminated = true;
                 contact
             } else {
@@ -307,9 +342,9 @@ impl<S: 'static> Compositor<S> for GlassCompositor {
             return;
         }
         debug_assert_eq!(self.records.len(), self.paint_indices.len() * RECORD);
-        // A release can outlive a short tap with no running UI animations.
-        // Request just the next draw, stopping on the fully unlit frame.
-        if illuminated && pointer.is_none() {
+        // The first frame starts at zero. Schedule the onset and any visible
+        // release, then stop drawing as soon as the optical cue settles.
+        if (pointer.is_some() && contact[2] < 1.) || (illuminated && pointer.is_none()) {
             frame.request_redraw();
         }
         let key = frame.device_key();
@@ -318,7 +353,9 @@ impl<S: 'static> Compositor<S> for GlassCompositor {
             self.resources = Some(Resources::new(key, device, self.records.len()));
         }
         let resources = self.resources.as_mut().unwrap();
-        resources.upload(device, frame.queue, &self.records);
+        // Identical pane geometry can still cover a moving backdrop.
+        // Only skip the storage write, never the capture or draw.
+        resources.upload(device, frame.queue, &mut self.records);
         let before = resources.pipelines.len();
         let clear = frame.rt.clear_color();
         let cache = frame.pipeline_cache();
@@ -340,14 +377,57 @@ impl<S: 'static> Compositor<S> for GlassCompositor {
 
 #[cfg(test)]
 mod tests {
-    use super::Contact;
+    use super::{Contact, RECORD, upload_panes};
+
+    #[test]
+    fn identical_panes_reuse_both_buffers_without_another_write() {
+        let mut uploaded = Vec::with_capacity(RECORD);
+        let mut staged = vec![0; RECORD];
+        let allocations = (staged.as_ptr(), uploaded.as_ptr());
+        let mut writes = 0;
+        upload_panes(&mut uploaded, &mut staged, |_| writes += 1);
+        for _ in 0..60 {
+            staged.clear();
+            staged.extend_from_slice(&[0; RECORD]);
+            upload_panes(&mut uploaded, &mut staged, |_| writes += 1);
+            assert_eq!((uploaded.as_ptr(), staged.as_ptr()), allocations);
+        }
+        assert_eq!(writes, 1);
+    }
+
+    #[test]
+    fn pane_uploads_track_every_byte_length_and_buffer_lifetime() {
+        let mut uploaded = Vec::with_capacity(2 * RECORD);
+        let mut staged = Vec::with_capacity(2 * RECORD);
+        let mut bytes = [0; 2 * RECORD];
+        let mut writes = 0;
+        let mut submit = |previous: &mut Vec<u8>, data: &[u8]| {
+            staged.clear();
+            staged.extend_from_slice(data);
+            upload_panes(previous, &mut staged, |payload| {
+                assert_eq!(payload, data);
+                writes += 1;
+            });
+        };
+        submit(&mut uploaded, &bytes);
+        bytes[2 * RECORD - 1] = 1;
+        submit(&mut uploaded, &bytes);
+        submit(&mut uploaded, &bytes[..RECORD]);
+        submit(&mut uploaded, &bytes);
+        // A new buffer on the same or a new device has no submitted bytes.
+        uploaded = Vec::with_capacity(2 * RECORD);
+        submit(&mut uploaded, &bytes);
+        assert_eq!(writes, 5);
+    }
+
     #[test]
     fn press_light_stays_local_to_visible_controls() {
         let rect = [50., 120., 300., 90.];
-        assert!(Contact::reaches([100., 164., 0.9, 0.], rect, 1.));
-        assert!(Contact::reaches([350., 380., 0.1, 0.], rect, 2.));
-        assert!(!Contact::reaches([350., 380., 0.1, 0.], rect, 1.));
-        assert!(!Contact::reaches([100., 164., 0., 0.], rect, 1.));
+        assert!(Contact::reaches([100., 164., 0.9, 0.], rect));
+        assert!(Contact::reaches([349., 209., 0.1, 0.], rect));
+        assert!(!Contact::reaches([350., 165., 0.9, 0.], rect));
+        assert!(!Contact::reaches([100., 211., 0.9, 0.], rect));
+        assert!(!Contact::reaches([100., 164., 0., 0.], rect));
     }
 
     #[test]
@@ -356,11 +436,29 @@ mod tests {
         assert_eq!(point.sample(None, 2., 0.), [0.; 4]);
         assert_eq!(
             point.sample(Some((41., 100.)), 2., 0.1),
-            [82., 200., 1., 0.]
+            [82., 200., 0., 0.]
         );
-        assert_eq!(point.sample(None, 2., 0.2)[2], 1.);
-        assert!((point.sample(None, 2., 0.285)[2] - 0.25).abs() < 0.0001);
-        assert_eq!(point.sample(None, 2., 0.4)[2], 0.);
-        assert_eq!(point.sample(Some((11., 2.)), 3., 0.5), [33., 6., 1., 0.]);
+        let finger = Some((41., 100.));
+        assert!((point.sample(finger, 2., 0.15)[2] - 0.82103).abs() < 0.0001);
+        assert_eq!(point.sample(finger, 2., 0.3)[2], 1.);
+        assert!(point.sample(None, 2., 0.31)[2] > 0.999);
+        let fade = point.sample(None, 2., 0.56);
+        assert!((fade[2] - 0.17897).abs() < 0.0001);
+        assert!((fade[3] - 0.82103).abs() < 0.0001);
+        assert_eq!(point.sample(None, 2., 1.2), [0.; 4]);
+        assert_eq!(point.sample(Some((11., 2.)), 3., 1.5), [33., 6., 0., 0.]);
+    }
+
+    #[test]
+    fn quick_retouch_does_not_inherit_the_previous_release() {
+        let mut glow = Contact::default();
+        glow.sample(Some((30., 47.)), 1., 0.);
+        let release = glow.sample(None, 1., 0.025);
+        assert!((0.4..0.5).contains(&release[2]));
+        assert!(glow.sample(None, 1., 0.12)[3] > 0.);
+        assert_eq!(
+            glow.sample(Some((120., 230.)), 1., 0.14),
+            [120., 230., 0., 0.]
+        );
     }
 }

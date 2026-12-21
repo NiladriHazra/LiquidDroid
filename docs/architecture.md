@@ -25,7 +25,9 @@ Touch, keyboard and accessibility actions enter Rune through its Android host. K
 3. The [compositor](../glass/src/optics.rs) gathers visible effect instances, uploads their geometry and material data together and reuses GPU resources for the device. The [lens shader](../glass/src/lens.wgsl) computes the edge distance in logical points, bends the sample coordinates, adds directional reflections and uses the active contact to light the glass.
 4. Draw sharp text and symbols above the optical layer. Keep a control's content after the material in paint order. Painting a solid fill under a clear lens hides the scene that should be refracted.
 
-A scene with no optical surfaces takes the normal Rune draw path. There is no screen readback to Kotlin. The implementation does not guarantee a dedicated application render thread. The UI looper still drives Rune, so GPU shading alone cannot remove the cost of layout, input handling or a slow application callback.
+A scene without optical surfaces takes the normal Rune draw path. Kotlin never reads the rendered pixels back. The Android UI looper handles input, layout, drawing and command encoding. For a supported Vulkan surface, Rune can hand command buffer finalization, submission and presentation to a worker after the first frame. GLES, captures, pending video waits and device recovery take the inline path. Slow callbacks and layout can still delay a frame.
+
+The compositor skips a GPU buffer write when the packed pane records are byte-for-byte identical to the last upload on that buffer. It still captures the current background and issues the draw, so a moving photograph stays live under a stationary lens. Replacing the buffer or device discards the old records.
 
 ## Local effects
 
@@ -33,7 +35,9 @@ Regular surfaces diffuse the image before refraction. Clear uses a tighter blur 
 
 The lens measures distance to its perimeter in logical points. Large panes follow the same continuous corners as the background. A rounded optical edge bends the image nearest the outline and leaves the center in place. The shader bounds its reads to the visible capture area, including when an element scrolls under a clipped viewport. It draws the label last.
 
-The compositor reads the pointer once per frame. It sends a contact position only to nearby lenses. Release fades the light over 170 ms. If a short tap ends before the rest of the UI animates, the compositor requests the remaining fade frames and then returns to idle.
+The compositor reads the pointer once per frame. Only lenses containing the contact receive its position. A critically damped spring raises the light at 10 Hz. A slower 2 Hz spring expands and fades it on release. The compositor stops requesting frames once the light settles. A new press starts its own light, including during a previous release.
+
+Thumbs on sliders and switches use their own optical pass. The resting body fades over the live rail. Their blur decreases to zero at full lift. The lift starts at touch down and begins to settle no sooner than 220 ms later, even after a quick tap. The action and haptic can finish on release while that animation continues. Reduced motion skips the wait. A segmented control keeps hit areas fixed as the indicator follows the original grab point. On cancellation the indicator returns to the selected segment.
 
 The Android host sends a new photo only when the `GlassBackdrop` instance changes. It copies the encoded data through JNI with the scene update. Rune decodes it on a worker, prepares a GPU texture and wakes the view. No Android bitmap is captured during a drag.
 
@@ -45,8 +49,10 @@ The [toolbar](../glass/src/actions.rs) uses a single optical pass for two to fiv
 
 | Option | Behavior |
 | --- | --- |
-| Regular | More diffusion and tint behind text and icons |
-| Clear | Lighter diffusion with a broader refracting edge over colorful artwork |
+| Regular | Diffusion and tint behind text and icons |
+| RegularSmall | The same diffusion with a short exterior shadow for compact controls |
+| RegularMedium and RegularLarge | A wider exterior shadow around a floating surface, with the same optical response at equal size |
+| Clear | Lower diffusion, an 18-point refracting edge and no exterior shadow |
 | Panel | Higher opacity for forms and long text |
 | Frosted | Backdrop blur and an edge stroke, with refraction disabled |
 | Balanced | Optical controls, cheaper panels and fewer blur passes for small lenses |

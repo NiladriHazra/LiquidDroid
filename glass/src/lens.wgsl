@@ -6,12 +6,15 @@ struct Pane {
     fade: vec4u,
     // radius, density, opacity, sRGB blend
     geometry: vec4f,
-    // Surface: sigma or negative RGB24 minus one, veil, dark, clarity. Loupe: dx, dy, zoom, 2.
+    // Surface: sigma (0 for dual-radius Clear) or negative RGB24 minus one, veil, dark, recipe.
+    // Regular shadow tags -2 / -1, plain 0, thin .38, Clear 1.
+    // Loupe: dx, dy, zoom, 2.
     // Action group: circle count, tint, dark, 3.
+    // Controls: lift, outward sample range, dark, kind (4..7).
     material: vec4f,
     // window size, fade stops
     window: vec4f,
-    // contact center in physical pixels, release envelope, padding
+    // contact center in physical pixels, intensity, dissipation
     contact: vec4f,
 }
 @group(0) @binding(0) var<storage,read> panes: array<Pane>;
@@ -25,11 +28,86 @@ struct Raster {
 @vertex fn vs(@builtin(vertex_index) id:u32, @builtin(instance_index) idx:u32) -> Raster {
     let pane=panes[idx];
     let p=vec2f(f32(id&1u),f32(id>>1u));
-    let px=pane.rect.xy+pane.rect.zw*p;
+    let shadow=select(0.,select(17.,57.,pane.material.w < -1.5),pane.material.w < -0.5);
+    // The lower rim of a raised lens casts a soft band beyond the thumb.
+    let pad=select(vec2f(shadow),vec2f(9.,17.),pane.material.w>=4.);
+    let px=pane.rect.xy+pane.rect.zw*p+(2.*p-1.)*pad*pane.geometry.y;
     return Raster(vec4f(px/pane.window.xy*vec2f(2.,-2.)+vec2f(-1.,1.),0.,1.),px,idx);
 }
 fn read_source(uv:vec2f)->vec4f {
     return textureSampleLevel(source,linear_sampler,uv,0.);
+}
+
+// Feather a compact highlight over an antialiased silhouette. The strip on
+// the far side of the fold has a wider but much fainter footprint.
+fn edge_gloss(depth:f32, vertical:f32, pixel:f32)->f32 {
+    if depth>=8. { return 0.; }
+    let fall=clamp(0.5+(1.-depth)/pixel,0.,1.);
+    let direct=select(0.,fall*(1.-0.75*max(0.,depth)),depth<1.);
+    let key=direct*clamp((vertical-0.173648)/0.826352,0.,1.);
+    let diffuse=clamp((vertical-0.615661)/0.384339,0.,1.)*clamp(1.-depth*0.125,0.,1.);
+    return min(1.,key+diffuse/(1.+11.333333*(1.-diffuse)));
+}
+
+fn tail(value:f32)->f32 {
+    let d=clamp(value,-2.,2.);
+    let d2=d*d;
+    return clamp(0.5-d*(0.560546-d2*(0.168213-d2*(0.0344543-0.00295448*d2))),0.,1.);
+}
+
+fn exterior(distance:f32, large:bool)->f32 {
+    return tail(distance/select(4.,24.,large))*select(0.04,0.60,large)*0.30;
+}
+
+// Circular sag measured from the inside of the boundary. The factored
+// expression retains small changes near the flat part of the lens.
+fn rolloff(distance:f32, height:f32)->f32 {
+    let v=1.-clamp(distance/max(0.0001,height),0.,1.);
+    return v*v/(1.+sqrt(max(0.,1.-v*v)));
+}
+
+fn transmission(uv:vec2f, pane:Pane, distance:f32, normal:vec2f, local:vec2f,
+                size:vec2f, radius:f32, pixel:f32, opacity:f32)->vec4f {
+    let amount=pane.material.x;
+    let strength=clamp(amount,0.,1.);
+    let reach=pane.material.y;
+    let small=pane.material.w<5.5;
+    let mask=clamp(0.5+distance/pixel,0.,1.);
+    // Two soft edges, four points apart, form the lower return. Keeping
+    // this separate from the face avoids a dark slab under transparent glass.
+    let edge=abs(local-vec2f(0.,8.))-size+vec2f(radius);
+    let offset=length(max(edge,vec2f(0.)))+min(max(edge.x,edge.y),0.)-radius;
+    let ring_alpha=select(0.1,mix(0.15,0.40,pane.material.z),small);
+    let ring=max(0.,tail(offset*0.23570226)-tail((offset+4.)*0.23570226))*strength*ring_alpha;
+    // The one-point reflection straddles the silhouette. At the sides
+    // the same arc grows stronger without thickening the top edge.
+    let depth=distance+0.66666667;
+    let strip=clamp(0.5+depth/pixel,0.,1.)*clamp(0.5+(1.-depth)/pixel,0.,1.);
+    let key=strip*select(1.-0.75*max(0.,depth),0.,depth>=1.)*strength
+        *max(0.66666667,(abs(normal.x)+0.5)*0.66666667);
+    let outside=ring+(1.-ring)*0.34*key;
+    if mask<=0. {
+        return vec4f(0.,0.,0.,outside*opacity);
+    }
+    let height=2.*size.y*amount;
+    let inner=rolloff(distance,height*select(0.10,0.18,small))*height*select(0.15,0.30,small);
+    // The subsurface field is evaluated at the refracted location. Moving
+    // inward can only reduce the amount of outward source support needed.
+    let outward=reach*rolloff(distance+inner,36.);
+    let pad=vec2f(abs(reach)*pane.geometry.y);
+    let lower=max(vec2f(0.),max(pane.clip.xy,pane.rect.xy-pad))+0.5;
+    let upper=min(pane.window.xy,min(pane.clip.zw,pane.rect.xy+pane.rect.zw+pad))-0.5;
+    let source_px=uv+normal*((outward-inner)*pane.geometry.y);
+    let bg=read_source(clamp(source_px,lower,max(lower,upper))/pane.window.xy);
+    var c=bg.rgb/max(bg.a,0.00001);
+    let encoded=pane.geometry.w>0.5;
+    if !encoded {c=sqrt(max(c,vec3f(0.)));}
+    let luminance=dot(c,vec3f(0.2126,0.7152,0.0722));
+    c=(c+vec3f(select(0.,0.1,small)*(1.-luminance)*strength))*(1.-ring);
+    c*=max(vec3f(0.),vec3f(1.)-key*0.30*(vec3f(3.)-2.*c));
+    if !encoded { c*=c; }
+    let face=mask*bg.a;
+    return vec4f(c*face,face+(1.-face)*outside)*opacity;
 }
 
 @fragment fn fs(input:Raster)->@location(0) vec4f {
@@ -42,7 +120,7 @@ fn read_source(uv:vec2f)->vec4f {
     let outward=max(q,vec2f(0.));
     let len=length(outward);
     var inside=radius-len-min(max(q.x,q.y),0.);
-    let group=pane.material.w>2.5;
+    let group=pane.material.w==3.;
     // Use Rune's own continuous outline for large, rounded panes. A capsule
     // keeps its circular ends and the magnifier keeps its calibrated mapping.
     let curved=pane.material.w<1.5 && radius>0.5 && radius*CONTINUOUS_K<min(half_size.x,half_size.y);
@@ -73,16 +151,30 @@ fn read_source(uv:vec2f)->vec4f {
         edge_distance=inside/max(length(merged),0.35);
     }
     let clip=clip_alpha_stops(input.px,pane.clip,pane.fade,pane.window.zw);
-    let alpha=clamp(0.5+edge_distance*density,0.,1.)*pane.geometry.z*clip;
-    if alpha<=0. {return vec4f(0.);}
     // The analytical gradient avoids four finite-difference distance samples.
     let axial=select(vec2f(0.,1.),vec2f(1.,0.),q.x>=q.y);
     let analytic=sign(local)*select(axial,outward/max(len,0.0001),len>0.0001);
     let curved_normal=surface_gradient*inverseSqrt(max(dot(surface_gradient,surface_gradient),0.0001));
     let normal=select(select(analytic,curved_normal,curved),merged,group);
+    let pixel=max(abs(normal.x)+abs(normal.y),0.0001)/density;
+    if pane.material.w>=4. {
+        return transmission(input.px,pane,inside,normal,local,half_size,radius,pixel,pane.geometry.z*clip);
+    }
+    let alpha=clamp(0.5+edge_distance/pixel,0.,1.)*pane.geometry.z*clip;
+    if alpha<=0. {
+        if pane.material.w < -0.5 && clip>0. {
+            // No under-fill. Transmitted texels never contain the plate's shadow.
+            let offset=local-vec2f(0.,8.);
+            let oq=abs(offset)-half_size+vec2f(radius);
+            var occluder=length(max(oq,vec2f(0.)))+min(max(oq.x,oq.y),0.)-radius;
+            if curved { occluder=sd_continuous(offset,half_size,radius); }
+            return vec4f(0.,0.,0.,exterior(occluder,pane.material.w < -1.5)*pane.geometry.z*clip);
+        }
+        return vec4f(0.);
+    }
     // Magnifier slots use [offset.x, offset.y, zoom, 2]. Sample the live
     // source without changing interior color, contrast or text polarity.
-    if pane.material.w>1.5 && !group {
+    if pane.material.w==2. {
         let zoom=clamp(pane.material.z,1.1,4.);
         let rim=clamp(min(half_size.x,half_size.y)*0.19,0.5,5.);
         let t=1.-clamp(inside/rim,0.,1.);
@@ -105,22 +197,18 @@ fn read_source(uv:vec2f)->vec4f {
         return vec4f(c*coverage,coverage);
     }
     let dark=pane.material.z;
-    let clear=select(pane.material.w,0.83,group);
+    let clear=select(max(0.,pane.material.w),0.83,group);
     let tinted=pane.material.x<0. && !group;
     let veil=pane.material.y;
     // A rounded entry face has a very steep slope only at the lip. Evaluate
     // its sag without subtracting two nearly equal numbers at the flat center.
     let half_short=min(half_size.x,half_size.y);
     let small=1.-smoothstep(24.,65.,half_short);
-    let bevel=max(0.5,min(0.87*half_short,mix(23.,31.,clear)));
+    let bevel=select(min(0.5*half_short,20.),18.,clear==1.);
     let t=1.-clamp(edge_distance/bevel,0.,1.);
     let t2=t*t;
-    let sag=t2/(1.+sqrt(max(0.,1.-t2)));
-    let roll=mix(sag,t2,0.19+0.23*small);
-    let corner=smoothstep(-bevel,0.,min(q.x,q.y));
-    let sweep=mix(0.52,0.80,clear)+0.08*small;
-    let peak=select(mix(bevel*sweep,min(bevel*sweep,radius*0.65),corner),
-                    min(12.,radius*0.50),group);
+    let sag=rolloff(edge_distance,bevel);
+    let peak=select(select(min(60.,half_short),32.5,clear==1.),min(12.,radius*0.50),group);
 
     // Reflected light and refraction travel together during a press. The
     // envelope ends inside the rim so the outer silhouette stays stationary.
@@ -128,12 +216,14 @@ fn read_source(uv:vec2f)->vec4f {
     var front=0.;
     if pane.contact.z>0.001 {
         let delta=(pane.contact.xy-input.px)/density;
-        let reach=clamp(55.+half_short*0.55,58.,108.);
-        let weight=clamp(1.-dot(delta,delta)/(reach*reach),0.,1.);
-        spot=pane.contact.z*weight*weight;
+        let reach=max(0.5,min(1.5*half_short,80.)*(1.+3.*pane.contact.w));
+        let d2=dot(delta,delta)/(reach*reach);
+        // Approximate the blurred contact disk with a compact Gaussian.
+        let weight=exp2(-0.564*d2)*(1.-smoothstep(3.5,5.,d2));
+        spot=pane.contact.z*weight;
         front=spot*clamp(0.5-dot(normal,delta)/reach,0.,1.);
     }
-    let inward=normal*(peak*roll*(1.+front*0.17)*density);
+    let inward=normal*(peak*sag*(1.+front*0.17)*density);
     // A scrolled or partially covered pane has only its clipped region
     // available. Never reach a stale texel left from the preceding capture.
     let crop_min=max(max(pane.rect.xy,pane.clip.xy),vec2f(0.))+0.5;
@@ -142,64 +232,67 @@ fn read_source(uv:vec2f)->vec4f {
     let uv=clamp(input.px-inward,crop_min,crop_max)*inv;
     let bg=read_source(uv);
     var rgb=bg.rgb;
-    // The center remains a single filtered read. A subpoint spectrum is
-    // visible only on glancing rays, with no separation on the text layer.
-    if t>0.52 {
-        let amount=min(0.73,peak*roll*mix(0.016,0.038,clear));
-        let split=normal*(density*amount)*inv;
-        let r=read_source(clamp(uv+split,crop_min*inv,crop_max*inv));
-        let b=read_source(clamp(uv-split,crop_min*inv,crop_max*inv));
-        let dispersed=vec3f(r.r,bg.g*0.74+0.13*(r.g+b.g),b.b);
-        rgb=mix(rgb,dispersed,smoothstep(0.52,0.79,t)*0.82);
-    }
-    if group {
-        let tap=vec2f(1.6*density)/pane.window.xy;
-        let diagonal=vec2f(tap.x,-tap.y);
+    // Reuse the same four bilinear reads for the softer action group and
+    // for the wide component of Clear. Never pay for it on a small thumb.
+    if group || (clear==1. && pane.material.x==0. && half_short>28.) {
+        let delta=select(vec2f(4.1,1.9),vec2f(1.6),group)*density;
+        let tap=delta*inv;
+        let diagonal=vec2f(delta.y,-delta.x)*inv;
         let lo=crop_min*inv;
         let hi=crop_max*inv;
-        rgb=0.4*rgb+0.15*(read_source(clamp(uv+tap,lo,hi)).rgb+read_source(clamp(uv-tap,lo,hi)).rgb
+        let wide=0.25*(read_source(clamp(uv+tap,lo,hi)).rgb+read_source(clamp(uv-tap,lo,hi)).rgb
             +read_source(clamp(uv+diagonal,lo,hi)).rgb+read_source(clamp(uv-diagonal,lo,hi)).rgb);
+        rgb=mix(rgb,wide,select(0.27,0.60,group));
     }
     let opaque=smoothstep(0.98,1.,bg.a);
     let encoded=pane.geometry.w>0.5;
     if !encoded {rgb=sqrt(max(rgb,vec3f(0.)));}
     let y=dot(rgb,vec3f(0.2126,0.7152,0.0722));
     let polish=t2*(3.-2.*t);
-    let saturation=mix(1.20+0.1*dark,1.06,clear)+0.04*polish;
-    rgb=mix(vec3f(y),rgb,saturation);
+    // Work in display space. Grade luminance separately from chroma so a
+    // dark face can compress highlights without draining the scene's color.
+    let chroma=rgb-vec3f(y);
     var milk=mix(vec3f(1.),vec3f(0.092,0.096,0.115),dark);
-    // Keep the middle registers and pin the brightest values progressively
-    // on a large dark pane. Small controls need a little more transmission.
-    let density_loss=dark*y*(0.54-0.20*small);
-    let scatter=(1.-dark)*(0.285-0.13*small)*(1.-y);
-    var lift=veil+(1.-veil)*mix(density_loss+scatter,0.025*(1.-y),clear)*(1.-0.38*polish);
+    var lift=veil;
+    var c:vec3f;
     if tinted {
         let packed=u32(-pane.material.x)-1u;
         milk=vec3f(vec3u(packed>>16u,(packed>>8u)&255u,packed&255u))/255.;
         lift=0.86;
-        // Transmit the scene's detail through pigment without bleaching it.
-        rgb=rgb*0.64+milk*(0.36*y);
+        c=mix(rgb*0.64+milk*(0.36*y),milk,lift);
+    } else if group || veil>0.65 {
+        // Joining actions and reading panels carry their own fill density.
+        let density_loss=dark*y*(0.54-0.20*small);
+        let scatter=(1.-dark)*(0.285-0.13*small)*(1.-y);
+        lift+= (1.-veil)*mix(density_loss+scatter,0.025*(1.-y),clear)*(1.-0.38*polish);
+        c=mix(vec3f(y)+chroma*mix(1.20+0.1*dark,1.06,clear),milk,lift);
+    } else {
+        // Reduce highlight luminance before applying dark glass saturation.
+        // The light coefficients already include the neutral white veil.
+        let compact=pane.material.w == -1. || (pane.material.w >= 0. && half_short <= 64.);
+        let reduction=y*select(0.65,0.40,compact);
+        let gain=1.-reduction;
+        let slope=mix(mix(0.504,gain,dark),0.955,clear);
+        let black=0.125+0.395*(1.-dark)*(1.-clear);
+        let saturation=mix(mix(0.96,gain*(1.3+0.39*reduction),dark),1.06,clear);
+        c=vec3f(black+y*slope)+saturation*chroma;
+        lift=mix(mix(0.52,0.46,dark),0.125,clear);
+        milk=mix(milk,vec3f(1.),clear);
     }
-    var c=mix(rgb,milk,lift);
-    // A curved, broad reflection sweeps along flat edges too. The opposite
-    // edge catches a weaker light. Spatial falloff is in points with a
-    // subpixel floor so a hairline doesn't disappear at 1x.
-    let radial=local/max(half_size,vec2f(1.));
-    let ray=normal+radial*0.38;
-    let facing=dot(ray,vec2f(-0.555,-0.832))*inverseSqrt(max(dot(ray,ray),0.001));
-    let axis=facing*facing;
-    let light=axis*axis*(0.78+0.18*facing);
-    let aa=0.76/density;
-    let line=1.-smoothstep(0.,0.66+aa,abs(inside-0.50));
-    let lip=1.-smoothstep(0.,2.9+aa,inside);
-    let shade=1.-smoothstep(0.,1.35+aa,inside);
-    let shine=t2*t2;
-    let shade_weight=(1.-axis)*(0.26*shade+0.05*shine);
-    c*=1.-shade_weight;
-    let reflection=(0.125+light*1.01)*line+(0.04+0.34*light)*lip+shine*0.047;
-    let glint=clamp(reflection*(1.-0.26*dark)*select(1.,0.52,tinted)
-                 +spot*select(0.14,0.085,tinted)+front*(0.29*shine+0.23*line),0.,1.);
-    c=mix(c,vec3f(1.),glint);
+    // A narrow specular lobe over a diffuse return. Brighten the transmitted
+    // color rather than drawing an opaque perimeter around the face.
+    let reflection=edge_gloss(edge_distance,abs(normal.y),pixel)*select(1.,0.52,tinted);
+    let exposed=c*mix(0.912,1.267,clear)+vec3f(mix(0.147,0.20,clear));
+    c=mix(c,exposed,reflection);
+    let lit=clamp(spot*select(0.14,0.085,tinted)+front*(0.29*t2*t2+0.23*reflection),0.,1.);
+    if lit>0. {
+        let sat=c-vec3f(dot(c,vec3f(0.2126,0.7152,0.0722)));
+        let height=mix(0.40,0.75,dark);
+        let gain=1./(1.-mix(height,0.70,clear));
+        let dodge=clamp((c+0.5*sat)*gain,vec3f(0.),vec3f(1.2));
+        c=mix(c,dodge,lit)+0.035*spot*(sat+vec3f(0.5));
+    }
+    let glint=max(lit,reflection);
     // An isolated layer may be transparent. Never paint opaque black into it.
     let backing=max(lift,glint);
     c=mix(mix(milk,vec3f(1.),glint),c,opaque);
