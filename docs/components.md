@@ -13,6 +13,7 @@ Open the directory at the top left of Materials. Search for a component or jump 
 - **Layers** demonstrates anchored content, modal choices and sheets. Drag the sheet between heights or dismiss it with Back.
 - **Magnifier** enlarges the live picture under your finger. Hold and move across the caption, or tap to pin the lens.
 - **Morphing** demonstrates a shared glass contour. Move the slider or tap the button to split and rejoin the three actions.
+- **Glass study** lets you drag a circular lens across a photograph. Switch between Regular and Clear to compare the same part of the image. Tap Shuffle to try another background.
 
 ## API map
 
@@ -30,10 +31,10 @@ The Kotlin column lists functions on [SceneBuilder](../liquid/src/main/kotlin/de
 | Show activity or status | `badge`, `activity`, `progress`, `pageControl`, `unavailable` | [badge, activity, progress, page_control, unavailable_keyed](../glass/src/controls.rs) |
 | Edit or search | `field`, `searchToken`, `floatingSearch` | [field, search_token](../glass/src/inputs.rs), [floating_search](../glass/src/inputs/search.rs) |
 | Select or inspect text | `editor`, `SelectionLabels`, `magnifiedText` | [selection_bar](../glass/src/inputs/selection.rs), [magnifying_area, magnifier](../glass/src/magnifier.rs) |
-| Pick a value | `picker`, `calendar`, `timePicker`, `colorPicker` | [picker, calendar, date_wheel, time_wheel, color_well, color_picker](../glass/src/inputs.rs) |
+| Pick a value | `picker`, `calendar`, `dateWheel`, `timePicker`, `colorWell`, `colorPicker` | [picker, calendar, date_wheel, time_wheel, color_well, color_picker](../glass/src/inputs.rs) |
 | Organize content | `section`, `group`, `row`, `swipeRow`, `reorderableList`, `message` | [group, list_row, swipe_row, reorderable, section_index, message, reactions](../glass/src/lists.rs) |
-| Navigate | `navigationBar`, `Tab.badge`, `tabRow` | [scaffold, navigation, toolbar, tab_bar, tab_bar_badged, scrollable_tabs, scroll_edges](../glass/src/navigation.rs) |
-| Present a choice | `menu`, `popover`, `alert`, `sheet` | [menu_items](../glass/src/overlays/menu.rs), [alert_with_role](../glass/src/overlays/alert.rs), [popover, bottom_sheet, bottom_sheet_with_footer](../glass/src/overlays.rs) |
+| Navigate | `navigationBar`, `Tab.badge`, `tabRow`, `navigationAccessory`, `pullToRefresh` | [scaffold, navigation, toolbar, tab_bar, tab_bar_badged, scrollable_tabs, scroll_edges](../glass/src/navigation.rs), [tab_accessory](../glass/src/navigation/accessory.rs) |
+| Present a choice | `menu`, `actionMenu`, `popover`, `alert`, `sheet`, `actionSheet` | [menu_items, menu_page](../glass/src/overlays/menu.rs), [alert_with_role](../glass/src/overlays/alert.rs), [action_sheet](../glass/src/overlays/choices.rs), [popover, bottom_sheet, bottom_sheet_with_footer](../glass/src/overlays.rs) |
 | Supply an icon | `GlassIcon`, `Tab` | [built-in vectors](../glass/src/symbols.rs) or a static `rune::Icon` |
 
 ## State and input
@@ -43,6 +44,38 @@ The Kotlin column lists functions on [SceneBuilder](../liquid/src/main/kotlin/de
 - The field's initial value is a plain string. Rune owns the current selection and IME composition. Store the text in app state if it needs to survive recreation.
 - A Rust screen can share a [ControlMotion](../glass/src/interaction.rs) between controls. Advance it using elapsed time in the poll hook, and request another wake only while it is active. The motion model follows a drag immediately and springs to the selected position on release.
 - Give each control a descriptive label. The system's text scale, reduced motion and contrast settings feed the scene. The host also accepts explicit motion and transparency reductions. Test enlarged text, keyboard input, screen readers and gesture cancellation on the target device.
+
+## Menus and sheets
+
+Use `menu` for a flat list of titles or `actionMenu` for a section with icons, checked values or a submenu. Give every entry a unique positive key within that menu. A tap on a leaf returns its key. Back inside the submenu returns to the parent. Tapping outside dismisses the menu without making a selection.
+
+```kotlin
+actionMenu(10, "Format", listOf(
+    MenuEntry(1, "Mono", checked = mono),
+    MenuEntry(2, "Stereo", checked = !mono),
+    MenuEntry(3, "Room", GlassIcon.Layers, separated = true, children = listOf(
+        MenuEntry(4, "Studio"),
+        MenuEntry(5, "Hall"),
+    )),
+)) { key -> applySetting(key) }
+
+actionSheet(
+    11, "Edit recording", listOf("Delete", "Rename"),
+    destructiveIndex = 0, cancel = "Cancel",
+) { index ->
+    when (index) {
+        0 -> deleteRecording()
+        1 -> renameRecording()
+        else -> Unit
+    }
+}
+```
+
+Keep a short action sheet focused on a single decision. It reports the original choice index, or `null` if the user cancels. Use `sheet` when a list benefits from expandable height. In the Mixer, try Format, open Acoustics, and press Back. Then choose a different input from the action sheet.
+
+## Pickers
+
+`dateWheel` accepts a `LocalDate` from 1900 through 2100. Changing a month or year clamps the day to the last valid date. Pass the same state to `calendar` and `dateWheel` to keep them synchronized. `colorWell` accepts an RGB integer such as `0x0088ff` and a click callback. Use `colorPicker` to edit the color.
 
 ## Lists and search
 
@@ -63,6 +96,22 @@ floatingSearch(104, "Search scenes", query) { query = it }
 A group consumes one ID in addition to its children. It takes at least one row. Keep groups, floating search, navigation and empty states at page level. Each row in a `reorderableList` needs a stable positive `ReorderItem.key` unique within that list. For each move, remove the element at the first index and insert it at the second index. A list takes up to 127 entries.
 
 Each page can have one floating search field. Opening it expands the field above the keyboard and gives it focus. Closing clears the query. A badge update keeps the current tab and its motion. A navigation bar and search share the bottom row on wide layouts.
+
+## Scrolling controls
+
+Add `navigationAccessory` beside `navigationBar` in the builder to keep a secondary action visible. The tab bar minimizes on a deliberate scroll. Tap the current destination to expand it. In the Mixer, scroll the Preset page and try the favorite button in both positions.
+
+`pullToRefresh` is optional. Supply an accessible label and the busy state from your host. A release past the threshold triggers one callback. While the host is busy, the spinner remains visible and the gesture is disabled. Keep refresh and navigation outside groups.
+
+```kotlin
+pullToRefresh(20, "Reload tracks", refreshing) { reloadTracks() }
+navigationAccessory(21, "Blue hour", GlassIcon.Volume, ToolbarAction("Save", GlassIcon.Heart)) {
+    saveTrack()
+}
+navigationBar(22, listOf(Tab("Mixer", GlassIcon.Controls), Tab("Saved", GlassIcon.Heart)), tab) {
+    tab = it
+}
+```
 
 ## Photos
 

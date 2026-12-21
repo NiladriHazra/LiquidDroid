@@ -153,7 +153,7 @@ impl Scene {
         let inset = ((w - 282.) * 0.5).clamp(0., 16.);
         for &id in &self.order {
             let kind = self.nodes[&id].spec.kind;
-            if on_image && !matches!(kind, 2 | 17..=19 | 23 | 25 | 26 | 38) {
+            if on_image && !matches!(kind, 2 | 17..=19 | 23 | 25 | 26 | 38 | 42 | 43) {
                 let group = card.take().unwrap_or_else(|| {
                     col()
                         .w(w)

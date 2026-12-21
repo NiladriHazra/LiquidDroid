@@ -18,6 +18,7 @@ enum Destination {
     Input,
     Editing,
     Merging,
+    Study,
 }
 
 struct Entry {
@@ -27,7 +28,7 @@ struct Entry {
     destination: Destination,
 }
 
-const LIBRARY: [Entry; 14] = {
+const LIBRARY: [Entry; 15] = {
     use Destination::*;
     [
         Entry {
@@ -114,6 +115,12 @@ const LIBRARY: [Entry; 14] = {
             terms: "liquid merge split action group motion toolbar animation",
             destination: Merging,
         },
+        Entry {
+            name: "Glass study",
+            icon: &ic::GLASS,
+            terms: "lens refraction texture photo regular clear light",
+            destination: Study,
+        },
     ]
 };
 
@@ -134,6 +141,8 @@ pub(super) struct Catalog {
     note: TextEdit,
     gap: crate::dynamics::Spring,
     photo: usize,
+    study: [f32; 2],
+    clear: bool,
 }
 
 impl Default for Catalog {
@@ -155,11 +164,17 @@ impl Default for Catalog {
             note: TextEdit::new("A day at the lagoon"),
             gap: crate::dynamics::Spring::at(0.18),
             photo: 3,
+            study: [0.5, 0.45],
+            clear: false,
         }
     }
 }
 
 impl Catalog {
+    #[cfg(test)]
+    pub(super) fn study_sample(&self) -> ([f32; 2], bool) {
+        (self.study, self.clear)
+    }
     pub(super) fn tick(&mut self, dt: f64, reduced: bool) -> bool {
         let spacing = self.gap.active();
         if spacing {
@@ -331,9 +346,13 @@ pub(super) fn present(s: &Studio, g: Glass, b: Bounds, size: (f32, f32), page: E
             Destination::Settings => settings(s, g, w),
             _ => el(),
         };
-        let detail = screen(g, b, size, "example", item.name, demo, |s| {
-            s.catalog.detail.pop()
-        });
+        let detail = if item.destination == Destination::Study {
+            study(s, g, b, size)
+        } else {
+            screen(g, b, size, "example", item.name, demo, |s| {
+                s.catalog.detail.pop()
+            })
+        };
         index = g.navigation(
             size,
             &s.catalog.detail,
@@ -349,6 +368,117 @@ pub(super) fn present(s: &Studio, g: Glass, b: Bounds, size: (f32, f32), page: E
         page,
         index,
     )
+}
+
+/// Keep the lens free of labels, so the same patch of the photograph can be
+/// inspected under both materials. The drag is normalized for rotation.
+fn study(s: &Studio, g: Glass, b: Bounds, (w, h): (f32, f32)) -> El {
+    let image = match s.catalog.photo {
+        3 => s.lagoon.view(w, h, g, 0.),
+        i => art::backdrop(w, h, g, i, s.sky, s.light, s.bands, 0.),
+    };
+    let inset = 14.;
+    let size = (b.width * 0.715).min(b.height * 0.47).clamp(48., 340.);
+    let range = [
+        (b.width - size - inset * 2.).max(1.),
+        (b.height - size - 158.).max(1.),
+    ];
+    let [x, y] = s.catalog.study;
+    let clear = s.catalog.clear;
+    let style = if clear {
+        Material::Clear
+    } else {
+        Material::Regular
+    };
+    let lens = g
+        .material(
+            el().size(size, size)
+                .shadow(5., 17., Color::BLACK.alpha(0.13)),
+            size * 0.5,
+            style,
+        )
+        .key("study-lens")
+        .instant_changes()
+        .label(if clear {
+            "Clear glass, switch to regular"
+        } else {
+            "Regular glass, switch to clear"
+        })
+        .role("button")
+        .focusable(true)
+        .on_press(move |s: &mut Studio| s.catalog.clear = !clear)
+        .on_drag(move |s: &mut Studio, d, _| {
+            if d.phase == Phase::Down {
+                d.data_xy = s.catalog.study;
+            }
+            if d.cancelled() {
+                s.catalog.study = d.data_xy;
+                return;
+            }
+            s.catalog.study = [
+                (d.data_xy[0] + d.dx / range[0]).clamp(0., 1.),
+                (d.data_xy[1] + d.dy / range[1]).clamp(0., 1.),
+            ];
+        });
+    let bar_w = (b.width - 40.).clamp(100., 304.);
+    let bar = g
+        .surface(
+            el().size(bar_w, 56.)
+                .center()
+                .shadow(3., 12., Color::BLACK.alpha(0.14)),
+            28.,
+        )
+        .child(s.controls(g).segments(
+            "study-material",
+            &["Regular", "Clear"],
+            bar_w - 16.,
+            usize::from(clear),
+            |s: &mut Studio, i| s.catalog.clear = i == 1,
+        ));
+    let left = b.x + 18.;
+    let right = b.x + b.width - 66.;
+    el().size(w, h)
+        .child(image.absolute(0., 0.).inert())
+        .child(
+            g.pressable(lens)
+                .absolute(b.x + inset + x * range[0], b.y + 69. + y * range[1]),
+        )
+        .child(
+            g.icon_button(
+                "example-back",
+                "Back",
+                if g.rtl { &ic::NEXT } else { &ic::BACK },
+                |s: &mut Studio| s.catalog.detail.pop(),
+            )
+            .absolute(if g.rtl { right } else { left }, b.y + 9.),
+        )
+        .child(
+            g.icon_button(
+                "study-photo",
+                "Change background",
+                &ic::SHUFFLE,
+                |s: &mut Studio| s.catalog.photo = (s.catalog.photo + 1) % 4,
+            )
+            .absolute(if g.rtl { left } else { right }, b.y + 9.),
+        )
+        .child(bar.absolute(
+            b.x + (b.width - bar_w) * 0.5,
+            b.y + (b.height - 74.).max(0.),
+        ))
+}
+
+#[cfg(any(test, not(target_os = "android")))]
+pub(super) fn open_study(s: &mut Studio, clear: bool) {
+    s.appearance = Some(false);
+    s.catalog.navigation.push();
+    s.catalog.navigation.tick(0., true);
+    s.catalog.selected = LIBRARY
+        .iter()
+        .position(|e| e.destination == Destination::Study)
+        .unwrap();
+    s.catalog.detail.push();
+    s.catalog.detail.tick(0., true);
+    s.catalog.clear = clear;
 }
 
 fn merging(s: &Studio, g: Glass, w: f32) -> El {

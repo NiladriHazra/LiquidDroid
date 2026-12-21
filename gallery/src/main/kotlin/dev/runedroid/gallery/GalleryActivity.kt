@@ -31,12 +31,14 @@ import dev.runedroid.liquid.GlassBackdrop
 import dev.runedroid.liquid.GlassIcon
 import dev.runedroid.liquid.GlassQuality
 import dev.runedroid.liquid.LiquidView
+import dev.runedroid.liquid.MenuEntry
 import dev.runedroid.liquid.ReorderItem
 import dev.runedroid.liquid.RuneDroid
 import dev.runedroid.liquid.SliderStyle
 import dev.runedroid.liquid.SwipeAction
 import dev.runedroid.liquid.Tab
 import dev.runedroid.liquid.TextRole
+import dev.runedroid.liquid.ToolbarAction
 import dev.runedroid.liquid.liquidScene
 import java.io.ByteArrayOutputStream
 import java.io.IOException
@@ -152,17 +154,21 @@ private fun Mixer(presented: () -> Unit, error: (String) -> Unit) {
     var uri by rememberSaveable { mutableStateOf<Uri?>(null) }
     var backdrop by remember { mutableStateOf<GlassBackdrop?>(null) }
     var failed by remember { mutableStateOf(false) }
+    var reloadPhoto by remember { mutableIntStateOf(0) }
+    var loadingPhoto by remember { mutableStateOf(false) }
     val resolver = LocalContext.current.contentResolver
     val choosePhoto = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) {
         if (it != null) uri = it
     }
-    LaunchedEffect(uri) {
+    LaunchedEffect(uri, reloadPhoto) {
         failed = false
         val selected = uri
+        loadingPhoto = selected != null
         backdrop = if (selected == null) null else withContext(Dispatchers.IO) {
             preparePhoto(resolver, selected)
         }
         failed = selected != null && backdrop == null
+        loadingPhoto = false
     }
     val tabs = listOf(
         Tab("Mixer", GlassIcon.Controls),
@@ -176,13 +182,23 @@ private fun Mixer(presented: () -> Unit, error: (String) -> Unit) {
         query = ""
     }
     val scene = liquidScene(tabs[tab].title, quality = GlassQuality.Automatic) {
+        if (uri != null) {
+            pullToRefresh(45, "Reload photo", loadingPhoto) { reloadPhoto++ }
+        }
         if (tab == 0) {
             section(1, preset.ifBlank { "Untitled" })
             toggle(2, "Spatial audio", spatial) { spatial = it }
             segments(3, "Room", rooms, room) { room = it }
             slider(4, "Volume  ${(level * 100).roundToInt()}%", level, SliderStyle.Volume) { level = it }
-            menu(5, "Format · ${formats[format]}", formats) { format = it }
-            sheet(6, "Input · ${sources[source]}", sources) { source = it }
+            actionMenu(
+                5, "Format · ${formats[format]}",
+                formats.mapIndexed { index, title -> MenuEntry(index + 1, title, checked = format == index) } +
+                    MenuEntry(4, "Acoustics", GlassIcon.Layers, separated = true,
+                        children = rooms.mapIndexed { index, title -> MenuEntry(index + 10, title, checked = index == room) }),
+            ) { key ->
+                if (key >= 10) room = key - 10 else format = key - 1
+            }
+            actionSheet(6, "Input · ${sources[source]}", sources) { if (it != null) source = it }
             button(7, "Edit preset", ButtonStyle.Prominent) { tab = 1 }
             adaptiveSlider(14, "Voice isolation", separation, listOf("Ambient", "Auto", "Voice"), true) {
                 separation = it
@@ -208,6 +224,13 @@ private fun Mixer(presented: () -> Unit, error: (String) -> Unit) {
             button(41, if (uri == null) "Choose photo" else "Change photo") { choosePhoto.launch("image/*") }
             if (failed) text(42, "Couldn’t open this photo. Try another image.", TextRole.Footnote)
             if (uri != null) button(43, "Remove photo") { uri = null }
+            val mask = 1 shl room
+            val saved = favorites and mask != 0
+            navigationAccessory(
+                44, factoryPresets[room], GlassIcon.Volume,
+                if (saved) ToolbarAction("Remove favorite", GlassIcon.Check)
+                else ToolbarAction("Favorite", GlassIcon.Heart),
+            ) { favorites = favorites xor mask }
         } else {
             val visible = order.filter { factoryPresets[it].contains(query.trim(), ignoreCase = true) }
             if (visible.isEmpty()) {

@@ -77,7 +77,24 @@ impl Glass {
         items: &[MenuItem<'_>],
         select: impl Fn(&mut S, Option<usize>) + 'static,
     ) -> El {
+        self.menu_page(key, bounds, anchor.into(), progress, items, None, select)
+    }
+
+    /// Optional return item for a child menu. Back follows the item while
+    /// an outside tap dismisses the entire menu.
+    pub fn menu_page<S: 'static>(
+        self,
+        key: &str,
+        bounds: Bounds,
+        anchor: AnchorRect,
+        progress: f32,
+        items: &[MenuItem<'_>],
+        back_index: Option<usize>,
+        select: impl Fn(&mut S, Option<usize>) + 'static,
+    ) -> El {
         let cb = Rc::new(select);
+        let back = cb.clone();
+        let back_index = back_index.filter(|&i| items.get(i).is_some_and(|item| item.enabled));
         let preferred = 260. + (self.type_size(16.) - 16.).clamp(0., 20.) * 5.;
         let w = (bounds.width - 24.).clamp(1., preferred);
         let inner = (w - 16.).max(1.);
@@ -85,10 +102,9 @@ impl Glass {
         let dividers = items.iter().skip(1).filter(|e| e.separator).count();
         let h = (items.len() as f32 * row_h + dividers as f32 * 9. + 16.)
             .min((bounds.height - 16.).max(1.));
-        let anchor = anchor.into();
         let [x, y] = bounds.anchored(anchor, [w, h]);
         let mut list = col()
-            .key("menu-list")
+            .key(format!("{key}-list"))
             .size(w, h)
             .scroll(ScrollSpec::default())
             .py(8.)
@@ -191,6 +207,12 @@ impl Glass {
                 0.71 + p * 0.29
             })
             .modal(true, move |s: &mut S| cb(s, None))
+            .on_back_gesture(move |s: &mut S, event, _| {
+                if matches!(event, rune::BackGestureEvent::Committed) {
+                    back(s, back_index);
+                }
+                true
+            })
             .child(list.clip_rounded(26.));
         dim(0.055 * p).child(frame)
     }

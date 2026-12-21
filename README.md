@@ -93,6 +93,10 @@ On a dedicated test device with the gallery installed, run the following check. 
 python3 scripts/device-smoke.py --serial "$ANDROID_SERIAL" --output build/device-captures
 ```
 
+### Check the glass
+
+On a Mac with Rust, Python 3 and Pillow, run `scripts/render-gallery.sh`. It renders the gallery into `build/gallery-checks` and checks contrast, edge displacement, the opaque fallback, magnification and toolbar spacing. A scripted drag checks the light on both sides of a lens and compares the released frame with the untouched surface. These are renderer checks. Use device measurements to evaluate Android frame pacing.
+
 ### License
 
 [Apache 2.0](LICENSE). Dependency licenses are in [docs/licenses](docs/licenses).

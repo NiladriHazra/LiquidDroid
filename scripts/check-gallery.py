@@ -9,6 +9,24 @@ def values(image, box):
     patch=image.crop(box)
     return [patch.getpixel((x,y)) for y in range(patch.height) for x in range(patch.width)]
 
+def check_contact(path):
+    """Measure the moving highlight independently of the static refraction."""
+    with Image.open(path) as source:
+        tiles = source.convert("L")
+    # Rune's strip writer puts a four-pixel gutter between tiles.
+    assert tiles.size == (4*390 + 3*4, 6*186 + 5*4), "Expected 24 frames from the contact scenario"
+    def sample(frame, x):
+        left = (frame % 4) * 394 + x
+        top = (frame // 4) * 190 + 82
+        return mean(values(tiles, (left - 16, top - 16, left + 16, top + 16)))
+    def change(frame, x):
+        return sample(frame, x) - sample(0, x)
+    left, right = change(6, 96), change(13, 292)
+    assert min(left, right) > 4, f"Contact missing at one end ({left:.2f}, {right:.2f})"
+    assert abs(change(6, 292)) < 1 and abs(change(13, 96)) < 1, "Light bled to the opposite end"
+    assert abs(change(23, 292)) < 1, "Contact highlight remained after release"
+    print(f"Moving light passed, luma change {left:.1f} and {right:.1f}, settled to baseline")
+
 def check(directory):
     for theme in ("light","dark"):
         with Image.open(directory/f"{theme}.png") as source:
@@ -67,4 +85,8 @@ def check(directory):
 if __name__=="__main__":
     args=ArgumentParser(description=__doc__)
     args.add_argument("directory",type=Path)
-    check(args.parse_args().directory)
+    args.add_argument("--contact", type=Path, help="Optional 4 × 6 contact scenario strip")
+    options = args.parse_args()
+    check(options.directory)
+    if options.contact:
+        check_contact(options.contact)

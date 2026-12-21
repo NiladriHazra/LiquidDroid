@@ -1,9 +1,11 @@
 //! Touch navigation and scroll-driven page chrome.
+mod accessory;
 use crate::{
     Glass, Material,
     dynamics::{Lens, Spring},
     label,
 };
+pub use accessory::TabAccessory;
 use rune::{
     Color, El, Haptic, Icon, Phase, ScrollSource, ScrollSpec, SwipeEdge, Tx, col, el, icon, row,
 };
@@ -67,6 +69,13 @@ pub struct PageState {
     pub collapse: f32,
     pub pull: f32,
     armed: bool,
+    accessory: Option<accessory::Minimization>,
+}
+impl PageState {
+    pub(crate) fn reset_refresh(&mut self) {
+        self.pull = 0.;
+        self.armed = false;
+    }
 }
 
 /// Stack transition with an interruptible left-edge gesture. The host keeps both
@@ -325,6 +334,34 @@ impl Glass {
         content: El,
         footer: Option<El>,
     ) -> El {
+        self.scaffold_with_refresh(
+            cx,
+            key,
+            title,
+            state,
+            access,
+            Some(("Pull to refresh", false)),
+            refresh,
+            content,
+            footer,
+        )
+    }
+
+    /// Pass None for an ordinary scrolling page, or a localized accessible
+    /// label and current busy state. A busy host cannot trigger a second pull.
+    pub fn scaffold_with_refresh<S: 'static>(
+        self,
+        cx: &rune::Cx<S>,
+        key: &str,
+        title: &str,
+        state: &PageState,
+        access: impl Fn(&mut S) -> &mut PageState + 'static,
+        action: Option<(&str, bool)>,
+        refresh: impl Fn(&mut S) + 'static,
+        content: El,
+        footer: Option<El>,
+    ) -> El {
+        let enabled = matches!(action, Some((_, false)));
         let (w, h) = cx.window_size();
         let [top, right, bottom, left] = cx.safe_area();
         let usable = (w - left - right - 36.).clamp(1., 550.);
@@ -351,10 +388,19 @@ impl Glass {
             .on_scroll_offset_state(move |s: &mut S, pos, tx| {
                 let p = access(s);
                 let y = pos.offset[1];
+                let changed = p
+                    .accessory
+                    .as_mut()
+                    .is_some_and(|bar| bar.scroll(y, pos.max[1], pos.source));
+                if changed {
+                    tx.wake_after(std::time::Duration::ZERO);
+                }
                 let before = (p.pull, p.collapse);
                 p.pull = (-y / 64.).clamp(0., 1.);
                 p.collapse = ((y - 51.) / 44.).clamp(0., 1.);
-                if pos.source == ScrollSource::Direct {
+                if !enabled {
+                    p.reset_refresh();
+                } else if pos.source == ScrollSource::Direct {
                     if !p.armed && p.pull >= 1. {
                         tx.haptic(Haptic::Selection);
                     }
@@ -364,7 +410,7 @@ impl Glass {
                     refresh(s);
                     return;
                 }
-                if before == (p.pull, p.collapse) {
+                if !changed && before == (p.pull, p.collapse) {
                     tx.live_only();
                 }
             })
@@ -378,11 +424,20 @@ impl Glass {
                 bottom + 18.
             },
         ));
-        if state.pull > 0. {
+        if let Some((name, busy)) = action
+            && (busy || state.pull > 0.)
+        {
+            let indicator = if busy {
+                self.activity().role("progressbar").label(name)
+            } else {
+                self.progress(name, state.pull, true)
+            };
             page = page.child(
-                el().absolute(w / 2. - 12., top + 8.)
-                    .size(24., 24.)
-                    .child(self.progress("Pull to refresh", state.pull, true)),
+                el().key("refresh-indicator")
+                    .absolute(w / 2. - 17., top + 8.)
+                    .size(34., 34.)
+                    .center()
+                    .child(indicator),
             );
         }
         if state.collapse > 0. {

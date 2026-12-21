@@ -128,13 +128,17 @@ public class SceneBuilder internal constructor() {
     private val keys = mutableSetOf<Int>()
     private var pinned = false
     private var bottomSearch = false
+    private var accessory = false
+    private var refresh = false
     private var inGroup = false
 
     private fun item(
         id: Int, type: Int, label: String, initial: String = "", options: List<String> = emptyList(),
         listener: ((String) -> Unit)? = null,
     ) {
-        require(!inGroup || type !in 28..31) { "Place navigation, floating search and empty states outside groups" }
+        require(!inGroup || type !in 28..31 && type != 39 && type != 44) {
+            "Place navigation, refresh, floating search and empty states outside groups"
+        }
         require(id > 0 && keys.add(id)) { "Use a different positive key for each component" }
         require(options.size <= 255 && keys.size <= 256)
         require(label.isNotBlank()) { "Provide an accessible name" }
@@ -149,6 +153,7 @@ public class SceneBuilder internal constructor() {
     }
 
     internal fun finish(title: String, flags: Int, background: GlassBackground): LiquidScene {
+        require(!accessory || pinned) { "A navigation accessory needs a navigation bar" }
         val packet = ByteArrayOutputStream()
         DataOutputStream(packet).use {
             it.writeByte(2)
@@ -256,12 +261,19 @@ public class SceneBuilder internal constructor() {
         require(date.year in 1..9999)
         item(id, 9, title, date.toString()) { onChange(LocalDate.parse(it)) }
     }
+    /** Three linked wheels with leap-day clamping, from 1900 through 2100. */
+    public fun dateWheel(id: Int, title: String, date: LocalDate, onChange: (LocalDate) -> Unit) {
+        require(date.year in 1900..2100)
+        item(id, 40, title, date.toString()) { onChange(LocalDate.parse(it)) }
+    }
     public fun timePicker(id: Int, title: String, time: LocalTime, onChange: (LocalTime) -> Unit) =
         item(id, 10, title, time.format(DateTimeFormatter.ofPattern("HH:mm", java.util.Locale.ROOT))) {
             onChange(LocalTime.parse(it))
         }
     public fun colorPicker(id: Int, title: String, rgb: Int, onChange: (Int) -> Unit) =
         item(id, 11, title, (rgb and 0xffffff).toString(16).padStart(6, '0')) { onChange(it.removePrefix("#").toInt(16)) }
+    public fun colorWell(id: Int, title: String, rgb: Int, onClick: () -> Unit) =
+        item(id, 41, title, (rgb and 0xffffff).toString(16).padStart(6, '0')) { onClick() }
     public fun progress(id: Int, title: String, value: Float, circular: Boolean = false) {
         require(value in 0f..1f)
         item(id, if (circular) 13 else 12, title, value.toString())
@@ -276,6 +288,34 @@ public class SceneBuilder internal constructor() {
     public fun menu(id: Int, title: String, options: List<String>, onSelect: (Int) -> Unit) {
         require(options.isNotEmpty() && options.none(String::isBlank))
         item(id, 17, title, options = options) { onSelect(it.toInt()) }
+    }
+    /** Anchored actions with optional checkmarks, icons and one level of submenus. */
+    public fun actionMenu(
+        id: Int, title: String, entries: List<MenuEntry>, backLabel: String = "Back", onSelect: (Int) -> Unit,
+    ) {
+        require(backLabel.isNotBlank())
+        item(id, 43, title, backLabel, encodeMenu(entries)) { onSelect(it.toInt()) }
+    }
+
+    /** A short list of choices. Dismissal reports null, actions report their original zero-based index. */
+    public fun actionSheet(
+        id: Int, title: String, actions: List<String>, cancel: String = "Cancel",
+        message: String = "", destructiveIndex: Int? = null, onResult: (Int?) -> Unit,
+    ) {
+        require(cancel.isNotBlank() && actions.size in 1..253 && actions.none(String::isBlank))
+        require(destructiveIndex == null || destructiveIndex in actions.indices)
+        item(id, 42, title, message, listOf(cancel, destructiveIndex?.toString().orEmpty()) + actions) {
+            onResult(it.ifEmpty { null }?.toInt())
+        }
+    }
+
+    /** Supply the host's in-flight state to suppress further gestures while refreshing. */
+    public fun pullToRefresh(
+        id: Int, label: String, refreshing: Boolean = false, onRefresh: () -> Unit,
+    ) {
+        require(!refresh) { "Use a single refresh action per scene" }
+        refresh = true
+        item(id, 44, label, refreshing.toString()) { onRefresh() }
     }
     public fun alert(id: Int, title: String, message: String, confirm: String, cancel: String, onResult: (Boolean) -> Unit) =
         alert(id, title, message, confirm, cancel, false, onResult)
@@ -330,6 +370,16 @@ public class SceneBuilder internal constructor() {
         item(id, 31, title, query, listener = onEdit)
     }
 
+    /** Place a persistent action above the tab bar. Scrolling down moves it inline. */
+    public fun navigationAccessory(
+        id: Int, title: String, icon: GlassIcon, action: ToolbarAction,
+        expandLabel: String = "Expand tabs", onClick: () -> Unit,
+    ) {
+        require(!accessory && action.label.isNotBlank() && expandLabel.isNotBlank())
+        accessory = true
+        val options = listOf(icon.ordinal.toString(), action.label, action.icon.ordinal.toString(), expandLabel)
+        item(id, 39, title, options = options) { onClick() }
+    }
     public fun navigationBar(id: Int, tabs: List<Tab>, selected: Int, onChange: (Int) -> Unit) {
         require(!pinned && tabs.size in 2..5 && selected in tabs.indices && tabs.none { it.title.isBlank() })
         pinned = true

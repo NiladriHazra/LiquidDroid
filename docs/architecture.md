@@ -25,6 +25,12 @@ A scene with no optical surfaces takes the normal Rune draw path. There is no sc
 
 ## Local effects
 
+Regular surfaces diffuse the image before refraction. Clear uses a tighter blur to retain texture. The smaller button surface transmits more detail. Its optional sRGB tint colors the image below the reflected light so a colored button can retain a moving highlight. Opaque mode bypasses the sampled pass.
+
+The lens measures distance to its perimeter in logical points. Large panes follow the same continuous corners as the background. A rounded optical edge bends the image nearest the outline and leaves the center in place. The shader bounds its reads to the visible capture area, including when an element scrolls under a clipped viewport. It draws the label last.
+
+The compositor reads the pointer once per frame. It sends a contact position only to nearby lenses. Release fades the light over 170 ms. If a short tap ends before the rest of the UI animates, the compositor requests the remaining fade frames and then returns to idle.
+
 The Android host sends a new photo only when the `GlassBackdrop` instance changes. It copies the encoded data through JNI with the scene update. Rune decodes it on a worker, prepares a GPU texture and wakes the view. No Android bitmap is captured during a drag.
 
 The [magnifier](../glass/src/magnifier.rs) follows the finger with an immediate source position and a spring for the lens itself. Its capture rectangle encloses both the magnified source and the destination because Rune also uses that rectangle to clip the draw. The [shader](../glass/src/lens.wgsl) takes a single filtered sample per pixel and keeps the interior neutral. Keep secure input outside any sampling area.

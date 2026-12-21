@@ -210,6 +210,16 @@ struct Contact {
 }
 
 impl Contact {
+    // Keep press lighting off distant panes. The shader's maximum light
+    // radius is 108 points, measured in the local display scale.
+    fn reaches(point: [f32; 4], rect: [f32; 4], scale: f32) -> bool {
+        if point[2] <= 0. {
+            return false;
+        }
+        let dx = (point[0] - rect[0]).clamp(0., rect[2]) + rect[0] - point[0];
+        let dy = (point[1] - rect[1]).clamp(0., rect[3]) + rect[1] - point[1];
+        dx * dx + dy * dy < (108. * scale).powi(2)
+    }
     fn sample(&mut self, point: Option<(f32, f32)>, scale: f32, now: f64) -> [f32; 4] {
         let pressure = if let Some((x, y)) = point {
             self.center = [x * scale, y * scale];
@@ -259,6 +269,7 @@ impl<S: 'static> Compositor<S> for GlassCompositor {
             .sample(pointer, frame.rt.input_scale(), frame.rt.clock());
         self.records.clear();
         self.paint_indices.clear();
+        let mut illuminated = false;
         let paint = frame.rt.paint_buffers_mut();
         for (idx, quad) in paint.instances.iter().enumerate() {
             if quad.params[1] != KIND_EFFECT
@@ -271,6 +282,12 @@ impl<S: 'static> Compositor<S> for GlassCompositor {
                 continue;
             }
             self.paint_indices.push(idx as u32);
+            let light = if Contact::reaches(contact, quad.rect, scale) {
+                illuminated = true;
+                contact
+            } else {
+                [0.; 4]
+            };
             for fields in [
                 quad.rect,
                 quad.clip,
@@ -278,7 +295,7 @@ impl<S: 'static> Compositor<S> for GlassCompositor {
                 [quad.radii[0].abs() / scale, scale, quad.fill[3], encoded],
                 quad.uv,
                 [window[0], window[1], stops[0], stops[1]],
-                contact,
+                light,
             ] {
                 for f in fields {
                     self.records.extend_from_slice(&f.to_le_bytes());
@@ -290,6 +307,11 @@ impl<S: 'static> Compositor<S> for GlassCompositor {
             return;
         }
         debug_assert_eq!(self.records.len(), self.paint_indices.len() * RECORD);
+        // A release can outlive a short tap with no running UI animations.
+        // Request just the next draw, stopping on the fully unlit frame.
+        if illuminated && pointer.is_none() {
+            frame.request_redraw();
+        }
         let key = frame.device_key();
         let device = frame.device;
         if self.resources.as_ref().is_none_or(|r| r.key != key) {
@@ -319,6 +341,15 @@ impl<S: 'static> Compositor<S> for GlassCompositor {
 #[cfg(test)]
 mod tests {
     use super::Contact;
+    #[test]
+    fn press_light_stays_local_to_visible_controls() {
+        let rect = [50., 120., 300., 90.];
+        assert!(Contact::reaches([100., 164., 0.9, 0.], rect, 1.));
+        assert!(Contact::reaches([350., 380., 0.1, 0.], rect, 2.));
+        assert!(!Contact::reaches([350., 380., 0.1, 0.], rect, 1.));
+        assert!(!Contact::reaches([100., 164., 0., 0.], rect, 1.));
+    }
+
     #[test]
     fn optical_contact_uses_physical_pixels_and_expires_on_release() {
         let mut point = Contact::default();

@@ -79,26 +79,14 @@ impl Glass {
         let r = h * 0.5;
         let base = el().size(w, h).radius(r).center();
         let (body, ink) = match style {
-            Emphasis::Regular => (self.surface(base, r), self.ink()),
+            Emphasis::Regular => (self.control_surface(base, r, None), self.ink()),
             emphasis => {
                 let color = if emphasis == Emphasis::Destructive {
-                    Color::srgb(0xc52329)
+                    0xc51e28
                 } else {
-                    Color::srgb(0x006bdd)
+                    0x086ae8
                 };
-                let body = if self.reduced_transparency || self.quality == crate::Quality::Frosted {
-                    base.fill(color)
-                } else {
-                    self.material(base, r, Material::Clear).child(
-                        el().absolute(0., 0.)
-                            .size(w, h)
-                            .radius(r)
-                            .fill(color.alpha(0.91))
-                            .border(0.6, Color::WHITE.alpha(0.18))
-                            .a11y_hidden(),
-                    )
-                };
-                (body, Color::WHITE)
+                (self.control_surface(base, r, Some(color)), Color::WHITE)
             }
         };
         let body = body.child(
@@ -113,7 +101,14 @@ impl Glass {
             .key(key)
             .label(name)
             .role("button");
-        self.pressable(hit).on_press(press).child(body)
+        let mut hit = self.pressable(hit);
+        if !self.reduced_motion {
+            // A fixed amount of travel at each edge keeps a wide button
+            // from jumping into its neighbors on press.
+            let lift = (13.5 / w).clamp(0.032, 0.108);
+            hit = hit.press_scale_xy(1. + lift, 1. + lift * 0.85);
+        }
+        hit.on_press(press).child(body)
     }
 
     pub fn icon_button<S: 'static>(
@@ -123,7 +118,7 @@ impl Glass {
         glyph: &'static Icon,
         press: impl Fn(&mut S) + 'static,
     ) -> El {
-        self.pressable(self.surface(el().key(key).size(48., 48.).center(), 24.))
+        self.pressable(self.control_surface(el().key(key).size(48., 48.).center(), 24., None))
             .label(name)
             .role("button")
             .on_press(press)

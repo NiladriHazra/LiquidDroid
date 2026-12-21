@@ -56,6 +56,24 @@ impl Device {
 }
 
 #[test]
+fn calendar_and_wheels_share_one_date_without_repeated_writes() {
+    let mut s = Studio::default();
+    let leap = DateValue::new(2024, 2, 29).unwrap();
+    s.date.set_selected(Some(leap));
+    assert!(s.sync_pickers());
+    assert_eq!(s.wheel_date.value(), leap);
+    assert!(!s.sync_pickers());
+    s.wheel_date.set_year(
+        2025,
+        DateValue::new(1900, 1, 1).unwrap(),
+        DateValue::new(2100, 12, 31).unwrap(),
+    );
+    assert!(s.sync_pickers());
+    assert_eq!(s.date.selected(), DateValue::new(2025, 2, 28));
+    assert!(!s.sync_pickers());
+}
+
+#[test]
 fn touch_tabs_route_once_and_cancel_returns_to_selection() {
     let mut d = Device::new(Studio::default());
     d.tap("tabs-2");
@@ -356,6 +374,131 @@ fn merged_buttons_keep_logical_targets_through_a_split() {
     assert!(d.ui.state.saved);
     d.tap("fluid-tools-2");
     assert_eq!(d.ui.state.appearance, Some(true));
+}
+
+#[test]
+fn glass_study_preserves_the_sample_when_switching_or_cancelling() {
+    let mut s = Studio::default();
+    catalog::open_study(&mut s, false);
+    let mut d = Device::new(s);
+    let center = d.center("study-lens");
+    d.drag(center, (center.0 + 30., center.1 + 120.), true);
+    d.wait(30);
+    assert_eq!(d.ui.state.catalog.study_sample(), ([0.5, 0.45], false));
+    // The presented center is rounded to subpixels during the press spring.
+    let restored = d.center("study-lens");
+    assert!((center.0 - restored.0).hypot(center.1 - restored.1) < 0.05);
+    d.drag(center, (center.0 - 28., center.1 - 94.), false);
+    d.wait(30);
+    let moved = d.center("study-lens");
+    assert!(moved.1 < center.1 - 75.);
+    let sample = d.ui.state.catalog.study_sample().0;
+    d.tap("study-material-1");
+    d.wait(35);
+    assert_eq!(d.ui.state.catalog.study_sample(), (sample, true));
+    d.tap("study-lens");
+    d.wait(35);
+    assert_eq!(d.ui.state.catalog.study_sample(), (sample, false));
+    d.tap("example-back");
+    d.wait(60);
+    assert!(d.ui.find("study-lens").is_none());
+}
+
+#[test]
+fn android_menu_back_returns_to_parent_and_skips_disabled_rows() {
+    let mut d = Device::new(Studio {
+        custom: Some(bridge::actions(None, false)),
+        ..Default::default()
+    });
+    bridge::take_events();
+    d.tap("rd-1");
+    d.wait(35);
+    d.tap("popup-1");
+    d.wait(35);
+    d.tap("submenu-1");
+    assert!(d.ui.find("submenu-0").is_some());
+    assert!(d.ui.back_gesture(rune::BackGestureEvent::Committed));
+    d.wait(30);
+    assert!(d.ui.find("popup-1").is_some());
+    assert!(bridge::take_events().is_empty());
+    d.tap("popup-1");
+    d.wait(30);
+    d.tap("submenu-2");
+    d.wait(32);
+    assert_eq!(bridge::take_events(), [0, 0, 0, 1, 0, 0, 0, 2, b'2', b'1']);
+    assert!(d.ui.find("popup-1").is_none());
+}
+
+#[test]
+fn kotlin_action_sheet_dismissal_and_first_action_are_distinct() {
+    let mut d = Device::new(Studio {
+        custom: Some(bridge::actions(None, false)),
+        ..Default::default()
+    });
+    bridge::take_events();
+    for key in ["action-sheet-cancel", "action-sheet-0"] {
+        d.tap("rd-2");
+        d.wait(32);
+        d.tap(key);
+        d.wait(32);
+    }
+    assert_eq!(
+        bridge::take_events(),
+        [0, 0, 0, 2, 0, 0, 0, 0, 0, 0, 0, 2, 0, 0, 0, 1, b'0']
+    );
+}
+
+#[test]
+fn refresh_requires_an_action_and_fires_once_on_release() {
+    for enabled in [false, true] {
+        let scene = if enabled {
+            bridge::actions(None, false)
+        } else {
+            bridge::example()
+        };
+        let mut d = Device::new(Studio {
+            custom: Some(scene),
+            ..Default::default()
+        });
+        bridge::take_events();
+        d.touch(Started, (120., 384.));
+        for step in 1..=10 {
+            d.touch(Moved, (120., 384. + 32. * step as f32));
+        }
+        assert!(bridge::take_events().is_empty());
+        assert_eq!(d.ui.find("refresh-indicator").is_some(), enabled);
+        d.touch(Ended, (120., 704.));
+        d.wait(60);
+        let events = bridge::take_events();
+        if enabled {
+            assert_eq!(events, [0, 0, 0, 3, 0, 0, 0, 0]);
+        } else {
+            assert!(events.is_empty());
+        }
+    }
+}
+
+#[test]
+fn minimizing_navigation_keeps_its_accessory_action_and_expands_on_tap() {
+    let mut d = Device::new(Studio {
+        custom: Some(bridge::accessory()),
+        ..Default::default()
+    });
+    let expanded = d.center("rd-40-action");
+    let tab = d.center("navigation-0");
+    assert!(tab.1 - expanded.1 > 50.);
+    d.drag((120., 530.), (120., 240.), false);
+    d.wait(75);
+    let compact = d.center("rd-40-action");
+    assert!(compact.1 > expanded.1 + 56.);
+    let button = d.center("rd-40-expand");
+    assert!((button.1 - compact.1).abs() < 1.);
+    d.tap("rd-40-action");
+    assert!(d.ui.find("rd-40-expand").is_some());
+    d.tap("rd-40-expand");
+    d.wait(60);
+    assert!(d.ui.find("rd-40-expand").is_none());
+    assert_eq!(d.center("navigation-0"), tab);
 }
 
 #[test]

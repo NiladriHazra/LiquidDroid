@@ -2,10 +2,12 @@
 //! Pointer, scroll, text-edit and animation state stays in Rune between callbacks.
 use super::*;
 use crate::inputs::FloatingSearch;
+use rune_kit::DateWheelState;
 use std::{cell::RefCell, collections::BTreeMap};
 
 #[cfg(target_os = "android")]
 mod jni;
+mod menu;
 mod rows;
 use rows::Order;
 
@@ -86,6 +88,30 @@ pub(super) fn reading() -> Scene {
     ))
 }
 #[cfg(any(test, not(target_os = "android")))]
+pub(super) fn actions(id: Option<i32>, submenu: bool) -> Scene {
+    let mut s = fixture(include_str!(
+        "../../../../liquid/src/test/resources/actions.hex"
+    ));
+    if let Some(id) = id {
+        s.present(id);
+        if submenu && let Model::Actions(menu) = &mut s.nodes.get_mut(&id).unwrap().model {
+            menu.advance(1);
+        }
+        s.visible.tick(1., true);
+    }
+    s
+}
+#[cfg(test)]
+pub(super) fn take_events() -> Vec<u8> {
+    EVENTS.take()
+}
+#[cfg(any(test, not(target_os = "android")))]
+pub(super) fn accessory() -> Scene {
+    fixture(include_str!(
+        "../../../../liquid/src/test/resources/accessory.hex"
+    ))
+}
+#[cfg(any(test, not(target_os = "android")))]
 pub(super) fn library() -> Scene {
     fixture(include_str!(
         "../../../../liquid/src/test/resources/library.hex"
@@ -162,6 +188,7 @@ struct Node {
 }
 enum Model {
     Plain,
+    Actions(Box<menu::Actions>),
     Edit(Box<TextEdit>),
     Search(Box<FloatingSearch>),
     Order(Box<Order>),
@@ -169,6 +196,7 @@ enum Model {
     Text(crate::TextRole),
     Wheel(Box<WheelPickerState>, Vec<WheelOption<usize>>),
     Date(Box<DatePickerState>),
+    WheelDate(Box<DateWheelState>),
     Time(Box<TimeWheelState>),
     Color(Hsv),
 }
@@ -179,7 +207,7 @@ impl Node {
         if spec.name.trim().is_empty() {
             return None;
         }
-        let date = if spec.kind == 9 {
+        let date = if matches!(spec.kind, 9 | 40) {
             Some(DateValue::parse(&value)?)
         } else {
             None
@@ -249,6 +277,14 @@ impl Node {
             33 if rows::valid_actions(options) => Model::Plain,
             34 if value.is_empty() => Model::Order(Box::new(Order::parse(options)?)),
             35 if options.is_empty() => Model::Plain,
+            39 if options.len() == 4
+                && symbol(&options[0]).is_some()
+                && symbol(&options[2]).is_some()
+                && !options[1].trim().is_empty()
+                && !options[3].trim().is_empty() =>
+            {
+                Model::Plain
+            }
             36 if options.len() == 1 && !value.trim().is_empty() => {
                 let zoom = options[0].parse::<f32>().ok()?;
                 if !(1.1..=4.).contains(&zoom) {
@@ -297,6 +333,20 @@ impl Node {
             )?)))),
             10 => Model::Time(Box::new(TimeWheelState::new(TimeValue::parse(&value)?))),
             11 => Model::Color(Hsv::from_hex(&value)?),
+            40 if options.is_empty() && (1900..=2100).contains(&date?.year()) => {
+                Model::WheelDate(Box::new(DateWheelState::new(date?)))
+            }
+            41 if options.is_empty() => Model::Color(Hsv::from_hex(&value)?),
+            42 if options.len() >= 3
+                && !options[0].trim().is_empty()
+                && (options[1].is_empty()
+                    || options[1].parse::<usize>().ok()? < options.len() - 2)
+                && options[2..].iter().all(|s| !s.trim().is_empty()) =>
+            {
+                Model::Plain
+            }
+            43 => Model::Actions(Box::new(menu::Actions::parse(&spec)?)),
+            44 if options.is_empty() && matches!(value.as_str(), "true" | "false") => Model::Plain,
 
             16 if options.len() != 2 => return None,
             18 if !(2..=3).contains(&options.len())
@@ -326,6 +376,7 @@ struct DetachedEditors {
     edit: Option<Box<TextEdit>>,
     search: Option<Box<FloatingSearch>>,
     date: Option<Box<DatePickerState>>,
+    wheel_date: Option<Box<DateWheelState>>,
     time: Option<Box<TimeWheelState>>,
     wheel: Option<Box<WheelPickerState>>,
     sort: Option<Box<SortableState>>,
@@ -336,6 +387,8 @@ pub(super) struct Scene {
     flags: u8,
     background: u8,
     nav: Option<i32>,
+    accessory: Option<i32>,
+    refresh: Option<i32>,
     search: Option<i32>,
     tabs: TabState,
     orphans: DetachedEditors,
@@ -406,7 +459,7 @@ impl Scene {
                 if children.is_empty()
                     || children
                         .iter()
-                        .any(|k| matches!(scene.nodes[k].spec.kind, 28..=31 | 35))
+                        .any(|k| matches!(scene.nodes[k].spec.kind, 28..=31 | 35 | 39 | 44))
                 {
                     return None;
                 }
@@ -421,10 +474,22 @@ impl Scene {
                 if scene.search.replace(id).is_some() {
                     return None;
                 }
+            } else if kind == 39 {
+                if scene.accessory.replace(id).is_some() {
+                    return None;
+                }
+            } else if kind == 44 {
+                if scene.refresh.replace(id).is_some() {
+                    return None;
+                }
             } else {
                 scene.order.push(id);
             }
         }
+        if scene.accessory.is_some() && scene.nav.is_none() {
+            return None;
+        }
+        scene.page.set_accessory(scene.accessory.is_some());
         r.0.is_empty().then_some(scene)
     }
     pub(super) fn edit(&mut self, id: i32) -> &mut TextEdit {
@@ -447,6 +512,12 @@ impl Scene {
         match nodes.get_mut(&id).map(|n| &mut n.model) {
             Some(Model::Search(search)) => search,
             _ => orphans.search.get_or_insert_with(Box::default),
+        }
+    }
+    fn wheel_date(&mut self, id: i32) -> &mut DateWheelState {
+        match self.nodes.get_mut(&id).map(|n| &mut n.model) {
+            Some(Model::WheelDate(v)) => v,
+            _ => self.orphans.wheel_date.get_or_insert_with(Box::default),
         }
     }
     fn date(&mut self, id: i32) -> &mut DatePickerState {
@@ -477,7 +548,24 @@ impl Scene {
         }
     }
     fn reconcile(&mut self, old: &mut Self) {
-        self.page = old.page;
+        let same_tab = self.nav == old.nav
+            && self
+                .nav
+                .is_none_or(|id| self.nodes[&id].spec.initial == old.nodes[&id].spec.initial);
+        if same_tab {
+            self.page = old.page;
+            if self.accessory != old.accessory {
+                self.page.set_accessory(false);
+            }
+            self.page.set_accessory(self.accessory.is_some());
+            if self.refresh != old.refresh
+                || self
+                    .refresh
+                    .is_some_and(|id| self.nodes[&id].value == "true")
+            {
+                self.page.reset_refresh();
+            }
+        }
         if old.nodes.values().filter(|n| n.spec.kind == 33).all(|n| {
             self.nodes
                 .get(&n.spec.id)
@@ -524,9 +612,12 @@ impl Scene {
         emit(id, &value);
     }
     fn present(&mut self, id: i32) {
-        let Some(node) = self.nodes.get(&id) else {
+        let Some(node) = self.nodes.get_mut(&id) else {
             return;
         };
+        if let Model::Actions(menu) = &mut node.model {
+            menu.reset();
+        }
         self.open = Some(id);
         if node.spec.kind == 19 {
             self.sheet.show(Detent::Medium);
@@ -541,7 +632,8 @@ impl Scene {
     fn tick(&mut self, dt: f64, reduced: bool) -> bool {
         let mut changed = self.sheet.tick(dt, reduced)
             | self.visible.tick(dt, reduced)
-            | self.tabs.tick(dt, reduced);
+            | self.tabs.tick(dt, reduced)
+            | self.page.tick(dt, reduced);
         if !self.sheet.mounted() && !self.visible.mounted() {
             self.open = None;
         }
@@ -565,6 +657,10 @@ impl Scene {
                         continue;
                     };
                     date.to_string()
+                }
+                Model::WheelDate(d) if node.date != Some(d.value()) => {
+                    node.date = Some(d.value());
+                    d.value().to_string()
                 }
                 Model::Time(t) if node.time != Some(t.value()) => {
                     node.time = Some(t.value());
@@ -649,18 +745,39 @@ impl Scene {
             } else {
                 68.
             };
-            row = row.child(
-                g.tab_bar_badged(
-                    "navigation",
-                    w - gap,
-                    &tabs,
-                    &badges,
-                    &self.tabs,
-                    |s: &mut Studio| &mut s.scene().tabs,
-                    move |s: &mut Studio, i| s.scene().event(id, i),
-                )
-                .absolute(if g.rtl { gap } else { 0. }, 0.),
+            let bar = g.tab_bar_badged(
+                "navigation",
+                w - gap,
+                &tabs,
+                &badges,
+                &self.tabs,
+                |s: &mut Studio| &mut s.scene().tabs,
+                move |s: &mut Studio, i| s.scene().event(id, i),
             );
+            let bar = if let Some(item) = self.accessory {
+                let spec = &self.nodes[&item].spec;
+                let opts = &spec.options;
+                extra += 64.;
+                g.tab_accessory(
+                    &format!("rd-{item}"),
+                    w - gap,
+                    bar,
+                    tabs[self.tabs.selected().min(tabs.len() - 1)],
+                    crate::navigation::TabAccessory {
+                        title: &spec.name,
+                        icon: symbol(&opts[0]).unwrap_or(&ic::GLASS),
+                        action: &opts[1],
+                        action_icon: symbol(&opts[2]).unwrap_or(&ic::MORE),
+                        expand_label: &opts[3],
+                    },
+                    &self.page,
+                    |s: &mut Studio| &mut s.scene().page,
+                    move |s: &mut Studio| s.scene().event(item, "click"),
+                )
+            } else {
+                bar
+            };
+            row = row.child(bar.absolute(if g.rtl { gap } else { 0. }, 0.));
         }
         if let Some((id, name, state)) = search {
             row = row.child(
@@ -671,7 +788,7 @@ impl Scene {
                     state,
                     move |s: &mut Studio| s.scene().search_mut(id),
                 )
-                .absolute(0., 5. - extra),
+                .absolute(0., 5. - if extra >= 66. { extra } else { 0. }),
             );
         }
         (Some(row), extra)
@@ -709,16 +826,28 @@ impl Scene {
             )
         };
         let (footer, extra) = self.footer(g, w);
+        let refresh = self.refresh;
+        let action = refresh.map(|id| {
+            let n = &self.nodes[&id];
+            (n.spec.name.as_str(), n.value == "true")
+        });
         let mut root = el()
             .size(width, height)
             .child(backdrop.absolute(0., 0.).inert())
-            .child(g.scaffold(
+            .child(g.scaffold_with_refresh(
                 cx,
-                "custom",
+                &format!("custom-{}", self.tabs.selected()),
                 &self.title,
                 &self.page,
                 |s: &mut Studio| &mut s.scene().page,
-                |_| {},
+                action,
+                move |s: &mut Studio| {
+                    if let Some(id) = refresh
+                        && s.scene().refresh == Some(id)
+                    {
+                        s.scene().event(id, "");
+                    }
+                },
                 content.pb(extra),
                 footer,
             ));
@@ -731,6 +860,28 @@ impl Scene {
                 s.scene().dismiss();
             };
             let dialog = match n.kind {
+                42 => g.action_sheet(
+                    b,
+                    p,
+                    &n.name,
+                    &n.initial,
+                    &n.options[2..],
+                    n.options[1].parse().ok(),
+                    &n.options[0],
+                    move |s: &mut Studio, choice| {
+                        let scene = s.scene();
+                        if scene.open == Some(id) && scene.visible.is_visible() {
+                            scene.dismiss();
+                            scene.event(id, choice.map(|i| i.to_string()).unwrap_or_default());
+                        }
+                    },
+                ),
+                43 => {
+                    let Model::Actions(menu) = &self.nodes[&id].model else {
+                        return root;
+                    };
+                    menu.overlay(n, g, b, b.anchor(cx, &format!("rd-{id}")), p)
+                }
                 17 => g.menu(
                     "popup",
                     b,
@@ -882,6 +1033,10 @@ impl Node {
                 move |s: &mut Studio| s.scene().edit(id),
             ),
             Model::Date(d) => g.calendar(k, name, w, d, move |s: &mut Studio| s.scene().date(id)),
+            Model::WheelDate(d) => {
+                stacked(g.date_wheel(k, name, d, move |s: &mut Studio| s.scene().wheel_date(id)))
+            }
+            Model::Color(c) if *kind == 41 => pair(g, w, name, g.color_well(k, name, *c, trigger)),
             Model::Time(t) => {
                 stacked(g.time_wheel(k, name, t, false, move |s: &mut Studio| s.scene().time(id)))
             }
@@ -903,7 +1058,7 @@ impl Node {
                 move |s: &mut Studio| s.scene().wheel(id),
                 select,
             )),
-            Model::Plain => match kind {
+            Model::Plain | Model::Actions(_) => match kind {
                 1 => g.section_title(name),
                 2 => g.button_sized(
                     k,
@@ -968,9 +1123,11 @@ impl Node {
                         move |s: &mut Studio, v| s.scene().event(id, v),
                     ),
                 ),
-                17..=19 | 23 => g.button(k, name, w, Emphasis::Regular, move |s: &mut Studio| {
-                    s.scene().present(id)
-                }),
+                17..=19 | 23 | 42 | 43 => {
+                    g.button(k, name, w, Emphasis::Regular, move |s: &mut Studio| {
+                        s.scene().present(id)
+                    })
+                }
                 20 => g.message(k, w, name, self.spec.initial == "true", true, trigger),
                 21 => pair(g, w, name, g.badge(val)),
                 22 => row().w(w).scroll_x().child(g.page_control(
@@ -1069,6 +1226,26 @@ pub(super) fn poll(s: &mut Studio, dt: f64, tx: &mut Tx) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn date_wheel_clamps_and_publishes_one_iso_date() {
+        let mut scene = fixture(include_str!(
+            "../../../../liquid/src/test/resources/wheel.hex"
+        ));
+        EVENTS.take();
+        assert!(!scene.tick(0., true));
+        let date = scene.wheel_date(1).set_year(
+            2025,
+            DateValue::new(1900, 1, 1).unwrap(),
+            DateValue::new(2100, 12, 31).unwrap(),
+        );
+        assert_eq!(date.to_string(), "2025-02-28");
+        assert!(scene.tick(0., true));
+        let event = EVENTS.take();
+        assert_eq!(event.len(), 18);
+        assert!(event.ends_with(b"2025-02-28"));
+        assert!(!scene.tick(0., true));
+        assert!(EVENTS.take().is_empty());
+    }
     #[test]
     fn each_tap_is_delivered_once_after_the_frame_commits() {
         let s = Studio {

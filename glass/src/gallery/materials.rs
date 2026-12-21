@@ -9,7 +9,7 @@ fn sample(g: Glass, w: f32, h: f32, style: Material, photo: bool) -> El {
         .key(if clear { "clear" } else { "regular" })
         .size(w, h)
         .center()
-        .shadow(3., 10., Color::BLACK.alpha(0.09))
+        .shadow(4., 13., Color::BLACK.alpha(if clear { 0.13 } else { 0.16 }))
         .role("button")
         .focusable(true)
         .label(format!("{name} glass, change wallpaper"))
@@ -28,22 +28,17 @@ fn sample(g: Glass, w: f32, h: f32, style: Material, photo: bool) -> El {
                 s.shift = (d.data + adjust * 3.).clamp(-2., 2.);
             }
         });
-    let mut pane = g.material(base, 34., style);
-    let ink = if clear && !g.reduced_transparency && (g.dark || photo) {
-        // Clear glass needs a local contrast layer over artwork.
-        pane = pane.child(
-            el().absolute(0., 0.)
-                .size(w, h)
-                .radius(34.)
-                .fill(Color::BLACK.alpha(if photo { 0.32 } else { 0.04 }))
-                .a11y_hidden(),
-        );
-        Color::WHITE
-    } else {
-        g.ink()
-    };
-    g.pressable(pane)
-        .child(label(name, 21., 600., ink).a11y_hidden())
+    let pane = g.material(base, 34., style);
+    let white = clear && !g.reduced_transparency && (g.dark || photo);
+    let mut caption = label(name, 21., 600., if white { Color::WHITE } else { g.ink() });
+    if clear && !g.reduced_transparency {
+        // Give the glyphs contrast without darkening the entire optical surface.
+        let shadow = if white { Color::BLACK } else { Color::WHITE };
+        caption = caption
+            .text_shadow(0., 0.75, 3., shadow.alpha(0.70))
+            .text_shadow(0., 0., 10., shadow.alpha(0.43));
+    }
+    g.pressable(pane).child(caption.a11y_hidden())
 }
 
 pub(super) fn page(s: &Studio, g: Glass, b: Bounds, window: (f32, f32), w: f32, bar: El) -> El {

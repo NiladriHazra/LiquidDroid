@@ -8,6 +8,77 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class LiquidSceneTest {
+    @Test fun menusAndSheetsKeepStableKeysAndDistinguishCancellation() {
+        val events = mutableListOf<Int?>()
+        val scene = liquidScene("Actions") {
+            actionMenu(1, "Format", listOf(
+                MenuEntry(10, "Mono", checked = true),
+                MenuEntry(11, "Acoustics", GlassIcon.Layers, separated = true, children = listOf(
+                    MenuEntry(20, "Hall", enabled = false),
+                    MenuEntry(21, "Studio", checked = false),
+                )),
+            )) { events.add(it) }
+            actionSheet(2, "Edit preset", listOf("Delete", "Rename"), message = "Blue hour", destructiveIndex = 0) {
+                events.add(it)
+            }
+            pullToRefresh(3, "Reload presets") { events.add(99) }
+        }
+        val expected = checkNotNull(javaClass.getResource("/actions.hex")).readText().trim()
+        assertEquals(expected, scene.packet.joinToString("") { "%02x".format(it) })
+        scene.dispatch(batch(1 to "21", 2 to "", 2 to "0", 3 to ""))
+        assertEquals(listOf(21, null, 0, 99), events)
+    }
+
+    @Test fun malformedActionsAreRejectedBeforeSubmission() {
+        val a = MenuEntry(1, "Action")
+        val b = MenuEntry(2, "Parent", children = listOf(a))
+        val c = MenuEntry(3, "Deeper", children = listOf(b))
+        for (bad in listOf(listOf(a, b), listOf(c), emptyList(), listOf(a.copy(title = " ")))) {
+            assertThrows(IllegalArgumentException::class.java) { liquidScene("A") { actionMenu(1, "More", bad) {} } }
+        }
+        assertThrows(IllegalArgumentException::class.java) {
+            liquidScene("A") { actionSheet(1, "Delete", listOf("Remove"), destructiveIndex = 1) {} }
+        }
+        assertThrows(IllegalArgumentException::class.java) {
+            liquidScene("A") { pullToRefresh(1, "A") {}; pullToRefresh(2, "B") {} }
+        }
+    }
+
+    @Test fun wheelDateUsesLocalDatesAndColorWellIsAnAction() {
+        val leapDay = LocalDate.of(2024, 2, 29)
+        var current = leapDay
+        var calls = 0
+        val scene = liquidScene("Pickers") {
+            dateWheel(1, "Date", current) { current = it }
+            colorWell(2, "Accent", 0x0088ff) { calls++ }
+        }
+        val expected = checkNotNull(javaClass.getResource("/wheel.hex")).readText().trim()
+        assertEquals(expected, scene.packet.joinToString("") { "%02x".format(it) })
+        scene.dispatch(batch(1 to "2025-02-28", 2 to ""))
+        assertEquals(leapDay.plusYears(1), current)
+        assertEquals(1, calls)
+        assertThrows(IllegalArgumentException::class.java) {
+            liquidScene("Date") { dateWheel(1, "Date", LocalDate.of(1899, 12, 31)) {} }
+        }
+    }
+
+    @Test fun accessoryNeedsTabsAndHasAnIndependentAction() {
+        var calls = 0
+        val action = ToolbarAction("Favorite", GlassIcon.Heart)
+        assertThrows(IllegalArgumentException::class.java) {
+            liquidScene("Sounds") { navigationAccessory(40, "Blue hour", GlassIcon.Volume, action) {} }
+        }
+        val scene = liquidScene("Sounds", appearance = GlassAppearance.Light) {
+            for (index in 1..18) row(index, "Preset $index", "Studio") {}
+            navigationAccessory(40, "Blue hour", GlassIcon.Volume, action) { calls++ }
+            navigationBar(41, listOf(Tab("Mixer", GlassIcon.Controls), Tab("Saved", GlassIcon.Heart)), 0) {}
+        }
+        val expected = checkNotNull(javaClass.getResource("/accessory.hex")).readText().trim()
+        assertEquals(expected, scene.packet.joinToString("") { "%02x".format(it) })
+        scene.dispatch(batch(40 to "click"))
+        assertEquals(1, calls)
+    }
+
     @Test fun backdropIsImmutableAndIndependentOfControlPackets() {
         val bytes = byteArrayOf(-1, -40, -1, -32)
         val photo = GlassBackdrop.jpeg(bytes)

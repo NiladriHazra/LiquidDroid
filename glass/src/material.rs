@@ -63,9 +63,30 @@ impl Glass {
         self.material(base, radius, Material::Panel)
     }
     pub fn material(self, base: El, radius: f32, style: Material) -> El {
+        self.make_material(base, radius, style, false, None)
+    }
+    /// A thin optical layer for controls. Tint is applied to the transmitted
+    /// image in the compositor, before surface reflections are painted.
+    pub fn control_surface(self, base: El, radius: f32, tint: Option<u32>) -> El {
+        self.make_material(
+            base,
+            radius,
+            Material::Regular,
+            true,
+            tint.map(|v| v & 0xffffff),
+        )
+    }
+    fn make_material(
+        self,
+        base: El,
+        radius: f32,
+        style: Material,
+        thin: bool,
+        color: Option<u32>,
+    ) -> El {
         let r = radius.max(0.);
         let base = base.radius(r).continuous_corners();
-        let body = self.body();
+        let body = color.map_or_else(|| self.body(), Color::srgb);
         let edge = Color::WHITE.alpha(if self.dark { 0.22 } else { 0.88 });
         if self.reduced_transparency {
             return base.fill(body).border(0.7, self.ink().alpha(0.13));
@@ -73,20 +94,37 @@ impl Glass {
         let clear = style == Material::Clear;
         let panel = style == Material::Panel;
         let tint = match (style, self.dark) {
-            (Material::Clear, _) => 0.035,
+            (Material::Clear, _) => 0.025,
             (Material::Panel, true) => 0.79,
             (Material::Panel, false) => 0.72,
-            (_, true) => 0.44,
-            (_, false) => 0.29,
+            (_, true) => {
+                if thin {
+                    0.28
+                } else {
+                    0.34
+                }
+            }
+            (_, false) => {
+                if thin {
+                    0.22
+                } else {
+                    0.20
+                }
+            }
         };
-        let blur = if clear {
-            1.45
+        let blur = if thin {
+            2.15
+        } else if clear {
+            0.8
         } else if panel {
             12.
         } else {
             5.
         };
         if self.quality == Quality::Frosted || (panel && self.quality == Quality::Balanced) {
+            if color.is_some() {
+                return base.fill(body).border(0.7, edge);
+            }
             return base
                 .backdrop_blur(BackdropBlur::new(blur).saturate(if self.dark { 1.3 } else { 1.2 }))
                 .fill(body.alpha(tint))
@@ -100,10 +138,18 @@ impl Glass {
             .radius(r)
             .effect(LENS | (style as u32) | (u32::from(self.dark) << 4))
             .effect_data([
-                blur,
+                // All sRGB24 values + 1 are exactly representable in f32.
+                // Negative values request tint without a second compositing pass.
+                color.map_or(blur, |v| -((v + 1) as f32)),
                 tint,
                 f32::from(self.dark),
-                if clear { 1. } else { 0. },
+                if clear {
+                    1.
+                } else if thin {
+                    0.38
+                } else {
+                    0.
+                },
             ])
             .effect_bleed(2.)
             .effect_backdrop(true)

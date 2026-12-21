@@ -80,6 +80,8 @@ pub struct Studio {
     picker: usize,
     time: TimeWheelState,
     date: DatePickerState,
+    wheel_date: rune_kit::DateWheelState,
+    last_date: DateValue,
     wheel: WheelPickerState,
     options: Vec<WheelOption<usize>>,
     color: Hsv,
@@ -101,6 +103,7 @@ pub struct Studio {
 
 impl Default for Studio {
     fn default() -> Self {
+        let initial_date = DateValue::new(2026, 12, 19).unwrap();
         Self {
             custom: None,
             detached: Default::default(),
@@ -126,7 +129,9 @@ impl Default for Studio {
             saved: false,
             picker: 1,
             time: TimeWheelState::new(TimeValue::hm(8, 30).unwrap()),
-            date: DatePickerState::new(DateValue::new(2026, 12, 19)),
+            date: DatePickerState::new(Some(initial_date)),
+            wheel_date: rune_kit::DateWheelState::new(initial_date),
+            last_date: initial_date,
             wheel: WheelPickerState::at(1),
             options: ["Still", "Gentle", "Rolling", "Open ocean", "Storm"]
                 .iter()
@@ -165,6 +170,29 @@ impl Studio {
     fn select(&mut self, page: usize) {
         self.tabs.select(page);
         self.page = PageState::default();
+    }
+    // Update the other control only on a selection change. Writing the same
+    // date each frame would undo calendar browsing and wheel momentum.
+    fn sync_pickers(&mut self) -> bool {
+        let wheel = self.wheel_date.value();
+        if wheel != self.last_date {
+            self.date.set_selected(Some(wheel));
+            self.last_date = wheel;
+            return true;
+        }
+        if let Some(selected) = self.date.selected().filter(|d| *d != self.last_date) {
+            self.last_date = self.wheel_date.set_value(
+                selected,
+                DateValue::new(1900, 1, 1).unwrap(),
+                DateValue::new(2100, 12, 31).unwrap(),
+                false,
+            );
+            if self.last_date != selected {
+                self.date.set_selected(Some(self.last_date));
+            }
+            return true;
+        }
+        false
     }
     fn poll(&mut self, now: f64, tx: &mut Tx) -> bool {
         // An idle poll can be seconds old on the first input after sleep.
@@ -209,7 +237,7 @@ impl Studio {
             return updated;
         }
 
-        let mut changed = updated | self.tabs.tick(dt, reduced);
+        let mut changed = updated | self.sync_pickers() | self.tabs.tick(dt, reduced);
         changed |= self.sheet.tick(dt, reduced);
         changed |= self.detail.tick(dt, reduced);
         changed |= self.catalog.tick(dt, reduced);
@@ -487,6 +515,17 @@ fn pickers(s: &Studio, g: Glass, w: f32) -> El {
         ))
         .child(g.section_title("Calendar"))
         .child(g.calendar("date", "Date", w, &s.date, |s: &mut Studio| &mut s.date))
+        .child(g.section_title("Date wheels"))
+        .child(panel(
+            g,
+            w,
+            g.date_wheel(
+                "wheel-date",
+                "Wheel date",
+                &s.wheel_date,
+                |s: &mut Studio| &mut s.wheel_date,
+            ),
+        ))
         .child(g.section_title("Time"))
         .child(panel(
             g,
@@ -1002,9 +1041,29 @@ pub fn launch() {
             #[cfg(not(target_os = "android"))]
             ("library", |s| s.custom = Some(bridge::library())),
             #[cfg(not(target_os = "android"))]
+            ("accessory", |s| s.custom = Some(bridge::accessory())),
+            #[cfg(not(target_os = "android"))]
+            ("actions", |s| s.custom = Some(bridge::actions(None, false))),
+            #[cfg(not(target_os = "android"))]
+            ("choice-sheet", |s| {
+                s.custom = Some(bridge::actions(Some(2), false))
+            }),
+            #[cfg(not(target_os = "android"))]
+            ("action-menu", |s| {
+                s.custom = Some(bridge::actions(Some(1), false))
+            }),
+            #[cfg(not(target_os = "android"))]
+            ("submenu", |s| {
+                s.custom = Some(bridge::actions(Some(1), true))
+            }),
+            #[cfg(not(target_os = "android"))]
             ("reading", |s| s.custom = Some(bridge::reading())),
             #[cfg(not(target_os = "android"))]
             ("loupe", catalog::open_magnifier),
+            #[cfg(not(target_os = "android"))]
+            ("study", |s| catalog::open_study(s, false)),
+            #[cfg(not(target_os = "android"))]
+            ("study-clear", |s| catalog::open_study(s, true)),
             #[cfg(not(target_os = "android"))]
             ("merging", catalog::open_merging),
             #[cfg(not(target_os = "android"))]

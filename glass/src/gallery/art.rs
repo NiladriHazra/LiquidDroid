@@ -289,11 +289,16 @@ pub(super) fn grid(w: f32, h: f32, g: Glass) -> El {
         .into_iter()
         .enumerate()
     {
-        base = base.child(g.material(
-            el().absolute(35., 110. + i as f32 * 210.).size(320., 160.),
-            34.,
-            style,
-        ));
+        base = base.child(
+            g.material(
+                el().key(format!("calibration-{i}"))
+                    .absolute(35., 110. + i as f32 * 210.)
+                    .size(320., 160.)
+                    .on_drag(|_: &mut Studio, _, _| {}),
+                34.,
+                style,
+            ),
+        );
     }
     base.child(g.magnifier(
         "grid-zoom",

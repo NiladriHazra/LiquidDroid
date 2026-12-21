@@ -1,0 +1,26 @@
+{
+  "events": [
+    {"t":0.32,"type":"down","key":"study-lens"},
+    {"t":0.40,"type":"move","x":200,"y":329},
+    {"t":0.47,"type":"move","x":215,"y":303},
+    {"t":0.54,"type":"move","x":227,"y":272},
+    {"t":0.61,"type":"move","x":234,"y":242},
+    {"t":0.69,"type":"move","x":227,"y":217},
+    {"t":0.76,"type":"move","x":210,"y":212},
+    {"t":0.85,"type":"up","x":210,"y":212},
+    {"t":1.18,"type":"tap","key":"study-material-1","hold":0.11},
+    {"t":1.95,"type":"down","key":"study-lens"},
+    {"t":2.03,"type":"move","x":200,"y":216},
+    {"t":2.10,"type":"move","x":187,"y":240},
+    {"t":2.16,"type":"move","x":172,"y":280},
+    {"t":2.22,"type":"move","x":160,"y":322},
+    {"t":2.30,"type":"move","x":159,"y":369},
+    {"t":2.38,"type":"move","x":172,"y":412},
+    {"t":2.44,"type":"move","x":190,"y":445},
+    {"t":2.53,"type":"move","x":207,"y":470},
+    {"t":2.62,"type":"move","x":212,"y":481},
+    {"t":2.71,"type":"up","x":212,"y":481},
+    {"t":3.06,"type":"tap","key":"study-photo","hold":0.08},
+    {"t":3.82,"type":"tap","key":"study-material-0","hold":0.10}
+  ]
+}

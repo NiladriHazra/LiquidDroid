@@ -7,6 +7,7 @@ use crate::{
 };
 use rune::{Color, El, Haptic, Phase, ScrollSpec, col, el};
 mod alert;
+mod choices;
 mod menu;
 pub use menu::MenuItem;
 
@@ -91,6 +92,10 @@ pub struct Presentation {
     visible: bool,
 }
 impl Presentation {
+    /// False during the exit animation, even while the overlay is mounted.
+    pub fn is_visible(self) -> bool {
+        self.visible
+    }
     pub fn set(&mut self, visible: bool) {
         if visible != self.visible {
             self.visible = visible;

@@ -1,0 +1,19 @@
+#!/usr/bin/env bash
+# Render the actual gallery with Rune's local tooling, then probe the resulting pixels.
+set -euo pipefail
+cd "$(dirname "$0")/.."
+export CARGO_BUILD_JOBS="${CARGO_BUILD_JOBS:-1}"
+export CARGO_TARGET_DIR="${CARGO_TARGET_DIR:-$PWD/glass/target}"
+out=${1:-build/gallery-checks}
+mkdir -p "$out"
+cargo build --locked --manifest-path glass/Cargo.toml --bin runedroid-glass
+gallery="$CARGO_TARGET_DIR/debug/runedroid-glass"
+for scene in light dark photo glacier coast grid grid-frost grid-solid controls lists pickers \
+    layers menu catalog loupe reading merging separated tuning mixer places library \
+    sheet sheet-large alert alert-light rtl opaque full frosted actions action-menu submenu \
+    choice-sheet accessory study study-clear; do
+    "$gallery" --scene "$scene" --snap "$out/$scene.png" --settle --scale 1
+done
+"$gallery" --scene grid --scale 1 --script scripts/scenarios/contact.json \
+    --frames 72 --fps 60 --strip "$out/contact.png" --crop 0,100,390,186 --every 3 --cols 4
+python3 scripts/check-gallery.py "$out" --contact "$out/contact.png"
