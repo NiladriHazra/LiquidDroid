@@ -49,6 +49,8 @@ fun Player(
 
 The host owns the sampling layer. A control does not need to capture a screenshot or upload the whole screen for each gesture. `LiquidPane` accepts `RegularSmall`, `RegularMedium`, `RegularLarge` and `Clear`. Use a regular material with text over busy content. Clear transmits more detail, so check foreground contrast on the lightest and darkest parts of an image. `GlassSettings` controls appearance, transparency, diffusion and adaptive color. Set `reducedTransparency` to disable sampling. On Android 12 and 12L the Compose path uses the platform blur fallback. The native path uses its own wgpu shader.
 
+When the whole backdrop is a single color, use `LiquidGlassHost(background = Color.White, modifier = Modifier.fillMaxSize()) { … }`. It can reuse the material while the sampled region stays within the same uniform fill. Use the backdrop slot for artwork, gradients and changing content.
+
 ## Keep a list behind floating controls
 
 Use `LiquidScaffold` when a header or footer needs to sample the page. Pass its padding through to `LiquidListPage` so the first and last rows are reachable. Set `edgeBlur = false` if both bars are opaque.
@@ -88,6 +90,8 @@ fun ListeningModes(selected: Int, choose: (Int) -> Unit) {
 | Choose a color | `LiquidColorWell` opens its own picker. For a custom anchor, control `LiquidColorPicker` with `visible`. |
 | Show actions | `LiquidMenu` supplies a backdrop and a close callback to its rows. Use `LiquidMenuItem` and `LiquidMenuSeparator` and include both counts. |
 | Confirm or edit | Keep `LiquidAlert` and `LiquidSheet` in composition as `visible` changes. Button callbacks decide when to close the alert. |
+
+Give adaptive controls a bounded width in a horizontal list. The wheel defaults to 320 dp and can fill a wider parent with `Modifier.fillMaxWidth()`.
 
 Use `rememberLiquidSheetState(skipPartiallyExpanded = false, mediumHeight = 360.dp)` for a sheet with a medium detent. Pass the state to `LiquidSheet`. A sheet with a custom header exposes `LocalLiquidSheetContentPadding` for its scrolling body.
 

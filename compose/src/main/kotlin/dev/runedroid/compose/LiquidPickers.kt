@@ -3,6 +3,7 @@ package dev.runedroid.compose
 import android.text.format.DateFormat
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
@@ -154,10 +155,14 @@ public fun <T> LiquidSelect(
     modifier: Modifier = Modifier,
     enabled: Boolean = true,
 ) {
-    GlasmioPopUpButton(
-        selected = selected, items = items, onSelected = onSelected, label = label,
-        modifier = modifier, enabled = enabled,
-    )
+    // Dispose any presented window when its anchor is disabled. Re-enabling
+    // the field must not surface a stale choice from the previous menu.
+    key(enabled) {
+        GlasmioPopUpButton(
+            selected = selected, items = items, onSelected = { if (enabled) onSelected(it) },
+            label = label, modifier = modifier, enabled = enabled,
+        )
+    }
 }
 
 /**

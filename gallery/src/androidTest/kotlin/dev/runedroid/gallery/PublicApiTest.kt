@@ -12,11 +12,13 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.toPixelMap
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.unit.dp
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import androidx.test.filters.SdkSuppress
 import dev.runedroid.compose.*
 import org.junit.Rule
 import org.junit.Test
@@ -52,6 +54,64 @@ class PublicApiTest {
         ui.runOnIdle { enabled = true }
         well.assertIsEnabled()
         title.assertCountEquals(0)
+    }
+
+    @Test fun disablingASelectClosesItsMenuWithoutCommitting() {
+        var enabled by mutableStateOf(true)
+        var selected by mutableStateOf("Studio")
+        ui.setContent {
+            LiquidGlassHost(Color.White, Modifier.fillMaxSize()) {
+                LiquidSelect(
+                    selected, listOf("Studio", "Hall"), { selected = it },
+                    label = { it }, enabled = enabled,
+                )
+            }
+        }
+        ui.onNodeWithText("Studio").performTouchInput { click() }
+        val option = ui.onAllNodesWithText("Hall", useUnmergedTree = true)
+        ui.waitUntil(10_000) { option.fetchSemanticsNodes().isNotEmpty() }
+        ui.runOnIdle { enabled = false }
+        ui.waitUntil(10_000) { option.fetchSemanticsNodes().isEmpty() }
+        ui.runOnIdle { enabled = true }
+        ui.onNodeWithText("Studio").assertIsDisplayed()
+        option.assertCountEquals(0)
+        ui.runOnIdle { check(selected == "Studio") }
+    }
+
+    @Test
+    @SdkSuppress(minSdkVersion = 33)
+    fun heldSliderInTheBarFollowsBodyColorWithoutSamplingItself() {
+        var page by mutableStateOf(Color(0xffd74538))
+        ui.setContent {
+            LiquidGlassTheme {
+                LiquidScaffold(topBar = {
+                    LiquidSlider(.5f, {}, Modifier.fillMaxWidth().testTag("level"))
+                }) {
+                    Box(Modifier.fillMaxSize().background(page))
+                }
+            }
+        }
+        val slider = ui.onNodeWithTag("level")
+        fun sample(): Float {
+            ui.mainClock.advanceTimeBy(320)
+            ui.waitForIdle()
+            val pixels = slider.captureToImage().toPixelMap()
+            // Inside the lifted thumb, between the top highlight and the rail.
+            val color = pixels[pixels.width / 2, pixels.height / 3]
+            return color.red - color.blue
+        }
+        ui.waitForIdle()
+        ui.mainClock.autoAdvance = false
+        try {
+            slider.performTouchInput { down(center) }
+            val warm = sample()
+            ui.runOnIdle { page = Color(0xff3280e5) }
+            val cool = sample()
+            check(warm > .12f && cool < -.12f) { "Held lens did not follow the page. Red minus blue was $warm and $cool" }
+        } finally {
+            slider.performTouchInput { cancel() }
+            ui.mainClock.autoAdvance = true
+        }
     }
 
     @Test fun listScrollsBehindTheBarsAndStopsInsideTheirInsets() {

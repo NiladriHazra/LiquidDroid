@@ -9,6 +9,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
 import io.github.neoruaa.glasmio.core.LocalGlassColors
+import io.github.neoruaa.glasmio.glass.GlasmioBackdropProvider
+import io.github.neoruaa.glasmio.glass.LocalGlassBackdrop
 import io.github.neoruaa.glasmio.scaffold.GlasmioListPage
 import io.github.neoruaa.glasmio.scaffold.GlasmioScaffold
 
@@ -28,12 +30,20 @@ public fun LiquidScaffold(
 ) {
     GlasmioScaffold(
         modifier = modifier,
-        topBar = topBar,
-        bottomBar = bottomBar,
+        topBar = { BarContent(edgeBlur, topBar) },
+        bottomBar = { BarContent(edgeBlur, bottomBar) },
         containerColor = containerColor,
         edgeBlur = edgeBlur,
         content = content,
     )
+}
+
+// Give held control lenses the same scrolling source as the bar's glass.
+// Without a new capture, keep the enclosing host and its modal layer.
+@Composable
+private fun BarContent(edgeBlur: Boolean, content: @Composable () -> Unit) {
+    if (edgeBlur) GlasmioBackdropProvider(LocalGlassBackdrop.current, content)
+    else content()
 }
 
 /** A bouncing lazy list with an interactive scroll indicator. */

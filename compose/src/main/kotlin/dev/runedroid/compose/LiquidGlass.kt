@@ -8,6 +8,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Immutable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.unit.dp
@@ -87,6 +88,20 @@ public fun LiquidGlassHost(
             sampledContent = { backdrop() },
             overlayContent = { content() },
         )
+    }
+}
+
+/** Uniform canvas. Materials can reuse their result as they scroll over this color. */
+@Composable
+public fun LiquidGlassHost(
+    background: Color,
+    modifier: Modifier = Modifier,
+    settings: GlassSettings = GlassSettings(),
+    font: FontFamily = FontFamily.Default,
+    content: @Composable BoxScope.() -> Unit,
+) {
+    LiquidGlassTheme(settings, font) {
+        GlasmioBackdropHost(sampledColor = background, modifier = modifier) { content() }
     }
 }
 
