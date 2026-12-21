@@ -1,0 +1,41 @@
+# Signing an Android gallery release
+
+Releases use the app ID `dev.runedroid.gallery` and the arm64 ABI. The release build runs R8 and resource shrinking. It always uses the packaged artwork. Only `demo` and `debug` accept a local comparison wallpaper.
+
+## Signing identity
+
+Use the existing signing identity for updates. Restore the original private `.signing/gallery` directory on the signing machine if needed. Keep its two files together in a secure backup separate from the repository and release artifacts. The folder contains the keystore and its password. Never attach it to a release.
+
+For a **new app identity only**, use `python3 scripts/sign-gallery.py --init-key`. It refuses to overwrite an existing identity. The script uses the JDK in `JAVA_HOME` and Android Build Tools 37.0.0 in `ANDROID_HOME`. A new key cannot install over the previous app. The local `demo` and `debug` variants use a different signing key.
+
+## Build and verify
+
+Start with the [build prerequisites](../README.md#run-the-gallery). Increment `versionCode` for each update, and set the gallery version name to the release version. Use a clean checkout and the pinned submodule.
+
+```sh
+git submodule update --init --recursive
+./gradlew --no-daemon --max-workers=1 :gallery:assembleRelease :liquid:assembleRelease
+python3 scripts/export-compose.py
+python3 scripts/sign-gallery.py
+cp liquid/build/outputs/aar/liquid-release.aar build/deliverables/RuneDroid-Liquid-arm64.aar
+python3 scripts/check-android.py \
+  --apk build/deliverables/RuneDroid-Gallery-arm64.apk \
+  --aar build/deliverables/RuneDroid-Liquid-arm64.aar \
+  --bundle build/deliverables/RuneDroid-Compose-arm64.zip
+```
+
+The signing script aligns a temporary copy, signs it and verifies that the resulting certificate belongs to the local identity before replacing the deliverable. Compare its SHA-256 fingerprint against the previous release before uploading.
+
+Install this exact APK on a dedicated test target and run the [device smoke test](../scripts/device-smoke.py). Check the launch screen, component search, press and release, light and dark modes, large text and rotation. Record [presentation intervals](../scripts/frame-benchmark/README.md) on a quiet device with screen recording off. Measure scene encoding separately.
+
+## Distribute
+
+Publish only the verified signed APK, the [local Maven bundle](local-bundle.md), the standalone AAR, documented evidence and checksums. Keep the third-party notices intact. The license for the library source does not replace the terms for bundled assets. Retain the matching R8 mapping privately for interpreting crash reports.
+
+```sh
+cd build/deliverables
+shasum -a 256 RuneDroid-Gallery-arm64.apk RuneDroid-Liquid-arm64.aar RuneDroid-Compose-arm64.zip > SHA256SUMS
+shasum -a 256 -c SHA256SUMS
+```
+
+If attaching a verification archive, add its digest to the same manifest. After uploading, compare the downloaded assets with the manifest and check that the tag resolves to the tested commit.

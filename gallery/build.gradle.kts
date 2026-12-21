@@ -30,19 +30,21 @@ android {
         minSdk = 31
         targetSdk = 37
         ndk { abiFilters += "arm64-v8a" }
-        versionCode = 1
+        versionCode = 2
         versionName = "0.1.0"
     }
     buildFeatures { compose = true }
     buildTypes {
+        getByName("release") {
+            isMinifyEnabled = true
+            isShrinkResources = true
+            proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"))
+        }
         // Installable local preview that exercises the library's R8 consumer rules.
         create("demo") {
             initWith(getByName("release"))
             matchingFallbacks += listOf("release")
-            isMinifyEnabled = true
-            isShrinkResources = true
             signingConfig = signingConfigs.getByName("debug")
-            proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"))
         }
     }
     compileOptions {

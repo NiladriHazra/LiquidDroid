@@ -1,6 +1,9 @@
 .gradle/
 .kotlin/
 .research/
+.signing/
+*.p12
+*.pkcs12
 .idea/
 **/build/
 **/target/
