@@ -55,8 +55,16 @@ def check_controls(path):
 def check_large_panes(path):
     """At 3×, a 24 pt stripe starts 30 pt from each lens's left edge."""
     with Image.open(path) as source:
-        im = source.convert("L")
+        rgb = source.convert("RGB")
+    im = rgb.convert("L")
     assert im.size == (1170, 2532), "Render large-panes at 3×"
+
+    # Far from the stripe and the rim, pure black is transmitted through
+    # a neutral veil. Check each channel so a color cast cannot hide in luma.
+    for y, expected in [(360, 32), (960, 32), (1560, 140), (2160, 140)]:
+        for low, high in rgb.crop((480, y-24, 900, y+24)).getextrema():
+            assert expected-2 <= low <= high <= expected+2, (
+                f"Unexpected transmitted color at y={y} ({low}..{high})")
 
     def band(y, start, stop):
         return mean(values(im, (105 + start, y - 8, 105 + stop, y + 8)))
@@ -69,16 +77,18 @@ def check_large_panes(path):
     assert band(360, 2, 8) < 50, "Ordinary Clear acquired the deep lens"
     assert band(960, 2, 8) > 230, "Missing Clear Large reflection"
     assert band(960, 12, 16) < 70, "Clear Large reflection is too thick"
+    extent = [d for d in range(1, 60) if band(960, d, d+1) > 128]
+    assert 8 <= len(extent) <= 10 and extent == list(range(1, len(extent)+1)), (
+        f"Expected one thin, continuous return at the lip, got {extent}")
 
     # The upper-right corners have 46 and 48 pt radii. Crossing the
     # half-height threshold must not switch the lens to circular corners.
-    def first_covered(top):
-        return next(i for i in range(150) if im.getpixel((1055, top + i)) > 60)
-
-    small, large = first_covered(1344), first_covered(1944)
-    assert abs(small - 91) <= 1 and abs(large - 96) <= 1, (
-        f"Continuous outline changed at 3× ({small}, {large})")
-    print("Large panes passed, deep edge remains narrow and both corners follow the blur")
+    for top, expected in [(1344, (91, 69, 9)), (1944, (96, 74, 11))]:
+        for x, depth in zip((1055, 1046, 974), expected):
+            first = next((i for i in range(150) if im.getpixel((x, top+i)) > 60), None)
+            assert first is not None and abs(first-depth) <= 1, (
+                f"Continuous outline changed at ({x}, {top}), expected {depth}, got {first}")
+    print("Large panes passed, neutral fill, thin reflection and continuous corners")
 
 def check(directory):
     check_large_panes(directory / "large-panes.png")
