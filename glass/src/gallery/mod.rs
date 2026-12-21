@@ -1225,7 +1225,13 @@ pub fn launch() {
             recommendation: initial_quality,
             ..Studio::default()
         })
-        .on_frame_encoded(move |frame| recommendation.set(budget.observe(frame)))
+        .on_frame_encoded(move |frame| {
+            #[cfg(target_os = "android")]
+            if matches!(frame.outcome(), rune::FrameOutcome::Drawn) {
+                bridge::DRAWN_FRAMES.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+            }
+            recommendation.set(budget.observe(frame));
+        })
         .prewarm_shaders([art::pearl_spec(), art::coast_spec(), art::ribbon_spec()])
         .compositor(GlassCompositor::default())
         .run();

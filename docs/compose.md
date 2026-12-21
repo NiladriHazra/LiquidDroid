@@ -4,7 +4,7 @@ The Compose host draws a live backdrop and a separate foreground in the same win
 
 ## Setup
 
-For an independent project, use the [local Android package](local-bundle.md). For an app in this checkout, initialize the pinned source dependency once per clone, then add the Compose module.
+For an independent project, use the [Android starter](local-bundle.md) or follow the [mobile integration guide](integration.md). For an app in this checkout, initialize the pinned source dependency once per clone, then add the Compose module.
 
 ```sh
 git submodule update --init --recursive
@@ -99,6 +99,8 @@ Use `rememberLiquidSheetState(skipPartiallyExpanded = false, mediumHeight = 360.
 
 ## Examples
 
+The gallery opens on **Components**. Switch between previews and the compact list using the upper-left button. Search for a component, behavior or material. **Settings → Show FPS** adds a readout to both Compose and Rune screens. Turn it off when recording benchmark results.
+
 The [showcase](../gallery/src/main/kotlin/dev/runedroid/gallery/Showcase.kt) provides shared navigation, safe areas, theme and glass layers. Use the functions in these files as starting points for state in your own application.
 
 | Screen | Behaviors |
@@ -112,7 +114,7 @@ The [showcase](../gallery/src/main/kotlin/dev/runedroid/gallery/Showcase.kt) pro
 | [Pickers](../gallery/src/main/kotlin/dev/runedroid/gallery/components/PickerExamples.kt) | Wheels, color, date, time, countdown, inline calendar and multiple dates |
 | [Typography and editing](../gallery/src/main/kotlin/dev/runedroid/gallery/components/Reading.kt) | Dynamic Type sizes, selection, keyboard and editing actions |
 | [Messages](../gallery/src/main/kotlin/dev/runedroid/gallery/components/Messages.kt) | Reactions, quotes, pins, editing and deletion |
-| [Browse and search](../gallery/src/main/kotlin/dev/runedroid/gallery/GalleryBrowser.kt) | Sidebar, floating field, scope control, section index and back menu |
+| [Browse and search](../gallery/src/main/kotlin/dev/runedroid/gallery/components/Browse.kt) | Picture grid, compact list, keyword search and a sidebar on wide screens |
 | [Settings](../gallery/src/main/kotlin/dev/runedroid/gallery/components/Catalog.kt) | Appearance, diffusion preview, navigation and display options |
 
 Open Browse and select Rune gallery for the [native scene API](components.md). The two renderers have separate input and graphics pipelines. Test a component in its intended renderer before using comparative timings.

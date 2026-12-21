@@ -33,7 +33,7 @@ internal enum class Example(
         "Morphing", "Split and rejoin glass actions", GalleryExample.Morphing),
     Study(null, "rune native photo lens texture light refraction clear regular",
         "Glass study", "Compare lenses on a photo", GalleryExample.GlassStudy),
-    Settings(Page.Settings, "theme transparency diffusion dark mode light mode refraction hdr"),
+    Settings(Page.Settings, "theme transparency diffusion dark mode light mode refraction hdr fps frame rate performance"),
     ;
 
     fun open(go: (Page) -> Unit, launch: (Example) -> Unit) {

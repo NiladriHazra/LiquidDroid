@@ -4,7 +4,7 @@ The app has two rendering paths. The [Compose host](compose.md) records the supp
 
 ## The native surface
 
-The native path renders a complete screen in one Rune window. The Kotlin entry points run on the Android main looper. The library owns the Android surface, touch dispatch, keyboard and frame scheduling. Rust owns the widget tree, layout, gesture state and graphics commands. The GPU executes the backdrop filters and optical shader through Rune and wgpu. There is no extra JNI round trip for every glass pane.
+The native path renders a complete screen in one Rune window. The Kotlin entry points run on the Android main looper. The library owns the Android surface, touch dispatch, keyboard and frame scheduling. Rust owns the widget tree, layout, gesture state and graphics commands. The GPU executes the backdrop filters and optical shader through Rune’s GPU backend. The [optical shader](../glass/src/lens.wgsl) runs on the sampled backdrop. There is no extra JNI round trip for every glass pane.
 
 ## Hosting from Android
 
@@ -84,11 +84,19 @@ Use regular glass for floating controls, a solid grouped background for dense ro
 
 [ControlMotion](../glass/src/interaction.rs) shares a transient lens between related controls. The [spring model](../glass/src/dynamics.rs) integrates elapsed time, retains velocity when retargeted and switches to the target immediately under reduced motion. Direct drags and predictive back events must not be animated a second time by layout. A canceled back preview restores its original detent or detail page.
 
+## Live frame counter
+
+Enable **Settings → Show FPS** in the gallery. This optional diagnostic remembers its setting across launches. It counts Android window frame reports on Compose screens and [drawn Rune frames](../glass/src/gallery/mod.rs) on the native surface. Android delivers [frame metrics](https://developer.android.com/reference/android/view/Window.OnFrameMetricsAvailableListener) per window. A separate, non-interactive popup keeps the readout’s own drawing out of the count.
+
+Every half second the [meter](../gallery/src/main/kotlin/dev/runedroid/gallery/FrameRateOverlay.kt) divides new frames by actual elapsed time. A window with no frames reads **FPS idle**. A short burst can span only part of a window and produce a lower number. Pause, screen changes and disabling the switch release the meter. Use [presentation timestamps](../scripts/frame-benchmark/README.md) when measuring what reached the display.
+
 ## Automatic quality
 
 The Android gallery and Mixer use [AdaptiveQuality](../glass/src/quality.rs). For custom Kotlin scenes, pass `quality = GlassQuality.Automatic` to `liquidScene`. The default for app scenes is Balanced. A Rust host can call `observe` from Rune's `on_frame_encoded` hook and use the result on the next redraw. No extra frame is requested to take a measurement.
 
 The controller considers only drawn frames that report a refresh rate and CPU timings. It ignores the first six samples. It steps down one level if at least six of the last 24 samples exceed 90% of the current frame budget. After a step down, promotion requires two seconds of cooldown followed by three seconds of sustained headroom, counted in sampled display intervals. A refresh rate change resets the headroom check and retains evidence of missed budgets. This signal measures CPU work during update and command encoding. Display latency, thermal headroom and GPU completion require separate hardware measurements.
+
+The two main material samples and the draggable study lens retain at least Balanced optics during automatic adjustment. This prevents a dropped frame from replacing refraction with a flat fill halfway through a drag. An explicit Frosted selection still takes effect.
 
 ## Extension points
 

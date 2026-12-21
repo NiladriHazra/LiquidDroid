@@ -4,6 +4,14 @@ use super::{EVENTS, NEXT, PHOTO, Scene};
 use rune_core::android_ffi::{JNI_FALSE, JNI_TRUE, JNIEnv, jboolean, jbyteArray, jobject};
 use std::ptr;
 
+#[unsafe(no_mangle)]
+extern "system" fn Java_dev_runedroid_liquid_NativeScene_drawnFrames(
+    _: *mut JNIEnv,
+    _: jobject,
+) -> i64 {
+    super::DRAWN_FRAMES.load(std::sync::atomic::Ordering::Relaxed) as i64
+}
+
 // A window chrome override can change Rune's effective color scheme.
 // Keep the actual Android setting independent from photo contrast.
 #[unsafe(no_mangle)]

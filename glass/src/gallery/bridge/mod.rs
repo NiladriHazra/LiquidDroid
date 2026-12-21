@@ -7,6 +7,9 @@ use std::{cell::RefCell, collections::BTreeMap};
 
 #[cfg(target_os = "android")]
 mod jni;
+// A SurfaceView has its own render stream. Activity window metrics miss these frames.
+#[cfg(target_os = "android")]
+pub(super) static DRAWN_FRAMES: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
 mod menu;
 mod rows;
 use rows::Order;

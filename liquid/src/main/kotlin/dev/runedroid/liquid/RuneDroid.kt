@@ -27,6 +27,7 @@ import java.lang.ref.WeakReference
 internal object NativeScene {
     external fun submit(packet: ByteArray?, updatePhoto: Boolean, photo: ByteArray?): Boolean
     external fun appearance(dark: Boolean)
+    external fun drawnFrames(): Long
     external fun events(): ByteArray?
 }
 
@@ -89,6 +90,10 @@ public class LiquidView private constructor(context: Context) :
             System.loadLibrary("runedroid_glass")
         }
 
+        /** Process total of Rune frames encoded for drawing. Read after [preloadRenderer].
+         * Excludes idle callbacks and covered windows. This is not GPU presentation time. */
+        @JvmStatic
+        public fun drawnFrameCount(): Long = NativeScene.drawnFrames()
 
         @JvmStatic
         public fun create(context: Context): LiquidView {

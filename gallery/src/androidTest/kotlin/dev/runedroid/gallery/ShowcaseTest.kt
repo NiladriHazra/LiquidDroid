@@ -52,6 +52,7 @@ class ShowcaseTest {
         assertEquals(GalleryExample.entries, Example.entries.mapNotNull { it.demo })
         assertEquals(emptyList<Example>(), Example.matching("!?"))
         assertEquals(Example.Buttons, Example.matching("buttons").first())
+        assertEquals(listOf(Example.Settings), Example.matching("fps"))
         assertEquals(Example.Magnifier, Example.matching("magnifier").first())
         assertTrue(Example.matching("rune").containsAll(native))
         for (example in native) {
@@ -219,6 +220,24 @@ class ShowcaseTest {
         label("Reduce transparency").assertIsDisplayed()
         icon("Controls").tap()
         icon("Spatial audio").assertIsOff()
+    }
+
+    @Test fun fpsSwitchIsOptionalAndSurvivesRecreation() {
+        assertEquals(120, sampledFps(60, 500))
+        assertEquals(48, sampledFps(36, 750))
+        assertEquals(null, sampledFps(0, 500))
+        assertEquals(null, sampledFps(10, 0))
+        assertEquals(false, GalleryOptions().showFps)
+        icon("Settings").tap()
+        icon("Show FPS").assertIsOff().tap()
+        try {
+            icon("Show FPS").assertIsOn()
+            ui.activityRule.scenario.recreate()
+            icon("Show FPS").assertIsOn()
+        } finally {
+            icon("Show FPS").tap()
+        }
+        icon("Show FPS").assertIsOff()
     }
 
     @Test fun gallerySheetAndAlertReturnToTheSamePage() {

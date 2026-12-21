@@ -4,7 +4,7 @@ Start with [the Kotlin mixer](../gallery/src/main/kotlin/dev/runedroid/gallery/G
 
 ## Try the native gallery
 
-From the app's Browse screen, open **Rune gallery**. For the Compose screens, see the [Compose guide](compose.md).
+The app opens on **Components**. Search by name, choose a preview, or use the list button to see more examples. Open **Rune gallery** for the native tabs. A search for **Buttons**, **Magnifier**, **Morphing** or **Glass study** opens the example directly. For the Compose screens, see the [Compose guide](compose.md).
 
 Open the directory at the top left of Materials. Search for a component or jump to a live example. The tabs return to the five main examples.
 
@@ -16,6 +16,22 @@ Open the directory at the top left of Materials. Search for a component or jump 
 - **Magnifier** enlarges the live picture under your finger. Hold and move across the caption, or tap to pin the lens.
 - **Morphing** demonstrates a shared glass contour. Move the slider or tap the button to split and rejoin the three actions.
 - **Glass study** lets you drag a circular lens across a photograph. Switch between Regular and Clear to compare the same part of the image. Tap Shuffle to try another background.
+
+## Open a specific example in Kotlin
+
+Use [galleryScene](../liquid/src/main/kotlin/dev/runedroid/liquid/GalleryScene.kt) for a demo screen. For app-specific data, build your own [Kotlin scene](native.md). Let Android handle system Back and connect the on-screen Back button to the same navigation action.
+
+```kotlin
+@Composable
+fun InspectGlass(close: () -> Unit) {
+    val currentClose by rememberUpdatedState(close)
+    BackHandler { currentClose() }
+    val scene = remember { galleryScene(GalleryExample.GlassStudy) { currentClose() } }
+    RuneDroid(scene, Modifier.fillMaxSize())
+}
+```
+
+The other example values are `Materials`, `Buttons`, `Magnifier` and `Morphing`. The Materials entry owns its tab navigation. The four direct examples call the dismissal callback from their toolbar.
 
 ## API map
 

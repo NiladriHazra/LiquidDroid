@@ -17,6 +17,7 @@ internal data class GalleryOptions(
     val joinedSearch: Boolean = false,
     val fixedNavigation: Boolean = false,
     val compactCatalog: Boolean = false,
+    val showFps: Boolean = false,
 )
 
 /** Only gallery presentation choices cross launches. Never persist demo text or user images. */
@@ -37,6 +38,7 @@ internal class GalleryPreferences(context: Context) {
             joinedSearch = store.getBoolean("joined", false),
             fixedNavigation = store.getBoolean("fixed", false),
             compactCatalog = store.getBoolean("compact_catalog", false),
+            showFps = store.getBoolean("show_fps", false),
         ),
     )
         private set
@@ -55,6 +57,7 @@ internal class GalleryPreferences(context: Context) {
             .putBoolean("joined", options.joinedSearch)
             .putBoolean("fixed", options.fixedNavigation)
             .putBoolean("compact_catalog", options.compactCatalog)
+            .putBoolean("show_fps", options.showFps)
             .apply()
     }
 }

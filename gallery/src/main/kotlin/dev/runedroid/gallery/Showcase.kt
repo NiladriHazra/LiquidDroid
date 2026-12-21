@@ -99,6 +99,7 @@ internal fun Showcase(
     val scheme = settings.appearance
     val dark = if (scheme == GlassAppearance.System) isSystemInDarkTheme() else scheme == GlassAppearance.Dark
     val window = LocalActivity.current?.window
+    if (options.showFps && window != null) FrameRateOverlay(window, rune = false)
     val hdr = options.hdr && !settings.reducedTransparency
     LaunchedEffect(window, hdr) { window?.let { configureGlassDynamicRange(it, hdr) } }
     SideEffect {

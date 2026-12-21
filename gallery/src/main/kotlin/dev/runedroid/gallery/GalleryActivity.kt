@@ -127,6 +127,7 @@ class GalleryActivity : ComponentActivity() {
                 return@setContent
             }
             val glass = settings?.glass ?: return@setContent
+            if (settings?.showFps == true) FrameRateOverlay(window, rune = true)
             val presented: () -> Unit = { reveal(); reportFullyDrawn() }
             val error: (String) -> Unit = { failed = true; reveal() }
             if (fromKotlin) Mixer(presented, error, glass.appearance, glass.reducedTransparency)

@@ -69,6 +69,7 @@ internal fun SettingsExamples(
             change(glass.copy(reducedTransparency = it))
         }
         SettingSwitch("Adaptive color", glass.adaptiveColor) { change(glass.copy(adaptiveColor = it)) }
+        SettingSwitch("Show FPS", options.showFps) { update(options.copy(showFps = it)) }
         if (Build.VERSION.SDK_INT >= 33) {
             SettingSwitch("Refraction", glass.refraction) { change(glass.copy(refraction = it)) }
             if (LocalView.current.display?.isHdr == true) {
