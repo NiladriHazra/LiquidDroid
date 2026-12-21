@@ -1,7 +1,5 @@
 package dev.runedroid.liquid
 
-import java.io.ByteArrayOutputStream
-import java.io.DataOutputStream
 import java.time.LocalDate
 import java.time.LocalTime
 import java.time.format.DateTimeFormatter
@@ -112,21 +110,23 @@ public fun liquidScene(
     val flags = quality.ordinal or (appearance.ordinal shl 2) or
         (if (reduceMotion) 16 else 0) or (if (reduceTransparency) 32 else 0) or
         (if (rightToLeft) 64 else 0)
-    return SceneBuilder().apply(content).finish(title, flags, background)
+    return SceneBuilder(title, flags, background).apply(content).finish()
 }
 
-private fun DataOutputStream.string(value: String) {
-    val bytes = value.encodeToByteArray()
-    require(bytes.size <= 65535) { "Scene text exceeds 65535 UTF-8 bytes" }
-    writeShort(bytes.size)
-    write(bytes)
-}
+public class SceneBuilder internal constructor(title: String, flags: Int, background: GlassBackground) {
+    private val out = ScenePacket()
+    private val countOffset: Int
 
-public class SceneBuilder internal constructor() {
-    private val bytes = ByteArrayOutputStream()
-    private val out = DataOutputStream(bytes)
+    init {
+        out.writeByte(2)
+        out.writeByte(flags)
+        out.writeByte(background.ordinal)
+        out.string(title)
+        countOffset = out.size
+        out.writeShort(0)
+    }
     private val listeners = linkedMapOf<Int, (String) -> Unit>()
-    private val keys = mutableSetOf<Int>()
+    private val keys = linkedSetOf<Int>()
     private var pinned = false
     private var bottomSearch = false
     private var accessory = false
@@ -140,32 +140,32 @@ public class SceneBuilder internal constructor() {
         require(!inGroup || type !in 28..31 && type != 39 && type != 44) {
             "Place navigation, refresh, floating search and empty states outside groups"
         }
-        require(id > 0 && keys.add(id)) { "Use a different positive key for each component" }
-        require(options.size <= 255 && keys.size <= 256)
+        require(options.size <= 255) { "A component accepts at most 255 options" }
+        require(keys.size < 256) { "A scene accepts at most 256 components" }
         require(label.isNotBlank()) { "Provide an accessible name" }
-        out.writeInt(id)
-        out.writeByte(type)
-        out.string(label)
-        out.string(initial)
-        out.writeByte(options.size)
-        options.forEach { out.string(it) }
-        require(bytes.size() <= 1_048_576) { "Scene exceeds 1 MiB" }
+        require(id > 0 && keys.add(id)) { "Use a different positive key for each component" }
+        val offset = out.size
+        try {
+            out.writeInt(id)
+            out.writeByte(type)
+            out.string(label)
+            out.string(initial)
+            out.writeByte(options.size)
+            options.forEach { out.string(it) }
+        } catch (error: IllegalArgumentException) {
+            // A caller can catch a rejected field and supply a shorter value.
+            out.rollback(offset)
+            keys.remove(id)
+            throw error
+        }
         if (listener != null) listeners[id] = listener
     }
 
-    internal fun finish(title: String, flags: Int, background: GlassBackground): LiquidScene {
+    internal fun finish(): LiquidScene {
         require(!accessory || pinned) { "A navigation accessory needs a navigation bar" }
-        val packet = ByteArrayOutputStream()
-        DataOutputStream(packet).use {
-            it.writeByte(2)
-            it.writeByte(flags)
-            it.writeByte(background.ordinal)
-            it.string(title)
-            it.writeShort(keys.size)
-            bytes.writeTo(it)
-        }
-        require(packet.size() <= 1_048_576)
-        return LiquidScene(packet.toByteArray(), listeners.toMap())
+        // The count follows the UTF-8 title and is known only after composition.
+        out.setShort(countOffset, keys.size)
+        return LiquidScene(out.snapshot(), listeners.toMap())
     }
 
     public fun section(id: Int, title: String) = item(id, 1, title)
@@ -189,11 +189,27 @@ public class SceneBuilder internal constructor() {
     public fun group(id: Int, title: String, content: SceneBuilder.() -> Unit) {
         require(!inGroup) { "Groups cannot be nested" }
         val start = keys.size
+        val offset = out.size
+        var committed = false
         inGroup = true
-        try { content() } finally { inGroup = false }
-        val count = keys.size - start
-        require(count > 0) { "A group needs at least one row" }
-        item(id, 35, title, count.toString())
+        try {
+            content()
+            val count = keys.size - start
+            require(count > 0) { "A group needs at least one row" }
+            item(id, 35, title, count.toString())
+            committed = true
+        } finally {
+            inGroup = false
+            if (!committed) {
+                // The group footer comes after its rows. Discard the whole
+                // group if a row or the footer failed, including callbacks.
+                out.rollback(offset)
+                keys.drop(start).forEach { key ->
+                    keys.remove(key)
+                    listeners.remove(key)
+                }
+            }
+        }
     }
 
     /** Leading and trailing actions mirror in right-to-left layouts. */
@@ -315,8 +331,8 @@ public class SceneBuilder internal constructor() {
         id: Int, label: String, refreshing: Boolean = false, onRefresh: () -> Unit,
     ) {
         require(!refresh) { "Use a single refresh action per scene" }
-        refresh = true
         item(id, 44, label, refreshing.toString()) { onRefresh() }
+        refresh = true
     }
     public fun alert(id: Int, title: String, message: String, confirm: String, cancel: String, onResult: (Boolean) -> Unit) =
         alert(id, title, message, confirm, cancel, false, onResult)
@@ -367,8 +383,8 @@ public class SceneBuilder internal constructor() {
     /** Adds a trailing action which expands to a focused field. Closing clears the query. */
     public fun floatingSearch(id: Int, title: String, query: String, onEdit: (String) -> Unit) {
         require(!bottomSearch) { "Use one floating search per screen" }
-        bottomSearch = true
         item(id, 31, title, query, listener = onEdit)
+        bottomSearch = true
     }
 
     /** Place a persistent action above the tab bar. Scrolling down moves it inline. */
@@ -377,13 +393,12 @@ public class SceneBuilder internal constructor() {
         expandLabel: String = "Expand tabs", onClick: () -> Unit,
     ) {
         require(!accessory && action.label.isNotBlank() && expandLabel.isNotBlank())
-        accessory = true
         val options = listOf(icon.ordinal.toString(), action.label, action.icon.ordinal.toString(), expandLabel)
         item(id, 39, title, options = options) { onClick() }
+        accessory = true
     }
     public fun navigationBar(id: Int, tabs: List<Tab>, selected: Int, onChange: (Int) -> Unit) {
         require(!pinned && tabs.size in 2..5 && selected in tabs.indices && tabs.none { it.title.isBlank() })
-        pinned = true
         val badged = tabs.any { !it.badge.isNullOrBlank() }
         val entries = buildList {
             tabs.forEach { tab ->
@@ -393,6 +408,7 @@ public class SceneBuilder internal constructor() {
             }
         }
         item(id, if (badged) 30 else 28, "Navigation", selected.toString(), entries) { onChange(it.toInt()) }
+        pinned = true
     }
 
     public fun unavailable(id: Int, title: String, description: String, action: String, onClick: () -> Unit) =

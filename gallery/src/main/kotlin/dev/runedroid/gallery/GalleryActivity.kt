@@ -195,11 +195,18 @@ private fun Mixer(presented: () -> Unit, error: (String) -> Unit) {
         failed = selected != null && backdrop == null
         loadingPhoto = false
     }
-    val tabs = listOf(
-        Tab("Mixer", GlassIcon.Controls),
-        Tab("Preset", GlassIcon.List),
-        Tab("Library", GlassIcon.Heart, favorites.countOneBits().takeIf { it > 0 }?.toString()),
-    )
+    val tabs = remember(favorites) {
+        listOf(
+            Tab("Mixer", GlassIcon.Controls),
+            Tab("Preset", GlassIcon.List),
+            Tab("Library", GlassIcon.Heart, favorites.countOneBits().takeIf { it > 0 }?.toString()),
+        )
+    }
+    val formatOptions = remember(format, room) {
+        formats.mapIndexed { index, title -> MenuEntry(index + 1, title, checked = format == index) } +
+            MenuEntry(4, "Acoustics", GlassIcon.Layers, separated = true,
+                children = rooms.mapIndexed { index, title -> MenuEntry(index + 10, title, checked = index == room) })
+    }
     fun applyPreset(index: Int) {
         preset = factoryPresets[index]
         room = index
@@ -217,9 +224,7 @@ private fun Mixer(presented: () -> Unit, error: (String) -> Unit) {
             slider(4, "Volume  ${(level * 100).roundToInt()}%", level, SliderStyle.Volume) { level = it }
             actionMenu(
                 5, "Format · ${formats[format]}",
-                formats.mapIndexed { index, title -> MenuEntry(index + 1, title, checked = format == index) } +
-                    MenuEntry(4, "Acoustics", GlassIcon.Layers, separated = true,
-                        children = rooms.mapIndexed { index, title -> MenuEntry(index + 10, title, checked = index == room) }),
+                formatOptions,
             ) { key ->
                 if (key >= 10) room = key - 10 else format = key - 1
             }

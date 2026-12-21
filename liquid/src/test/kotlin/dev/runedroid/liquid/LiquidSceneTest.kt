@@ -8,6 +8,103 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class LiquidSceneTest {
+    @Test fun rejectedGroupsAndSingletonsDoNotKeepRowsKeysOrCallbacks() {
+        val oversize = "雪".repeat(22_000)
+        val action = ToolbarAction("Favorite", GlassIcon.Heart)
+        val tabs = listOf(Tab("Mixer", GlassIcon.Controls), Tab("Saved", GlassIcon.Heart))
+        fun SceneBuilder.content() {
+            group(1, "Tracks") { section(2, "Recently added") }
+            pullToRefresh(3, "Refresh") {}
+            floatingSearch(4, "Search", "") {}
+            navigationAccessory(5, "Playing", GlassIcon.Heart, action) {}
+            navigationBar(6, tabs, 0) {}
+        }
+        val actual = liquidScene("Music") {
+            fun reject(block: SceneBuilder.() -> Unit) {
+                assertThrows(IllegalArgumentException::class.java) { block() }
+            }
+            section(7, "Library")
+            reject { group(1, oversize) { button(2, "Do not keep") {} } }
+            reject { group(1, "Tracks") { button(2, "Play") {}; section(7, "Duplicate") } }
+            reject { pullToRefresh(3, oversize) {} }
+            reject { floatingSearch(4, "Search", oversize) {} }
+            reject { navigationAccessory(5, oversize, GlassIcon.Heart, action) {} }
+            reject { navigationBar(6, tabs + Tab(oversize, GlassIcon.List), 0) {} }
+            content()
+        }
+        val expected = liquidScene("Music") {
+            section(7, "Library")
+            content()
+        }
+        assertArrayEquals(expected.packet, actual.packet)
+        assertEquals(expected.listeners.keys, actual.listeners.keys)
+    }
+
+    @Test fun rejectedFieldsLeaveTheBuilderReadyForAShorterValue() {
+        val actual = liquidScene("Options") {
+            section(1, "Languages")
+            assertThrows(IllegalArgumentException::class.java) {
+                segments(2, "Name", listOf("First", "雪".repeat(22_000)), 0) {}
+            }
+            segments(2, "Name", listOf("First", "雪"), 0) {}
+        }
+        val expected = liquidScene("Options") {
+            section(1, "Languages")
+            segments(2, "Name", listOf("First", "雪"), 0) {}
+        }
+        assertArrayEquals(expected.packet, actual.packet)
+        assertEquals(expected.listeners.keys, actual.listeners.keys)
+    }
+
+    @Test fun packetMatchesBigEndianStreamAcrossGrowthAndMixedText() {
+        val strings = listOf(
+            "", "0.62", "Tap\u0000twice", "Février", "صوت", "海辺", "🎧",
+            "bad\ud800end", "a".repeat(245) + "🎞", "ü".repeat(32_767) + "x",
+        )
+        val expected = ByteArrayOutputStream()
+        val actual = ScenePacket()
+        DataOutputStream(expected).use { reference ->
+            for ((i, value) in strings.withIndex()) {
+                val field = value.encodeToByteArray()
+                reference.writeInt(Int.MIN_VALUE + i)
+                reference.writeByte(255 - i)
+                reference.writeShort(field.size)
+                reference.write(field)
+                actual.writeInt(Int.MIN_VALUE + i)
+                actual.writeByte(255 - i)
+                actual.string(value)
+            }
+        }
+        assertArrayEquals(expected.toByteArray(), actual.snapshot())
+        assertThrows(IllegalArgumentException::class.java) { ScenePacket().string("ü".repeat(32_768)) }
+    }
+
+    @Test fun countFollowsUtf8TitleAndIncludesThe256thComponent() {
+        val title = "夜の音 🌊"
+        val scene = liquidScene(title) { repeat(256) { section(it + 1, "Channel $it") } }
+        val encoded = title.encodeToByteArray()
+        val offset = 5 + encoded.size
+        assertArrayEquals(encoded, scene.packet.copyOfRange(5, offset))
+        assertArrayEquals(byteArrayOf(1, 0), scene.packet.copyOfRange(offset, offset + 2))
+        assertArrayEquals(byteArrayOf(0, 0), liquidScene("") {}.packet.takeLast(2).toByteArray())
+        assertThrows(IllegalArgumentException::class.java) {
+            liquidScene(title) { repeat(257) { section(it + 1, "Row") } }
+        }
+    }
+
+    @Test fun sceneBudgetIncludesHeaderAndUtf8FieldLengths() {
+        val full = "a".repeat(65_535)
+        // Seven-byte header, 16 sections of ten fixed bytes plus the label.
+        val remaining = 1_048_576 - 7 - 16 * 10 - 15 * full.length
+        fun scene(extra: Int) = liquidScene("") {
+            repeat(15) { section(it + 1, full) }
+            section(16, full.take(remaining + extra))
+        }
+        assertEquals(1_048_576, scene(0).packet.size)
+        assertThrows(IllegalArgumentException::class.java) { scene(1) }
+        assertThrows(IllegalArgumentException::class.java) { liquidScene("é".repeat(32_768)) {} }
+    }
+
     @Test fun menusAndSheetsKeepStableKeysAndDistinguishCancellation() {
         val events = mutableListOf<Int?>()
         val scene = liquidScene("Actions") {
