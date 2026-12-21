@@ -8,6 +8,16 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class LiquidSceneTest {
+    @Test fun materialsKeepTheirRustWireValues() {
+        val scene = liquidScene("Materials", quality = GlassQuality.Full) {
+            SurfaceStyle.entries.forEachIndexed { index, style ->
+                surface(index + 1, style.name, style) {}
+            }
+        }
+        val expected = checkNotNull(javaClass.getResource("/materials.hex")).readText().trim()
+        assertEquals(expected, scene.packet.joinToString("") { "%02x".format(it) })
+    }
+
     @Test fun rejectedGroupsAndSingletonsDoNotKeepRowsKeysOrCallbacks() {
         val oversize = "雪".repeat(22_000)
         val action = ToolbarAction("Favorite", GlassIcon.Heart)

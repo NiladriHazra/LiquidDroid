@@ -54,6 +54,13 @@ enum Popup {
     Edit,
 }
 
+#[derive(Clone, Copy)]
+enum Calibration {
+    Grid,
+    #[cfg(not(target_os = "android"))]
+    LargePanes,
+}
+
 pub struct Studio {
     custom: Option<bridge::Scene>,
     detached: bridge::Scene,
@@ -70,7 +77,7 @@ pub struct Studio {
     sky: usize,
     wallpaper: usize,
     regular_size: usize,
-    calibration: bool,
+    calibration: Option<Calibration>,
     #[cfg(not(target_os = "android"))]
     export_wallpaper: bool,
     shift: f32,
@@ -123,7 +130,7 @@ impl Default for Studio {
             sky: 1,
             wallpaper: 0,
             regular_size: 2,
-            calibration: false,
+            calibration: None,
             #[cfg(not(target_os = "android"))]
             export_wallpaper: false,
             shift: 0.,
@@ -875,8 +882,12 @@ fn view(s: &Studio, cx: &mut Cx<Studio>) -> El {
     let (width, height) = cx.window_size();
     let b = Bounds::from_window(cx);
     let w = (b.width - 36.).clamp(1., 550.);
-    if s.calibration {
-        return art::grid(width, height, g);
+    if let Some(scene) = s.calibration {
+        return match scene {
+            Calibration::Grid => art::grid(width, height, g),
+            #[cfg(not(target_os = "android"))]
+            Calibration::LargePanes => art::large_panes(width, height, g),
+        };
     }
     #[cfg(not(target_os = "android"))]
     if s.export_wallpaper {
@@ -1096,17 +1107,23 @@ pub fn launch() {
             ("mixer", |s| {
                 s.custom = Some(bridge::example());
             }),
+            #[cfg(not(target_os = "android"))]
+            ("large-panes", |s| {
+                s.calibration = Some(Calibration::LargePanes);
+                s.appearance = Some(false);
+                s.glass.quality = Quality::Full;
+            }),
             ("grid", |s| {
-                s.calibration = true;
+                s.calibration = Some(Calibration::Grid);
                 s.appearance = Some(false);
             }),
             ("grid-frost", |s| {
-                s.calibration = true;
+                s.calibration = Some(Calibration::Grid);
                 s.appearance = Some(false);
                 s.glass.quality = Quality::Frosted;
             }),
             ("grid-solid", |s| {
-                s.calibration = true;
+                s.calibration = Some(Calibration::Grid);
                 s.appearance = Some(false);
                 s.glass.reduced_transparency = true;
             }),

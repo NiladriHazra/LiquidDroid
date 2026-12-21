@@ -219,7 +219,9 @@ impl Node {
         };
         let model = match spec.kind {
             2 if !matches!(value.as_str(), "0" | "1" | "2") => return None,
-            25 if !matches!(value.as_str(), "0" | "1" | "2" | "3" | "4" | "5") => return None,
+            25 if !matches!(value.as_str(), "0" | "1" | "2" | "3" | "4" | "5" | "6") => {
+                return None;
+            }
             2 if !options.is_empty()
                 && (options.len() != 1 || !matches!(options[0].as_str(), "0" | "1" | "2")) =>
             {
@@ -1160,6 +1162,7 @@ impl Node {
                         3 => Material::RegularSmall,
                         4 => Material::RegularMedium,
                         5 => Material::RegularLarge,
+                        6 => Material::ClearLarge,
                         _ => Material::Regular,
                     };
                     let base = g.material(
@@ -1246,6 +1249,30 @@ pub(super) fn poll(s: &mut Studio, dt: f64, tx: &mut Tx) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn accepts_the_kotlin_materials_and_rejects_unknown_styles() {
+        let scene = fixture(include_str!(
+            "../../../../liquid/src/test/resources/materials.hex"
+        ));
+        assert_eq!(scene.order, vec![1, 2, 3, 4, 5, 6, 7]);
+        let large = &scene.nodes[&7].spec;
+        assert_eq!(large.name, "ClearLarge");
+        assert_eq!(large.initial, "6");
+        for value in ["7", "-1", "06", ""] {
+            assert!(
+                Node::new(Spec {
+                    id: 1,
+                    kind: 25,
+                    name: "Glass".into(),
+                    initial: value.into(),
+                    options: vec![],
+                })
+                .is_none()
+            );
+        }
+    }
+
     #[test]
     fn date_wheel_clamps_and_publishes_one_iso_date() {
         let mut scene = fixture(include_str!(

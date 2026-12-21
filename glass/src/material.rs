@@ -25,6 +25,8 @@ pub enum Material {
     RegularSmall,
     RegularMedium,
     RegularLarge,
+    /// Deep refraction for a broad floating pane. Keeps fine texture visible.
+    ClearLarge,
 }
 
 impl Material {
@@ -36,6 +38,7 @@ impl Material {
         }
         match self {
             Self::Clear => 0.78,
+            Self::ClearLarge => 1.45,
             Self::Regular | Self::RegularSmall | Self::RegularMedium | Self::RegularLarge => 12.25,
             Self::Panel => 12.,
         }
@@ -47,7 +50,9 @@ impl Material {
         match self {
             Self::Clear => 1.,
             Self::RegularSmall => -1.,
-            Self::RegularMedium | Self::RegularLarge => -2.,
+            Self::RegularMedium => -2.,
+            Self::ClearLarge => -3.,
+            Self::RegularLarge => -4.,
             _ if control => 0.38,
             _ => 0.,
         }
@@ -56,7 +61,7 @@ impl Material {
     fn support(self) -> f32 {
         match self {
             Self::RegularSmall => 17.,
-            Self::RegularMedium | Self::RegularLarge => 57.,
+            Self::RegularMedium | Self::RegularLarge | Self::ClearLarge => 57.,
             _ => 2.,
         }
     }
@@ -180,10 +185,9 @@ impl Glass {
         if self.reduced_transparency {
             return base.fill(body).border(0.7, self.ink().alpha(0.13));
         }
-        let clear = style == Material::Clear;
         let panel = style == Material::Panel;
         let tint = match (style, self.dark) {
-            (Material::Clear, _) => 0.025,
+            (Material::Clear | Material::ClearLarge, _) => 0.025,
             (Material::Panel, true) => 0.79,
             (Material::Panel, false) => 0.72,
             (_, true) => {
@@ -213,13 +217,15 @@ impl Glass {
         }
         // A second, wider sample on full-quality Clear panels keeps low
         // frequencies soft without applying the wider blur to fine detail.
-        let scatter = clear && self.quality == Quality::Full;
+        // The large lens gets its full diffusion from the pooled source.
+        let scatter = style == Material::Clear && self.quality == Quality::Full;
         // Absolute first child: content added by callers receives neither blur nor distortion.
         let lens = el()
             .absolute(0., 0.)
             .w_full()
             .h_full()
             .radius(r)
+            .continuous_corners()
             .effect(LENS | (style as u32) | (u32::from(self.dark) << 4))
             .effect_data([
                 // All sRGB24 values + 1 are exactly representable in f32.
@@ -237,7 +243,7 @@ impl Glass {
             .effect_fallback(body.alpha(0.95))
             .effect_fallback_border(0.8, edge)
             .a11y_hidden();
-        let base = if clear && r <= 24. && self.quality == Quality::Balanced {
+        let base = if style == Material::Clear && r <= 24. && self.quality == Quality::Balanced {
             base
         } else {
             base.backdrop_blur(BackdropBlur::new(blur))

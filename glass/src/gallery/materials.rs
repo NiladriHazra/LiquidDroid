@@ -3,11 +3,12 @@ use super::*;
 /// The same pair of samples over four independent backdrops. Horizontal
 /// movement changes the source behind both samples without moving the labels.
 fn sample(g: Glass, w: f32, h: f32, style: Material, photo: bool) -> El {
-    let clear = style == Material::Clear;
+    let clear = matches!(style, Material::Clear | Material::ClearLarge);
     let (name, detail) = match style {
         Material::RegularSmall => ("Regular Small", "Compact surfaces"),
         Material::RegularMedium => ("Regular Medium", "Floating controls"),
         Material::Clear => ("Clear", "Minimal diffusion"),
+        Material::ClearLarge => ("Clear Large", "Deeper refraction"),
         _ => ("Regular Large", "Large surfaces"),
     };
     let base = el()
@@ -83,13 +84,18 @@ pub(super) fn page(s: &Studio, g: Glass, b: Bounds, window: (f32, f32), w: f32, 
             grade,
             |s: &mut Studio, n| s.regular_size = n,
         ));
+    let clear = if styles[grade] == Material::RegularLarge {
+        Material::ClearLarge
+    } else {
+        Material::Clear
+    };
     let hero = col()
         .w(w)
         .gap(20.)
         .pt(14.)
         .pb(20.)
         .child(sample(g, w, h, styles[grade], s.wallpaper >= 2))
-        .child(sample(g, w, h, Material::Clear, s.wallpaper >= 2))
+        .child(sample(g, w, h, clear, s.wallpaper >= 2))
         .child(grade_picker)
         .child(g.button(
             "open-detail",

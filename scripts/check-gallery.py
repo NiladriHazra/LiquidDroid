@@ -52,7 +52,36 @@ def check_controls(path):
     print("Held switch and slider revealed their rails and settled to solid thumbs")
 
 
+def check_large_panes(path):
+    """At 3×, a 24 pt stripe starts 30 pt from each lens's left edge."""
+    with Image.open(path) as source:
+        im = source.convert("L")
+    assert im.size == (1170, 2532), "Render large-panes at 3×"
+
+    def band(y, start, stop):
+        return mean(values(im, (105 + start, y - 8, 105 + stop, y + 8)))
+
+    # Both styles must preserve the center stripe. Only Clear Large can
+    # sample it again within the first three points inside the edge.
+    for y in (360, 960):
+        assert band(y, 110, 140) > 235, "Main stripe disappeared under glass"
+        assert band(y, 20, 60) < 50, "Stripe spread across the entire bevel"
+    assert band(360, 2, 8) < 50, "Ordinary Clear acquired the deep lens"
+    assert band(960, 2, 8) > 230, "Missing Clear Large reflection"
+    assert band(960, 12, 16) < 70, "Clear Large reflection is too thick"
+
+    # The upper-right corners have 46 and 48 pt radii. Crossing the
+    # half-height threshold must not switch the lens to circular corners.
+    def first_covered(top):
+        return next(i for i in range(150) if im.getpixel((1055, top + i)) > 60)
+
+    small, large = first_covered(1344), first_covered(1944)
+    assert abs(small - 91) <= 1 and abs(large - 96) <= 1, (
+        f"Continuous outline changed at 3× ({small}, {large})")
+    print("Large panes passed, deep edge remains narrow and both corners follow the blur")
+
 def check(directory):
+    check_large_panes(directory / "large-panes.png")
     for theme in ("light","dark"):
         with Image.open(directory/f"{theme}.png") as source:
             im=source.convert("L")

@@ -19,7 +19,9 @@ Open the directory at the top left of Materials. Search for a component or jump 
 
 ## API map
 
-Use `SurfaceStyle.RegularSmall` for compact controls. Use `RegularMedium` or `RegularLarge` for a floating surface. They share the same behavior at equal dimensions. Choose `Clear` when you need the texture beneath the glass to show through. In the Rune gallery, select one of the three sizes to compare it with Clear over the same moving image. The original `Regular`, `Clear` and `Panel` values keep their original wire numbers.
+Use `SurfaceStyle.RegularSmall` for compact controls and `RegularMedium` for floating controls. `RegularLarge` softens bright colors and shades the inside of the rim for reading over photographs. Choose `Clear` for fine detail or `ClearLarge` for deeper refraction on a broad transparent pane. The latter keeps the center transparent and bends a wider strip around the edge. Its reach is limited by the shorter dimension.
+
+In the Rune gallery, select Large to see both large recipes over the same image. Select Medium to compare the shallower edge. All earlier material values keep their wire numbers. Use a matching AAR when sending the new style from Kotlin.
 
 The Kotlin column lists functions on [SceneBuilder](../liquid/src/main/kotlin/dev/runedroid/liquid/LiquidScene.kt). The Rust column lists public entry points in the linked modules. The Rust API also supports arbitrary child views and custom layout.
 

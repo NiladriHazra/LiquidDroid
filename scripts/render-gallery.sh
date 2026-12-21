@@ -14,6 +14,7 @@ for scene in light dark photo glacier coast grid grid-frost grid-solid controls 
     choice-sheet accessory study study-clear; do
     "$gallery" --scene "$scene" --snap "$out/$scene.png" --settle --scale 1
 done
+"$gallery" --scene large-panes --snap "$out/large-panes.png" --settle --scale 3
 "$gallery" --scene grid --scale 1 --script scripts/scenarios/contact.json \
     --frames 72 --fps 60 --strip "$out/contact.png" --crop 0,100,390,186 --every 3 --cols 4
 "$gallery" --scene controls --scale 1 --script scripts/scenarios/controls.json \

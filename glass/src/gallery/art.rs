@@ -271,6 +271,36 @@ pub(super) fn backdrop(
         )
 }
 
+/// A stripe outside the reach of shallow glass, plus two corners on
+/// opposite sides of the continuous-corner half-height threshold.
+#[cfg(not(target_os = "android"))]
+pub(super) fn large_panes(w: f32, h: f32, g: Glass) -> El {
+    let mut base = el()
+        .size(w, h)
+        .fill(Color::BLACK)
+        .child(el().absolute(65., 0.).size(24., h).fill(Color::WHITE));
+    for (i, (style, radius)) in [
+        (Material::Clear, 30.),
+        (Material::ClearLarge, 30.),
+        (Material::RegularLarge, 46.),
+        (Material::RegularLarge, 48.),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        base = base.child(
+            g.material(
+                el().key(format!("large-{i}"))
+                    .absolute(35., 48. + i as f32 * 200.)
+                    .size(320., 144.),
+                radius,
+                style,
+            ),
+        );
+    }
+    base
+}
+
 /// A known spatial frequency makes it possible to distinguish refraction
 /// from a translucent overlay without relying on subjective screenshots.
 pub(super) fn grid(w: f32, h: f32, g: Glass) -> El {

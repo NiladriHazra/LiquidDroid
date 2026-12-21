@@ -7,7 +7,8 @@ struct Pane {
     // radius, density, opacity, sRGB blend
     geometry: vec4f,
     // Surface: sigma (0 for dual-radius Clear) or negative RGB24 minus one, veil, dark, recipe.
-    // Regular shadow tags -2 / -1, plain 0, thin .38, Clear 1.
+    // Regular Small -1, Medium -2, Clear Large -3, Regular Large -4.
+    // Plain 0, thin .38, Clear 1.
     // Loupe: dx, dy, zoom, 2.
     // Action group: circle count, tint, dark, 3.
     // Controls: lift, outward sample range, dark, kind (4..7).
@@ -134,7 +135,8 @@ fn transmission(uv:vec2f, pane:Pane, distance:f32, normal:vec2f, local:vec2f,
     let group=pane.material.w==3.;
     // Use Rune's own continuous outline for large, rounded panes. A capsule
     // keeps its circular ends and the magnifier keeps its calibrated mapping.
-    let curved=pane.material.w<1.5 && radius>0.5 && radius*CONTINUOUS_K<min(half_size.x,half_size.y);
+    let continuous=pane.material.w<=-3. || radius*CONTINUOUS_K<min(half_size.x,half_size.y);
+    let curved=pane.material.w<1.5 && radius>0.5 && continuous;
     if curved { inside=-sd_continuous(local,half_size,radius); }
     let surface_gradient=-vec2f(dpdx(inside),dpdy(inside))*density;
     var merged=vec2f(0.);
@@ -208,18 +210,22 @@ fn transmission(uv:vec2f, pane:Pane, distance:f32, normal:vec2f, local:vec2f,
         return vec4f(c*coverage,coverage);
     }
     let dark=pane.material.z;
-    let clear=select(max(0.,pane.material.w),0.83,group);
+    let deep_clear=pane.material.w == -3.;
+    let clear=select(select(max(0.,pane.material.w),1.,deep_clear),0.83,group);
     let tinted=pane.material.x<0. && !group;
     let veil=pane.material.y;
     // A rounded entry face has a very steep slope only at the lip. Evaluate
     // its sag without subtracting two nearly equal numbers at the flat center.
     let half_short=min(half_size.x,half_size.y);
     let small=1.-smoothstep(24.,65.,half_short);
-    let bevel=select(min(0.5*half_short,20.),18.,clear==1.);
+    // A large transparent pane bends like Regular at the rim. Cap travel
+    // at its half-width so it cannot sample across the opposite edge.
+    let shallow=clear==1. && !deep_clear;
+    let bevel=select(min(0.5*half_short,20.),18.,shallow);
     let t=1.-clamp(edge_distance/bevel,0.,1.);
     let t2=t*t;
     let sag=rolloff(edge_distance,bevel);
-    let peak=select(select(min(60.,half_short),32.5,clear==1.),min(12.,radius*0.50),group);
+    let peak=select(select(min(60.,half_short),32.5,shallow),min(12.,radius*0.50),group);
 
     // Reflected light and refraction travel together during a press. The
     // envelope ends inside the rim so the outer silhouette stays stationary.
@@ -287,6 +293,15 @@ fn transmission(uv:vec2f, pane:Pane, distance:f32, normal:vec2f, local:vec2f,
         let black=0.125+0.395*(1.-dark)*(1.-clear);
         let saturation=mix(mix(0.96,gain*(1.3+0.39*reduction),dark),1.06,clear);
         c=vec3f(black+y*slope)+saturation*chroma;
+        if pane.material.w == -4. {
+            // The wide face scatters more of its incident light. A gentle
+            // falloff into the lip leaves only the fine highlight on top.
+            let vertical=abs(normal.y);
+            let shoulder=mix(0.015,0.050*dark,vertical);
+            let light=0.030-0.032*y;
+            c+=vec3f(mix(light,-0.009,dark)-shoulder*t2)
+                -chroma*(0.032*(1.-dark));
+        }
         lift=mix(mix(0.52,0.46,dark),0.125,clear);
         milk=mix(milk,vec3f(1.),clear);
     }
