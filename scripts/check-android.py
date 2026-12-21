@@ -1,31 +1,107 @@
 #!/usr/bin/env python3
 """Check a built arm64 AAR and the minified gallery APK before distributing either."""
 import argparse
+import hashlib
 import io
+import json
 import os
 from pathlib import Path
+import re
 import subprocess
 from zipfile import ZipFile
+
+ROOT = Path(__file__).resolve().parents[1]
+SOURCE_GROUP = "io.github.neoruaa.glasmio"
+COMPONENTS = ("core", "glass", "ui", "icons", "preference", "scaffold")
+
 
 def check(ok, message):
     if not ok:
         raise SystemExit(message)
 
+
+def unique_entries(archive):
+    entries = archive.namelist()
+    check(len(entries) == len(set(entries)), "Duplicate archive entry")
+    return set(entries)
+
+
+def source_revision():
+    return subprocess.check_output(
+        ["git", "rev-parse", "HEAD:dependencies/compose"], cwd=ROOT, text=True,
+    ).strip()
+
+
+def module_path(group, module, version):
+    return f"maven/{group.replace('.', '/')}/{module}/{version}/{module}-{version}"
+
+
+def verify_module(repo, group, module, versions):
+    version = versions[group, module]
+    base = module_path(group, module, version)
+    path = base + ".aar"
+    data = json.loads(repo.read(base + ".module"))
+    component = data["component"]
+    check((component["group"], component["module"], component["version"]) == (group, module, version),
+          f"Incorrect component metadata for {module}")
+    digest = hashlib.sha256(repo.read(path)).hexdigest()
+    size = repo.getinfo(path).file_size
+    usages = set()
+    for variant in data["variants"]:
+        usages.add(variant["attributes"]["org.gradle.usage"])
+        files = variant["files"]
+        check(len(files) == 1, f"Expected one AAR in each variant of {module}")
+        item = files[0]
+        check(item["name"] == item["url"] == f"{module}-{version}.aar", f"Incorrect AAR link for {module}")
+        check(item["sha256"] == digest and item.get("size", size) == size,
+              f"AAR digest or size mismatch for {module}")
+        for dep in variant.get("dependencies", []):
+            if dep["group"] in ("dev.runedroid", SOURCE_GROUP):
+                target = (dep["group"], dep["module"])
+                requirement = dep["version"]
+                required = requirement.get("strictly", requirement.get("requires"))
+                check(target in versions and required == versions[target],
+                      f"Unresolved bundle dependency in {module}: {dep['module']}")
+    check(usages == {"java-api", "java-runtime"}, f"Missing API or runtime variant for {module}")
+
+
 def verify_bundle(bundle, aar):
     """Catch stale exports before mixing a new Gallery with an old local repository."""
     with ZipFile(bundle) as repo:
+        entries = unique_entries(repo)
         check(repo.testzip() is None, "Damaged Compose bundle")
+        check({"coordinate.txt", "compose-source-revision.txt"} <= entries, "Missing bundle coordinates or pin")
+        pin = source_revision()
+        check(repo.read("compose-source-revision.txt").decode().strip() == pin,
+              "Bundle Compose source does not match the checkout")
         coordinate = repo.read("coordinate.txt").decode().strip().split(":")
         check(len(coordinate) == 3 and coordinate[:2] == ["dev.runedroid", "compose"],
               "Unexpected Compose coordinate")
         version = coordinate[2]
-        for module in ("compose", "liquid"):
-            base = f"maven/dev/runedroid/{module}/{version}/{module}-{version}"
-            for extension in ("aar", "module", "pom"):
-                check(f"{base}.{extension}" in repo.namelist(), f"Missing {module} {extension}")
-        path = f"maven/dev/runedroid/liquid/{version}/liquid-{version}.aar"
+        check(re.fullmatch(r"[\w.+-]+-local\.\d{14}", version), "Unexpected local export version")
+        properties = (ROOT / "dependencies/compose/gradle.properties").read_text()
+        match = re.search(r"^VERSION_NAME=(\S+)$", properties, re.MULTILINE)
+        check(match, "Missing Compose source version")
+        source_version = f"{match[1]}-rd.{pin[:12]}.{version.rsplit('.', 1)[1]}"
+        versions = {("dev.runedroid", name): version for name in ("compose", "liquid")}
+        versions.update({(SOURCE_GROUP, "glasmio-" + name): source_version for name in COMPONENTS})
+        expected = set()
+        for (group, module), revision in versions.items():
+            base = module_path(group, module, revision)
+            expected.update(base + "." + ext for ext in ("aar", "module", "pom"))
+        missing = expected - entries
+        check(not missing, f"Missing bundle files: {sorted(missing)}")
+        check(expected == {name for name in entries if name.startswith("maven/") and not name.endswith("/")},
+              "Unexpected Maven files in bundle")
+        for group, module in versions:
+            try:
+                verify_module(repo, group, module, versions)
+            except (KeyError, ValueError, TypeError, AttributeError) as exc:
+                raise SystemExit(f"Invalid Gradle module metadata for {module}: {exc}") from exc
+        path = module_path("dev.runedroid", "liquid", version) + ".aar"
         check(repo.read(path) == aar.read_bytes(), "Bundle and standalone Rune AAR differ")
-        print("Compose bundle and standalone Rune AAR agree")
+        print("Verified eight modules and their source pin. Compose bundle and standalone Rune AAR agree")
+
 
 def verify(aar, apk):
     sdk = Path(os.environ["ANDROID_HOME"])
@@ -35,6 +111,8 @@ def verify(aar, apk):
     library = "arm64-v8a/librunedroid_glass.so"
     licenses = Path(__file__).resolve().parents[1] / "docs" / "licenses"
     with ZipFile(aar) as archive, ZipFile(apk) as demo:
+        unique_entries(archive)
+        unique_entries(demo)
         libs = [name for name in demo.namelist() if name.startswith("lib/") and name.endswith(".so")]
         check(libs and all(name.startswith("lib/arm64-v8a/") for name in libs), f"Unexpected APK libraries {libs}")
         check(archive.read("jni/" + library) == demo.read("lib/" + library), "AAR and demo native libraries differ")
@@ -46,7 +124,7 @@ def verify(aar, apk):
                 original = notice.read_bytes()
                 check(classes.read(notice.name) == original == demo.read(notice.name), f"Missing notice {notice}")
         source = licenses.parents[1] / "dependencies" / "compose"
-        for component in ("core", "glass", "ui", "icons", "preference", "scaffold"):
+        for component in COMPONENTS:
             for notice in ("LICENSE", "THIRD_PARTY_NOTICES.md", "licenses/Apache-2.0.txt"):
                 path = f"META-INF/glasmio/glasmio-{component}/{notice}"
                 check(demo.read(path) == (source / notice).read_bytes(), f"Missing or outdated notice {path}")
