@@ -141,14 +141,23 @@ impl Lens {
         }
     }
     pub fn target(&mut self, x: f32, held: bool) {
+        let resting = !self.lift.active() && self.lift.position() == 0.;
         self.center.retarget(x);
-        if held && !self.held && self.profile != LensProfile::Free {
-            self.remaining = 0.22;
-        }
-        self.held = held;
         if held {
             self.lift.retarget(1.);
-        } else if self.remaining <= 0. && !self.waiting_for_center() {
+        }
+        if held && !self.held && self.profile != LensProfile::Free {
+            self.remaining = 0.22;
+            // The first poll after accepting a press can have zero elapsed
+            // time. Lead only a resting lift by 8.33 ms so its first paint
+            // already has displacement and velocity. Never restart a spring
+            // in flight or advance a gesture's center or commit time.
+            if resting {
+                self.profile.step_lift(&mut self.lift, 1. / 120., true);
+            }
+        }
+        self.held = held;
+        if !held && self.remaining <= 0. && !self.waiting_for_center() {
             self.lift.retarget(0.);
         }
     }
@@ -261,6 +270,36 @@ mod tests {
         assert!((w - 57.35).abs() < 0.001 && (h - 37.2).abs() < 0.001);
         assert_eq!(LensProfile::Tab.extent(64., 50., 1.), (80., 66.));
         assert_eq!(LensProfile::Segment.extent(80., 32., 1.), (104., 48.));
+    }
+    #[test]
+    fn idle_contact_is_visible_at_zero_elapsed_time_without_stealing_momentum() {
+        for profile in [
+            LensProfile::Switch,
+            LensProfile::Slider,
+            LensProfile::Segment,
+            LensProfile::Tab,
+        ] {
+            let mut lens = Lens::for_control(10., profile);
+            lens.target(10., true);
+            let first = lens.advance(0., false);
+            assert!(
+                first.lift > 0. && first.lift < 0.05,
+                "{profile:?} {first:?}"
+            );
+            assert_eq!(first.center, 10.);
+            assert_eq!(lens.pose(true).lift, 0.);
+            assert_eq!(lens.remaining, 0.22);
+            assert!(lens.advance(1. / 120., false).lift > 2. * first.lift);
+            lens.target(10., false);
+            lens.advance(0.25, false);
+            let speed = lens.lift.speed();
+            lens.target(10., true);
+            assert!(speed.abs() > 0.);
+            assert_eq!(lens.lift.speed(), speed);
+        }
+        let mut free = Lens::at(10.);
+        free.target(10., true);
+        assert_eq!(free.pose(false).lift, 0.);
     }
     #[test]
     fn quick_tap_retains_lift_and_commits_position_independently() {

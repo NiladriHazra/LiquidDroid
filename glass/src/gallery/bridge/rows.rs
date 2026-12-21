@@ -148,7 +148,15 @@ impl Scene {
         motion: &crate::ControlMotion,
         on_image: bool,
     ) -> El {
-        let mut body = col().w(w).gap(14.);
+        // Match a standard 44 pt title row above the first control. Over
+        // artwork the title sits directly on the photo at its natural height.
+        let leading = if on_image {
+            0.
+        } else {
+            let (size, _) = crate::TextRole::LargeTitle.metrics();
+            (44. - 1.25 * g.type_size(size)).max(0.)
+        };
+        let mut body = col().w(w).pt(leading).gap(14.);
         let mut card = None;
         let inset = ((w - 282.) * 0.5).clamp(0., 16.);
         for &id in &self.order {

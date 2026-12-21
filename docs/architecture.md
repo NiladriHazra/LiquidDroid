@@ -37,7 +37,9 @@ The lens measures distance to its perimeter in logical points. Large panes follo
 
 The compositor reads the pointer once per frame. Only lenses containing the contact receive its position. A critically damped spring raises the light at 10 Hz. A slower 2 Hz spring expands and fades it on release. The compositor stops requesting frames once the light settles. A new press starts its own light, including during a previous release.
 
-Thumbs on sliders and switches use their own optical pass. The resting body fades over the live rail. Their blur decreases to zero at full lift. The lift starts at touch down and begins to settle no sooner than 220 ms later, even after a quick tap. The action and haptic can finish on release while that animation continues. Reduced motion skips the wait. A segmented control keeps hit areas fixed as the indicator follows the original grab point. On cancellation the indicator returns to the selected segment.
+Thumbs on sliders and switches use their own optical pass. The resting body fades over the live rail. Their blur decreases to zero at full lift. A touch starts a resting lens with 8.33 ms of spring motion so even a first frame with zero elapsed time can show contact. A second press preserves a moving lens’s momentum. The lift starts to settle no sooner than 220 ms after contact, even after a quick tap. The action and haptic can finish on release while that animation continues. Reduced motion skips the wait.
+
+The segmented control keeps its hit areas fixed while a dragged indicator follows the original grab point. Touching an unselected label dims it over 60 ms. The selection stays put until release. Moving off the target or cancelling fades the label back over 140 ms and leaves the selected value intact.
 
 The Android host sends a new photo only when the `GlassBackdrop` instance changes. It copies the encoded data through JNI with the scene update. Rune decodes it on a worker, prepares a GPU texture and wakes the view. No Android bitmap is captured during a drag.
 

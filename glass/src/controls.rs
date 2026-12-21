@@ -224,7 +224,13 @@ impl Glass {
         let rest = (1. - lift).clamp(0., 1.);
         let base = element.size(w, h).radius(r);
         let base = if profile == LensProfile::Slider && rest > 0. {
-            base.shadow(1., 5., Color::BLACK.alpha(0.14 * rest))
+            // Rune uses CSS blur (2σ). The lens profile is a 5 pt
+            // complementary error function, whose σ is 5 / √2.
+            base.shadow(
+                1.,
+                5. * std::f32::consts::SQRT_2,
+                Color::BLACK.alpha(0.14 * rest),
+            )
         } else {
             base
         };
@@ -509,7 +515,15 @@ impl<S: 'static> crate::Controls<'_, S> {
                 .child(indicator),
         );
         let select = Rc::new(select);
+        let secondary = if g.dark {
+            Color::srgb(0xebebf5).alpha(178. / 255.)
+        } else {
+            Color::BLACK.alpha(0.58)
+        };
         for (i, opt) in options.iter().enumerate() {
+            let tint = self
+                .bind
+                .map_or(0., |(state, _)| state.segment_press(key, i));
             let go = select.clone();
             let name = opt.as_ref();
             let target = i as f32 * cell;
@@ -535,7 +549,7 @@ impl<S: 'static> crate::Controls<'_, S> {
                         name,
                         if cell < 88. { 12. } else { 13. },
                         if selected == i { 500. } else { 400. },
-                        g.ink(),
+                        g.ink().mix(secondary, tint),
                     )
                     .max_w((cell - 8.).max(1.))
                     .truncate()
@@ -544,7 +558,7 @@ impl<S: 'static> crate::Controls<'_, S> {
             group = group.child(if i == selected {
                 motion.observe(b, initial)
             } else {
-                b
+                motion.observe_segment(b, i, secondary)
             });
         }
         group

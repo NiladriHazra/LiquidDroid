@@ -143,6 +143,25 @@ fn segment_drag_preserves_off_center_grab_and_restores_on_cancel() {
 }
 
 #[test]
+fn an_unselected_segment_responds_on_down_without_committing_a_tap() {
+    let mut d = Device::new(Studio::default());
+    d.tap("tabs-1");
+    d.ui.frame(9.);
+    let pos = d.center("sky-0");
+    d.touch(Started, pos);
+    assert!(d.ui.state.motion.segment_press("sky", 0) > 0.);
+    assert_eq!(d.ui.state.motion.segment_press("sky", 1), 0.);
+    d.wait(5);
+    assert!(d.ui.state.motion.segment_press("sky", 0) > 0.98);
+    assert_eq!(d.ui.state.sky, 1);
+    assert!(d.ui.state.motion.preview("sky", false).is_none());
+    d.touch(Cancelled, pos);
+    d.wait(12);
+    assert_eq!(d.ui.state.sky, 1);
+    assert_eq!(d.ui.state.motion.segment_press("sky", 0), 0.);
+}
+
+#[test]
 fn segment_drag_starting_in_an_unselected_cell_does_not_steal_the_indicator() {
     let mut d = Device::new(Studio::default());
     d.tap("tabs-1");
@@ -334,6 +353,10 @@ fn press_lifts_the_thumb_and_cancel_releases_it_after_idle() {
     d.ui.frame(9.);
     let (x, y) = d.center("save");
     d.touch(Started, (x + 105., y));
+    let contact = d.ui.state.motion.preview("save", false).expect("contact");
+    assert!(contact.lift > 0. && contact.lift < 0.25, "{contact:?}");
+    assert_eq!(contact.center, 0.);
+    assert!(!d.ui.state.saved);
     d.wait(5);
     let p =
         d.ui.state

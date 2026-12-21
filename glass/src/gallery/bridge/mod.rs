@@ -430,31 +430,32 @@ impl Scene {
             flags,
             background,
             title,
+            order: Vec::with_capacity(len),
             ..Default::default()
         };
         for _ in 0..len {
             let id = i32::from_be_bytes(r.read(4)?.try_into().ok()?);
-            if id <= 0 || scene.nodes.contains_key(&id) {
+            if id <= 0 {
                 return None;
             }
+            let std::collections::btree_map::Entry::Vacant(slot) = scene.nodes.entry(id) else {
+                return None;
+            };
             let kind = r.byte()?;
             let name = r.string()?;
             let initial = r.string()?;
             let options = (0..r.byte()?)
                 .map(|_| r.string())
                 .collect::<Option<Vec<_>>>()?;
-            scene.nodes.insert(
+            let node = slot.insert(Node::new(Spec {
                 id,
-                Node::new(Spec {
-                    id,
-                    kind,
-                    name,
-                    initial,
-                    options,
-                })?,
-            );
+                kind,
+                name,
+                initial,
+                options,
+            })?);
             if kind == 35 {
-                let count = scene.nodes[&id].value.parse::<usize>().ok()?;
+                let count = node.value.parse::<usize>().ok()?;
                 let first = scene.order.len().checked_sub(count)?;
                 let children = scene.order.split_off(first);
                 if children.is_empty()
@@ -470,7 +471,7 @@ impl Scene {
                 if scene.nav.replace(id).is_some() {
                     return None;
                 }
-                scene.tabs = TabState::new(scene.nodes.get(&id)?.value.parse().ok()?);
+                scene.tabs = TabState::new(node.value.parse().ok()?);
             } else if kind == 31 {
                 if scene.search.replace(id).is_some() {
                     return None;
@@ -611,7 +612,9 @@ impl Scene {
         if node.spec.kind != 4 || node.value.parse::<f32>() == Ok(value) {
             return;
         }
-        node.value = value.to_string();
+        use std::fmt::Write;
+        node.value.clear();
+        write!(node.value, "{value}").expect("writing a float to String");
         emit(id, &node.value);
     }
     fn event(&mut self, id: i32, value: impl ToString) {
@@ -1441,6 +1444,22 @@ mod tests {
         old[0] = 1;
         old.remove(2);
         assert_eq!(Scene::parse(&old).unwrap().order, vec![1, 2, 3]);
+    }
+    #[test]
+    fn a_host_acknowledgment_allows_reset_to_the_original_value() {
+        EVENTS.take();
+        let mut original = example();
+        let initial = original.nodes[&2].value.clone();
+        original.slider_event(2, 0.63);
+        let mut acknowledged = example();
+        let node = acknowledged.nodes.get_mut(&2).unwrap();
+        node.spec.initial = "0.63".into();
+        node.value.clone_from(&node.spec.initial);
+        acknowledged.reconcile(&mut original);
+        let mut reset = example();
+        reset.reconcile(&mut acknowledged);
+        assert_eq!(reset.nodes[&2].value, initial);
+        assert_eq!(&EVENTS.take()[8..], b"0.63");
     }
     #[test]
     fn native_values_survive_unrelated_recomposition_and_respect_replacements() {
