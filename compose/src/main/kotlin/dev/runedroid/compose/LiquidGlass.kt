@@ -1,15 +1,29 @@
 package dev.runedroid.compose
 
+import androidx.compose.foundation.focusable
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.awaitLongPressOrCancellation
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.RowScope
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.Immutable
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.input.key.*
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.semantics.*
+import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.unit.dp
 import com.kyant.capsule.ContinuousRoundedRectangle
@@ -52,19 +66,30 @@ public data class GlassSettings(
     )
 }
 
-/** A shared appearance for screens that supply their own page-level backdrops. */
+private val LocalSettings = staticCompositionLocalOf<GlassSettings?> { null }
+private val LocalFont = staticCompositionLocalOf<FontFamily> { FontFamily.Default }
+private val DefaultSettings = GlassSettings()
+
+/** A shared appearance for screens that supply their own page-level backdrops.
+ * Hosts inherit both settings and font. Each can be overridden independently. */
 @Composable
 public fun LiquidGlassTheme(
-    settings: GlassSettings = GlassSettings(),
-    font: FontFamily = FontFamily.Default,
+    settings: GlassSettings = LocalSettings.current ?: DefaultSettings,
+    font: FontFamily = LocalFont.current,
     content: @Composable () -> Unit,
 ) {
-    GlasmioTheme(
-        isDark = settings.dark(isSystemInDarkTheme()),
-        appearance = settings.material(),
-        typography = glasmioTypography(font),
-        content = content,
-    )
+    if (LocalSettings.current == settings && LocalFont.current == font) {
+        content()
+        return
+    }
+    CompositionLocalProvider(LocalSettings provides settings, LocalFont provides font) {
+        GlasmioTheme(
+            isDark = settings.dark(isSystemInDarkTheme()),
+            appearance = remember(settings) { settings.material() },
+            typography = remember(font) { glasmioTypography(font) },
+            content = content,
+        )
+    }
 }
 
 /**
@@ -76,8 +101,8 @@ public fun LiquidGlassTheme(
 @Composable
 public fun LiquidGlassHost(
     modifier: Modifier = Modifier,
-    settings: GlassSettings = GlassSettings(),
-    font: FontFamily = FontFamily.Default,
+    settings: GlassSettings = LocalSettings.current ?: DefaultSettings,
+    font: FontFamily = LocalFont.current,
     backdrop: @Composable BoxScope.() -> Unit,
     content: @Composable BoxScope.() -> Unit,
 ) {
@@ -96,8 +121,8 @@ public fun LiquidGlassHost(
 public fun LiquidGlassHost(
     background: Color,
     modifier: Modifier = Modifier,
-    settings: GlassSettings = GlassSettings(),
-    font: FontFamily = FontFamily.Default,
+    settings: GlassSettings = LocalSettings.current ?: DefaultSettings,
+    font: FontFamily = LocalFont.current,
     content: @Composable BoxScope.() -> Unit,
 ) {
     LiquidGlassTheme(settings, font) {
@@ -110,7 +135,11 @@ public typealias GlassButtonSize = GlasmioButtonSize
 public typealias GlassTrack = GlasmioSliderTrackConfiguration
 public typealias GlassSliderStyle = GlasmioSliderStyle
 
-/** No additional fill, border, highlight or pointer recognizer around the material. */
+/**
+ * Tappable panes use the material's own gesture handling. A pane with only
+ * [onLongClick] leaves short taps and scrolling to its children or parent.
+ * A keyboard user can open the same action with Menu or Shift+F10.
+ */
 @Composable
 public fun LiquidPane(
     modifier: Modifier = Modifier,
@@ -122,14 +151,42 @@ public fun LiquidPane(
     content: @Composable BoxScope.() -> Unit,
 ) {
     GlassSurface(
-        modifier = modifier,
+        modifier = if (onClick == null && onLongClick != null) modifier.longPressOnly(onLongClick) else modifier,
         shape = shape,
         material = recipe,
         contentAlignment = alignment,
         onClick = onClick,
-        onLongClick = onLongClick,
+        onLongClick = if (onClick == null) null else onLongClick,
         content = content,
     )
+}
+
+@Composable
+private fun Modifier.longPressOnly(action: () -> Unit): Modifier {
+    val current = rememberUpdatedState(action)
+    val feedback = LocalHapticFeedback.current
+    return semantics(mergeDescendants = true) {
+        onLongClick { current.value(); true }
+    }.onKeyEvent { event ->
+        val shortcut = event.key == Key.Menu || (event.key == Key.F10 && event.isShiftPressed)
+        if (shortcut && !event.isCtrlPressed && !event.isAltPressed && !event.isMetaPressed) {
+            if (event.type == KeyEventType.KeyDown && event.nativeKeyEvent.repeatCount == 0) current.value()
+            true
+        } else false
+    }.focusable().pointerInput(feedback) {
+        awaitEachGesture {
+            val down = awaitFirstDown()
+            val held = awaitLongPressOrCancellation(down.id) ?: return@awaitEachGesture
+            if ((held.position - down.position).getDistance() > viewConfiguration.touchSlop) return@awaitEachGesture
+            held.consume()
+            feedback.performHapticFeedback(HapticFeedbackType.LongPress)
+            current.value()
+            do {
+                val event = awaitPointerEvent()
+                event.changes.forEach { it.consume() }
+            } while (event.changes.any { it.pressed })
+        }
+    }
 }
 
 @Composable
@@ -166,7 +223,15 @@ public fun LiquidButton(
     loading: Boolean = false,
     destructive: Boolean = style == ButtonStyle.Destructive,
 ) {
-    LiquidButton(onClick, modifier, style, size, enabled, loading, destructive) { Text(title) }
+    // The spinner exposes its own progress node. Put the name and progress
+    // on one disabled button, keeping any description the caller supplied.
+    val named = if (loading) modifier.clearAndSetSemantics {
+        text = AnnotatedString(title)
+        role = Role.Button
+        progressBarRangeInfo = ProgressBarRangeInfo.Indeterminate
+        disabled()
+    } else modifier
+    LiquidButton(onClick, named, style, size, enabled, loading, destructive) { Text(title) }
 }
 
 /** The moving lens prefers its nearest painted container, then the shared host. */

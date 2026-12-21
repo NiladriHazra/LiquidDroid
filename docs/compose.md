@@ -51,6 +51,8 @@ The host owns the sampling layer. A control does not need to capture a screensho
 
 When the whole backdrop is a single color, use `LiquidGlassHost(background = Color.White, modifier = Modifier.fillMaxSize()) { … }`. It can reuse the material while the sampled region stays within the same uniform fill. Use the backdrop slot for artwork, gradients and changing content.
 
+Both hosts inherit `GlassSettings` and the font from the surrounding `LiquidGlassTheme`. You can override either at a host without changing the other. A titled `LiquidButton` keeps its name and reports indeterminate progress while loading. For a pane that only opens a context menu, set `onLongClick` and leave `onClick` unset. TalkBack can invoke the hold action directly. With a keyboard, press Menu or Shift+F10.
+
 ## Keep a list behind floating controls
 
 Use `LiquidScaffold` when a header or footer needs to sample the page. Pass its padding through to `LiquidListPage` so the first and last rows are reachable. Set `edgeBlur = false` if both bars are opaque.

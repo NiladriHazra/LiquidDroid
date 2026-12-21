@@ -13,7 +13,12 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.toPixelMap
+import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.ProgressBarRangeInfo
+import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.unit.dp
@@ -28,6 +33,57 @@ import org.junit.runner.RunWith
 @RunWith(AndroidJUnit4::class)
 class PublicApiTest {
     @get:Rule val ui = createComposeRule()
+
+    @Test fun aLoadingButtonKeepsItsNameAndReportsProgressWithoutATapTarget() {
+        var custom by mutableStateOf(false)
+        var loading by mutableStateOf(true)
+        var count = 0
+        ui.setContent {
+            LiquidGlassHost(Color.White, Modifier.fillMaxSize()) {
+                val label = if (custom) Modifier.semantics { contentDescription = "Save draft" } else Modifier
+                LiquidButton("Save", { count++ }, label.testTag("save"), loading = loading)
+            }
+        }
+        val save = ui.onNodeWithTag("save")
+        save.assertTextEquals("Save").assertIsNotEnabled().assertHasNoClickAction()
+            .assertRangeInfoEquals(ProgressBarRangeInfo.Indeterminate)
+        save.performTouchInput { click() }
+        ui.runOnIdle { check(count == 0); custom = true }
+        save.assertTextEquals("Save").assertContentDescriptionEquals("Save draft")
+        ui.runOnIdle { loading = false }
+        save.assertIsEnabled().assertHasClickAction().performClick()
+        ui.runOnIdle { check(count == 1) }
+    }
+
+    @Test fun aLongPressOnlyPaneSupportsTouchKeyboardAndTalkBackWithoutInventingATap() {
+        var hits = 0
+        var increment by mutableStateOf(1)
+        ui.setContent {
+            val step = increment
+            LiquidGlassHost(Color.White, Modifier.fillMaxSize()) {
+                LiquidPane(Modifier.size(128.dp).testTag("pane"), onLongClick = { hits += step }) {
+                    Text("Details")
+                }
+            }
+        }
+        val pane = ui.onNodeWithTag("pane")
+        pane.assertHasNoClickAction().performTouchInput { click() }
+        pane.performTouchInput { down(center); cancel() }
+        pane.performTouchInput {
+            down(center)
+            moveTo(center.copy(x = width * .85f))
+            advanceEventTime(viewConfiguration.longPressTimeoutMillis + 50L)
+            up()
+        }
+        ui.runOnIdle { check(hits == 0) }
+        pane.performTouchInput { longClick() }
+        ui.runOnIdle { check(hits == 1); increment = 2 }
+        pane.performSemanticsAction(SemanticsActions.OnLongClick)
+        ui.runOnIdle { check(hits == 3) }
+        pane.performSemanticsAction(SemanticsActions.RequestFocus)
+        pane.performKeyInput { withKeyDown(Key.ShiftLeft) { pressKey(Key.F10) } }
+        ui.runOnIdle { check(hits == 5) }
+    }
 
     @Test fun disablingAnOpenWellDismissesThePickerAndDoesNotReopenIt() {
         var enabled by mutableStateOf(true)

@@ -1,6 +1,7 @@
 package dev.runedroid.gallery
 
 import android.graphics.Bitmap
+import android.graphics.Rect
 import android.util.Log
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.layout.*
@@ -8,14 +9,17 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.v2.createComposeRule
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.unit.dp
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import androidx.test.platform.app.InstrumentationRegistry
 import com.kyant.capsule.ContinuousRoundedRectangle
 import dev.runedroid.compose.*
 import dev.runedroid.liquid.ButtonStyle
@@ -37,6 +41,7 @@ import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import kotlin.math.abs
+import kotlin.time.TimeSource
 
 /**
  * The two branches share the same device, source photo, typography, sizes and
@@ -59,6 +64,39 @@ class MaterialParityTest {
     @Test fun light() = compare(false, false)
     @Test fun dark() = compare(true, false)
     @Test fun opaque() = compare(false, true)
+
+    @Test fun aBackdropInheritsThemeAndFontUnlessOverridden() {
+        val dark = GlassSettings(GlassAppearance.Dark, reducedTransparency = true)
+        val light = GlassSettings(GlassAppearance.Light, reducedTransparency = false)
+        var parent by mutableStateOf(dark)
+        var font by mutableStateOf<FontFamily>(FontFamily.Monospace)
+        val observed = mutableMapOf<String, Triple<Boolean, Boolean, FontFamily?>>()
+        @Composable fun read(slot: String) {
+            val value = Triple(GlasmioTheme.colors.isDark, GlasmioTheme.appearance.reduceTransparency,
+                GlasmioTheme.typography.bodyLarge.fontFamily)
+            SideEffect { observed[slot] = value }
+        }
+        ui.setContent {
+            LiquidGlassTheme(parent, font) {
+                Column {
+                    LiquidGlassHost(Modifier.size(64.dp), backdrop = { read("background") }) { read("live") }
+                    LiquidGlassHost(Color.White, Modifier.size(64.dp)) { read("color") }
+                    LiquidGlassHost(Color.Black, Modifier.size(64.dp), settings = dark) { read("local") }
+                    LiquidGlassHost(Color.Gray, Modifier.size(64.dp), font = FontFamily.Cursive) { read("font") }
+                }
+            }
+        }
+        fun verify(inherited: Boolean) = ui.runOnIdle {
+            for (slot in listOf("background", "live", "color")) {
+                assertEquals(slot, Triple(inherited, inherited, font), observed[slot])
+            }
+            assertEquals(Triple(true, true, font), observed["local"])
+            assertEquals(Triple(inherited, inherited, FontFamily.Cursive), observed["font"])
+        }
+        verify(true)
+        ui.runOnIdle { parent = light; font = FontFamily.Serif }
+        verify(false)
+    }
 
     @Test fun heldLensesDrawAndCancelWithoutCommitting() {
         direct = false
@@ -101,6 +139,10 @@ class MaterialParityTest {
         ui.onNodeWithTag("slider").performTouchInput {
             swipe(center, centerRight - androidx.compose.ui.geometry.Offset(8f, 0f), 320)
         }
+        // The minimum lift uses a monotonic clock. Advancing only the
+        // synthetic Compose clock can compare a still-raised thumb
+        // with a freshly mounted, resting source control.
+        val release = TimeSource.Monotonic.markNow()
         ui.runOnIdle {
             assertTrue("No switch change", enabled)
             assertTrue("Slider did not track input", amount > .8f)
@@ -109,9 +151,11 @@ class MaterialParityTest {
             assertEquals(3, count)
             alternate = true
         }
-        val changed = frame()
+        ui.waitUntil(timeoutMillis = 2_000) { release.elapsedNow().inWholeMilliseconds >= 220 }
+        ui.mainClock.advanceTimeByFrame()
+        val changed = settledFrame()
         ui.runOnIdle { direct = true }
-        val sourceAfter = frame()
+        val sourceAfter = settledFrame()
         checkMatch("updated", sourceAfter, changed)
         // A stale or completely opaque layer would also pass if both renders
         // were black. Require a real response to a changed background.
@@ -123,6 +167,19 @@ class MaterialParityTest {
             Log.i("RuneParity", "transmission delta=$delta")
             assertTrue("Backing layer did not change", delta > 2.0)
         }
+    }
+
+    private fun settledFrame(): IntArray {
+        // Android can still have a compositor frame pending after Compose
+        // goes idle. Settle each branch against itself before comparing.
+        var pixels = frame()
+        ui.waitUntil(timeoutMillis = 6_000) {
+            val next = frame(240)
+            val stable = next.contentEquals(pixels)
+            pixels = next
+            stable
+        }
+        return pixels
     }
 
     private fun frame(advance: Long = 1_200): IntArray {
@@ -152,6 +209,23 @@ class MaterialParityTest {
         val mean = error / (3.0 * source.size)
         val fraction = outliers.toDouble() / source.size
         Log.i("RuneParity", "$label mean=$mean outlierFraction=$fraction pixels=${source.size}")
+        if (mean > .35 || fraction > .005) {
+            val width = ui.onNodeWithTag("fixture").fetchSemanticsNode().size.width
+            val rect = Rect()
+            for (i in source.indices) {
+                if (distance(source[i], rendered[i]) <= 12) continue
+                val x = i % width
+                val y = i / width
+                rect.union(x, y, x + 1, y + 1)
+            }
+            Log.e("RuneParity", "Mismatch in $rect at slider=$amount")
+            val dir = InstrumentationRegistry.getInstrumentation().targetContext.cacheDir
+            for ((name, pixels) in listOf("source" to source, "host" to rendered)) {
+                val bitmap = Bitmap.createBitmap(pixels, width, pixels.size / width, Bitmap.Config.ARGB_8888)
+                dir.resolve("parity-$name.png").outputStream().use { bitmap.compress(Bitmap.CompressFormat.PNG, 100, it) }
+                bitmap.recycle()
+            }
+        }
         assertTrue("Mean RGB error $mean", mean <= .35)
         assertTrue("Different pixels $fraction", fraction <= .005)
     }
