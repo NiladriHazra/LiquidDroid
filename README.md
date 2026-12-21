@@ -47,13 +47,15 @@ fun PhotoOverlay(photo: @Composable BoxScope.() -> Unit) {
 
 ### A native Rune scene in Compose
 
-Add `implementation(project(":liquid"))` to an Android module in this build. Use one active surface per host. Give each control a stable, positive key.
+Add `implementation(project(":liquid"))` to an Android module in this build. Use one active Rune surface per process. Give each control a stable, positive key.
 
 ```kotlin
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
+import dev.runedroid.liquid.GlassBackground
 import dev.runedroid.liquid.RuneDroid
+import dev.runedroid.liquid.SurfaceStyle
 import dev.runedroid.liquid.liquidScene
 
 @Composable
@@ -61,9 +63,10 @@ fun Playback() {
     var spatial by remember { mutableStateOf(true) }
     var volume by remember { mutableFloatStateOf(0.65f) }
     val scene = remember(spatial, volume) {
-        liquidScene("Playback") {
+        liquidScene("Playback", background = GlassBackground.Lagoon) {
             toggle(1, "Spatial audio", spatial) { spatial = it }
             slider(2, "Volume", volume) { volume = it }
+            surface(3, "Reset volume", SurfaceStyle.ClearLarge) { volume = 0.65f }
         }
     }
     RuneDroid(scene, Modifier.fillMaxSize())
@@ -78,7 +81,7 @@ adb -s "$ANDROID_SERIAL" shell am start -S -n dev.runedroid.gallery/.GalleryActi
 
 ### Use the standalone Rune AAR
 
-The standalone AAR contains the Rune renderer and the Kotlin scene API. For the Compose backdrop and component APIs, use the [source modules](docs/compose.md). Copy `liquid-release.aar` into the app module's `libs` directory. Local AARs have no Maven dependency metadata. With Compose enabled, add these dependencies to the app's `build.gradle.kts`.
+The standalone AAR contains the Rune renderer and the Kotlin scene API. For the Compose backdrop and component APIs, use the [local Maven bundle](docs/local-bundle.md) or the [source modules](docs/compose.md). Copy the standalone AAR into the app module's `libs` directory as `liquid-release.aar`. Local AARs have no Maven dependency metadata. With Compose enabled, add these dependencies to the app's `build.gradle.kts`.
 
 ```kotlin
 dependencies {
@@ -110,6 +113,8 @@ Set `ANDROID_HOME`, install SDK Build Tools 37.0.0 and build both packages. The 
 ./gradlew --max-workers=1 :liquid:assembleRelease :gallery:assembleDemo
 python3 scripts/check-android.py
 ```
+
+After exporting the [local Maven bundle](docs/local-bundle.md), pass `--bundle build/deliverables/RuneDroid-Compose-arm64.zip` to the checker. It validates the bundle and compares its embedded Rune AAR byte for byte with the standalone file.
 
 On a dedicated test device with the gallery installed, run the following check. It opens the Rune path, uses Android's accessibility tree to locate controls, and saves captures of the native gallery and Kotlin mixer.
 

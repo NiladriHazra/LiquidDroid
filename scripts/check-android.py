@@ -11,6 +11,22 @@ def check(ok, message):
     if not ok:
         raise SystemExit(message)
 
+def verify_bundle(bundle, aar):
+    """Catch stale exports before mixing a new Gallery with an old local repository."""
+    with ZipFile(bundle) as repo:
+        check(repo.testzip() is None, "Damaged Compose bundle")
+        coordinate = repo.read("coordinate.txt").decode().strip().split(":")
+        check(len(coordinate) == 3 and coordinate[:2] == ["dev.runedroid", "compose"],
+              "Unexpected Compose coordinate")
+        version = coordinate[2]
+        for module in ("compose", "liquid"):
+            base = f"maven/dev/runedroid/{module}/{version}/{module}-{version}"
+            for extension in ("aar", "module", "pom"):
+                check(f"{base}.{extension}" in repo.namelist(), f"Missing {module} {extension}")
+        path = f"maven/dev/runedroid/liquid/{version}/liquid-{version}.aar"
+        check(repo.read(path) == aar.read_bytes(), "Bundle and standalone Rune AAR differ")
+        print("Compose bundle and standalone Rune AAR agree")
+
 def verify(aar, apk):
     sdk = Path(os.environ["ANDROID_HOME"])
     tools = sdk / "build-tools" / "37.0.0"
@@ -56,5 +72,8 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--aar", type=Path, default=Path("liquid/build/outputs/aar/liquid-release.aar"))
     parser.add_argument("--apk", type=Path, default=Path("gallery/build/outputs/apk/demo/gallery-demo.apk"))
+    parser.add_argument("--bundle", type=Path, help="Also verify the exported Compose ZIP against this AAR")
     args = parser.parse_args()
     verify(args.aar, args.apk)
+    if args.bundle:
+        verify_bundle(args.bundle, args.aar)
