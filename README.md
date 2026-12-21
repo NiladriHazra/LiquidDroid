@@ -123,6 +123,10 @@ Run `scripts/verify-components.sh` on macOS or Linux with JDK 21 and a C++17 com
 
 On a Mac with Rust, Python 3 and Pillow, run `scripts/render-gallery.sh`. It renders the gallery into `build/gallery-checks` and checks contrast, edge displacement, the opaque fallback, magnification and toolbar spacing. A scripted drag checks the light on both sides of a lens and compares the released frame with the untouched surface. These are renderer checks. Use device measurements to evaluate Android frame pacing.
 
+### Measure scene updates
+
+The [Android benchmark](scripts/scene-benchmark/README.md) checks that two revisions send identical bytes to Rune, then measures CPU time and allocated bytes while rebuilding a nine-control mixer. It runs separately from the gallery. Frame pacing, touch latency and GPU time require their own measurements.
+
 ### License
 
 [Apache 2.0](LICENSE). Dependencies retain their own [licenses](docs/licenses) and [asset notices](dependencies/compose/THIRD_PARTY_NOTICES.md).

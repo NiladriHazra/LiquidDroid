@@ -1,0 +1,29 @@
+package dev.runedroid.liquid
+
+import kotlin.math.roundToInt
+
+private val rooms = listOf("Studio", "Hall", "Live")
+private val inputs = listOf("Microphone", "Line in", "USB")
+private val captions = listOf("Ambient", "Auto", "Voice")
+private val tabs = listOf(
+    Tab("Mixer", GlassIcon.Controls), Tab("Preset", GlassIcon.List), Tab("Library", GlassIcon.Heart, "2"),
+)
+private val menu = listOf(
+    MenuEntry(1, "Mono", checked = false),
+    MenuEntry(2, "Stereo", checked = true),
+    MenuEntry(3, "Surround", checked = false),
+    MenuEntry(4, "Acoustics", GlassIcon.Layers, separated = true,
+        children = rooms.mapIndexed { i, title -> MenuEntry(i + 10, title, checked = i == 0) }),
+)
+
+fun mixer(value: Float) = liquidScene("Mixer", quality = GlassQuality.Automatic) {
+    section(1, "Blue hour")
+    toggle(2, "Spatial audio", true) {}
+    segments(3, "Room", rooms, 0) {}
+    slider(4, "Volume  ${(value * 100).roundToInt()}%", value, SliderStyle.Volume) {}
+    actionMenu(5, "Format · Stereo", menu) {}
+    actionSheet(6, "Input · Microphone", inputs) {}
+    button(7, "Edit preset", ButtonStyle.Prominent) {}
+    adaptiveSlider(14, "Voice isolation", .5f, captions, true) {}
+    navigationBar(13, tabs, 0) {}
+}

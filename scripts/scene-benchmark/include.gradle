@@ -1,0 +1,7 @@
+// Keep the local benchmark outside the normal app and publishing graph.
+settingsEvaluated { settings ->
+    def folder = new File(settings.rootDir, 'scripts/scene-benchmark')
+    if (!new File(folder, 'build.gradle.kts').isFile()) return
+    settings.include(':scene-benchmark')
+    settings.project(':scene-benchmark').projectDir = folder
+}
