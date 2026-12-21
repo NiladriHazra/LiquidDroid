@@ -36,8 +36,9 @@ Publish only the verified signed APK, the [local Maven bundle](local-bundle.md),
 
 ```sh
 cd build/deliverables
-shasum -a 256 RuneDroid-Gallery-arm64.apk RuneDroid-Liquid-arm64.aar RuneDroid-Compose-arm64.zip > SHA256SUMS
+shasum -a 256 RuneDroid-Gallery-arm64.apk RuneDroid-Liquid-arm64.aar \
+  RuneDroid-Compose-arm64.zip RuneDroid-Gallery.mp4 RuneDroid-Verification-v0.1.0.zip > SHA256SUMS
 shasum -a 256 -c SHA256SUMS
 ```
 
-If attaching a verification archive, add its digest to the same manifest. After uploading, compare the downloaded assets with the manifest and check that the tag resolves to the tested commit.
+Use the archive name for the version being released. After uploading, compare the downloaded assets with the manifest and check that the tag resolves to the tested commit. For 0.1.0, run the [timing verifier](../scripts/verify-benchmarks.py) against the unpacked data and downloaded APK. Keep a release marked as a preview while platform checks remain incomplete.

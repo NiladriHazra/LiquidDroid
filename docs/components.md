@@ -8,6 +8,8 @@ The app opens on **Components**. Search by name, choose a preview, or use the li
 
 Open the directory at the top left of Materials. Search for a component or jump to a live example. The tabs return to the five main examples.
 
+To compare fine highlights, choose **Appearance → Full**, go back and select **Photo**. **Auto** can switch smaller controls to Frosted on a busy device. The two large samples keep their refraction. The [visual measurements](performance.md#how-close-is-the-glass) compare these settings on one background.
+
 - **Glass** shows two different materials above the same artwork. Choose Pearl or Glacier for abstract ribbons, Coast for an interactive landscape, or Photo for an original generated beach scene. Drag across either panel to move the source. Tap it to change wallpaper. Switch appearance using the top right control.
 - **Controls** lets you move a lens, scrub the sun across the water, change reflections and adjust volume. Press and hold a thumb to see the track through it.
 - **Lists** lets you filter scenes, swipe a row, drag to reorder places and react to messages.

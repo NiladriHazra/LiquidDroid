@@ -1,0 +1,616 @@
+{
+  "tag": "v0.1.0",
+  "platform": "Android arm64 emulator, 720 x 1560, 300 dpi",
+  "apk_sha256": "b847898c47af4d7485556e538c9eedec7939a7f0d7ed498243c7120e0a6e8d65",
+  "baseline": "41bae3da343f20c67c8a7d63aaddd65bfd468441",
+  "pinned_compose": "53cd0dd45f6cd39244bfd060a06a675632c2bcb1",
+  "devices": {
+    "35": {
+      "encoder": {
+        "baseline": {
+          "trials": 5,
+          "scenes": 123360,
+          "cpu": 40.505,
+          "bytes": 7267.6,
+          "runs": [
+            [
+              59.882,
+              7275.6
+            ],
+            [
+              44.601,
+              7267.6
+            ],
+            [
+              32.013,
+              7267.6
+            ],
+            [
+              33.901,
+              7259.6
+            ],
+            [
+              40.505,
+              7283.5
+            ]
+          ]
+        },
+        "current": {
+          "trials": 5,
+          "scenes": 123360,
+          "cpu": 18.29,
+          "bytes": 4829.1,
+          "runs": [
+            [
+              20.253,
+              4829.1
+            ],
+            [
+              23.3,
+              4829.1
+            ],
+            [
+              11.53,
+              4821.2
+            ],
+            [
+              15.209,
+              4805.2
+            ],
+            [
+              18.29,
+              4861.0
+            ]
+          ]
+        },
+        "speedup": 2.215,
+        "fewer": 33.6
+      },
+      "swipe_ms": 1100,
+      "active_window_ms": [
+        160,
+        760
+      ],
+      "renders": {
+        "compose": {
+          "refresh_ns": 16666666,
+          "gestures": [
+            [
+              360,
+              1227,
+              360,
+              595
+            ],
+            [
+              360,
+              595,
+              360,
+              1311
+            ]
+          ],
+          "sample_region": [
+            70,
+            245,
+            650,
+            1075
+          ],
+          "swipes": 16,
+          "settled_drift": 0.0,
+          "intervals": 558,
+          "p50_ms": 16.675,
+          "p95_ms": 31.39,
+          "p99_ms": 39.17,
+          "max_ms": 66.313,
+          "late_intervals": 31,
+          "estimated_missed_slots": 37,
+          "estimated_miss_percent": 6.218
+        },
+        "rune": {
+          "refresh_ns": 16666666,
+          "gestures": [
+            [
+              196,
+              644,
+              523,
+              644
+            ],
+            [
+              523,
+              644,
+              196,
+              644
+            ]
+          ],
+          "sample_region": [
+            70,
+            544,
+            650,
+            744
+          ],
+          "swipes": 16,
+          "settled_drift": 0.0,
+          "intervals": 458,
+          "p50_ms": 17.463,
+          "p95_ms": 40.039,
+          "p99_ms": 66.826,
+          "max_ms": 129.165,
+          "late_intervals": 95,
+          "estimated_missed_slots": 128,
+          "estimated_miss_percent": 21.843
+        }
+      }
+    },
+    "31": {
+      "encoder": {
+        "baseline": {
+          "trials": 5,
+          "scenes": 123360,
+          "cpu": 39.747,
+          "bytes": 7263.6,
+          "runs": [
+            [
+              44.986,
+              7263.6
+            ],
+            [
+              30.492,
+              7275.6
+            ],
+            [
+              35.839,
+              7259.6
+            ],
+            [
+              39.747,
+              7267.6
+            ],
+            [
+              45.09,
+              7263.6
+            ]
+          ]
+        },
+        "current": {
+          "trials": 5,
+          "scenes": 123360,
+          "cpu": 16.072,
+          "bytes": 4880.9,
+          "runs": [
+            [
+              21.201,
+              4884.9
+            ],
+            [
+              12.72,
+              4880.9
+            ],
+            [
+              14.285,
+              4876.9
+            ],
+            [
+              16.072,
+              4884.9
+            ],
+            [
+              19.692,
+              4880.9
+            ]
+          ]
+        },
+        "speedup": 2.473,
+        "fewer": 32.8
+      },
+      "swipe_ms": 1100,
+      "active_window_ms": [
+        160,
+        760
+      ],
+      "renders": {
+        "rune": {
+          "refresh_ns": 16666666,
+          "gestures": [
+            [
+              196,
+              644,
+              523,
+              644
+            ],
+            [
+              523,
+              644,
+              196,
+              644
+            ]
+          ],
+          "sample_region": [
+            70,
+            544,
+            650,
+            744
+          ],
+          "swipes": 8,
+          "settled_drift": 0.0,
+          "intervals": 116,
+          "p50_ms": 33.811,
+          "p95_ms": 113.931,
+          "p99_ms": 337.991,
+          "max_ms": 1406.054,
+          "late_intervals": 84,
+          "estimated_missed_slots": 264,
+          "estimated_miss_percent": 69.474
+        }
+      }
+    }
+  },
+  "replay": {
+    "switch": {
+      "compose": {
+        "n": 4,
+        "total": 960,
+        "events": 32,
+        "above25": 194,
+        "interval50": 17.697,
+        "interval95": 48.917,
+        "interval99": 91.936,
+        "cpu50": 3.859,
+        "cpuMean": 5.2,
+        "processMean": 16.298,
+        "callbackMedian": 0.736
+      },
+      "rune": {
+        "n": 4,
+        "total": 960,
+        "events": 32,
+        "above25": 278,
+        "interval50": 18.623,
+        "interval95": 58.321,
+        "interval99": 109.601,
+        "cpu50": 4.792,
+        "cpuMean": 7.264,
+        "processMean": 9.9,
+        "callbackMedian": 25.052
+      }
+    },
+    "slider": {
+      "compose": {
+        "n": 4,
+        "total": 960,
+        "events": 816,
+        "above25": 258,
+        "interval50": 18.287,
+        "interval95": 58.019,
+        "interval99": 94.567,
+        "cpu50": 3.795,
+        "cpuMean": 5.301,
+        "processMean": 17.435,
+        "callbackMedian": 0.727
+      },
+      "rune": {
+        "n": 4,
+        "total": 960,
+        "events": 816,
+        "above25": 251,
+        "interval50": 18.829,
+        "interval95": 51.332,
+        "interval99": 114.82,
+        "cpu50": 6.589,
+        "cpuMean": 9.538,
+        "processMean": 11.379,
+        "callbackMedian": 18.295
+      }
+    },
+    "segments": {
+      "compose": {
+        "n": 4,
+        "total": 960,
+        "events": 32,
+        "above25": 202,
+        "interval50": 17.262,
+        "interval95": 51.705,
+        "interval99": 126.047,
+        "cpu50": 2.554,
+        "cpuMean": 4.693,
+        "processMean": 16.598,
+        "callbackMedian": 0.785
+      },
+      "rune": {
+        "n": 4,
+        "total": 960,
+        "events": 32,
+        "above25": 212,
+        "interval50": 17.441,
+        "interval95": 43.808,
+        "interval99": 82.152,
+        "cpu50": 2.93,
+        "cpuMean": 5.487,
+        "processMean": 7.369,
+        "callbackMedian": 23.117
+      }
+    }
+  },
+  "scope": {
+    "swipes": "Signed APK, both API 31 and 35. Android 12 Compose did not provide enough active frame intervals and had opaque preview issues. Only Rune intervals are available for API 31.",
+    "replay": "Separate API 35 app using the release native library and a pinned Compose reference",
+    "touch": "Earlier API 35 development study, before the compact selector",
+    "poses": "Earlier API 35 development study with a 36 dp segmented control",
+    "selector": "Signed API 35 APK, 390 x 844 at 3x against SwiftUI",
+    "pane_comparison": "Separate API 35 study at 3x, four photos in day and night, labels and outer two points excluded",
+    "compose_regions": "Controlled Android review scenes. Custom backdrop, artwork differs from signed gallery."
+  },
+  "touch": [
+    {
+      "variant": "rune",
+      "control": "switch",
+      "held": true,
+      "n": 6,
+      "duration": 109.3,
+      "first": 34.62,
+      "before": 6,
+      "callback": 16.86,
+      "frameAfter": 31.29
+    },
+    {
+      "variant": "rune",
+      "control": "switch",
+      "held": false,
+      "n": 6,
+      "duration": 4.29,
+      "first": 34.47,
+      "before": 0,
+      "callback": 17.19,
+      "frameAfter": 28.8
+    },
+    {
+      "variant": "rune",
+      "control": "segments",
+      "held": true,
+      "n": 6,
+      "duration": 111.03,
+      "first": 30.48,
+      "before": 6,
+      "callback": 19.81,
+      "frameAfter": 33.12
+    },
+    {
+      "variant": "rune",
+      "control": "segments",
+      "held": false,
+      "n": 6,
+      "duration": 3.73,
+      "first": 32.97,
+      "before": 0,
+      "callback": 15.57,
+      "frameAfter": 29.72
+    },
+    {
+      "variant": "compose",
+      "control": "switch",
+      "held": true,
+      "n": 6,
+      "duration": 105.26,
+      "first": 45.18,
+      "before": 6,
+      "callback": -0.04,
+      "frameAfter": 14.59
+    },
+    {
+      "variant": "compose",
+      "control": "switch",
+      "held": false,
+      "n": 6,
+      "duration": 8.58,
+      "first": 35.95,
+      "before": 0,
+      "callback": -0.09,
+      "frameAfter": 29.31
+    },
+    {
+      "variant": "compose",
+      "control": "segments",
+      "held": true,
+      "n": 6,
+      "duration": 107.64,
+      "first": 39.25,
+      "before": 6,
+      "callback": -0.09,
+      "frameAfter": 13.97
+    },
+    {
+      "variant": "compose",
+      "control": "segments",
+      "held": false,
+      "n": 6,
+      "duration": 7.33,
+      "first": 34.28,
+      "before": 0,
+      "callback": -0.1,
+      "frameAfter": 27.92
+    }
+  ],
+  "selector": [
+    {
+      "renderer": "RuneDroid",
+      "mode": "Day",
+      "center_y": 2022,
+      "selection_height": 84,
+      "px": 84672,
+      "mae": 22.995,
+      "p95": 78,
+      "body": 23.732,
+      "selection": 19.288,
+      "quality": "Auto under load"
+    },
+    {
+      "renderer": "RuneDroid",
+      "mode": "Night",
+      "center_y": 2022,
+      "selection_height": 84,
+      "px": 84672,
+      "mae": 30.549,
+      "p95": 61,
+      "body": 31.719,
+      "selection": 26.354,
+      "quality": "Auto under load"
+    },
+    {
+      "renderer": "RuneDroid · Full",
+      "mode": "Day",
+      "center_y": 2022,
+      "selection_height": 84,
+      "px": 84672,
+      "mae": 14.647,
+      "p95": 77,
+      "body": 14.608,
+      "selection": 19.065,
+      "quality": "Full"
+    },
+    {
+      "renderer": "RuneDroid · Full",
+      "mode": "Night",
+      "center_y": 2022,
+      "selection_height": 84,
+      "px": 84672,
+      "mae": 8.028,
+      "p95": 38,
+      "body": 7.638,
+      "selection": 8.981,
+      "quality": "Full"
+    },
+    {
+      "renderer": "RuneDroid · Frosted",
+      "mode": "Day",
+      "center_y": 2022,
+      "selection_height": 84,
+      "px": 84672,
+      "mae": 23.039,
+      "p95": 78,
+      "body": 23.79,
+      "selection": 19.289,
+      "quality": "Frosted"
+    },
+    {
+      "renderer": "RuneDroid · Frosted",
+      "mode": "Night",
+      "center_y": 2022,
+      "selection_height": 84,
+      "px": 84672,
+      "mae": 30.631,
+      "p95": 61,
+      "body": 31.777,
+      "selection": 26.563,
+      "quality": "Frosted"
+    }
+  ],
+  "compose_regions": {
+    "Regular Small": {
+      "mae": 0.01971,
+      "exact": 174684,
+      "total": 183480,
+      "max": 2
+    },
+    "Regular Medium": {
+      "mae": 0.02217,
+      "exact": 173619,
+      "total": 183480,
+      "max": 2
+    },
+    "Regular Large": {
+      "mae": 0.02122,
+      "exact": 173776,
+      "total": 183480,
+      "max": 2
+    },
+    "Clear": {
+      "mae": 0.0,
+      "exact": 183480,
+      "total": 183480,
+      "max": 0
+    },
+    "Switch rows": {
+      "mae": 0.0,
+      "exact": 130020,
+      "total": 130020,
+      "max": 0
+    },
+    "Toolbar": {
+      "mae": 0.01652,
+      "exact": 29881,
+      "total": 31291,
+      "max": 1
+    },
+    "Menu": {
+      "mae": 0.18132,
+      "exact": 94007,
+      "total": 151194,
+      "max": 2
+    },
+    "Adaptive": {
+      "mae": 0.0,
+      "exact": 876960,
+      "total": 876960,
+      "max": 0
+    }
+  },
+  "pane_comparison": {
+    "regular_core": {
+      "compose": 2.159,
+      "earlier_rune": 2.841,
+      "rune": 1.479
+    },
+    "regular_bevel": {
+      "compose": 2.353,
+      "earlier_rune": 4.243,
+      "rune": 2.809
+    },
+    "regular_interior": {
+      "compose": 2.258,
+      "earlier_rune": 3.554,
+      "rune": 2.156
+    },
+    "clear_core": {
+      "compose": 1.381,
+      "earlier_rune": 2.151,
+      "rune": 1.462
+    },
+    "clear_bevel": {
+      "compose": 8.962,
+      "earlier_rune": 9.271,
+      "rune": 2.998
+    },
+    "clear_interior": {
+      "compose": 5.24,
+      "earlier_rune": 5.775,
+      "rune": 2.245
+    }
+  },
+  "poses": {
+    "switch": 0.894,
+    "slider": 1.174,
+    "segment": 1.105
+  },
+  "validation": {
+    "devices": {
+      "Android 15": {
+        "passed": 25,
+        "skipped": 0,
+        "screens": 29,
+        "starter_round_trips": 2,
+        "fps_switch": "Checked on both renderers, idle, recreation and off"
+      },
+      "Android 12": {
+        "passed": 3,
+        "failed": 4,
+        "incomplete": 15,
+        "selected": 22,
+        "reason": "Input dispatch timeout",
+        "signed_screens": "Partial, see Android 12 notes",
+        "starter_round_trips": 2,
+        "fps_switch": "Checked on both renderers, idle, recreation and off"
+      }
+    },
+    "revision": "99eeec8e1223cb7204d8b11c37130d88af3bbc21",
+    "host": 288,
+    "rust": 90
+  }
+}

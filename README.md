@@ -1,145 +1,86 @@
 # RuneDroid Liquid Glass
 
-Build a glass interface in Kotlin or Rust. Use a live Compose backdrop for controls over an existing screen, or render a complete scene with Rune, Rust and wgpu. Both paths keep foreground text separate from the optical layer.
+A UI library for **Android 12+**. Add glass controls to a Jetpack Compose screen, or render a complete screen with Rune, Rust and wgpu. You can use both from Kotlin.
 
-**Development preview** · Android 12+ · arm64-v8a
+**0.1.0 preview** · Start with an arm64 Android 15 device. The Android 12 emulator showed stale and opaque Compose backdrops. [See the compatibility notes](docs/performance.md#scope-and-limitations).
 
-[Compose guide](docs/compose.md) · [Install in another app](docs/local-bundle.md) · [Rune controls](docs/components.md) · [Rendering and input](docs/architecture.md)
+**[Try the gallery APK](https://github.com/NiladriHazra/RuneDroid-Liquid-Glass/releases/download/v0.1.0/RuneDroid-Gallery-arm64.apk)** · **[Get the Android Studio starter](https://github.com/NiladriHazra/RuneDroid-Liquid-Glass/releases/download/v0.1.0/RuneDroid-Compose-arm64.zip)** · [Watch the recording](https://github.com/NiladriHazra/RuneDroid-Liquid-Glass/releases/download/v0.1.0/RuneDroid-Gallery.mp4)
 
-<p align="center">
-  <img src="docs/images/pearl.png" alt="Three sizes of Regular glass over Pearl in Compose" width="31%">
-  <img src="docs/images/lagoon.png" alt="Regular Large and Clear Large refracting a beach photograph in native Rune" width="31%">
-  <img src="docs/images/night.png" alt="The same Compose surfaces with Pearl in dark mode" width="31%">
-</p>
+<a href="https://github.com/NiladriHazra/RuneDroid-Liquid-Glass/releases/download/v0.1.0/RuneDroid-Gallery.mp4">
+  <picture>
+    <source media="(prefers-reduced-motion: reduce)" srcset="docs/images/gallery-still.png">
+    <img src="docs/images/gallery.gif" width="744" alt="Android demo showing component search, a glass lens over a shoreline and the mixer controls">
+  </picture>
+</a>
 
-These are Android 15 emulator captures. To try the middle example, open Browse, choose Rune gallery and tap Photo. Drag across Clear Large to move the shoreline under the lens.
+Three clips from the [55-second Android 15 emulator recording](https://github.com/NiladriHazra/RuneDroid-Liquid-Glass/releases/download/v0.1.0/RuneDroid-Gallery.mp4). [Browse](docs/images/browse.png) · [Glass over a photo](docs/images/lagoon.png) · [Dark mode](docs/images/night.png)
 
-### Run the gallery
+## Try it on a phone
 
-Install JDK 21, Android SDK 37.1, NDK 27.1.12297006, CMake 3.22.1, Git and Python 3. Set `JAVA_HOME` and `ANDROID_HOME`. Install Rust with rustup, then run these commands from the repository root.
+Install the APK on an **arm64** device. The gallery opens on **Components**. Search by name or switch to the compact list with the upper-left button.
+
+- For the most detailed glass, open **Rune gallery → Appearance → Full**. Go back, choose **Photo** and drag across **Clear Large**. The shoreline bends while the label stays sharp. **Auto** can simplify the controls when frames run long.
+- Open **Kotlin mixer** to press a switch, drag the selected segment and scrub the volume.
+- Turn on [**Settings → Show FPS**](docs/images/fps.png) to see the current drawing rate. The indicator reads **FPS idle** when the screen stops drawing.
+
+## Use it in your app
+
+Unzip the [starter](https://github.com/NiladriHazra/RuneDroid-Liquid-Glass/releases/download/v0.1.0/RuneDroid-Compose-arm64.zip) and open it in Android Studio. It includes a runnable example, prebuilt libraries and notices. You can write everything in Kotlin.
+
+For an existing Compose app, copy `vendor/runedroid/` to the Gradle project root. This release uses **min SDK 31**, **compile SDK 37.1** and **arm64-v8a**. Add these two lines to the indicated files.
+
+```kotlin
+// settings.gradle.kts, after repository setup
+apply(from = "vendor/runedroid/runedroid.settings.gradle")
+
+// app/build.gradle.kts, inside dependencies { }
+implementation(runedroid.compose)
+```
+
+Put the content you already draw behind the glass. Your screen still owns the action and its state.
+
+```kotlin
+LiquidGlassHost(Modifier.fillMaxSize(), backdrop = { PhotoList() }) {
+    LiquidButton(
+        title = "Save",
+        onClick = onSave,
+        modifier = Modifier.align(Alignment.BottomCenter)
+            .navigationBarsPadding().padding(20.dp).width(180.dp),
+    )
+}
+```
+
+`PhotoList()` and `onSave` stand for your content and callback. [Complete example with imports](docs/local-bundle.md#add-it-to-an-existing-compose-app) · [Starter source](examples/android/src/main/kotlin/dev/runedroid/starter/MainActivity.kt) · [Copyable coding prompts](docs/integration.md#give-a-coding-assistant-one-change-at-a-time)
+
+## Choose a component
+
+| What you’re building | Where to start |
+| --- | --- |
+| Floating buttons, switches, sliders or segments | [Compose controls](docs/compose.md#choose-a-control) |
+| Menus, sheets, alerts, pickers or navigation | [Gallery examples](docs/compose.md#examples) |
+| A screen where Rune handles gestures and rendering | [Kotlin scene](docs/native.md) and [component map](docs/components.md#api-map) |
+| A control in an XML layout | [ComposeView example](docs/integration.md#add-one-control-to-an-xml-fragment) |
+| A custom Rust view | [Renderer](glass/src/gallery/mod.rs), [controls](glass/src/controls.rs) and [weekly example](examples/weekly) |
+
+Each host samples content it draws. Keep camera previews, video surfaces and other independent windows outside the sampled layer. The release includes Android bindings only.
+
+## Performance
+
+On an Android 15 emulator, the Kotlin scene encoder used **55% less CPU time** and **34% fewer allocated bytes** per update than the earlier RuneDroid encoder. That measures scene creation. Across 16 swipes per screen, p95 presentation intervals reached **31.4 ms** scrolling the Compose list and **40.0 ms** dragging the Rune wallpaper. Both exceeded the 16.7 ms budget for 60 Hz.
+
+[Timings and visual comparisons](docs/performance.md) · [Raw results](docs/benchmarks/v0.1.0) · [Repeat the frame test](scripts/frame-benchmark/README.md) · [Download checksums](https://github.com/NiladriHazra/RuneDroid-Liquid-Glass/releases/download/v0.1.0/SHA256SUMS)
+
+## Build from source
+
+Use JDK 21, Android SDK 37.1, NDK 27.1.12297006, CMake 3.22.1, Git, rustup and Python 3. Set `JAVA_HOME` and `ANDROID_HOME`.
 
 ```sh
-git submodule update --init --recursive
+git clone --recurse-submodules https://github.com/NiladriHazra/RuneDroid-Liquid-Glass.git
+cd RuneDroid-Liquid-Glass
 rustup target add aarch64-linux-android
-./gradlew --max-workers=1 :gallery:assembleDebug :liquid:assembleRelease
-adb -s "$ANDROID_SERIAL" install -r gallery/build/outputs/apk/debug/gallery-debug.apk
-adb -s "$ANDROID_SERIAL" shell am start -n dev.runedroid.gallery/.GalleryActivity
+./gradlew --max-workers=1 :gallery:assembleDebug
 ```
 
-The default build optimizes the native renderer. Pass `-PruneProfile=debug` for development builds. The library archive is at `liquid/build/outputs/aar/liquid-release.aar`.
+The app is at `gallery/build/outputs/apk/debug/gallery-debug.apk`. For an existing checkout, run `git submodule update --init --recursive` first.
 
-Run `./gradlew --max-workers=1 :gallery:assembleDemo` for an installable, minified preview signed with the local debug key. The APK is at `gallery/build/outputs/apk/demo/gallery-demo.apk`. Scroll through the three Regular panes and Clear. Tap a pane to switch between a photograph and an original wallpaper rendered by Rune. Open Browse for the native Rune gallery and Kotlin mixer.
-
-### Glass over Compose content
-
-Use `:compose` in an Android app in this build. Put the content you want the glass to sample in the backdrop slot. Place controls in the foreground. Android 12 and 12L use platform blur. On Android 13 and later the material can use GPU refraction. See the [Compose guide](docs/compose.md) for the full host and test setup.
-
-```kotlin
-import androidx.compose.foundation.layout.*
-import androidx.compose.material3.Text
-import androidx.compose.runtime.Composable
-import androidx.compose.ui.Modifier
-import androidx.compose.ui.unit.dp
-import dev.runedroid.compose.*
-
-@Composable
-fun PhotoOverlay(photo: @Composable BoxScope.() -> Unit) {
-    LiquidGlassHost(Modifier.fillMaxSize(), backdrop = photo) {
-        LiquidPane(
-            Modifier.padding(16.dp).fillMaxWidth().height(148.dp),
-            recipe = GlassRecipe.Clear,
-        ) { Text("Clear") }
-    }
-}
-```
-
-### A native Rune scene in Compose
-
-Add `implementation(project(":liquid"))` to an Android module in this build. Use one active Rune surface per process. Give each control a stable, positive key.
-
-```kotlin
-import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.runtime.*
-import androidx.compose.ui.Modifier
-import dev.runedroid.liquid.GlassBackground
-import dev.runedroid.liquid.RuneDroid
-import dev.runedroid.liquid.SurfaceStyle
-import dev.runedroid.liquid.liquidScene
-
-@Composable
-fun Playback() {
-    var spatial by remember { mutableStateOf(true) }
-    var volume by remember { mutableFloatStateOf(0.65f) }
-    val scene = remember(spatial, volume) {
-        liquidScene("Playback", background = GlassBackground.Lagoon) {
-            toggle(1, "Spatial audio", spatial) { spatial = it }
-            slider(2, "Volume", volume) { volume = it }
-            surface(3, "Reset volume", SurfaceStyle.ClearLarge) { volume = 0.65f }
-        }
-    }
-    RuneDroid(scene, Modifier.fillMaxSize())
-}
-```
-
-The surface samples its own Rune content, including a photo passed to [`scene.withBackdrop`](docs/components.md#photos). It cannot refract a sibling Android View or Compose subtree. For a Kotlin sample, long-press the gallery icon and open the mixer. Choose **Preset** to edit text or try a photo. You can also launch the sample directly.
-
-```sh
-adb -s "$ANDROID_SERIAL" shell am start -S -n dev.runedroid.gallery/.GalleryActivity --ez kotlin true
-```
-
-### Use the standalone Rune AAR
-
-The standalone AAR contains the Rune renderer and the Kotlin scene API. For the Compose backdrop and component APIs, use the [local Maven bundle](docs/local-bundle.md) or the [source modules](docs/compose.md). Copy the standalone AAR into the app module's `libs` directory as `liquid-release.aar`. Local AARs have no Maven dependency metadata. With Compose enabled, add these dependencies to the app's `build.gradle.kts`.
-
-```kotlin
-dependencies {
-    implementation(files("libs/liquid-release.aar"))
-    implementation(platform("androidx.compose:compose-bom:2026.09.00"))
-    implementation("androidx.compose.ui:ui")
-    implementation("androidx.activity:activity-compose:1.13.0")
-    implementation("androidx.lifecycle:lifecycle-runtime-compose:2.10.0")
-}
-```
-
-Keep one `RuneDroid` surface mounted per process. Change the scene to navigate. In a View-based app, create a `LiquidView`, attach it to a lifecycle, submit a scene on the main thread and release it when the screen closes. See [hosting from Android](docs/architecture.md#hosting-from-android) for details.
-
-### Rust
-
-Start with the [gallery](glass/src/gallery/mod.rs) for the host, input model and compositor setup. Use [the controls](glass/src/controls.rs) from your own Rune view. The [weekly view](examples/weekly) is a smaller example with synthetic data.
-
-```sh
-cargo test --locked --manifest-path glass/Cargo.toml --lib
-cargo run --locked --manifest-path glass/Cargo.toml --bin runedroid-glass
-./gradlew :liquid:testDebugUnitTest
-```
-
-### Check the packages
-
-Set `ANDROID_HOME`, install SDK Build Tools 37.0.0 and build both packages. The checker compares the APK and AAR renderer, checks the JNI exports and consumer rules, verifies the bundled notices and checks the APK signature and 16 KB alignment.
-
-```sh
-./gradlew --max-workers=1 :liquid:assembleRelease :gallery:assembleDemo
-python3 scripts/check-android.py
-```
-
-After exporting the [local Maven bundle](docs/local-bundle.md), pass `--bundle build/deliverables/RuneDroid-Compose-arm64.zip` to the checker. It validates the bundle and compares its embedded Rune AAR byte for byte with the standalone file.
-
-On a dedicated test device with the gallery installed, run the following check. It opens the Rune path, uses Android's accessibility tree to locate controls, and saves captures of the native gallery and Kotlin mixer.
-
-```sh
-python3 scripts/device-smoke.py --serial "$ANDROID_SERIAL" --output build/device-captures
-```
-
-### Check the glass
-
-Run `scripts/verify-components.sh` on macOS or Linux with JDK 21 and a C++17 compiler. It builds the host library used by component tests, runs the JVM suites and reports failures and skips. For Android tests, follow the [device instructions](docs/compose.md#check-the-rendering).
-
-On a Mac with Rust, Python 3 and Pillow, run `scripts/render-gallery.sh`. It renders the gallery into `build/gallery-checks` and checks contrast, edge displacement, the opaque fallback, magnification and toolbar spacing. A scripted drag checks the light on both sides of a lens and compares the released frame with the untouched surface. These are renderer checks. Use device measurements to evaluate Android frame pacing.
-
-### Measure scene updates
-
-The [Android benchmark](scripts/scene-benchmark/README.md) checks that two revisions send identical bytes to Rune, then measures CPU time and allocated bytes while rebuilding a nine-control mixer. It runs separately from the gallery. Frame pacing, touch latency and GPU time require their own measurements.
-
-### License
-
-[Apache 2.0](LICENSE). Dependencies retain their own [licenses](docs/licenses) and [asset notices](dependencies/compose/THIRD_PARTY_NOTICES.md).
+[Source layout and tests](docs/development.md) · [Rendering and input](docs/architecture.md) · [Build a release](docs/releasing.md) · [Apache 2.0](LICENSE) · [Dependency and asset terms](docs/development.md#licenses)
