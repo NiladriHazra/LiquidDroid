@@ -10,8 +10,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
-import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalLocale
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import io.github.neoruaa.glasmio.ui.GlasmioColorPicker
@@ -34,10 +34,7 @@ public typealias GlassWheelColumn = GlasmioPickerComponent
 public typealias GlassColorPickerLabels = GlasmioColorPickerLabels
 
 @Composable
-private fun pickerLocale(): Locale {
-    val locales = LocalConfiguration.current.locales
-    return if (locales.isEmpty) Locale.getDefault() else locales[0]
-}
+private fun pickerLocale(): Locale = LocalLocale.current.platformLocale
 
 /** Select a calendar day with inclusive bounds. No time zone conversion takes place. */
 @Composable

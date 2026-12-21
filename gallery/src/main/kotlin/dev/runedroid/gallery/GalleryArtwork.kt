@@ -35,7 +35,7 @@ internal class GalleryArtwork(private val resources: Resources, private val scop
         }.also { images.put(id, it) }
 }
 
-private val artwork = staticCompositionLocalOf<GalleryArtwork> { error("Missing gallery artwork") }
+private val LocalGalleryArtwork = staticCompositionLocalOf<GalleryArtwork> { error("Missing gallery artwork") }
 
 private fun imageId(photo: Boolean, dark: Boolean) = when {
     photo -> R.drawable.lagoon
@@ -66,12 +66,12 @@ internal fun WithGalleryArtwork(
         withFrameNanos { }
         onPresented()
     }
-    CompositionLocalProvider(artwork provides images, content = content)
+    CompositionLocalProvider(LocalGalleryArtwork provides images, content = content)
 }
 
 @Composable
 internal fun Wallpaper(photo: Boolean, dark: Boolean, modifier: Modifier = Modifier) {
-    val images = artwork.current
+    val images = LocalGalleryArtwork.current
     val target = imageId(photo, dark)
     // Keep the previous image visible while an uncached replacement loads.
     val image by produceState<ImageBitmap?>(null, images, target) {

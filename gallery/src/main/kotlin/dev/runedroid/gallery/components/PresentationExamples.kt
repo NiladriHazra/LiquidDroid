@@ -11,6 +11,7 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -298,11 +299,16 @@ private fun RoomSheet(
 ) {
     val scroll = rememberScrollState()
     val blurDistance = with(LocalDensity.current) { 28.dp.toPx() }
+    // Once the header is fully covered, scrolling the column no longer
+    // needs to recompose the sheet or its action bar.
+    val blur by remember(scroll, blurDistance) {
+        derivedStateOf { (scroll.value / blurDistance).coerceIn(0f, 1f) }
+    }
     LiquidSheet(
         visible = visible, title = "Room",
         sheetState = rememberLiquidSheetState(skipPartiallyExpanded = false, mediumHeight = 360.dp),
         onDismissRequest = dismiss,
-        topBarBlurProgress = (scroll.value / blurDistance).coerceIn(0f, 1f),
+        topBarBlurProgress = blur,
         topBar = {
             GlasmioSheetTopToolbar(
                 title = "Room",
