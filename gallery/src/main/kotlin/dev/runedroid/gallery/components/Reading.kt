@@ -3,7 +3,8 @@ package dev.runedroid.gallery.components
 import android.net.Uri
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.ScrollState
+import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.Text
 import androidx.compose.runtime.*
@@ -19,6 +20,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.TextRange
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.TextFieldValue
@@ -43,32 +45,35 @@ import io.github.neoruaa.glasmio.ui.GlasmioAlertTextField
 import io.github.neoruaa.glasmio.ui.GlasmioCascadingMenuItem
 import io.github.neoruaa.glasmio.ui.GlasmioEditableText
 import io.github.neoruaa.glasmio.ui.GlasmioPopUpButton
-import io.github.neoruaa.glasmio.ui.GlasmioTextField
 import io.github.neoruaa.glasmio.ui.GlasmioTextSelectionHost
 
 @Composable
-internal fun TypeExamples() {
+internal fun typographyRows(): LazyListScope.() -> Unit {
     var size by rememberSaveable { mutableStateOf(IosDynamicTypeSize.Large) }
     val styles = rememberGlasmioTextStyles(dynamicTypeSize = size)
-    GlasmioPopUpButton(
-        selected = size, items = IosDynamicTypeSize.entries, label = { it.displayName },
-        onSelected = { size = it },
-        modifier = Modifier.padding(horizontal = 4.dp).semantics { contentDescription = "Dynamic Type size" },
-    )
-    for (role in IosTextStyle.entries) {
-        Column(Modifier.fillMaxWidth().padding(horizontal = 4.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            for (variant in role.variants) {
-                val style = styles[role, variant]
-                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text(role.displayName, style = style, modifier = Modifier.weight(1f).semantics {
-                        if (variant == IosTextVariant.Regular) heading()
-                        contentDescription = "${role.displayName}, ${variant.label()}"
-                    })
-                    Text(
-                        "${style.fontSize.value.toInt()} sp", style = IosTypography.footnote,
-                        color = LocalGlassColors.current.secondaryContent,
-                    )
+    return {
+        item("dynamic-type") {
+            Box(Modifier.widthIn(max = 560.dp).fillMaxWidth().padding(horizontal = 4.dp)) {
+                GlasmioPopUpButton(
+                    selected = size, items = IosDynamicTypeSize.entries, label = { it.displayName },
+                    onSelected = { size = it },
+                    modifier = Modifier.semantics { contentDescription = "Dynamic Type size" },
+                )
+            }
+        }
+        for (role in IosTextStyle.entries) {
+            item(key = role.name, contentType = "role") {
+                Column(
+                    Modifier.widthIn(max = 560.dp).fillMaxWidth().padding(horizontal = 4.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    for (variant in role.variants) {
+                        val style = styles[role, variant]
+                        Text(role.displayName, style = style, modifier = Modifier.semantics {
+                            if (variant == IosTextVariant.Regular) heading()
+                            contentDescription = "${role.displayName}, ${variant.label()}, ${style.fontSize.value.toInt()} sp"
+                        })
+                    }
                 }
             }
         }
@@ -107,7 +112,7 @@ private fun TextFieldValue.withLink(address: String, accent: Color): TextFieldVa
 /** A bounded, full-height editor. Its own scroll state keeps the insertion point visible above the IME. */
 @Suppress("DEPRECATION")
 @Composable
-internal fun EditingPage(top: Dp, bottom: Dp) {
+internal fun EditingPage(top: Dp, bottom: Dp, scroll: ScrollState) {
     val title = rememberSaveable(stateSaver = TextFieldValue.Saver) {
         mutableStateOf(TextFieldValue("Field notes"))
     }
@@ -167,13 +172,21 @@ internal fun EditingPage(top: Dp, bottom: Dp) {
                 .padding(insets).consumeWindowInsets(insets).imePadding()
                 .padding(horizontal = 20.dp, vertical = 12.dp),
         ) {
-            GlasmioTextField(
-                value = title.value, onValueChange = { title.value = it }, placeholder = "Title",
-                modifier = Modifier.fillMaxWidth().onFocusChanged { if (it.hasFocus) editingTitle = true }
+            val heading = IosTypography.title1.copy(color = colors.content, fontWeight = FontWeight.Bold)
+            GlasmioEditableText(
+                value = title.value, onValueChange = { title.value = it }, textStyle = heading,
+                modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)
+                    .onFocusChanged { if (it.hasFocus) editingTitle = true }
                     .semantics { contentDescription = "Title" },
+                decorationBox = { inner ->
+                    Box(contentAlignment = Alignment.CenterStart) {
+                        if (title.value.text.isEmpty()) Text("Title", style = heading, color = colors.secondaryContent)
+                        inner()
+                    }
+                },
             )
             GlasmioEditableText(
-                value = note.value, onValueChange = { note.value = it }, scrollState = rememberScrollState(),
+                value = note.value, onValueChange = { note.value = it }, scrollState = scroll,
                 singleLine = false, textStyle = IosTypography.body.copy(color = colors.content, lineHeight = 20.sp),
                 modifier = Modifier.fillMaxWidth().weight(1f).padding(vertical = 12.dp)
                     .onFocusChanged { if (it.hasFocus) editingTitle = false }.semantics { contentDescription = "Notes" },

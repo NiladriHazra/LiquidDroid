@@ -1,9 +1,10 @@
 package dev.runedroid.gallery.components
 
 import android.icu.text.BreakIterator
-import androidx.compose.foundation.background
-import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.LazyListScope
+import androidx.compose.foundation.lazy.LazyListState
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.material3.Text
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.listSaver
@@ -18,24 +19,25 @@ import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import com.kyant.capsule.ContinuousRoundedRectangle
 import dev.runedroid.compose.LiquidButton
 import dev.runedroid.gallery.LocalPageVisible
-import dev.runedroid.liquid.ButtonStyle
 import io.github.neoruaa.glasmio.core.IosTypography
 import io.github.neoruaa.glasmio.core.LocalGlassColors
+import io.github.neoruaa.glasmio.glass.GlassEmphasis
+import io.github.neoruaa.glasmio.icons.SfIcon
 import io.github.neoruaa.glasmio.ui.GlasmioAlertButtonRole
 import io.github.neoruaa.glasmio.ui.GlasmioAlertButtonSpec
 import io.github.neoruaa.glasmio.ui.GlasmioAlertDialog
 import io.github.neoruaa.glasmio.ui.GlasmioAlertFieldGroup
 import io.github.neoruaa.glasmio.ui.GlasmioAlertTextField
 import io.github.neoruaa.glasmio.ui.GlasmioCascadingMenuItem
+import io.github.neoruaa.glasmio.ui.GlasmioEditableText
 import io.github.neoruaa.glasmio.ui.GlasmioGroupedList
+import io.github.neoruaa.glasmio.ui.GlasmioIconButton
 import io.github.neoruaa.glasmio.ui.GlasmioMessageBubble
 import io.github.neoruaa.glasmio.ui.GlasmioMessageContextMenu
 import io.github.neoruaa.glasmio.ui.GlasmioMessageReaction
 import io.github.neoruaa.glasmio.ui.GlasmioMessageReactionArtwork
-import io.github.neoruaa.glasmio.ui.GlasmioTextField
 import io.github.neoruaa.glasmio.ui.MessageBubbleDefaults
 
 private val reactions = listOf(
@@ -84,7 +86,7 @@ private enum class MessageAction(val label: String, val button: String) {
 }
 
 @Composable
-internal fun MessageExamples() {
+internal fun conversationRows(list: LazyListState): LazyListScope.() -> Unit {
     var thread by rememberSaveable(stateSaver = threadSaver) { mutableStateOf(soundCheck) }
     var nextId by rememberSaveable { mutableIntStateOf(4) }
     var mode by rememberSaveable { mutableStateOf(MessageAction.Reply) }
@@ -102,39 +104,19 @@ internal fun MessageExamples() {
     fun update(message: Message) {
         thread = thread.map { if (it.id == message.id) message else it }
     }
+    var reveal by remember { mutableStateOf(false) }
     fun send(text: String, quote: String = "") {
         thread = thread + Message(nextId++, text.trim(), outgoing = true, quote = quote)
+        reveal = true
     }
-    Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        thread.forEachIndexed { index, item ->
-            key(item.id) {
-                ConversationBubble(
-                    message = item,
-                    tail = thread.getOrNull(index + 1)?.outgoing != item.outgoing,
-                    open = visible && expanded == item.id,
-                    onOpenChange = { open ->
-                        if (open) expanded = item.id else if (expanded == item.id) expanded = 0
-                    },
-                    edit = { action ->
-                        val text = when (action) {
-                            MessageAction.Edit -> item.text
-                            MessageAction.React -> item.custom
-                            MessageAction.Reply -> ""
-                        }
-                        draft = TextFieldValue(text, TextRange(text.length))
-                        preview = item.text
-                        mode = action
-                        targetId = item.id
-                    },
-                    update = ::update,
-                    delete = { thread = thread.filterNot { it.id == item.id } },
-                )
+    if (reveal) {
+        LaunchedEffect(thread.lastOrNull()?.id) {
+            try {
+                list.animateScrollToItem(thread.size)
+            } finally {
+                reveal = false
             }
         }
-    }
-    MessageComposer { send(it) }
-    if (thread != soundCheck) {
-        LiquidButton("Reset conversation", { thread = soundCheck; expanded = 0; targetId = 0 })
     }
     val target = thread.firstOrNull { it.id == targetId }
     val result = draft.text.trim()
@@ -172,26 +154,75 @@ internal fun MessageExamples() {
             )
         }
     }
+    return {
+        itemsIndexed(thread, key = { _, message -> message.id }, contentType = { _, _ -> "bubble" }) { index, item ->
+            Column(Modifier.widthIn(max = 560.dp).fillMaxWidth()) {
+                ConversationBubble(
+                    message = item,
+                    tail = thread.getOrNull(index + 1)?.outgoing != item.outgoing,
+                    open = visible && expanded == item.id,
+                    onOpenChange = { open ->
+                        if (open) expanded = item.id else if (expanded == item.id) expanded = 0
+                    },
+                    edit = { action ->
+                        val text = when (action) {
+                            MessageAction.Edit -> item.text
+                            MessageAction.React -> item.custom
+                            MessageAction.Reply -> ""
+                        }
+                        draft = TextFieldValue(text, TextRange(text.length))
+                        preview = item.text
+                        mode = action
+                        targetId = item.id
+                    },
+                    update = ::update,
+                    delete = { thread = thread.filterNot { it.id == item.id } },
+                )
+            }
+        }
+        item("composer") {
+            MessageComposer { send(it) }
+        }
+        if (thread != soundCheck) {
+            item("reset") {
+                LiquidButton("Reset conversation", {
+                    thread = soundCheck
+                    expanded = 0
+                    targetId = 0
+                })
+            }
+        }
+    }
 }
 
 // Typing should only invalidate this input panel, even for a long conversation.
 @Composable
 private fun MessageComposer(send: (String) -> Unit) {
-    var composer by rememberSaveable { mutableStateOf("") }
-    GlasmioGroupedList {
-        Column(Modifier.fillMaxWidth().padding(14.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            GlasmioTextField(
-                composer, { composer = it }, placeholder = "New message",
-                modifier = Modifier.fillMaxWidth().semantics { contentDescription = "New message" },
-            )
-            LiquidButton(
-                title = "Add to preview", enabled = composer.isNotBlank(), modifier = Modifier.fillMaxWidth(),
-                style = ButtonStyle.Prominent,
-                onClick = {
-                    send(composer)
-                    composer = ""
+    var composer by rememberSaveable(stateSaver = TextFieldValue.Saver) { mutableStateOf(TextFieldValue()) }
+    val colors = LocalGlassColors.current
+    GlasmioGroupedList(Modifier.widthIn(max = 560.dp).padding(top = 12.dp)) {
+        Row(
+            Modifier.fillMaxWidth().padding(start = 16.dp, end = 4.dp, top = 4.dp, bottom = 4.dp),
+            verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            GlasmioEditableText(
+                value = composer, onValueChange = { composer = it }, singleLine = false, maxLines = 4,
+                textStyle = IosTypography.body.copy(color = colors.content),
+                modifier = Modifier.weight(1f).heightIn(min = 48.dp).semantics { contentDescription = "New message" },
+                decorationBox = { inner ->
+                    Box(contentAlignment = Alignment.CenterStart) {
+                        if (composer.text.isEmpty()) Text("New message", color = colors.secondaryContent, style = IosTypography.body)
+                        inner()
+                    }
                 },
             )
+            GlasmioIconButton(
+                onClick = {
+                    send(composer.text)
+                    composer = TextFieldValue()
+                },
+                enabled = composer.text.isNotBlank(), emphasis = GlassEmphasis.Prominent, size = 48.dp,
+            ) { SfIcon("arrow.up", "Add to preview", size = 21.dp) }
         }
     }
 }
@@ -225,39 +256,32 @@ private fun ColumnScope.ConversationBubble(
         ))
         add(GlasmioCascadingMenuItem("Delete", "trash", destructive = true, separatorBefore = true, onClick = delete))
     }
-    Column(Modifier.align(side).fillMaxWidth(.84f), horizontalAlignment = side) {
-        if (message.quote.isNotEmpty()) {
-            Text(
-                "“${message.quote}”", maxLines = 2, overflow = TextOverflow.Ellipsis,
-                style = IosTypography.footnote, color = LocalGlassColors.current.secondaryContent,
-                modifier = Modifier.padding(horizontal = 14.dp, vertical = 4.dp),
-            )
-        }
+    Column(
+        Modifier.align(side).fillMaxWidth(.8f), horizontalAlignment = side,
+        verticalArrangement = Arrangement.spacedBy(3.dp),
+    ) {
         GlasmioMessageContextMenu(
             outgoing = message.outgoing, expanded = open, onExpandedChange = onOpenChange, actions = actions,
             shape = MessageBubbleDefaults.shape(message.outgoing, tail),
             reactions = options, selectedReaction = message.reaction.ifEmpty { null },
             onReaction = { update(message.copy(reaction = if (it.id == message.reaction) "" else it.id)) },
             onMoreReactions = { edit(MessageAction.React) },
-        ) { show ->
-            GlasmioMessageBubble(
-                outgoing = message.outgoing, showTail = tail,
-                modifier = Modifier.combinedClickable(
-                    onClickLabel = "Message actions", onLongClickLabel = "Message actions",
-                    onClick = show, onLongClick = show,
-                ),
-            ) { Text(message.text) }
+        ) {
+            GlasmioMessageBubble(outgoing = message.outgoing, showTail = tail) {
+                if (message.quote.isNotEmpty()) {
+                    Text("“${message.quote}”", style = IosTypography.caption, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                }
+                Text(message.text)
+            }
         }
         val stamp = options.firstOrNull { it.id == message.reaction }
         val caption = listOfNotNull(
-            "Pinned".takeIf { message.pinned }, "Edited".takeIf { message.edited }, stamp?.emoji,
-        )
+            "Pinned".takeIf { message.pinned }, "Edited".takeIf { message.edited }, stamp?.label,
+        ).joinToString(" · ")
         if (caption.isNotEmpty()) {
             Text(
-                caption.joinToString(" · "), style = IosTypography.caption1,
-                modifier = Modifier.padding(4.dp).background(
-                    LocalGlassColors.current.secondaryContent.copy(alpha = .12f), ContinuousRoundedRectangle(12.dp),
-                ).padding(horizontal = 8.dp, vertical = 3.dp),
+                caption, style = IosTypography.caption, color = LocalGlassColors.current.secondaryContent,
+                modifier = Modifier.padding(horizontal = 12.dp),
             )
         }
     }

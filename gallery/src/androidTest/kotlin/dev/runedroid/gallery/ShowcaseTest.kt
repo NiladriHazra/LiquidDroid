@@ -31,6 +31,13 @@ class ShowcaseTest {
     private fun icon(text: String) = visible(hasContentDescription(text))
     private fun SemanticsNodeInteraction.tap() = performTouchInput { click() }
 
+    private fun openExample(title: String) {
+        icon("All components").tap()
+        label("Rune gallery")
+        ui.onNodeWithText(title, useUnmergedTree = true).performScrollTo()
+        label(title).tap()
+    }
+
     private fun windowGeometry(): String = ui.runOnUiThread {
         val window = ui.activity.window
         val root = window.decorView
@@ -68,10 +75,7 @@ class ShowcaseTest {
     }
 
     @Test fun albumPagerSynchronizesTheScrubberAndRestoresSelection() {
-        icon("All components").tap()
-        label("Rune gallery")
-        ui.onNodeWithText("Indicators", useUnmergedTree = true).performScrollTo()
-        label("Indicators").tap()
+        openExample("Indicators")
         val track = label("North Pier")
         track.performTouchInput {
             val span = ui.density.density * 115f
@@ -86,6 +90,29 @@ class ShowcaseTest {
         ui.activityRule.scenario.recreate()
         label("Golden Hour").assertIsDisplayed()
         visible(selected)
+    }
+
+    @Test fun noteTextAndTitleSurviveRecreation() {
+        openExample("Text Editing")
+        icon("Title").performTextReplacement("Tide log")
+        icon("Notes").performTextReplacement("Low tide\nHigh tide")
+        label("18 characters").assertIsDisplayed()
+        ui.activityRule.scenario.recreate()
+        icon("Title").assertTextEquals("Tide log")
+        icon("Notes").assertTextEquals("Low tide\nHigh tide")
+    }
+
+    @Test fun messageActionsFollowTheSelectedBubbleAndSurviveRecreation() {
+        openExample("Messages")
+        label("I saved a seat by the window.").performTouchInput { longClick() }
+        label("Pin").tap()
+        label("Pinned").assertIsDisplayed()
+        icon("New message").performTextInput("See you there.")
+        icon("Add to preview").tap()
+        label("See you there.").assertIsDisplayed()
+        ui.activityRule.scenario.recreate()
+        label("Pinned").assertIsDisplayed()
+        label("See you there.").assertIsDisplayed()
     }
 
     @Test fun hiddenPagesKeepValuesAndSearchReturnsToTheActiveTab() {

@@ -8,6 +8,7 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.material3.Text
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -122,9 +123,8 @@ internal fun Showcase(
                         Page.Settings -> SettingsExamples(options, preferences::update, openRune)
                         Page.Search -> Unit // Search groups are keyed lazy items.
                         Page.Navigation -> NavigationExamples()
-                        Page.Type -> TypeExamples()
+                        Page.Type, Page.Messages -> Unit // These pages publish keyed rows into the outer list.
                         Page.Editing -> Unit // The editor owns its own scrolling viewport.
-                        Page.Messages -> MessageExamples()
                         Page.Indicators -> IndicatorExamples()
                     }
                 }
@@ -171,9 +171,10 @@ private fun GalleryNavigation(
             remember(list, title, edge) { PageScroll(list, title, edge) }
         }
     }
+    val editorScroll = rememberScrollState()
     val nav = rememberGlasmioNavigationScrollState(
-        scrolls.getValue(current).list,
-        enabled = !options.fixedNavigation && current != Page.Adaptive && current != Page.Editing,
+        scrollState = if (current == Page.Editing) editorScroll else scrolls.getValue(current).list,
+        enabled = !options.fixedNavigation && current != Page.Adaptive,
     )
     val scope = rememberCoroutineScope()
     fun chooseTab(target: Page) {
@@ -296,7 +297,7 @@ private fun GalleryNavigation(
                                         Wallpaper(false, tone)
                                     }
                                 } else if (page == Page.Editing) {
-                                    EditingPage(padding.calculateTopPadding(), bottomPadding)
+                                    EditingPage(padding.calculateTopPadding(), bottomPadding, editorScroll)
                                 } else {
                                     ScrollPage(
                                         page, scrolls.getValue(page), padding, bottomPadding, dialogs,
@@ -368,10 +369,15 @@ private fun ScrollPage(
                     { Box(Modifier.fillMaxSize().drawWithContent { drawLayer(backdrop.graphicsLayer) }) }
                 },
             ) { body ->
+                val exampleRows = when (target) {
+                    Page.Messages -> conversationRows(scroll.list)
+                    Page.Type -> typographyRows()
+                    else -> null
+                }
                 LazyColumn(
                     state = scroll.list, flingBehavior = rememberGlasmioFlingBehavior(),
                     contentPadding = glasmioHorizontalContentPadding(body),
-                    verticalArrangement = Arrangement.spacedBy(IosCardGroupSpacing),
+                    verticalArrangement = Arrangement.spacedBy(if (target == Page.Messages) 8.dp else IosCardGroupSpacing),
                     horizontalAlignment = if (target == Page.Glass) Alignment.Start else Alignment.CenterHorizontally,
                     modifier = Modifier.fillMaxSize().glasmioHorizontalEdgeToEdge()
                         .consumeWindowInsets(body).imePadding(),
@@ -393,7 +399,9 @@ private fun ScrollPage(
                             }.offset(y = (-10).dp).padding(horizontal = 4.dp, vertical = 6.dp),
                         )
                     }
-                    if (target == Page.Glass) {
+                    if (exampleRows != null) {
+                        exampleRows()
+                    } else if (target == Page.Glass) {
                         materialExamples(photo, setPhoto, go)
                     } else if (target == Page.Search) {
                         searchLanding(go)
