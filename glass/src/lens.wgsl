@@ -105,6 +105,17 @@ fn transmission(uv:vec2f, pane:Pane, distance:f32, normal:vec2f, local:vec2f,
     let luminance=dot(c,vec3f(0.2126,0.7152,0.0722));
     c=(c+vec3f(select(0.,0.1,small)*(1.-luminance)*strength))*(1.-ring);
     c*=max(vec3f(0.),vec3f(1.)-key*0.30*(vec3f(3.)-2.*c));
+    // The shoulder facing the light occludes some of the transmitted
+    // image. The opposite edge catches a brighter, tighter return. Both
+    // are derived from the lens shape, without a second texture sample.
+    if distance<max(8.,13.*amount) {
+        let under=abs(local-vec2f(0.,7.*amount))-size+vec2f(radius);
+        let inset=length(max(under,vec2f(0.)))+min(max(under.x,under.y),0.)-radius;
+        c*=1.-0.06*strength*tail(-inset/max(0.001,3.*amount));
+        let glint=edge_gloss(max(0.,distance),abs(normal.y),pixel)*strength;
+        let y=dot(c,vec3f(0.2126,0.7152,0.0722));
+        c+=glint*(0.176*c+vec3f(0.147-0.264*y));
+    }
     if !encoded { c*=c; }
     let face=mask*bg.a;
     return vec4f(c*face,face+(1.-face)*outside)*opacity;
