@@ -1,0 +1,35 @@
+// Loaded only by export-compose.py. No repository or upload task is needed.
+import org.gradle.api.artifacts.ExternalModuleDependency
+import org.gradle.api.publish.maven.MavenPublication
+
+allprojects { p ->
+    if (p.rootProject.name == 'RuneDroid' && p.path in [':compose', ':liquid']) {
+        p.pluginManager.withPlugin('com.android.library') {
+            p.group = 'dev.runedroid'
+            p.version = p.providers.gradleProperty('runeExportVersion').get()
+            p.pluginManager.apply('maven-publish')
+            p.extensions.getByName('android').publishing.singleVariant('release')
+
+            // Composite substitution normally selects these. Standalone consumers
+            // must resolve the exact pinned artifacts without an included build.
+            def pin = p.providers.gradleProperty('VERSION_NAME').get()
+            p.configurations.matching { it.name == 'api' }.all { c ->
+                c.dependencies.withType(ExternalModuleDependency).all { dependency ->
+                    if (dependency.group == 'io.github.neoruaa.glasmio') {
+                        dependency.version { v -> v.strictly(pin) }
+                    }
+                }
+            }
+            p.afterEvaluate {
+                def release = p.extensions.getByName('publishing').publications.create('release', MavenPublication)
+                release.from(p.components.getByName('release'))
+                release.pom.licenses {
+                    license {
+                        name.set('Apache License, Version 2.0')
+                        url.set('https://www.apache.org/licenses/LICENSE-2.0.txt')
+                    }
+                }
+            }
+        }
+    }
+}
