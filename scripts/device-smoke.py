@@ -23,9 +23,10 @@ class Gallery:
         if PACKAGE not in focus:
             raise RuntimeError("Gallery is not in the foreground. Stopping before sending any input.")
 
-    def start(self, mixer=False):
+    def start(self, mixer=False, *, browse=False):
         args = ["shell", "am", "start", "-W", "-S", "-n", PACKAGE + "/.GalleryActivity"]
-        args.extend(["--ez", "kotlin" if mixer else "rune", "true"])
+        if not browse:
+            args.extend(["--ez", "kotlin" if mixer else "rune", "true"])
         result = self.run(*args, timeout=90)
         if "Status: ok" not in result:
             raise RuntimeError(result)
@@ -57,8 +58,10 @@ class Gallery:
                     return point
         raise RuntimeError(f"Missing {label!r} among visible controls {[n[0] for n in nodes]}")
 
-    def tap(self, label):
-        x, y = self.locate(label, True)
+    def tap(self, label, *, child=False):
+        # Compose may place a label inside the clickable parent. In that case
+        # use the child's center, then assert the resulting destination.
+        x, y = self.locate(label, not child)
         self.foreground()
         self.run("shell", "input", "tap", str(x), str(y))
 
@@ -83,6 +86,43 @@ class Gallery:
                 self.capture(name)
                 return
         raise RuntimeError(f"{name} missing {missing}. Visible controls {[n[0] for n in nodes]}")
+
+    def browse(self):
+        self.start(browse=True)
+        self.screen("browse", "Components", "Rune gallery", "Kotlin mixer")
+        labels = {n[0] for n in self.tree()}
+        compact = "Show grid" in labels
+        change, restore = ("Show grid", "Show list") if compact else ("Show list", "Show grid")
+        self.tap(change, child=True)
+        try:
+            self.screen("alternate", restore, "Rune gallery", "Kotlin mixer")
+        finally:
+            self.tap(restore, child=True)
+        self.locate(change)
+        self.tap("Rune gallery", child=True)
+        self.screen("native-entry", "All components", "Photo", "Fine tune")
+        self.back()
+        self.screen("return-to-browse", change, "Rune gallery", "Kotlin mixer")
+        self.tap("Kotlin mixer", child=True)
+        self.screen("mixer-entry", "Spatial audio", "Edit preset")
+        for term, title, expected in (
+            ("buttons", "Buttons", "Add one"),
+            ("magnifier", "Magnifier", "Magnify the beach photograph"),
+            ("morphing", "Morphing", "Spacing"),
+            ("study", "Glass study", "Regular glass, switch to clear"),
+        ):
+            self.start(browse=True)
+            self.tap("Search components", child=True)
+            time.sleep(.6)
+            self.foreground()
+            self.run("shell", "input", "text", term)
+            self.tap(title, child=True)
+            self.screen(f"find-{term}", "Back", expected)
+            if term in ("buttons", "morphing"):
+                self.tap("Back")
+            else:
+                self.back()
+            self.screen(f"return-{term}", "Search components", title, term)
 
     def smoke(self):
         self.start()
@@ -123,5 +163,9 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--serial", required=True)
     parser.add_argument("--output", required=True, type=Path)
+    parser.add_argument("--browse", action="store_true", help="Also verify both directory views and renderer shortcuts")
     args = parser.parse_args()
-    Gallery(args.serial, args.output).smoke()
+    gallery = Gallery(args.serial, args.output)
+    if args.browse:
+        gallery.browse()
+    gallery.smoke()

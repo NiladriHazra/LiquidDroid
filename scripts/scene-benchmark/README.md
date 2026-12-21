@@ -13,4 +13,29 @@ You can also use `--serial` alone to build and run in one step. Set it to the in
 
 The build puts each encoder in a separate package under the module's ignored build directory. It first checks byte equality at all 257 slider positions. Each batch builds 2,056 scenes. The order alternates in blocks of four, with the baseline at both ends and the current code in the middle. Six warmup blocks precede six measured blocks.
 
-The report uses the median of 12 batch averages for each encoder. Thread CPU uses `Debug.threadCpuTimeNanos()`. Allocation uses the process-wide ART counter, so small amounts of runtime activity can be included. Retain the raw data from `build/batches.csv` and repeat on physical devices before drawing conclusions about a target phone.
+## What one update measures
+
+The timer surrounds the loop in [SceneBench.kt](src/main/kotlin/SceneBench.kt). Each iteration calculates a slider value, rebuilds the [mixer](Mixer.kt.in) and its encoded packet, then stores the result in a volatile field. `Debug.threadCpuTimeNanos()` measures CPU time on the calling thread. The process-wide ART counter `art.gc.bytes-allocated` measures allocated bytes over the batch and can include other runtime activity. The initial packet comparison, warmup and CSV output are outside the timed loop.
+
+These measurements cover the Kotlin update on this workload. Use the [frame benchmark](../frame-benchmark/README.md) to measure presentation during a gesture. Repeat both on physical devices before drawing conclusions about a phone.
+
+## Combine independent runs
+
+After building once, use the same probe and device for every run in a series. Each invocation overwrites `build/batches.csv`, so save a separate copy before starting the next run.
+
+```sh
+set -e
+bench=scripts/scene-benchmark
+series=$(mktemp -d "$bench/build/trials.XXXXXX")
+for trial in 1 2 3 4 5; do
+    python3 "$bench/measure.py" --serial "${ANDROID_SERIAL:?Select a device}" --skip-build
+    cp "$bench/build/batches.csv" "$series/$trial.csv"
+done
+python3 "$bench/summarize.py" "$series"/*.csv
+```
+
+The summary divides each batch total by 2,056 scenes, takes the median of 12 batches per encoder in each run, then takes the median across runs. The JSON reports each encoder's `cpu` in microseconds per update and `bytes` in ART bytes per update. Each `runs` entry is a pair of those values in input order. `trials` and `scenes` count runs and updates per encoder.
+
+`speedup` divides baseline CPU time by current CPU time. `fewer` is the percentage reduction in allocated bytes from baseline. Both use the displayed medians and return `null` for a zero denominator.
+
+The helper rejects incomplete or reordered blocks, duplicate trials and inconsistent metadata. The standard CSV has no device, API or commit identifiers. Keep different setups in separate series. If you add columns for those details, give each column one constant value across all rows and files. The summary omits paths and metadata.

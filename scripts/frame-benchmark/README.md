@@ -18,7 +18,7 @@ Each path starts on Materials, locates its panes in the accessibility tree and w
 | Compose | Scroll between the Regular Large and Regular Small rows, then return | GalleryActivity window |
 | Rune | Move the wallpaper under Clear Large, then drag back | GalleryActivity's SurfaceView |
 
-The return scroll travels 84 pixels farther so the list reaches the top even after touch slop. The horizontal drag travels 327 pixels in each direction, centered on the Clear pane. Both paths check the final layout and reject a run when the sampled image differs from its starting state by two or more RGB levels on average.
+The return scroll travels 84 pixels farther so the list reaches the top even after touch slop. The horizontal drag travels 327 pixels in each direction, centered on the Clear pane. Both paths check the final layout and reject a run when the sampled image differs from its starting state by two or more RGB levels on average after any round trip. The JSON records the region and maximum drift. The sample covers the moving part of the Compose list or the inside of the Rune pane. Adjacent controls can change quality independently of the pane.
 
 Compare the **same path** across APKs under identical conditions. The two gestures exercise different work. Keep device, wallpaper, theme, thermal conditions and emulator host load consistent. Alternate APK order across runs. Emulator numbers describe that setup only.
 

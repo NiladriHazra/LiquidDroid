@@ -191,13 +191,13 @@ class Gallery:
             time.sleep(.18)
         raise RuntimeError("Layer did not settle before the next gesture")
 
-    def pixels(self):
+    def pixels(self, region):
         self.guard()
         raw = subprocess.check_output(self.adb + ["exec-out", "screencap", "-p"], timeout=30)
         with Image.open(io.BytesIO(raw)) as screen:
             require(screen.size == (720, 1560), "Expected portrait 720 × 1560")
             # No screenshots leave memory. Avoid the system bars and navigation.
-            return screen.crop((70, 245, 650, 1075)).convert("RGB").resize((58, 83))
+            return screen.crop(region).convert("RGB").resize((58, (region[3] - region[1]) // 10))
 
     def swipe(self, gesture):
         self.guard()
@@ -219,8 +219,13 @@ def measure(app, renderer, pairs, output):
         time.sleep(.85)
     layer = app.layer(renderer)
     period = app.quiet(layer)[0]
-    initial = image = app.pixels()
+    # Sample the view that actually moves. On Rune the surrounding controls
+    # can change optical quality independently of the wallpaper behind the pane.
+    center = gestures[0][1]
+    region = (70, center - 100, 650, center + 100) if renderer == "rune" else (70, 245, 650, 1075)
+    initial = image = app.pixels(region)
     all_deltas = []
+    returns = []
     print(f"  {layer} at {1e9 / period:.2f} Hz", flush=True)
     for index, gesture in enumerate(gestures * pairs):
         before = app.quiet(layer)
@@ -230,10 +235,14 @@ def measure(app, renderer, pairs, output):
         require(after and before[0] == period, "Refresh period or layer changed between swipes")
         times, deltas = trace(before, after)
         app.quiet(layer)
-        current = app.pixels()
+        current = app.pixels(region)
         difference = statistics.mean(ImageStat.Stat(ImageChops.difference(image, current)).mean)
         require(difference >= 2, "Gesture produced no meaningful change in the gallery")
         image = current
+        if index % 2 == 1:
+            drift = statistics.mean(ImageStat.Stat(ImageChops.difference(initial, image)).mean)
+            require(drift < 2, f"Picture did not return after swipe {index + 1} (mean RGB drift {drift:.2f})")
+            returns.append(drift)
         label = f"{renderer}-{index + 1:02d}"
         data = {"layer": layer, "refresh_ns": period, "gesture": gesture,
                 "previous_present_ns": before[1][-1], "actual_present_ns": times,
@@ -244,10 +253,9 @@ def measure(app, renderer, pairs, output):
         all_deltas.extend(deltas)
     end = app.gestures(renderer)
     require(end == gestures, f"Screen did not return to its initial layout: {gestures} -> {end}")
-    drift = statistics.mean(ImageStat.Stat(ImageChops.difference(initial, image)).mean)
-    require(drift < 2, "The picture did not return to its starting position")
     return {"layer": layer, "refresh_ns": period, "gestures": gestures,
-            "swipes": 2 * pairs, "settled_drift": round(drift, 3), **metrics(all_deltas, period)}
+            "sample_region": region, "swipes": 2 * pairs,
+            "settled_drift": round(max(returns), 3), **metrics(all_deltas, period)}
 
 
 def main():
