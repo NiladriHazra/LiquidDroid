@@ -16,6 +16,7 @@ import dev.runedroid.compose.GlassButtonSize
 import dev.runedroid.compose.GlassSettings
 import dev.runedroid.compose.LiquidButton
 import dev.runedroid.compose.LiquidGlassHost
+import dev.runedroid.compose.LiquidSegments
 import dev.runedroid.compose.LiquidSlider
 import dev.runedroid.gallery.GalleryOptions
 import dev.runedroid.gallery.Page
@@ -23,12 +24,10 @@ import dev.runedroid.gallery.Wallpaper
 import dev.runedroid.liquid.GlassAppearance
 import io.github.neoruaa.glasmio.core.IosTypography
 import io.github.neoruaa.glasmio.core.LocalGlassColors
-import io.github.neoruaa.glasmio.glass.LocalGlassBackdrop
 import io.github.neoruaa.glasmio.icons.SfIcon
 import io.github.neoruaa.glasmio.ui.GlasmioGroupedList
-import io.github.neoruaa.glasmio.ui.GlasmioSliderTrackConfiguration
 import io.github.neoruaa.glasmio.ui.GlasmioListRow
-import io.github.neoruaa.glasmio.ui.GlasmioSegmentedControl
+import io.github.neoruaa.glasmio.ui.GlasmioSliderTrackConfiguration
 import kotlin.math.roundToInt
 
 internal val directory = Page.entries.filterNot { it == Page.Catalog || it == Page.Search }
@@ -68,10 +67,10 @@ internal fun SettingsExamples(
 ) {
     val glass = options.glass
     fun change(next: GlassSettings) = update(options.copy(glass = next))
-    GlasmioSegmentedControl(
+    LiquidSegments(
         items = GlassAppearance.entries.map { it to it.name },
         selected = glass.appearance, onSelected = { change(glass.copy(appearance = it)) },
-        modifier = Modifier.fillMaxWidth(), backdrop = LocalGlassBackdrop.current,
+        modifier = Modifier.fillMaxWidth(),
     )
     GlasmioGroupedList {
         SettingSwitch("Reduce transparency", glass.reducedTransparency, false) {

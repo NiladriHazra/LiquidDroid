@@ -27,6 +27,16 @@ import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import dev.runedroid.compose.GlassAlertButton
+import dev.runedroid.compose.GlassAlertRole
+import dev.runedroid.compose.LiquidAlert
+import dev.runedroid.compose.LiquidIconButton
+import dev.runedroid.compose.LiquidMenu
+import dev.runedroid.compose.LiquidMenuItem
+import dev.runedroid.compose.LiquidMenuSeparator
+import dev.runedroid.compose.LiquidSheet
+import dev.runedroid.compose.LocalLiquidSheetContentPadding
+import dev.runedroid.compose.rememberLiquidSheetState
 import io.github.neoruaa.glasmio.core.IosTypography
 import io.github.neoruaa.glasmio.core.LocalGlassColors
 import io.github.neoruaa.glasmio.glass.LocalBlurBackdrop
@@ -34,29 +44,19 @@ import io.github.neoruaa.glasmio.glass.glasmioMenuAnchor
 import io.github.neoruaa.glasmio.glass.rememberGlasmioMenuAnchorState
 import io.github.neoruaa.glasmio.icons.SfIcon
 import io.github.neoruaa.glasmio.ui.GlasmioActionSheetContent
-import io.github.neoruaa.glasmio.ui.GlasmioAlertButtonRole
-import io.github.neoruaa.glasmio.ui.GlasmioAlertButtonSpec
-import io.github.neoruaa.glasmio.ui.GlasmioAlertDialog
 import io.github.neoruaa.glasmio.ui.GlasmioAlertFieldGroup
 import io.github.neoruaa.glasmio.ui.GlasmioAlertTextField
-import io.github.neoruaa.glasmio.ui.GlasmioBottomSheet
 import io.github.neoruaa.glasmio.ui.GlasmioButton
 import io.github.neoruaa.glasmio.ui.GlasmioCascadingMenu
 import io.github.neoruaa.glasmio.ui.GlasmioCascadingMenuItem
 import io.github.neoruaa.glasmio.ui.GlasmioGroupedList
-import io.github.neoruaa.glasmio.ui.GlasmioIconButton
 import io.github.neoruaa.glasmio.ui.GlasmioListRow
 import io.github.neoruaa.glasmio.ui.GlasmioListRowText
-import io.github.neoruaa.glasmio.ui.GlasmioMenu
-import io.github.neoruaa.glasmio.ui.GlasmioMenuItem
-import io.github.neoruaa.glasmio.ui.GlasmioMenuSeparator
 import io.github.neoruaa.glasmio.ui.GlasmioMenuSwitchItem
 import io.github.neoruaa.glasmio.ui.GlasmioPopover
 import io.github.neoruaa.glasmio.ui.GlasmioSheetButton
 import io.github.neoruaa.glasmio.ui.GlasmioSheetTopToolbar
 import io.github.neoruaa.glasmio.ui.GlasmioTooltip
-import io.github.neoruaa.glasmio.ui.LocalGlasmioSheetContentPadding
-import io.github.neoruaa.glasmio.ui.rememberGlasmioSheetState
 
 private enum class PresetWindow { Room, Input, Info, Rename, Reset, Quality, Note }
 private val roomNames = listOf("Studio", "Loft", "Gallery", "Cathedral", "Club", "Theater", "Concert hall", "Arena")
@@ -98,11 +98,11 @@ fun PresentationExamples() {
                 color = colors.content, maxLines = 2, overflow = TextOverflow.Ellipsis)
             val favoriteAction = if (favorite) "Remove from favorites" else "Add to favorites"
             GlasmioTooltip(favoriteAction) {
-                GlasmioIconButton(onClick = { favorite = !favorite }) {
+                LiquidIconButton(onClick = { favorite = !favorite }) {
                     SfIcon(if (favorite) "heart.fill" else "heart", favoriteAction)
                 }
             }
-            GlasmioIconButton(
+            LiquidIconButton(
                 onClick = { more = true },
                 modifier = Modifier.glasmioMenuAnchor(menuAnchor) { more = true },
             ) { SfIcon("ellipsis", "Preset actions") }
@@ -116,14 +116,13 @@ fun PresentationExamples() {
             GlasmioListRow("Output", detail = output, onClick = { more = true })
         }
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-            GlasmioMenu(
+            LiquidMenu(
                 expanded = formats,
                 onExpandedChange = { formats = it },
                 itemCount = channelNames.size + 2,
                 separatorCount = 2,
                 reserveCheckmarkSpace = true,
                 modifier = Modifier.weight(1f),
-                backdrop = backdrop,
                 anchor = { open ->
                     GlasmioButton(onClick = open, modifier = Modifier.fillMaxWidth()) {
                         Text(channels)
@@ -132,7 +131,7 @@ fun PresentationExamples() {
                 },
             ) { layer, close ->
                 channelNames.forEach { format ->
-                    GlasmioMenuItem(
+                    LiquidMenuItem(
                         title = format, checked = channels == format, backdrop = layer,
                         onClick = {
                             channels = format
@@ -140,10 +139,10 @@ fun PresentationExamples() {
                         },
                     )
                 }
-                GlasmioMenuSeparator()
+                LiquidMenuSeparator()
                 GlasmioMenuSwitchItem("Normalize", normalize, { normalize = it })
-                GlasmioMenuSeparator()
-                GlasmioMenuItem(
+                LiquidMenuSeparator()
+                LiquidMenuItem(
                     title = "Reset format", systemName = "arrow.counterclockwise",
                     enabled = normalize || channels != defaultFormat, destructive = true, backdrop = layer,
                     onClick = {
@@ -223,9 +222,9 @@ fun PresentationExamples() {
         note = it
         dismiss()
     }
-    GlasmioBottomSheet(
+    LiquidSheet(
         visible = window == PresetWindow.Input, fitContent = true, title = "Audio input",
-        backdrop = backdrop, onDismissRequest = dismiss,
+        onDismissRequest = dismiss,
     ) {
         GlasmioActionSheetContent(title = "Audio input") {
             AudioChoices(inputNames, input) {
@@ -236,7 +235,7 @@ fun PresentationExamples() {
         }
     }
 
-    val cancel = GlasmioAlertButtonSpec("Cancel", dismiss, GlasmioAlertButtonRole.Cancel)
+    val cancel = GlassAlertButton("Cancel", dismiss, GlassAlertRole.Cancel)
     val valid = nameDraft.text.isNotBlank()
     val save: () -> Unit = {
         if (valid) {
@@ -244,10 +243,10 @@ fun PresentationExamples() {
             dismiss()
         }
     }
-    GlasmioAlertDialog(
+    LiquidAlert(
         visible = window == PresetWindow.Rename, title = "Rename preset",
-        onDismissRequest = dismiss, backdrop = backdrop,
-        buttons = listOf(cancel, GlasmioAlertButtonSpec("Save", save, enabled = valid)),
+        onDismissRequest = dismiss,
+        buttons = listOf(cancel, GlassAlertButton("Save", save, enabled = valid)),
     ) {
         GlasmioAlertFieldGroup {
             GlasmioAlertTextField(
@@ -257,11 +256,11 @@ fun PresentationExamples() {
             )
         }
     }
-    GlasmioAlertDialog(
+    LiquidAlert(
         visible = window == PresetWindow.Reset, title = "Reset preset?",
         message = "The original name and audio settings will replace your changes.",
-        onDismissRequest = dismiss, backdrop = backdrop,
-        buttons = listOf(cancel, GlasmioAlertButtonSpec("Reset", {
+        onDismissRequest = dismiss,
+        buttons = listOf(cancel, GlassAlertButton("Reset", {
             name = defaultName
             room = roomNames.first()
             input = inputNames.first()
@@ -272,7 +271,7 @@ fun PresentationExamples() {
             note = ""
             favorite = false
             dismiss()
-        }, GlasmioAlertButtonRole.Destructive)),
+        }, GlassAlertRole.Destructive)),
     )
 }
 
@@ -299,10 +298,10 @@ private fun RoomSheet(
 ) {
     val scroll = rememberScrollState()
     val blurDistance = with(LocalDensity.current) { 28.dp.toPx() }
-    GlasmioBottomSheet(
-        visible = visible, title = "Room", skipPartiallyExpanded = false,
-        sheetState = rememberGlasmioSheetState(skipPartiallyExpanded = false, mediumHeight = 360.dp),
-        onDismissRequest = dismiss, backdrop = LocalBlurBackdrop.current,
+    LiquidSheet(
+        visible = visible, title = "Room",
+        sheetState = rememberLiquidSheetState(skipPartiallyExpanded = false, mediumHeight = 360.dp),
+        onDismissRequest = dismiss,
         topBarBlurProgress = (scroll.value / blurDistance).coerceIn(0f, 1f),
         topBar = {
             GlasmioSheetTopToolbar(
@@ -314,7 +313,7 @@ private fun RoomSheet(
     ) {
         Column(
             Modifier.fillMaxWidth().verticalScroll(scroll)
-                .padding(LocalGlasmioSheetContentPadding.current).padding(horizontal = 16.dp, vertical = 12.dp),
+                .padding(LocalLiquidSheetContentPadding.current).padding(horizontal = 16.dp, vertical = 12.dp),
         ) { AudioChoices(roomNames, draft, select) }
     }
 }

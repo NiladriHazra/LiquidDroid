@@ -17,13 +17,13 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import dev.runedroid.compose.GlassButtonSize
 import dev.runedroid.compose.LiquidButton
+import dev.runedroid.compose.LiquidSegments
 import dev.runedroid.compose.LiquidSlider
 import dev.runedroid.gallery.LocalPageVisible
 import dev.runedroid.liquid.ButtonStyle
 import io.github.neoruaa.glasmio.core.IosTypography
 import io.github.neoruaa.glasmio.core.LocalGlassColors
 import io.github.neoruaa.glasmio.core.swipeBackExcluded
-import io.github.neoruaa.glasmio.glass.LocalGlassBackdrop
 import io.github.neoruaa.glasmio.icons.SfIcon
 import io.github.neoruaa.glasmio.icons.SfSymbol
 import io.github.neoruaa.glasmio.scaffold.GlasmioContentUnavailableAction
@@ -38,7 +38,6 @@ import io.github.neoruaa.glasmio.ui.GlasmioPageControlBackgroundStyle
 import io.github.neoruaa.glasmio.ui.GlasmioProgressView
 import io.github.neoruaa.glasmio.ui.GlasmioScrollableTabRow
 import io.github.neoruaa.glasmio.ui.GlasmioSectionTitle
-import io.github.neoruaa.glasmio.ui.GlasmioSegmentedControl
 import io.github.neoruaa.glasmio.ui.GlasmioTabItem
 import kotlin.math.roundToInt
 import kotlinx.coroutines.delay
@@ -213,7 +212,7 @@ private fun UnavailablePreview() {
             mode = 0
         }
     }
-    GlasmioSegmentedControl(modes, mode, { mode = it }, Modifier.fillMaxWidth(), LocalGlassBackdrop.current)
+    LiquidSegments(modes, mode, { mode = it }, Modifier.fillMaxWidth())
     val state = when (mode) {
         0 -> GlasmioContentUnavailableConfiguration.empty(
             "No saved playlists",

@@ -13,6 +13,10 @@ import androidx.compose.ui.unit.dp
 import dev.runedroid.compose.GlassButtonSize
 import dev.runedroid.compose.GlassRecipe
 import dev.runedroid.compose.LiquidButton
+import dev.runedroid.compose.LiquidIconButton
+import dev.runedroid.compose.LiquidMenu
+import dev.runedroid.compose.LiquidMenuItem
+import dev.runedroid.compose.LiquidMenuSeparator
 import dev.runedroid.compose.LiquidPane
 import dev.runedroid.compose.LiquidSwitch
 import dev.runedroid.gallery.Page
@@ -24,13 +28,8 @@ import io.github.neoruaa.glasmio.glass.GlasmioToolbarActionStyle
 import io.github.neoruaa.glasmio.glass.GlasmioToolbarContactRow
 import io.github.neoruaa.glasmio.icons.SfIcon
 import io.github.neoruaa.glasmio.ui.GlasmioGroupedList
-import io.github.neoruaa.glasmio.ui.GlasmioIconButton
 import io.github.neoruaa.glasmio.ui.GlasmioListRow
-import io.github.neoruaa.glasmio.ui.GlasmioMenu
-import io.github.neoruaa.glasmio.ui.GlasmioMenuItem
-import io.github.neoruaa.glasmio.ui.GlasmioMenuSeparator
 import io.github.neoruaa.glasmio.ui.GlasmioPopover
-import io.github.neoruaa.glasmio.ui.GlasmioSwitch
 import io.github.neoruaa.glasmio.ui.glasmioGroupedListClip
 import io.github.neoruaa.glasmio.ui.glasmioGroupedListRowBackground
 
@@ -94,27 +93,27 @@ private fun ContactActions(changeBackground: () -> Unit) {
         }
         GlasmioToolbarContactRow(enabled = fusion) {
             GlasmioToolbarActionGroup(style = style) {
-                GlasmioIconButton(onClick = changeBackground) { SfIcon("plus", "Change background") }
-                GlasmioIconButton(onClick = { favorite = false }) { SfIcon("arrow.counterclockwise", "Reset") }
-                GlasmioIconButton(onClick = toggleFavorite) { SfIcon(icon, mark) }
+                LiquidIconButton(onClick = changeBackground) { SfIcon("plus", "Change background") }
+                LiquidIconButton(onClick = { favorite = false }) { SfIcon("arrow.counterclockwise", "Reset") }
+                LiquidIconButton(onClick = toggleFavorite) { SfIcon(icon, mark) }
             }
-            GlasmioMenu(
+            LiquidMenu(
                 expanded = menu, onExpandedChange = { menu = it },
                 itemCount = 3, separatorCount = 1, reserveCheckmarkSpace = true,
                 anchor = { open ->
-                    GlasmioIconButton(onClick = open) { SfIcon("ellipsis", "Material options") }
+                    LiquidIconButton(onClick = open) { SfIcon("ellipsis", "Material options") }
                 },
             ) { layer, close ->
-                GlasmioMenuItem(
+                LiquidMenuItem(
                     title = "Merge Actions", checked = !separated, backdrop = layer,
                     systemName = "circle.on.square.merge", onClick = { separated = !separated; close() },
                 )
-                GlasmioMenuSeparator()
-                GlasmioMenuItem(title = mark, systemName = icon, backdrop = layer, onClick = {
+                LiquidMenuSeparator()
+                LiquidMenuItem(title = mark, systemName = icon, backdrop = layer, onClick = {
                     toggleFavorite()
                     close()
                 })
-                GlasmioMenuItem(title = "Reset", systemName = "arrow.counterclockwise", backdrop = layer, onClick = {
+                LiquidMenuItem(title = "Reset", systemName = "arrow.counterclockwise", backdrop = layer, onClick = {
                     favorite = false
                     separated = false
                     close()
@@ -128,7 +127,7 @@ private fun ContactActions(changeBackground: () -> Unit) {
 private fun MaterialOption(title: String, active: Boolean, line: Boolean, change: (Boolean) -> Unit) {
     GlasmioListRow(
         title = title, showTopSeparator = line, modifier = Modifier.glasmioGroupedListRowBackground(),
-        trailing = { GlasmioSwitch(active, change, Modifier.semantics { contentDescription = title }) },
+        trailing = { LiquidSwitch(active, change, Modifier.semantics { contentDescription = title }) },
     )
 }
 

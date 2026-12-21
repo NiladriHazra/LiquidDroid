@@ -25,23 +25,22 @@ import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.unit.dp
+import dev.runedroid.compose.GlassSheetValue
+import dev.runedroid.compose.LiquidSheet
+import dev.runedroid.compose.LocalLiquidSheetContentPadding
+import dev.runedroid.compose.rememberLiquidSheetState
 import io.github.neoruaa.glasmio.core.IosTypography
 import io.github.neoruaa.glasmio.core.LocalGlassColors
 import io.github.neoruaa.glasmio.glass.GlassEmphasis
-import io.github.neoruaa.glasmio.glass.LocalBlurBackdrop
 import io.github.neoruaa.glasmio.icons.SfIcon
 import io.github.neoruaa.glasmio.scaffold.rememberGlasmioHeaderScrollEdge
-import io.github.neoruaa.glasmio.ui.GlasmioBottomSheet
 import io.github.neoruaa.glasmio.ui.GlasmioButton
 import io.github.neoruaa.glasmio.ui.GlasmioButtonSize
 import io.github.neoruaa.glasmio.ui.GlasmioGroupedList
 import io.github.neoruaa.glasmio.ui.GlasmioSheetCardList
 import io.github.neoruaa.glasmio.ui.GlasmioSheetToolbarButton
 import io.github.neoruaa.glasmio.ui.GlasmioSheetTopToolbar
-import io.github.neoruaa.glasmio.ui.GlasmioSheetValue
 import io.github.neoruaa.glasmio.ui.GlasmioTextField
-import io.github.neoruaa.glasmio.ui.LocalGlasmioSheetContentPadding
-import io.github.neoruaa.glasmio.ui.rememberGlasmioSheetState
 
 private val formats = listOf("WAV", "AIFF", "FLAC")
 private val depths = listOf("16-bit", "24-bit")
@@ -67,19 +66,19 @@ internal fun RecordingQualitySheet(
     visible: Boolean, quality: RecordingQuality, dismiss: () -> Unit, save: (RecordingQuality) -> Unit,
 ) {
     val list = rememberLazyListState()
-    val state = rememberGlasmioSheetState(
-        initialValue = GlasmioSheetValue.Large, dragEnabled = true, showsGrabber = false,
+    val state = rememberLiquidSheetState(
+        initialValue = GlassSheetValue.Large, dragEnabled = true, showsGrabber = false,
     )
-    GlasmioBottomSheet(
+    LiquidSheet(
         visible = visible, sheetState = state, title = "Recording quality",
-        backdrop = LocalBlurBackdrop.current, onDismissRequest = dismiss,
+        onDismissRequest = dismiss,
         topBar = { EditingToolbar("Recording quality", dismiss) },
         topBarBlurProgress = rememberGlasmioHeaderScrollEdge(list),
     ) {
         // Keep drafts inside the presented window. Closing without Done discards
         // edits, while saveable state retains them through a configuration change.
         var draft by rememberSaveable(stateSaver = RecordingQuality.Saver) { mutableStateOf(quality) }
-        val insets = LocalGlasmioSheetContentPadding.current
+        val insets = LocalLiquidSheetContentPadding.current
         GlasmioSheetCardList(
             modifier = Modifier.fillMaxWidth().weight(1f), state = list,
             contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = insets.calculateTopPadding() + 8.dp),
@@ -114,11 +113,11 @@ private fun QualityChoices(title: String, options: List<String>, value: String, 
 
 @Composable
 internal fun SessionNoteSheet(visible: Boolean, note: String, dismiss: () -> Unit, save: (String) -> Unit) {
-    val state = rememberGlasmioSheetState(dragEnabled = false, expandFittedForKeyboard = true)
-    GlasmioBottomSheet(
+    val state = rememberLiquidSheetState(dragEnabled = false, expandFittedForKeyboard = true)
+    LiquidSheet(
         visible = visible, sheetState = state, title = "Session note",
         fitContent = true, edgeAttachedInCompactHeight = true,
-        backdrop = LocalBlurBackdrop.current, onDismissRequest = dismiss,
+        onDismissRequest = dismiss,
         topBar = { EditingToolbar("Session note", dismiss) },
     ) {
         var draft by rememberSaveable(stateSaver = TextFieldValue.Saver) {
@@ -126,7 +125,7 @@ internal fun SessionNoteSheet(visible: Boolean, note: String, dismiss: () -> Uni
         }
         val commit: () -> Unit = { save(draft.text.trim()) }
         Column(
-            Modifier.fillMaxWidth().padding(LocalGlasmioSheetContentPadding.current)
+            Modifier.fillMaxWidth().padding(LocalLiquidSheetContentPadding.current)
                 .verticalScroll(rememberScrollState()).padding(horizontal = 16.dp, vertical = 12.dp),
             verticalArrangement = Arrangement.spacedBy(16.dp),
         ) {

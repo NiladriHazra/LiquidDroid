@@ -26,9 +26,10 @@ import io.github.neoruaa.glasmio.core.IosTypography
 import io.github.neoruaa.glasmio.glass.GlasmioBackdropHost
 import io.github.neoruaa.glasmio.glass.GlassEmphasis
 import io.github.neoruaa.glasmio.glass.GlassSurface
-import io.github.neoruaa.glasmio.glass.LocalGlassBackdrop
 import io.github.neoruaa.glasmio.ui.GlasmioButton
+import io.github.neoruaa.glasmio.ui.GlasmioSegmentedControl
 import io.github.neoruaa.glasmio.ui.GlasmioSlider
+import io.github.neoruaa.glasmio.ui.GlasmioStepper
 import io.github.neoruaa.glasmio.ui.GlasmioSwitch
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -51,6 +52,9 @@ class MaterialParityTest {
     private var enabled by mutableStateOf(false)
     private var amount by mutableFloatStateOf(.52f)
     private var presses by mutableIntStateOf(0)
+    private var count by mutableIntStateOf(2)
+    private var selected by mutableIntStateOf(0)
+    private val modes = listOf(0 to "Day", 1 to "Night")
 
     @Test fun light() = compare(false, false)
     @Test fun dark() = compare(true, false)
@@ -92,6 +96,8 @@ class MaterialParityTest {
         checkMatch("rest", source, actual)
         ui.onNodeWithTag("switch").performTouchInput { click() }
         ui.onNodeWithTag("primary").performClick()
+        ui.onNodeWithText("Night").performTouchInput { click() }
+        ui.onNodeWithContentDescription("Increase count").performClick()
         ui.onNodeWithTag("slider").performTouchInput {
             swipe(center, centerRight - androidx.compose.ui.geometry.Offset(8f, 0f), 320)
         }
@@ -99,6 +105,8 @@ class MaterialParityTest {
             assertTrue("No switch change", enabled)
             assertTrue("Slider did not track input", amount > .8f)
             assertEquals(1, presses)
+            assertEquals(1, selected)
+            assertEquals(3, count)
             alternate = true
         }
         val changed = frame()
@@ -185,11 +193,21 @@ class MaterialParityTest {
                 val track = Modifier.weight(1f).testTag("slider")
                 val toggle = Modifier.testTag("switch")
                 if (source) {
-                    GlasmioSlider(amount, { amount = it }, track, backdrop = LocalGlassBackdrop.current)
-                    GlasmioSwitch(enabled, { enabled = it }, toggle, backdrop = LocalGlassBackdrop.current)
+                    GlasmioSlider(amount, { amount = it }, track)
+                    GlasmioSwitch(enabled, { enabled = it }, toggle)
                 } else {
                     LiquidSlider(amount, { amount = it }, track)
                     LiquidSwitch(enabled, { enabled = it }, toggle)
+                }
+            }
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                val strip = Modifier.weight(1f).testTag("segments")
+                if (source) {
+                    GlasmioSegmentedControl(modes, selected, { selected = it }, strip)
+                    GlasmioStepper(count, { count = it }, range = 1..3, increaseContentDescription = "Increase count")
+                } else {
+                    LiquidSegments(modes, selected, { selected = it }, strip)
+                    LiquidStepper(count, { count = it }, range = 1..3, increaseContentDescription = "Increase count")
                 }
             }
             for (style in listOf(ButtonStyle.Regular, ButtonStyle.Prominent)) {

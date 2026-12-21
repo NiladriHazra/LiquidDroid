@@ -30,19 +30,19 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
+import dev.runedroid.compose.GlassDatePickerStyle
+import dev.runedroid.compose.GlassWheelColumn
+import dev.runedroid.compose.LiquidColorWell
+import dev.runedroid.compose.LiquidCountdownPicker
+import dev.runedroid.compose.LiquidDatePicker
+import dev.runedroid.compose.LiquidSegments
+import dev.runedroid.compose.LiquidSwitch
+import dev.runedroid.compose.LiquidTimePicker
+import dev.runedroid.compose.LiquidWheelPicker
 import io.github.neoruaa.glasmio.ui.GlasmioCalendarView
-import io.github.neoruaa.glasmio.ui.GlasmioColorPicker
-import io.github.neoruaa.glasmio.ui.GlasmioColorWell
-import io.github.neoruaa.glasmio.ui.GlasmioDatePicker
-import io.github.neoruaa.glasmio.ui.GlasmioDatePickerMode
-import io.github.neoruaa.glasmio.ui.GlasmioDatePickerStyle
 import io.github.neoruaa.glasmio.ui.GlasmioGroupedList
 import io.github.neoruaa.glasmio.ui.GlasmioListRow
-import io.github.neoruaa.glasmio.ui.GlasmioPickerComponent
-import io.github.neoruaa.glasmio.ui.GlasmioPickerView
 import io.github.neoruaa.glasmio.ui.GlasmioSectionTitle
-import io.github.neoruaa.glasmio.ui.GlasmioSegmentedControl
-import io.github.neoruaa.glasmio.ui.GlasmioSwitch
 import java.time.Duration
 import java.time.LocalDate
 import java.time.LocalDateTime
@@ -63,7 +63,6 @@ fun PickerExamples() {
     var minutes by rememberSaveable { mutableIntStateOf(17 * 60 + 30) }
     val start = LocalDate.ofEpochDay(day).atTime(minutes / 60, minutes % 60)
     var color by rememberSaveable { mutableIntStateOf(0xFFFF8A24.toInt()) }
-    var editingColor by rememberSaveable { mutableStateOf(false) }
     fun chooseDay(value: LocalDate) {
         day = value.toEpochDay()
     }
@@ -75,33 +74,25 @@ fun PickerExamples() {
                 title = "Date",
                 showTopSeparator = false,
                 trailing = {
-                    GlasmioDatePicker(
-                        date = start,
-                        mode = GlasmioDatePickerMode.Date,
-                        style = GlasmioDatePickerStyle.Compact,
-                        onDateChange = { chooseDay(it.toLocalDate()) },
-                    )
+                    LiquidDatePicker(start.toLocalDate(), ::chooseDay)
                 },
             )
             GlasmioListRow(
                 title = "Start time",
                 trailing = {
-                    GlasmioDatePicker(
-                        date = start,
-                        mode = GlasmioDatePickerMode.Time,
-                        style = GlasmioDatePickerStyle.Compact,
+                    LiquidTimePicker(
+                        time = start.toLocalTime(),
+                        onTimeChange = { minutes = it.hour * 60 + it.minute },
                         minuteInterval = 5,
-                        onDateChange = { minutes = it.hour * 60 + it.minute },
                     )
                 },
             )
             GlasmioListRow(
                 title = "Event color",
                 trailing = {
-                    GlasmioColorWell(
-                        color = Color(color),
-                        onClick = { editingColor = true },
-                        contentDescription = "Change event color",
+                    LiquidColorWell(
+                        color = Color(color), onColorChange = { color = it.toArgb() },
+                        title = "Event color", contentDescription = "Change event color",
                         modifier = Modifier.size(44.dp),
                     )
                 },
@@ -114,14 +105,7 @@ fun PickerExamples() {
         SessionCountdown()
     }
 
-    // Keep the sheet in composition until its own exit animation finishes.
-    GlasmioColorPicker(
-        visible = editingColor,
-        selectedColor = Color(color),
-        onColorSelected = { color = it.toArgb() },
-        onDismiss = { editingColor = false },
-        title = "Event color",
-    )
+
 }
 
 @Composable
@@ -134,17 +118,14 @@ private fun SessionCalendar(start: LocalDateTime, marker: Color, setDay: (LocalD
         mutableStateOf(emptySet<LocalDate>())
     }
     GlasmioSectionTitle("Calendar", Modifier.padding(top = 14.dp))
-    GlasmioSegmentedControl(
+    LiquidSegments(
         items = calendarModes, selected = mode, onSelected = { mode = it },
         modifier = Modifier.fillMaxWidth().padding(bottom = 10.dp),
     )
     GlasmioGroupedList {
         val calendar = Modifier.fillMaxWidth().padding(12.dp)
         if (mode == 1) {
-            GlasmioDatePicker(
-                date = start, onDateChange = { setDay(it.toLocalDate()) }, modifier = calendar,
-                mode = GlasmioDatePickerMode.Date, style = GlasmioDatePickerStyle.Inline,
-            )
+            LiquidDatePicker(start.toLocalDate(), setDay, calendar, GlassDatePickerStyle.Inline)
         } else {
             GlasmioCalendarView(
                 date = date, modifier = calendar,
@@ -176,12 +157,11 @@ private fun SessionCountdown() {
     GlasmioSectionTitle("Preparation", Modifier.padding(top = 14.dp))
     GlasmioGroupedList {
         GlasmioListRow("Countdown", showTopSeparator = false, trailing = {
-            GlasmioSwitch(shown, { shown = it }, Modifier.semantics { contentDescription = "Countdown" })
+            LiquidSwitch(shown, { shown = it }, Modifier.semantics { contentDescription = "Countdown" })
         })
         if (shown) {
-            GlasmioDatePicker(
-                countDownDuration = Duration.ofMinutes(minutes),
-                onCountDownDurationChange = { minutes = it.toMinutes() },
+            LiquidCountdownPicker(
+                duration = Duration.ofMinutes(minutes), onDurationChange = { minutes = it.toMinutes() },
                 minuteInterval = 5, modifier = Modifier.fillMaxWidth(),
             )
         }
@@ -196,12 +176,12 @@ private fun SessionDuration(start: LocalDateTime) {
         val short = MeasureFormat.getInstance(locale, MeasureFormat.FormatWidth.SHORT)
         val names = DateTimePatternGenerator.getInstance(ULocale.forLocale(locale))
         listOf(
-            GlasmioPickerComponent(
+            GlassWheelColumn(
                 labels = (0..8).map { short.format(Measure(it, MeasureUnit.HOUR)) },
                 selectedRow = 0,
                 contentDescription = names.getAppendItemName(DateTimePatternGenerator.HOUR),
             ),
-            GlasmioPickerComponent(
+            GlassWheelColumn(
                 labels = (0..55 step 5).map { short.format(Measure(it, MeasureUnit.MINUTE)) },
                 selectedRow = 0,
                 contentDescription = names.getAppendItemName(DateTimePatternGenerator.MINUTE),
@@ -220,7 +200,7 @@ private fun SessionDuration(start: LocalDateTime) {
     }
     GlasmioSectionTitle("Duration", Modifier.padding(top = 14.dp))
     GlasmioGroupedList {
-        GlasmioPickerView(
+        LiquidWheelPicker(
             modifier = Modifier.fillMaxWidth().padding(vertical = 8.dp),
             components = listOf(units[0].copy(selectedRow = hours), units[1].copy(selectedRow = fiveMinuteSteps)),
             onSelectedRowChange = { column, row ->

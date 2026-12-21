@@ -20,10 +20,10 @@ import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import dev.runedroid.compose.LiquidButton
+import dev.runedroid.compose.LiquidIconButton
 import dev.runedroid.gallery.LocalPageVisible
 import io.github.neoruaa.glasmio.core.IosTypography
 import io.github.neoruaa.glasmio.core.LocalGlassColors
-import io.github.neoruaa.glasmio.glass.GlassEmphasis
 import io.github.neoruaa.glasmio.icons.SfIcon
 import io.github.neoruaa.glasmio.ui.GlasmioAlertButtonRole
 import io.github.neoruaa.glasmio.ui.GlasmioAlertButtonSpec
@@ -33,7 +33,6 @@ import io.github.neoruaa.glasmio.ui.GlasmioAlertTextField
 import io.github.neoruaa.glasmio.ui.GlasmioCascadingMenuItem
 import io.github.neoruaa.glasmio.ui.GlasmioEditableText
 import io.github.neoruaa.glasmio.ui.GlasmioGroupedList
-import io.github.neoruaa.glasmio.ui.GlasmioIconButton
 import io.github.neoruaa.glasmio.ui.GlasmioMessageBubble
 import io.github.neoruaa.glasmio.ui.GlasmioMessageContextMenu
 import io.github.neoruaa.glasmio.ui.GlasmioMessageReaction
@@ -216,12 +215,12 @@ private fun MessageComposer(send: (String) -> Unit) {
                     }
                 },
             )
-            GlasmioIconButton(
+            LiquidIconButton(
                 onClick = {
                     send(composer.text)
                     composer = TextFieldValue()
                 },
-                enabled = composer.text.isNotBlank(), emphasis = GlassEmphasis.Prominent, size = 48.dp,
+                enabled = composer.text.isNotBlank(), prominent = true, size = 48.dp,
             ) { SfIcon("arrow.up", "Add to preview", size = 21.dp) }
         }
     }

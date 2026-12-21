@@ -27,25 +27,25 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import dev.runedroid.compose.GlassButtonSize
+import dev.runedroid.compose.GlassSliderStyle
+import dev.runedroid.compose.GlassTrack
+import dev.runedroid.compose.LiquidButton
+import dev.runedroid.compose.LiquidSegments
+import dev.runedroid.compose.LiquidSlider
+import dev.runedroid.compose.LiquidSwitch
 import dev.runedroid.gallery.LocalPageVisible
+import dev.runedroid.liquid.ButtonStyle
 import io.github.neoruaa.glasmio.core.LocalGlassColors
-import io.github.neoruaa.glasmio.glass.GlassEmphasis
 import io.github.neoruaa.glasmio.icons.R as ListeningIcons
 import io.github.neoruaa.glasmio.icons.SfIcon
-import io.github.neoruaa.glasmio.ui.GlasmioButton
-import io.github.neoruaa.glasmio.ui.GlasmioButtonSize
 import io.github.neoruaa.glasmio.ui.GlasmioGroupedList
 import io.github.neoruaa.glasmio.ui.GlasmioListRow
-import io.github.neoruaa.glasmio.ui.GlasmioSegmentedControl
-import io.github.neoruaa.glasmio.ui.GlasmioSlider
-import io.github.neoruaa.glasmio.ui.GlasmioSliderStyle
-import io.github.neoruaa.glasmio.ui.GlasmioSliderTrackConfiguration
-import io.github.neoruaa.glasmio.ui.GlasmioSwitch
-import kotlinx.coroutines.delay
 import kotlin.math.roundToInt
+import kotlinx.coroutines.delay
 
 private val sections = listOf(0 to "Levels", 1 to "Listening", 2 to "Count-in")
-private val steps = GlasmioSliderTrackConfiguration(numberOfTicks = 5, allowsTickValuesOnly = true)
+private val steps = GlassTrack(numberOfTicks = 5, allowsTickValuesOnly = true)
 private val magnets = steps.copy(allowsTickValuesOnly = false)
 private val panTrack = magnets.copy(
     neutralValue = .5f,
@@ -69,12 +69,12 @@ internal fun MixerSettings() {
         )
         if (open) {
             GlasmioListRow("Enable controls", trailing = {
-                GlasmioSwitch(enabled, { enabled = it }, Modifier.semantics { contentDescription = "Enable controls" })
+                LiquidSwitch(enabled, { enabled = it }, Modifier.semantics { contentDescription = "Enable controls" })
             })
         }
     }
     if (!open) return
-    GlasmioSegmentedControl(sections, tab, { tab = it }, Modifier.fillMaxWidth())
+    LiquidSegments(sections, tab, { tab = it }, Modifier.fillMaxWidth())
     // Keep one live set of lenses per profile and restore values when switching sections.
     sectionsState.SaveableStateProvider(tab) {
         when (tab) {
@@ -98,7 +98,7 @@ private fun Equalizer(enabled: Boolean) {
 
 @Composable
 private fun Level(
-    label: String, initial: Float, enabled: Boolean, track: GlasmioSliderTrackConfiguration? = null,
+    label: String, initial: Float, enabled: Boolean, track: GlassTrack? = null,
     symbols: Boolean = false, first: Boolean = false,
 ) {
     var value by rememberSaveable { mutableFloatStateOf(initial) }
@@ -108,12 +108,12 @@ private fun Level(
         enabled = enabled,
         showTopSeparator = !first,
         adjustment = {
-            GlasmioSlider(
+            LiquidSlider(
                 value = value,
                 onValueChange = { value = it },
                 modifier = Modifier.fillMaxWidth().semantics { contentDescription = label },
                 enabled = enabled,
-                trackConfiguration = track,
+                track = track,
                 minimumValueContent = if (symbols) { { Speaker(false) } } else null,
                 maximumValueContent = if (symbols) { { Speaker(true) } } else null,
             )
@@ -142,11 +142,11 @@ private fun Pan(enabled: Boolean) {
         },
         enabled = enabled,
         adjustment = {
-            GlasmioSlider(
+            LiquidSlider(
                 value = value, onValueChange = { value = it },
                 modifier = Modifier.fillMaxWidth().semantics { contentDescription = "Pan" },
-                valueRange = -1f..1f, enabled = enabled, trackConfiguration = panTrack,
-                sliderStyle = GlasmioSliderStyle.Thumbless,
+                valueRange = -1f..1f, enabled = enabled, track = panTrack,
+                sliderStyle = GlassSliderStyle.Thumbless,
             )
         },
     )
@@ -162,7 +162,7 @@ private fun ListeningMode(enabled: Boolean) {
     var mode by rememberSaveable { mutableIntStateOf(2) }
     var strength by rememberSaveable { mutableFloatStateOf(.5f) }
     Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(20.dp)) {
-        GlasmioSegmentedControl(
+        LiquidSegments(
             items = monitorLevels, selected = volume, onSelected = { volume = it },
             enabled = enabled, modifier = Modifier.fillMaxWidth(), height = 50.dp,
             itemContent = { level, _ ->
@@ -175,7 +175,7 @@ private fun ListeningMode(enabled: Boolean) {
                 SfIcon(speaker, null, size = 25.dp)
             },
         )
-        GlasmioSegmentedControl(
+        LiquidSegments(
             items = modes, selected = mode, onSelected = { mode = it },
             enabled = enabled, modifier = Modifier.fillMaxWidth(),
             adaptiveItem = 2, adaptiveValue = strength, onAdaptiveValueChange = { strength = it },
@@ -235,31 +235,31 @@ private fun CountIn(enabled: Boolean) {
             Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly,
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            GlasmioButtonSize.entries.forEach { size ->
+            GlassButtonSize.entries.forEach { size ->
                 val count = when (size) {
-                    GlasmioButtonSize.Small -> 3
-                    GlasmioButtonSize.Medium -> 4
-                    GlasmioButtonSize.Large -> 6
+                    GlassButtonSize.Small -> 3
+                    GlassButtonSize.Medium -> 4
+                    GlassButtonSize.Large -> 6
                 }
-                GlasmioButton(
+                LiquidButton(
                     onClick = { beats = count }, enabled = enabled && !running, size = size,
                     modifier = Modifier.semantics { contentDescription = "$count beats" },
                 ) { Text(count.toString()) }
             }
         }
-        GlasmioButton(
-            onClick = { beat = 1 }, enabled = enabled, loading = running, size = GlasmioButtonSize.Large,
-            emphasis = GlassEmphasis.Prominent, modifier = Modifier.fillMaxWidth().semantics {
+        LiquidButton(
+            onClick = { beat = 1 }, enabled = enabled, loading = running, size = GlassButtonSize.Large,
+            style = ButtonStyle.Prominent, modifier = Modifier.fillMaxWidth().semantics {
                 if (running) contentDescription = "Counting beat $beat of $beats"
             },
         ) { Text("Start count-in") }
-        GlasmioButton(
+        LiquidButton(
             onClick = { beat = 0 }, destructive = true, enabled = enabled && running,
-            size = GlasmioButtonSize.Large, modifier = Modifier.fillMaxWidth(),
+            size = GlassButtonSize.Large, modifier = Modifier.fillMaxWidth(),
         ) { Text("Cancel") }
-        GlasmioButton(
+        LiquidButton(
             onClick = { beat = 0; beats = 4 }, enabled = enabled, destructive = true,
-            size = GlasmioButtonSize.Large, emphasis = GlassEmphasis.Prominent, modifier = Modifier.fillMaxWidth(),
+            size = GlassButtonSize.Large, style = ButtonStyle.Prominent, modifier = Modifier.fillMaxWidth(),
         ) { Text("Reset count-in") }
     }
 }

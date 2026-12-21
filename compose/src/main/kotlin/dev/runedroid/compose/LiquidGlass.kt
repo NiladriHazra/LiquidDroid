@@ -20,7 +20,6 @@ import io.github.neoruaa.glasmio.core.glasmioTypography
 import io.github.neoruaa.glasmio.glass.GlasmioBackdropHost
 import io.github.neoruaa.glasmio.glass.GlassEmphasis
 import io.github.neoruaa.glasmio.glass.GlassSurface
-import io.github.neoruaa.glasmio.glass.LocalGlassBackdrop
 import io.github.neoruaa.glasmio.glass.NavigationGlassMaterial
 import io.github.neoruaa.glasmio.ui.GlasmioButton
 import io.github.neoruaa.glasmio.ui.GlasmioButtonSize
@@ -155,7 +154,7 @@ public fun LiquidButton(
     LiquidButton(onClick, modifier, style, size, enabled, loading, destructive) { Text(title) }
 }
 
-/** Bind a standalone switch to the same live layer as the surrounding panes. */
+/** The moving lens prefers its nearest painted container, then the shared host. */
 @Composable
 public fun LiquidSwitch(
     checked: Boolean,
@@ -163,7 +162,7 @@ public fun LiquidSwitch(
     modifier: Modifier = Modifier,
     enabled: Boolean = true,
 ) {
-    GlasmioSwitch(checked, onCheckedChange, modifier, enabled, backdrop = LocalGlassBackdrop.current)
+    GlasmioSwitch(checked, onCheckedChange, modifier, enabled)
 }
 
 @Composable
@@ -194,6 +193,5 @@ public fun LiquidSlider(
         maximumValueContent = maximumValueContent,
         onDragStateChange = onDragStateChange,
         onValueChangeFinished = onValueChangeFinished,
-        backdrop = LocalGlassBackdrop.current,
     )
 }

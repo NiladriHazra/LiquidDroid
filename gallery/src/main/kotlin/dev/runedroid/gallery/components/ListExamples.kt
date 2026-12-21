@@ -21,6 +21,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import dev.runedroid.compose.LiquidIconButton
 import io.github.neoruaa.glasmio.core.IosTypography
 import io.github.neoruaa.glasmio.core.LocalGlassColors
 import io.github.neoruaa.glasmio.icons.SfIcon
@@ -34,7 +35,6 @@ import io.github.neoruaa.glasmio.ui.GlasmioContextualAction
 import io.github.neoruaa.glasmio.ui.GlasmioContextualActionStyle
 import io.github.neoruaa.glasmio.ui.GlasmioGroupedList
 import io.github.neoruaa.glasmio.ui.GlasmioGroupedTableFooter
-import io.github.neoruaa.glasmio.ui.GlasmioIconButton
 import io.github.neoruaa.glasmio.ui.GlasmioListRow
 import io.github.neoruaa.glasmio.ui.GlasmioListRowText
 import io.github.neoruaa.glasmio.ui.GlasmioListSwipeActions
@@ -119,10 +119,10 @@ fun ListExamples() {
         Row(Modifier.fillMaxWidth().padding(bottom = 8.dp), verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             GlasmioSectionTitle(name, Modifier.weight(1f))
-            GlasmioIconButton(onClick = feed.refresh, enabled = !feed.refreshing) {
+            LiquidIconButton(onClick = feed.refresh, enabled = !feed.refreshing) {
                 SfIcon("arrow.clockwise", "Refresh")
             }
-            GlasmioIconButton(onClick = {
+            LiquidIconButton(onClick = {
                 swipe.close()
                 grid = !grid
                 arranging = false

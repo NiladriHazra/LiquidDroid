@@ -27,23 +27,23 @@ import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.unit.dp
+import dev.runedroid.compose.GlassButtonSize
+import dev.runedroid.compose.GlassTrack
+import dev.runedroid.compose.LiquidAdaptiveSlider
+import dev.runedroid.compose.LiquidButton
+import dev.runedroid.compose.LiquidSegments
+import dev.runedroid.compose.LiquidSlider
+import dev.runedroid.compose.LiquidStepper
+import dev.runedroid.compose.LiquidSwitch
 import dev.runedroid.gallery.LocalPageVisible
+import dev.runedroid.liquid.ButtonStyle
 import io.github.neoruaa.glasmio.core.IosTypography
 import io.github.neoruaa.glasmio.core.LocalGlassColors
-import io.github.neoruaa.glasmio.glass.GlassEmphasis
 import io.github.neoruaa.glasmio.ui.GlasmioActivityIndicator
-import io.github.neoruaa.glasmio.ui.GlasmioAdaptiveSlider
-import io.github.neoruaa.glasmio.ui.GlasmioButton
-import io.github.neoruaa.glasmio.ui.GlasmioButtonSize
 import io.github.neoruaa.glasmio.ui.GlasmioGroupedList
 import io.github.neoruaa.glasmio.ui.GlasmioListRow
 import io.github.neoruaa.glasmio.ui.GlasmioPageControl
 import io.github.neoruaa.glasmio.ui.GlasmioProgressView
-import io.github.neoruaa.glasmio.ui.GlasmioSegmentedControl
-import io.github.neoruaa.glasmio.ui.GlasmioSlider
-import io.github.neoruaa.glasmio.ui.GlasmioSliderTrackConfiguration
-import io.github.neoruaa.glasmio.ui.GlasmioStepper
-import io.github.neoruaa.glasmio.ui.GlasmioSwitch
 import io.github.neoruaa.glasmio.ui.GlasmioTextField
 import io.github.neoruaa.glasmio.ui.GlasmioVolumeSlider
 import kotlin.math.roundToInt
@@ -51,7 +51,7 @@ import kotlin.math.roundToInt
 private val profiles = listOf("Morning", "Focus", "Evening")
 private val rooms = listOf(0 to "Studio", 1 to "Hall", 2 to "Live")
 private val isolationLevels = listOf("Ambient", "Auto", "Voice")
-private val balanceStops = GlasmioSliderTrackConfiguration(numberOfTicks = 9, neutralValue = 0.5f)
+private val balanceStops = GlassTrack(numberOfTicks = 9, neutralValue = 0.5f)
 
 @Composable
 fun ControlExamples() {
@@ -91,7 +91,7 @@ private fun ProfileControls(page: Int) {
                 title = "Spatial audio",
                 showTopSeparator = false,
                 trailing = {
-                    GlasmioSwitch(
+                    LiquidSwitch(
                         checked = spatial,
                         onCheckedChange = { spatial = it },
                         modifier = Modifier.semantics { contentDescription = "Spatial audio" },
@@ -102,7 +102,7 @@ private fun ProfileControls(page: Int) {
                 title = "Head tracking",
                 enabled = spatial,
                 trailing = {
-                    GlasmioSwitch(
+                    LiquidSwitch(
                         checked = spatial && tracking,
                         onCheckedChange = { tracking = it },
                         enabled = spatial,
@@ -113,7 +113,7 @@ private fun ProfileControls(page: Int) {
             GlasmioListRow(
                 title = "Fade · $seconds s",
                 trailing = {
-                    GlasmioStepper(
+                    LiquidStepper(
                         value = seconds, onValueChange = { seconds = it }, range = 1..12,
                         decreaseContentDescription = "Shorten fade",
                         increaseContentDescription = "Lengthen fade",
@@ -130,7 +130,7 @@ private fun ProfileControls(page: Int) {
             )
         }
         ControlSection("Room") {
-            GlasmioSegmentedControl(
+            LiquidSegments(
                 items = rooms,
                 selected = room,
                 onSelected = { room = it },
@@ -153,7 +153,7 @@ private fun MixerSliders(page: Int) {
     ControlSection("Reverb", { "${(reverb * 100).roundToInt()}%" }) {
         GlasmioGroupedList {
             Box(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 10.dp)) {
-                GlasmioSlider(
+                LiquidSlider(
                     value = reverb,
                     onValueChange = { reverb = it },
                     modifier = Modifier.fillMaxWidth().semantics { contentDescription = "Reverb" },
@@ -170,7 +170,7 @@ private fun MixerSliders(page: Int) {
         )
     }
     ControlSection("Voice isolation") {
-        GlasmioAdaptiveSlider(
+        LiquidAdaptiveSlider(
             value = isolation,
             onValueChange = { isolation = it },
             labels = isolationLevels,
@@ -189,11 +189,11 @@ private fun MixerSliders(page: Int) {
     }) {
         GlasmioGroupedList {
             Box(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 10.dp)) {
-                GlasmioSlider(
+                LiquidSlider(
                     value = balance,
                     onValueChange = { balance = it },
                     modifier = Modifier.fillMaxWidth().semantics { contentDescription = "Balance" },
-                    trackConfiguration = balanceStops,
+                    track = balanceStops,
                 )
             }
         }
@@ -230,14 +230,14 @@ private fun FadePreview(name: String, seconds: Int) {
                     .semantics { contentDescription = "Fade progress" },
             )
         }
-        GlasmioButton(
+        LiquidButton(
             onClick = {
                 if (elapsed >= 1f) elapsed = 0f
                 running = !running
             },
             modifier = Modifier.fillMaxWidth(),
-            size = GlasmioButtonSize.Large,
-            emphasis = GlassEmphasis.Prominent,
+            size = GlassButtonSize.Large,
+            style = ButtonStyle.Prominent,
         ) {
             Text(when {
                 running -> "Pause"

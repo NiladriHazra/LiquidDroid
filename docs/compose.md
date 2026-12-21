@@ -49,6 +49,48 @@ fun Player(
 
 The host owns the sampling layer. A control does not need to capture a screenshot or upload the whole screen for each gesture. `LiquidPane` accepts `RegularSmall`, `RegularMedium`, `RegularLarge` and `Clear`. Use a regular material with text over busy content. Clear transmits more detail, so check foreground contrast on the lightest and darkest parts of an image. `GlassSettings` controls appearance, transparency, diffusion and adaptive color. Set `reducedTransparency` to disable sampling. On Android 12 and 12L the Compose path uses the platform blur fallback. The native path uses its own wgpu shader.
 
+## Keep a list behind floating controls
+
+Use `LiquidScaffold` when a header or footer needs to sample the page. Pass its padding through to `LiquidListPage` so the first and last rows are reachable. Set `edgeBlur = false` if both bars are opaque.
+
+```kotlin
+@Composable
+fun ListeningModes(selected: Int, choose: (Int) -> Unit) {
+    val modes = remember { listOf(0 to "Day", 1 to "Night") }
+    LiquidGlassTheme {
+        LiquidScaffold(
+            topBar = {
+                LiquidSegments(
+                    modes, selected, choose,
+                    modifier = Modifier.fillMaxWidth().padding(16.dp),
+                )
+            },
+        ) { insets ->
+            LiquidListPage(contentPadding = insets) {
+                items(40) { index ->
+                    androidx.compose.material3.Text("Track ${index + 1}", Modifier.padding(20.dp))
+                }
+            }
+        }
+    }
+}
+```
+
+## Choose a control
+
+| Need | API and state |
+| --- | --- |
+| Press or hold | `LiquidButton` and `LiquidIconButton`. Give an icon-only action a content description. |
+| Adjust a value | `LiquidSwitch`, `LiquidStepper`, `LiquidSlider` or `LiquidAdaptiveSlider`. Use a positive step and an inclusive range. |
+| Choose a mode | `LiquidSegments` accepts stable keys paired with labels. Its adaptive overload can turn a selected segment into a slider. |
+| Pick a value | `LiquidSelect`, `LiquidWheelPicker` and `GlassWheelColumn`. Update the selected value when the callback fires. |
+| Schedule | `LiquidDatePicker`, `LiquidTimePicker`, `LiquidDateTimePicker` and `LiquidCountdownPicker` use local Java time values. A minute interval must divide 60 and be between 1 and 30. |
+| Choose a color | `LiquidColorWell` opens its own picker. For a custom anchor, control `LiquidColorPicker` with `visible`. |
+| Show actions | `LiquidMenu` supplies a backdrop and a close callback to its rows. Use `LiquidMenuItem` and `LiquidMenuSeparator` and include both counts. |
+| Confirm or edit | Keep `LiquidAlert` and `LiquidSheet` in composition as `visible` changes. Button callbacks decide when to close the alert. |
+
+Use `rememberLiquidSheetState(skipPartiallyExpanded = false, mediumHeight = 360.dp)` for a sheet with a medium detent. Pass the state to `LiquidSheet`. A sheet with a custom header exposes `LocalLiquidSheetContentPadding` for its scrolling body.
+
 ## Examples
 
 The [showcase](../gallery/src/main/kotlin/dev/runedroid/gallery/Showcase.kt) provides shared navigation, safe areas, theme and glass layers. Use the functions in these files as starting points for state in your own application.
@@ -82,7 +124,9 @@ adb -s "$ANDROID_SERIAL" shell am instrument -w dev.runedroid.gallery.test/andro
 
 [MaterialParityTest](../gallery/src/androidTest/kotlin/dev/runedroid/gallery/MaterialParityTest.kt) renders the same scene through the direct material APIs and the Compose host. It compares the in-app pixels, changes the background, presses a button, drags a slider and toggles a switch. The test covers these fixtures only. It does not measure frame rate or establish visual equivalence with a different operating system.
 
-[ShowcaseTest](../gallery/src/androidTest/kotlin/dev/runedroid/gallery/ShowcaseTest.kt) opens the real gallery, recreates an activity while a pane is displaced, exercises search and tabs, and uses an action sheet and alert.
+[NativeBackdropTest](../gallery/src/androidTest/kotlin/dev/runedroid/gallery/NativeBackdropTest.kt) uses PixelCopy to read the Rune surface on Android 13 and newer. It compares the interiors and edges of two glass recipes over the same photo in light and dark appearances. Labels are outside the comparison. This test requires a portrait phone layout and normal text scale.
+
+[PublicApiTest](../gallery/src/androidTest/kotlin/dev/runedroid/gallery/PublicApiTest.kt) exercises scrolling under floating bars and disabling an open color well. [ShowcaseTest](../gallery/src/androidTest/kotlin/dev/runedroid/gallery/ShowcaseTest.kt) opens the real gallery, recreates an activity while a pane is displaced, exercises search and tabs, and uses an action sheet and alert.
 
 The gallery ships an original Pearl wallpaper. To regenerate the light and dark artwork on a Mac, run `scripts/render-wallpaper.sh`. The Rust renderer exports each image directly from its shader. For local review builds, `-PgalleryWallpaperDirectory=path/to/images` accepts a directory with `ios27_wallpaper_light.png` and `ios27_wallpaper_dark.png`. Use images you have permission to use. Default builds use the original artwork in [gallery/art](../gallery/art).
 

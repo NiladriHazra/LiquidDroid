@@ -1,9 +1,9 @@
 package dev.runedroid.gallery.components
 
 import android.net.Uri
+import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.Text
@@ -20,14 +20,15 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.TextRange
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.buildAnnotatedString
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import dev.runedroid.compose.LiquidSelect
 import dev.runedroid.gallery.LocalPageVisible
 import io.github.neoruaa.glasmio.core.IosDynamicTypeSize
 import io.github.neoruaa.glasmio.core.IosTextStyle
@@ -44,7 +45,6 @@ import io.github.neoruaa.glasmio.ui.GlasmioAlertFieldGroup
 import io.github.neoruaa.glasmio.ui.GlasmioAlertTextField
 import io.github.neoruaa.glasmio.ui.GlasmioCascadingMenuItem
 import io.github.neoruaa.glasmio.ui.GlasmioEditableText
-import io.github.neoruaa.glasmio.ui.GlasmioPopUpButton
 import io.github.neoruaa.glasmio.ui.GlasmioTextSelectionHost
 
 @Composable
@@ -54,7 +54,7 @@ internal fun typographyRows(): LazyListScope.() -> Unit {
     return {
         item("dynamic-type") {
             Box(Modifier.widthIn(max = 560.dp).fillMaxWidth().padding(horizontal = 4.dp)) {
-                GlasmioPopUpButton(
+                LiquidSelect(
                     selected = size, items = IosDynamicTypeSize.entries, label = { it.displayName },
                     onSelected = { size = it },
                     modifier = Modifier.semantics { contentDescription = "Dynamic Type size" },
