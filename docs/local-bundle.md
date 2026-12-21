@@ -41,7 +41,10 @@ In the Compose application's `build.gradle.kts`, set the minimum SDK and native 
 android {
     defaultConfig {
         minSdk = 31
-        ndk { abiFilters += "arm64-v8a" }
+        ndk {
+            abiFilters.clear()
+            abiFilters += "arm64-v8a"
+        }
     }
     buildFeatures { compose = true }
 }
@@ -51,8 +54,10 @@ dependencies {
 }
 ```
 
+This example targets an arm64-only app. If you ship other architectures, put this bundle in an arm64 product flavor and check the final APK splits. Loading the native renderer on an unsupported ABI will fail.
+
 Remove any previous direct dependencies on these eight modules and any source substitutions for them. The Compose entry point provides the native Rune library and its consumer rules transitively. Applying a second copy can introduce duplicate classes or conflicting native binaries. To update, replace the extracted directory as a unit.
 
 ## Assets and notices
 
-This is a local development package. Keep the included licenses and `compose-source/THIRD_PARTY_NOTICES.md` with it. The original selected symbols, listening artwork and message reactions have separate terms. Review those terms before distributing an app. The package contains no sample wallpaper or SF Pro fonts. The icon catalog follows the build's source selection. An application using additional names can supply its own icon resolver.
+This is a local development package. Keep the included licenses and `compose-source/THIRD_PARTY_NOTICES.md` with it. The selected symbols, listening artwork and message reactions have separate terms. Review those terms before distributing an app. The native library includes the original Lagoon image. The bundle excludes the comparison wallpapers and SF Pro fonts. The icon catalog follows the build's source selection. An application using additional names can supply its own icon resolver.
