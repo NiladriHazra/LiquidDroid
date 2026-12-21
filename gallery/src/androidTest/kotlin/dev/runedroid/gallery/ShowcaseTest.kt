@@ -1,6 +1,7 @@
 package dev.runedroid.gallery
 
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.test.ext.junit.runners.AndroidJUnit4
@@ -30,6 +31,28 @@ class ShowcaseTest {
     private fun label(text: String) = visible(hasText(text))
     private fun icon(text: String) = visible(hasContentDescription(text))
     private fun SemanticsNodeInteraction.tap() = performTouchInput { click() }
+
+    @Test fun materialButtonReleasesStayOnTheSameBackdrop() {
+        val list = visible(hasScrollToIndexAction() and hasAnyDescendant(hasText("Regular Small")))
+        list.performScrollToIndex(6)
+        val origin = label("Glass Prominent").fetchSemanticsNode().boundsInRoot
+        // Sample only the exposed margin, away from the toolbar and button glow.
+        fun margin(): List<Int> {
+            val frame = ui.onRoot().captureToImage().asAndroidBitmap()
+            return (1..7).map { frame.getPixel(2, frame.height * (it + 3) / 14) }
+        }
+        val before = margin()
+        for (name in listOf("Glass", "Glass Prominent")) {
+            label(name).performTouchInput {
+                down(center)
+                advanceEventTime(180)
+                up()
+            }
+            ui.waitForIdle()
+            org.junit.Assert.assertEquals(origin, label("Glass Prominent").fetchSemanticsNode().boundsInRoot)
+            org.junit.Assert.assertEquals(before, margin())
+        }
+    }
 
     private fun openExample(title: String) {
         icon("All components").tap()

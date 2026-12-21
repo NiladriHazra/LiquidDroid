@@ -62,8 +62,9 @@ internal fun LazyListScope.materialExamples(photo: Boolean, setPhoto: (Boolean) 
     }
     item("buttons") {
         Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            LiquidButton("Glass", { setPhoto(!photo) }, Modifier.fillMaxWidth())
-            LiquidButton("Glass Prominent", { go(Page.Settings) }, Modifier.fillMaxWidth(), ButtonStyle.Prominent)
+            // Leave the backdrop in place through the whole release animation.
+            LiquidButton("Glass", {}, Modifier.fillMaxWidth())
+            LiquidButton("Glass Prominent", {}, Modifier.fillMaxWidth(), ButtonStyle.Prominent)
         }
     }
     item("actions") { ContactActions { setPhoto(!photo) } }
