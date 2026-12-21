@@ -78,6 +78,7 @@ impl Glass {
                     3.,
                 ])
                 .effect_backdrop(true)
+                .effect_applies_opacity(true)
                 .effect_backdrop_bounded(true)
                 .effect_backdrop_coalesce(true)
                 .effect_bleed(3.)

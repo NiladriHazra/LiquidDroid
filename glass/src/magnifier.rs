@@ -187,6 +187,7 @@ impl Glass {
             .effect(LENS | 0x100)
             .effect_data([dx, dy, geom.zoom, 2.])
             .effect_backdrop(true)
+            .effect_applies_opacity(true)
             .effect_backdrop_rect(geom.capture_rect())
             .effect_fallback_border(1., self.ink().alpha(0.35))
             .a11y_hidden();

@@ -150,6 +150,9 @@ impl Glass {
             .effect_data([lift, below, f32::from(self.dark), tag as f32])
             .effect_bleed((below.abs() + 2.).max(17.))
             .effect_backdrop(true)
+            // The shader multiplies the entire lens by the slot's opacity.
+            // Keep the first translucent frame on the rail's render target.
+            .effect_applies_opacity(true)
             .effect_backdrop_bounded(true)
             .effect_backdrop_coalesce(true)
             .effect_fallback(color)
@@ -228,6 +231,7 @@ impl Glass {
             ])
             .effect_bleed(style.support())
             .effect_backdrop(true)
+            .effect_applies_opacity(true)
             .effect_backdrop_bounded(true)
             .effect_backdrop_coalesce(true)
             .effect_fallback(body.alpha(0.95))

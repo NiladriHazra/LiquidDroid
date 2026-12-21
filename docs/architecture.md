@@ -43,6 +43,8 @@ Thumbs on sliders and switches use their own optical pass. The resting body fade
 
 The segmented control keeps its hit areas fixed while a dragged indicator follows the original grab point. Touching an unselected label dims it over 60 ms. The selection stays put until release. Moving off the target or cancelling fades the label back over 140 ms and leaves the selected value intact.
 
+Glass effects apply their own opacity. A fading lens placed in an isolated layer would read an empty backdrop while it appears, letting the undistorted rail show through until the transition finishes. The [stationary contact test](../gallery/src/androidTest/kotlin/dev/runedroid/gallery/NativeContactTest.kt) samples the Android surface during the hold, before moving the pointer. It checks the width of the green band as well as the colors of the switch and slider.
+
 The Android host sends a new photo only when the `GlassBackdrop` instance changes. It copies the encoded data through JNI with the scene update. Rune decodes it on a worker, prepares a GPU texture and wakes the view. No Android bitmap is captured during a drag.
 
 The [magnifier](../glass/src/magnifier.rs) follows the finger with an immediate source position and a spring for the lens itself. Its capture rectangle encloses both the magnified source and the destination because Rune also uses that rectangle to clip the draw. The [shader](../glass/src/lens.wgsl) takes a single filtered sample per pixel and keeps the interior neutral. Keep secure input outside any sampling area.
