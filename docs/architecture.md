@@ -92,4 +92,4 @@ The controller considers only drawn frames that report a refresh rate and CPU ti
 
 ## Extension points
 
-The Kotlin builder covers the common screen composition model. For custom composition, implement a Rune view in Rust. Use `Glass::from_system(cx)` as the starting point, place the scene inside the safe area, install `GlassCompositor::default()` and advance active motion from the host poll hook. The [gallery host](../glass/src/gallery/mod.rs) demonstrates this setup. The independent [weekly example](../rune-demo) and [optional series helper](../native) can be evaluated separately.
+The Kotlin builder covers the common screen composition model. For custom composition, implement a Rune view in Rust. Use `Glass::from_system(cx)` as the starting point, place the scene inside the safe area, install `GlassCompositor::default()` and advance active motion from the host poll hook. The [gallery host](../glass/src/gallery/mod.rs) demonstrates this setup. The independent [weekly example](../examples/weekly) and [optional series helper](../examples/series-jni) can be evaluated separately.

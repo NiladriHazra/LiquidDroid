@@ -105,7 +105,7 @@ Keep one `RuneDroid` surface mounted per process. Change the scene to navigate. 
 
 ### Rust
 
-Start with the [gallery](glass/src/gallery/mod.rs) for the host, input model and compositor setup. Use [the controls](glass/src/controls.rs) from your own Rune view. The [weekly view](rune-demo) is a smaller example with synthetic data.
+Start with the [gallery](glass/src/gallery/mod.rs) for the host, input model and compositor setup. Use [the controls](glass/src/controls.rs) from your own Rune view. The [weekly view](examples/weekly) is a smaller example with synthetic data.
 
 ```sh
 cargo test --locked --manifest-path glass/Cargo.toml --lib

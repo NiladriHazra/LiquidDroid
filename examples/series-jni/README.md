@@ -41,7 +41,7 @@ From the repository root, with an installed NDK and Rust Android ARM64 target:
 ```sh
 rustup target add aarch64-linux-android
 export ANDROID_NDK_HOME="$ANDROID_HOME/ndk/27.1.12297006"
-native/build.sh arm64-v8a liquid/build/generated/runeJni
+examples/series-jni/build.sh arm64-v8a liquid/build/generated/runeJni
 ```
 
 The script defaults to API 31. Override `ANDROID_API` to match the consuming
@@ -60,17 +60,17 @@ When shrinking, retain the JNI name with this consumer rule:
 Rust needs no third-party crates. The host comparison needs a JDK and Kotlin CLI.
 
 ```sh
-mkdir -p native/build
-rustc --edition 2021 --test native/src/lib.rs -o native/build/series-test
-native/build/series-test
-native/build.sh host
+mkdir -p examples/series-jni/build
+rustc --edition 2021 --test examples/series-jni/src/lib.rs -o examples/series-jni/build/series-test
+examples/series-jni/build/series-test
+examples/series-jni/build.sh host
 kotlinc liquid/src/main/kotlin/dev/runedroid/series/TelemetryDecimator.kt \
-  native/Bench.kt -include-runtime -d native/build/bench.jar
-java -Djava.library.path=native/build -jar native/build/bench.jar
+  examples/series-jni/Bench.kt -include-runtime -d examples/series-jni/build/bench.jar
+java -Djava.library.path=examples/series-jni/build -jar examples/series-jni/build/bench.jar
 ```
 
 The JUnit 4 suite also exercises the host JNI implementation when present.
-Use `-Xcheck:jni -Djava.library.path=native/build -Drunedroid.requireNative=true`
+Use `-Xcheck:jni -Djava.library.path=examples/series-jni/build -Drunedroid.requireNative=true`
 on the test JVM to prevent fallback from concealing a missing plugin.
 
 ## Host measurements
