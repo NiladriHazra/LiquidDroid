@@ -13,7 +13,7 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.test.*
-import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.unit.dp
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.kyant.capsule.ContinuousRoundedRectangle
@@ -56,6 +56,34 @@ class MaterialParityTest {
     @Test fun dark() = compare(true, false)
     @Test fun opaque() = compare(false, true)
 
+    @Test fun heldLensesDrawAndCancelWithoutCommitting() {
+        direct = false
+        ui.setContent { Fixture(false, false) }
+        for (name in listOf("switch", "slider", "primary")) {
+            val node = ui.onNodeWithTag(name)
+            val idle = frame()
+            ui.mainClock.autoAdvance = false
+            try {
+                node.performTouchInput { down(center) }
+                ui.mainClock.advanceTimeBy(180)
+                val held = frame(0)
+                val changed = idle.indices.count { distance(idle[it], held[it]) > 18 }
+                Log.i("RuneParity", "$name changed pixels=$changed")
+                assertTrue("$name was inert on touch", changed > 40)
+            } finally {
+                node.performTouchInput { cancel() }
+                ui.mainClock.autoAdvance = true
+            }
+            val returned = frame()
+            checkMatch("$name cancel", idle, returned)
+        }
+        ui.runOnIdle {
+            assertEquals(0, presses)
+            assertEquals(false, enabled)
+            assertEquals(.52f, amount, .001f)
+        }
+    }
+
     private fun compare(dark: Boolean, solid: Boolean) {
         ui.setContent { Fixture(dark, solid) }
         val source = frame()
@@ -89,9 +117,9 @@ class MaterialParityTest {
         }
     }
 
-    private fun frame(): IntArray {
+    private fun frame(advance: Long = 1_200): IntArray {
         ui.waitForIdle()
-        ui.mainClock.advanceTimeBy(1_200)
+        if (advance > 0) ui.mainClock.advanceTimeBy(advance)
         ui.waitForIdle()
         val view = ui.onNodeWithTag("fixture").captureToImage().asAndroidBitmap()
         val bitmap = if (view.config == Bitmap.Config.HARDWARE) view.copy(Bitmap.Config.ARGB_8888, false) else view

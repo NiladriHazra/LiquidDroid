@@ -1,0 +1,8 @@
+// Scope the JNI lookup to the included module's test JVM.
+allprojects { p ->
+    if (p.name == 'glasmio-glass') {
+        p.tasks.withType(Test).configureEach {
+            systemProperty 'java.library.path', System.getenv('LIQUID_TEST_PATH')
+        }
+    }
+}

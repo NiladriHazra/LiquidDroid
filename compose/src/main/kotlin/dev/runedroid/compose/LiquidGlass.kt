@@ -51,6 +51,21 @@ public data class GlassSettings(
     )
 }
 
+/** A shared appearance for screens that supply their own page-level backdrops. */
+@Composable
+public fun LiquidGlassTheme(
+    settings: GlassSettings = GlassSettings(),
+    font: FontFamily = FontFamily.Default,
+    content: @Composable () -> Unit,
+) {
+    GlasmioTheme(
+        isDark = settings.dark(isSystemInDarkTheme()),
+        appearance = settings.material(),
+        typography = glasmioTypography(font),
+        content = content,
+    )
+}
+
 /**
  * Draw [backdrop] once and pass its live layer to the controls in [content].
  * Place a scrolling image, canvas or an existing Compose screen in the first
@@ -65,11 +80,7 @@ public fun LiquidGlassHost(
     backdrop: @Composable BoxScope.() -> Unit,
     content: @Composable BoxScope.() -> Unit,
 ) {
-    GlasmioTheme(
-        isDark = settings.dark(isSystemInDarkTheme()),
-        appearance = settings.material(),
-        typography = glasmioTypography(font),
-    ) {
+    LiquidGlassTheme(settings, font) {
         GlasmioBackdropHost(
             sampledContentClipped = true,
             modifier = modifier,
