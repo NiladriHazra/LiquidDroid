@@ -66,6 +66,10 @@ fn sample(g: Glass, w: f32, h: f32, style: Material, photo: bool) -> El {
 }
 
 pub(super) fn page(s: &Studio, g: Glass, b: Bounds, window: (f32, f32), w: f32, bar: El) -> El {
+    // Photo can be selected immediately. Start decoding when its selector
+    // is visible, without loading the gallery artwork in a host's own scene.
+    #[cfg(target_os = "android")]
+    let _ = s.lagoon.prepare();
     let (width, height) = window;
     let x = b.x + (b.width - w) * 0.5;
     let h = (g.type_size(22.) + g.type_size(15.) + 64.).max(148.);

@@ -77,8 +77,7 @@ pub(super) fn pearl_spec() -> ShaderSpec {
         .clone()
 }
 
-/// The renderer owns decoding and uploads. Keep one handle for the lifetime
-/// of the window, and defer even the encoded bytes until the photo is shown.
+/// The renderer owns decoding and uploads. Keep one handle per window.
 #[derive(Default)]
 pub(super) struct Lagoon {
     cache: Option<rune::ImageCache>,
@@ -153,6 +152,20 @@ impl Lagoon {
                 ),
         )
     }
+    /// Start decode and GPU upload without waiting on the UI thread.
+    pub(super) fn prepare(&self) -> Option<&rune::Image> {
+        let cache = self.cache.as_ref()?;
+        Some(self.image.get_or_init(|| {
+            let image = cache.load(&include_bytes!("../../assets/lagoon.jpg")[..]);
+            image.warm();
+            // A one-frame desktop export has no asynchronous wake cycle.
+            #[cfg(not(target_os = "android"))]
+            if std::env::args().any(|s| s == "--snap") {
+                image.wait().expect("Decode gallery photo");
+            }
+            image
+        }))
+    }
     pub(super) fn view(&self, w: f32, h: f32, g: Glass, shift: f32) -> El {
         let base = el().size(w, h).clip_rounded(0.).linear_gradient(
             PI,
@@ -162,19 +175,9 @@ impl Lagoon {
                 (1., Color::srgb(0xe6c6ac)),
             ],
         );
-        let Some(cache) = &self.cache else {
+        let Some(image) = self.prepare() else {
             return base;
         };
-        let image = self.image.get_or_init(|| {
-            let image = cache.load(&include_bytes!("../../assets/lagoon.jpg")[..]);
-            image.warm();
-            // A one-frame desktop export has no asynchronous wake cycle.
-            #[cfg(not(target_os = "android"))]
-            if std::env::args().any(|s| s == "--snap") {
-                image.wait().expect("Decode gallery photo");
-            }
-            image
-        });
         let margin = w * 0.09;
         let x = margin * (shift * 0.5 - 1.);
         base.child(
@@ -199,6 +202,19 @@ impl Lagoon {
         )
     }
 }
+#[test]
+fn preparing_the_photo_reuses_the_same_handle_on_first_draw() {
+    let mut photos = Lagoon::default();
+    assert!(photos.prepare().is_none());
+    photos.setup(std::sync::Arc::new(|| {}));
+    assert!(photos.image.get().is_none());
+    let warmed = photos.prepare().unwrap();
+    assert_eq!(warmed.wait().unwrap(), [852, 1846]);
+    let _ = photos.view(390., 844., Glass::default(), 0.);
+    assert!(std::ptr::eq(warmed, photos.prepare().unwrap()));
+    assert!(!photos.has_host());
+}
+
 #[test]
 fn host_backdrop_decodes_once_falls_back_on_failure_and_detaches() {
     let mut photos = Lagoon::default();
