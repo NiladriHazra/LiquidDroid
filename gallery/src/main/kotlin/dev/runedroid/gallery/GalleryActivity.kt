@@ -1,6 +1,7 @@
 package dev.runedroid.gallery
 
 import android.content.ContentResolver
+import android.content.Intent
 import android.graphics.Bitmap
 import android.graphics.ImageDecoder
 import android.net.Uri
@@ -50,6 +51,16 @@ class GalleryActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
+        val fromKotlin = intent.getBooleanExtra("kotlin", false) || intent.action == "dev.runedroid.gallery.MIXER"
+        if (!fromKotlin && !intent.getBooleanExtra("rune", false)) {
+            setContent {
+                Showcase(intent.getStringExtra("page")) { mixer ->
+                    startActivity(Intent(this, GalleryActivity::class.java)
+                        .putExtra(if (mixer) "kotlin" else "rune", true))
+                }
+            }
+            return
+        }
         // Keep the system launch view while linking. Never block pre-draw
         // since Rune needs a live SurfaceView to present its first frame.
         var cover: android.window.SplashScreenView? = null
@@ -65,7 +76,6 @@ class GalleryActivity : ComponentActivity() {
                 view.postDelayed({ if (cover === view) reveal() }, 3000)
             }
         }
-        val fromKotlin = intent.getBooleanExtra("kotlin", false) || intent.action == "dev.runedroid.gallery.MIXER"
         setContent {
             var failed by remember { mutableStateOf(false) }
             val ready by produceState(false) {

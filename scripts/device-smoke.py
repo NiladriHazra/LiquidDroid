@@ -25,8 +25,7 @@ class Gallery:
 
     def start(self, mixer=False):
         args = ["shell", "am", "start", "-W", "-S", "-n", PACKAGE + "/.GalleryActivity"]
-        if mixer:
-            args.extend(["--ez", "kotlin", "true"])
+        args.extend(["--ez", "kotlin" if mixer else "rune", "true"])
         result = self.run(*args, timeout=90)
         if "Status: ok" not in result:
             raise RuntimeError(result)

@@ -1,16 +1,17 @@
 # RuneDroid Liquid Glass
 
-An Android UI library for building touch interfaces in Rust and Kotlin. Rune renders the scene into one native surface. Floating controls can blur and refract the content beneath them, while their labels stay sharp.
+Build a glass interface in Kotlin or Rust. Use a live Compose backdrop for controls over an existing screen, or render a complete scene with Rune, Rust and wgpu. Both paths keep foreground text separate from the optical layer.
 
 **Development preview** · Android 12+ · arm64-v8a
 
-[Component guide](docs/components.md) · [Rendering and input](docs/architecture.md)
+[Compose guide](docs/compose.md) · [Rune controls](docs/components.md) · [Rendering and input](docs/architecture.md)
 
 ### Run the gallery
 
-Install JDK 21, Android SDK 37.1 and NDK 27.1.12297006. Set `JAVA_HOME` and `ANDROID_HOME`. Install Rust with rustup, then run these commands from the repository root.
+Install JDK 21, Android SDK 37.1, NDK 27.1.12297006, CMake 3.22.1, Git and Python 3. Set `JAVA_HOME` and `ANDROID_HOME`. Install Rust with rustup, then run these commands from the repository root.
 
 ```sh
+git submodule update --init --recursive
 rustup target add aarch64-linux-android
 ./gradlew --max-workers=1 :gallery:assembleDebug :liquid:assembleRelease
 adb -s "$ANDROID_SERIAL" install -r gallery/build/outputs/apk/debug/gallery-debug.apk
@@ -19,9 +20,32 @@ adb -s "$ANDROID_SERIAL" shell am start -n dev.runedroid.gallery/.GalleryActivit
 
 The default build optimizes the native renderer. Pass `-PruneProfile=debug` for development builds. The library archive is at `liquid/build/outputs/aar/liquid-release.aar`.
 
-Run `./gradlew --max-workers=1 :gallery:assembleDemo` for an installable, minified preview signed with the local debug key. The APK is at `gallery/build/outputs/apk/demo/gallery-demo.apk`. Open Photo on the Materials screen and drag across the clear pane to see the image move under the glass. Open the grid in the top corner to browse the components.
+Run `./gradlew --max-workers=1 :gallery:assembleDemo` for an installable, minified preview signed with the local debug key. The APK is at `gallery/build/outputs/apk/demo/gallery-demo.apk`. Tap the Regular pane to cycle through three recipes. Tap Clear to switch between a photograph and an original wallpaper rendered by Rune. Open Browse for all the examples, including the native Rune gallery and the Kotlin mixer.
 
-### Compose
+### Glass over Compose content
+
+Use `:compose` in an Android app in this build. Put the content you want the glass to sample in the backdrop slot. Place controls in the foreground. Android 12 and 12L use platform blur. On Android 13 and later the material can use GPU refraction. See the [Compose guide](docs/compose.md) for the full host and test setup.
+
+```kotlin
+import androidx.compose.foundation.layout.*
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.unit.dp
+import dev.runedroid.compose.*
+
+@Composable
+fun PhotoOverlay(photo: @Composable BoxScope.() -> Unit) {
+    LiquidGlassHost(Modifier.fillMaxSize(), backdrop = photo) {
+        LiquidPane(
+            Modifier.padding(16.dp).fillMaxWidth().height(148.dp),
+            recipe = GlassRecipe.Clear,
+        ) { Text("Clear") }
+    }
+}
+```
+
+### A native Rune scene in Compose
 
 Add `implementation(project(":liquid"))` to an Android module in this build. Use one active surface per host. Give each control a stable, positive key.
 
@@ -52,9 +76,9 @@ The surface samples its own Rune content, including a photo passed to [`scene.wi
 adb -s "$ANDROID_SERIAL" shell am start -S -n dev.runedroid.gallery/.GalleryActivity --ez kotlin true
 ```
 
-### Use the AAR in a separate app
+### Use the standalone Rune AAR
 
-Copy `liquid-release.aar` into the app module's `libs` directory. Local AARs have no Maven dependency metadata. With Compose enabled, add these dependencies to the app's `build.gradle.kts`.
+The standalone AAR contains the Rune renderer and the Kotlin scene API. For the Compose backdrop and component APIs, use the [source modules](docs/compose.md). Copy `liquid-release.aar` into the app module's `libs` directory. Local AARs have no Maven dependency metadata. With Compose enabled, add these dependencies to the app's `build.gradle.kts`.
 
 ```kotlin
 dependencies {
@@ -87,7 +111,7 @@ Set `ANDROID_HOME`, install SDK Build Tools 37.0.0 and build both packages. The 
 python3 scripts/check-android.py
 ```
 
-On a dedicated test device with the gallery installed, run the following check. It restarts the gallery, uses Android's accessibility tree to locate controls, and saves captures of the gallery and Kotlin mixer.
+On a dedicated test device with the gallery installed, run the following check. It opens the Rune path, uses Android's accessibility tree to locate controls, and saves captures of the native gallery and Kotlin mixer.
 
 ```sh
 python3 scripts/device-smoke.py --serial "$ANDROID_SERIAL" --output build/device-captures
@@ -99,4 +123,4 @@ On a Mac with Rust, Python 3 and Pillow, run `scripts/render-gallery.sh`. It ren
 
 ### License
 
-[Apache 2.0](LICENSE). Dependency licenses are in [docs/licenses](docs/licenses).
+[Apache 2.0](LICENSE). Dependencies retain their own [licenses](docs/licenses) and [asset notices](dependencies/compose/THIRD_PARTY_NOTICES.md).

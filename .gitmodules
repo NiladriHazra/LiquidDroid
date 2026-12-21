@@ -1,0 +1,3 @@
+[submodule "compose-source"]
+	path = dependencies/compose
+	url = https://github.com/NEORUAA/Glasmio.git

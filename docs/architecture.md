@@ -1,10 +1,14 @@
 # Rendering and input
 
-RuneDroid renders a screen in one Rune window. The Kotlin entry points run on the Android main looper. The library owns the Android surface, touch dispatch, keyboard and frame scheduling. Rust owns the widget tree, layout, gesture state and graphics commands. The GPU executes the backdrop filters and optical shader through Rune and wgpu. There is no extra JNI round trip for every glass pane.
+The app has two rendering paths. The [Compose host](compose.md) records the supplied backdrop separately from the controls. Android draws the composition using the graphics layer and platform effects. The same host accepts existing Compose content. Do not put a SurfaceView in the backdrop slot. Its pixels belong to a separate surface.
+
+## The native surface
+
+The native path renders a complete screen in one Rune window. The Kotlin entry points run on the Android main looper. The library owns the Android surface, touch dispatch, keyboard and frame scheduling. Rust owns the widget tree, layout, gesture state and graphics commands. The GPU executes the backdrop filters and optical shader through Rune and wgpu. There is no extra JNI round trip for every glass pane.
 
 ## Hosting from Android
 
-For a cold start, the gallery calls `LiquidView.preloadRenderer()` on a worker thread. This optional step loads the shared library before UI construction. Create and release the actual view on the main thread. The Compose host accepts an `onFirstFrame` callback for the first presentation and an `onRenderError` callback for terminal renderer failures. The gallery keeps the system launch view until a frame arrives or a short timeout expires.
+When opening the Rune gallery or mixer, the app calls `LiquidView.preloadRenderer()` on a worker thread. This optional step loads the shared library before UI construction. Create and release the actual view on the main thread. The Compose host accepts an `onFirstFrame` callback for the first presentation and an `onRenderError` callback for terminal renderer failures. The gallery keeps the system launch view until a frame arrives or a short timeout expires.
 
 Use [RuneDroid](../liquid/src/main/kotlin/dev/runedroid/liquid/RuneDroid.kt) inside Compose or create a `LiquidView` for the Android View system. Only one active view is supported per process. For a manually hosted view, add it as a lifecycle observer, forward Back to the view and call `release()` when the view leaves its owner. The composable handles those responsibilities.
 

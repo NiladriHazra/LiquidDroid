@@ -70,6 +70,8 @@ pub struct Studio {
     sky: usize,
     wallpaper: usize,
     calibration: bool,
+    #[cfg(not(target_os = "android"))]
+    export_wallpaper: bool,
     shift: f32,
     lens: [f32; 2],
     light: f32,
@@ -120,6 +122,8 @@ impl Default for Studio {
             sky: 1,
             wallpaper: 0,
             calibration: false,
+            #[cfg(not(target_os = "android"))]
+            export_wallpaper: false,
             shift: 0.,
             lens: [0.66, 0.33],
             light: 0.56,
@@ -872,6 +876,10 @@ fn view(s: &Studio, cx: &mut Cx<Studio>) -> El {
     if s.calibration {
         return art::grid(width, height, g);
     }
+    #[cfg(not(target_os = "android"))]
+    if s.export_wallpaper {
+        return art::wallpaper(width, height, g, s);
+    }
     let idx = s.tabs.selected();
     let mut root = if idx == 0 {
         art::wallpaper(width, height, g, s)
@@ -1036,6 +1044,16 @@ fn view(s: &Studio, cx: &mut Cx<Studio>) -> El {
 pub fn launch() {
     let spec = AppSpec::<Studio> {
         scenes: &[
+            #[cfg(not(target_os = "android"))]
+            ("pearl-light", |s| {
+                s.appearance = Some(false);
+                s.export_wallpaper = true;
+            }),
+            #[cfg(not(target_os = "android"))]
+            ("pearl-dark", |s| {
+                s.appearance = Some(true);
+                s.export_wallpaper = true;
+            }),
             #[cfg(not(target_os = "android"))]
             ("places", |s| s.custom = Some(bridge::places())),
             #[cfg(not(target_os = "android"))]

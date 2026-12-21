@@ -2,11 +2,31 @@ plugins {
     id("com.android.application")
     id("org.jetbrains.kotlin.plugin.compose")
 }
+
+// A review build can supply a pair of reference images from outside the app.
+// Neither the library nor a normal gallery build packages those images.
+val reviewArt = providers.gradleProperty("galleryWallpaperDirectory")
+abstract class GalleryArt : DefaultTask() {
+    @get:InputFiles @get:PathSensitive(PathSensitivity.NAME_ONLY)
+    abstract val images: ConfigurableFileCollection
+    @get:OutputDirectory abstract val destination: DirectoryProperty
+
+    @TaskAction
+    fun prepare() {
+        val folder = destination.dir("drawable-nodpi").get().asFile
+        folder.mkdirs()
+        images.files.forEach { input ->
+            val drawable = input.name.replace("ios27_wallpaper_", "rune_pearl_")
+            input.copyTo(folder.resolve(drawable), overwrite = true)
+        }
+    }
+}
 android {
     namespace = "dev.runedroid.gallery"
     compileSdk { version = release(37) { minorApiLevel = 1 } }
     defaultConfig {
         applicationId = "dev.runedroid.gallery"
+        testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         minSdk = 31
         targetSdk = 37
         ndk { abiFilters += "arm64-v8a" }
@@ -26,12 +46,27 @@ android {
         }
     }
     compileOptions {
-        sourceCompatibility = JavaVersion.VERSION_17
-        targetCompatibility = JavaVersion.VERSION_17
+        sourceCompatibility = JavaVersion.VERSION_21
+        targetCompatibility = JavaVersion.VERSION_21
     }
 }
+androidComponents.onVariants { variant ->
+    val useReview = reviewArt.isPresent && variant.buildType != "release"
+    val folder = if (useReview) rootProject.file(reviewArt.get()) else project.file("art")
+    val prefix = if (useReview) "ios27_wallpaper" else "rune_pearl"
+    val prep = tasks.register<GalleryArt>("prepare${variant.name.replaceFirstChar { it.uppercaseChar() }}GalleryArt") {
+        images.from(rootProject.file("glass/assets/lagoon.jpg"))
+        for (tone in listOf("light", "dark")) images.from(folder.resolve("${prefix}_$tone.png"))
+    }
+    variant.sources.res?.addGeneratedSourceDirectory(prep, GalleryArt::destination)
+}
 dependencies {
-    implementation(project(":liquid"))
+    implementation(project(":compose"))
     implementation("androidx.compose.foundation:foundation-layout")
     implementation("androidx.activity:activity-compose:1.13.0")
+    androidTestImplementation(platform("androidx.compose:compose-bom:2026.09.00"))
+    androidTestImplementation("androidx.compose.ui:ui-test-junit4")
+    androidTestImplementation("androidx.test.ext:junit:1.3.0")
+    androidTestImplementation("androidx.test:runner:1.7.0")
+    debugImplementation("androidx.compose.ui:ui-test-manifest")
 }

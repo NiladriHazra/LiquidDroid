@@ -1,8 +1,10 @@
-# Component guide
+# Rune component guide
 
 Start with [the Kotlin mixer](../gallery/src/main/kotlin/dev/runedroid/gallery/GalleryActivity.kt) for a screen controlled by app state. Start with [the Rust gallery](../glass/src/gallery/mod.rs) for custom layout, swipe actions, layered effects and gesture composition. Both paths use the same native renderer.
 
-## Try the gallery
+## Try the native gallery
+
+From the app's Browse screen, open **Rune gallery**. For the Compose screens, see the [Compose guide](compose.md).
 
 Open the directory at the top left of Materials. Search for a component or jump to a live example. The tabs return to the five main examples.
 
