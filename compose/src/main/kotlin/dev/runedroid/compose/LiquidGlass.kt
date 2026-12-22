@@ -29,6 +29,7 @@ import androidx.compose.ui.unit.dp
 import com.kyant.capsule.ContinuousRoundedRectangle
 import dev.runedroid.liquid.ButtonStyle
 import dev.runedroid.liquid.GlassAppearance
+import dev.runedroid.liquid.LocalRuneHapticsEnabled
 import io.github.neoruaa.glasmio.core.GlasmioTheme
 import io.github.neoruaa.glasmio.core.GlassAppearance as MaterialAppearance
 import io.github.neoruaa.glasmio.core.glasmioTypography
@@ -51,6 +52,8 @@ public data class GlassSettings(
     val refraction: Boolean = true,
     val adaptiveColor: Boolean = false,
     val diffusion: Float = 0.5f,
+    /** Allow touch feedback through the platform. System preferences still take precedence. */
+    val haptics: Boolean = true,
 ) {
     internal fun dark(system: Boolean): Boolean = when (appearance) {
         GlassAppearance.System -> system
@@ -82,12 +85,18 @@ public fun LiquidGlassTheme(
         content()
         return
     }
-    CompositionLocalProvider(LocalSettings provides settings, LocalFont provides font) {
+    val feedback = rememberLiquidFeedback(settings.haptics)
+    CompositionLocalProvider(
+        LocalSettings provides settings,
+        LocalFont provides font,
+        LocalHapticFeedback provides feedback,
+        LocalRuneHapticsEnabled provides (LocalRuneHapticsEnabled.current && settings.haptics),
+    ) {
         GlasmioTheme(
             isDark = settings.dark(isSystemInDarkTheme()),
             appearance = remember(settings) { settings.material() },
             typography = remember(font) { glasmioTypography(font) },
-            content = content,
+            content = { ProvideLiquidIcons(content) },
         )
     }
 }
@@ -155,7 +164,7 @@ public fun LiquidPane(
         shape = shape,
         material = recipe,
         contentAlignment = alignment,
-        onClick = onClick,
+        onClick = if (onClick == null) null else feedbackClick(true, onClick),
         onLongClick = if (onClick == null) null else onLongClick,
         content = content,
     )
@@ -201,7 +210,7 @@ public fun LiquidButton(
     content: @Composable RowScope.() -> Unit,
 ) {
     GlasmioButton(
-        onClick = onClick,
+        onClick = feedbackClick(enabled && !loading, onClick),
         modifier = modifier,
         size = size,
         emphasis = if (style == ButtonStyle.Prominent) GlassEmphasis.Prominent else GlassEmphasis.Regular,
@@ -242,7 +251,13 @@ public fun LiquidSwitch(
     modifier: Modifier = Modifier,
     enabled: Boolean = true,
 ) {
-    GlasmioSwitch(checked, onCheckedChange, modifier, enabled)
+    val request = selectionFeedback(
+        checked, enabled, if (checked) HapticFeedbackType.ToggleOn else HapticFeedbackType.ToggleOff,
+    )
+    GlasmioSwitch(checked, { next ->
+        request(next)
+        onCheckedChange(next)
+    }, modifier, enabled)
 }
 
 @Composable

@@ -48,8 +48,15 @@ public fun LiquidDatePicker(
     locale: Locale = pickerLocale(),
     enabled: Boolean = true,
 ) {
+    // Wheel detents already emit feedback. Only a tapped calendar day needs a tick here.
+    val request = selectionFeedback(date, enabled && style != GlassDatePickerStyle.Wheels)
     GlasmioDatePicker(
-        date = date.atStartOfDay(), onDateChange = { onDateChange(it.toLocalDate()) },
+        date = date.atStartOfDay(),
+        onDateChange = {
+            val day = it.toLocalDate()
+            request(day)
+            onDateChange(day)
+        },
         modifier = modifier, mode = GlasmioDatePickerMode.Date, style = style,
         minimumDate = minimumDate?.atStartOfDay(), maximumDate = maximumDate?.atStartOfDay(),
         locale = locale, enabled = enabled,
@@ -98,8 +105,14 @@ public fun LiquidDateTimePicker(
     is24Hour: Boolean = DateFormat.is24HourFormat(LocalContext.current),
     enabled: Boolean = true,
 ) {
+    val request = selectionFeedback(dateTime.toLocalDate(), enabled && style != GlassDatePickerStyle.Wheels)
     GlasmioDatePicker(
-        date = dateTime, onDateChange = onDateTimeChange, modifier = modifier,
+        date = dateTime,
+        onDateChange = {
+            request(it.toLocalDate())
+            onDateTimeChange(it)
+        },
+        modifier = modifier,
         mode = GlasmioDatePickerMode.DateAndTime, style = style,
         minimumDate = minimumDateTime, maximumDate = maximumDateTime,
         minuteInterval = minuteInterval, locale = locale, is24Hour = is24Hour, enabled = enabled,
@@ -155,8 +168,15 @@ public fun <T> LiquidSelect(
     // Dispose any presented window when its anchor is disabled. Re-enabling
     // the field must not surface a stale choice from the previous menu.
     key(enabled) {
+        val request = selectionFeedback(selected, enabled)
         GlasmioPopUpButton(
-            selected = selected, items = items, onSelected = { if (enabled) onSelected(it) },
+            selected = selected, items = items,
+            onSelected = {
+                if (enabled) {
+                    request(it)
+                    onSelected(it)
+                }
+            },
             label = label, modifier = modifier, enabled = enabled,
         )
     }
@@ -179,7 +199,8 @@ public fun LiquidColorWell(
 ) {
     var expanded by rememberSaveable(enabled) { mutableStateOf(false) }
     GlasmioColorWell(
-        color = color, onClick = { expanded = true }, contentDescription = contentDescription,
+        color = color, onClick = feedbackClick(enabled && !expanded) { expanded = true },
+        contentDescription = contentDescription,
         modifier = modifier, enabled = enabled,
     )
     LiquidColorPicker(

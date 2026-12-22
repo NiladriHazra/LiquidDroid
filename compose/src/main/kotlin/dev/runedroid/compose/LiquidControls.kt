@@ -3,6 +3,7 @@ package dev.runedroid.compose
 import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import io.github.neoruaa.glasmio.glass.GlassEmphasis
@@ -32,10 +33,14 @@ public fun <T> LiquidSegments(
     onReselect: ((T) -> Unit)? = null,
     itemContent: (@Composable BoxScope.(value: T, selected: Boolean) -> Unit)? = null,
 ) {
+    val request = selectionFeedback(selected, enabled)
     GlasmioSegmentedControl(
         items = items,
         selected = selected,
-        onSelected = onSelected,
+        onSelected = { next ->
+            request(next)
+            onSelected(next)
+        },
         modifier = modifier,
         height = height,
         enabled = enabled,
@@ -66,10 +71,14 @@ public fun <T> LiquidSegments(
     onAdaptiveValueChangeFinished: (() -> Unit)? = null,
     itemContent: (@Composable BoxScope.(value: T, selected: Boolean) -> Unit)? = null,
 ) {
+    val request = selectionFeedback(selected, enabled)
     GlasmioSegmentedControl(
         items = items,
         selected = selected,
-        onSelected = onSelected,
+        onSelected = { next ->
+            request(next)
+            onSelected(next)
+        },
         adaptiveItem = adaptiveItem,
         adaptiveValue = adaptiveValue,
         onAdaptiveValueChange = onAdaptiveValueChange,
@@ -133,9 +142,13 @@ public fun LiquidStepper(
     decreaseContentDescription: String = "Decrease",
     increaseContentDescription: String = "Increase",
 ) {
+    val request = selectionFeedback(value, enabled, HapticFeedbackType.SegmentFrequentTick)
     GlasmioStepper(
         value = value,
-        onValueChange = onValueChange,
+        onValueChange = { next ->
+            request(next)
+            onValueChange(next)
+        },
         modifier = modifier,
         range = range,
         enabled = enabled,
@@ -162,7 +175,7 @@ public fun LiquidIconButton(
     content: @Composable BoxScope.() -> Unit,
 ) {
     GlasmioIconButton(
-        onClick = onClick,
+        onClick = feedbackClick(enabled, onClick),
         modifier = modifier,
         enabled = enabled,
         backdrop = LocalGlassBackdrop.current,
