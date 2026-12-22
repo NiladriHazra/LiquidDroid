@@ -8,6 +8,7 @@ For a first integration use the [Android starter](local-bundle.md). For source w
 | --- | --- |
 | [compose](../compose) | Kotlin controls and the live Compose backdrop |
 | [portable](../portable) | Standalone Compose backdrop for apps supporting Android 8 and newer |
+| [benchmarks/portable](../benchmarks/portable) | Opt-in Android performance tests for scrolling, dock motion and tint changes |
 | [liquid](../liquid) | Android lifecycle, accessibility and the scene API for the native engine |
 | [glass](../glass) | Rust widgets, gestures, rendering and WGSL shaders |
 | [gallery](../gallery) | The installable Android app, search, examples and the optional frame meter |

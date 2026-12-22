@@ -8,6 +8,7 @@ import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -163,6 +164,8 @@ public fun Modifier.runeGlass(
     blur: Dp = 18.dp,
 ): Modifier {
     val source = backdrop?.layer
+    // Read tint during drawing, so animating it keeps the sample, shader and blur intact.
+    val currentTint = rememberUpdatedState(tint)
     val position = if (source != null) remember { mutableStateOf<Offset?>(null) } else null
     // Keep shader compilation independent of changing panel height during typing and IME motion.
     val optics = if (source != null && Build.VERSION.SDK_INT >= 33) remember { Lens() } else null
@@ -222,7 +225,7 @@ public fun Modifier.runeGlass(
                         translate(-pad, -pad) { drawLayer(sample) }
                     }
                 }
-                drawRect(tint)
+                drawRect(currentTint.value)
             } else {
                 grid.invalidate()
                 drawRect(solid)

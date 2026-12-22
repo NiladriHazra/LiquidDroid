@@ -1,5 +1,7 @@
 # Android performance and visual checks
 
+For the standalone module, see the [portable backdrop benchmark](../benchmarks/portable/README.md). It measures two simultaneous glass controls using Android FrameMetrics on hardware. Its results are separate from the gallery and native Rune measurements below.
+
 ## 0.2.0 preview
 
 The [current test report](benchmarks/v0.2.0/README.md) separates the release APK, earlier phone builds, raw presentation data and the rapid refraction test. It also covers the paired SwiftUI migration and the signed Android gallery.

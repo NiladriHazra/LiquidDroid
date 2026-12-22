@@ -19,6 +19,10 @@ dependencyResolutionManagement {
 }
 rootProject.name = "RuneDroid"
 include(":liquid", ":compose", ":gallery", ":portable")
+if (providers.gradleProperty("portableBench").isPresent) {
+    include(":portableBench")
+    project(":portableBench").projectDir = file("benchmarks/portable")
+}
 
 // Resolve all six modules to the same immutable Git dependency. Its current
 // source and the binary release have the same version string but different code.

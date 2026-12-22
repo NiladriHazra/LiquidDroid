@@ -63,6 +63,8 @@ For a 1080 × 144 px panel with a 54 px blur, the padded intermediate changes fr
 
 These are geometry and display-list checks in [GlassSampleTest](src/test/kotlin/dev/runedroid/portable/GlassSampleTest.kt). They measure requested layer dimensions and recording calls. Actual GPU work, frame times and optical quality depend on the device. For a visual comparison check fine stripes, scrolling text and a moving keyboard at the same density.
 
+When animating a color, pass the current color as `tint` and keep the shape, backdrop, fallback and blur stable. The tint is read in the draw pass so the animation can reuse the cached lens and sampled layer. The [Samsung measurements and reproducible workload](../benchmarks/portable/README.md) cover tint changes, a moving dock and synthetic scrolling.
+
 ## Rendering and checks
 
 - Use one source per backdrop. Keep every lens outside its source tree in the same window. Position tracking supports translations, including keyboard insets. Keep the source and lens at the same scale and rotation.
