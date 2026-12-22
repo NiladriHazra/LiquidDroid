@@ -1,6 +1,6 @@
 # Android performance and visual checks
 
-For the standalone module, see the [portable backdrop benchmark](../benchmarks/portable/README.md). It measures two simultaneous glass controls using Android FrameMetrics on hardware. Its results are separate from the gallery and native Rune measurements below.
+For the standalone module, see the [portable backdrop benchmark](../benchmarks/portable/README.md). It compares scrolling, movement, tint and resizing against a pinned renderer in one APK. It also checks seven visual states, including switching the effect off and back on. Its results are separate from the gallery and native Rune measurements below.
 
 ## 0.2.0 preview
 

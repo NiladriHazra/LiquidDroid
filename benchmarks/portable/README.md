@@ -2,7 +2,42 @@
 
 This opt-in app exercises two rounded glass surfaces over a shared background. It has a separate package name, no account and no network use. It runs on API 31 and later. The normal gallery build and consumer library exclude this app.
 
-## What runs
+## Compare a change on one phone
+
+Use a checkout with [the e49c081 reference](https://github.com/NiladriHazra/RuneDroid-Liquid-Glass/commit/e49c08116a207fd2f99b20e5d5bff2d86d8a83ae) available in local Git history. The benchmark task reads that exact version of `RuneBackdrop.kt` into the build directory under a separate package. This keeps the compiler, Compose version, Android build, signing identity and input sequence the same for the two renderers. If the working renderer matches the reference, the comparison measures natural variation.
+
+Select an unlocked test phone with no existing `dev.runedroid.bench` installation. Keep the app visible and leave the phone untouched during capture. The commands below run from the project root and require Python 3 and ADB on the path.
+
+```sh
+./scripts/runedroid -PportableBench :portableBench:assembleRelease
+mkdir -p .research
+adb -s "$SERIAL" install --user 0 benchmarks/portable/build/outputs/apk/release/portableBench-release.apk
+benchmarks/portable/capture.sh "$SERIAL" .research/paired.log --compare
+adb -s "$SERIAL" uninstall --user 0 dev.runedroid.bench
+python3 -B benchmarks/portable/paired.py .research/paired.log
+```
+
+The comparison alternates which renderer goes first in each of four trials. Each scene warms up for 36 callbacks and measures 120. The extra resize scene shrinks the dock and circular button toward 46 dp. The synthetic lift stands in for keyboard movement. It does not open a keyboard.
+
+Before timing, the app compares the bottom half of the window pixel by pixel during scroll, lift, tint, resize, square-corner blur, opaque fallback and restored transparency. The captures stay in memory. A mismatch, dropped metrics, interrupted run or failed live-color check blocks a clean comparison. The checker prints milliseconds and missed deadlines. Inspect both before keeping a change. Small differences are particularly sensitive to GPU frequency, thermal state and other activity.
+
+### Samsung follow-up
+
+Two experiments on the SM-S721B retained the appearance of the reference. Neither justified changing the shipped renderer.
+
+| Experiment | Median run p95, reference → candidate | Decision |
+| --- | --- | --- |
+| [Move the padded texture transform to layer properties](results/layer-transform.txt) | Scroll 6.63 → 8.74 ms, resize 8.95 → 10.48 ms | Rejected after five visual comparisons |
+| Keep a separate layer on the modifier during resizing | Lift 9.38 → 9.15 ms, resize 10.44 → 10.40 ms, tint 6.67 → 6.83 ms | Rejected after seven visual comparisons. Tint missed five deadlines versus two |
+
+The second experiment matched all 1,263,600 pixels per capture across seven comparisons. The results measure equivalence to the Android reference in those states. They do not establish iOS parity. The first experiment predates the two fallback checks, so its archived log will fail the current seven-check requirement. Both experiments used development versions of the benchmark. Replay the [second timing report](results/reused-layer.txt) and check the validator with the following commands.
+
+```sh
+python3 -B benchmarks/portable/paired.py benchmarks/portable/results/reused-layer.txt
+python3 -B -m unittest discover -s benchmarks/portable
+```
+
+## Single-renderer mode
 
 - The pixel check switches a solid background from red to blue behind the dock. PixelCopy reads a pixel from the center of the long lens. Both samples must favor the expected channel by more than 35 levels.
 - Scroll moves synthetic high-contrast rows behind the fixed dock. Lift translates the dock by up to 208 dp over a stationary background. Tint animates the translucent overlay on both panels. Each panel is 62 dp high. These are isolated workloads, with no actual input method, account, list binding or network traffic.
@@ -11,7 +46,7 @@ This opt-in app exercises two rounded glass surfaces over a shared background. I
 
 ## Reproduce on an isolated test device
 
-Start in the RuneDroid checkout. Run the following for each version, preserving the resulting APKs separately. To build the reference, keep this benchmark and its Gradle settings in a scratch checkout and use the portable source from `5b81349`. The release variant uses a local debug signing key so the APK stays separate from distributed artifacts.
+Start in the RuneDroid checkout. Run the following for each version, preserving the resulting APKs separately. For the historical tint comparison, use the benchmark and Gradle files from `e49c081` in a scratch checkout with the portable source from `5b81349`, then repeat with the portable source from `e49c081`. The release variant uses a local debug signing key so the APK stays separate from distributed artifacts.
 
 ```sh
 ./scripts/runedroid -PportableBench :portableBench:assembleRelease

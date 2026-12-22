@@ -1,0 +1,43 @@
+old=true live=true
+old=false live=true
+check=2 pixels=1263600 mismatches=0 max=0
+check=3 pixels=1263600 mismatches=0 max=0
+check=4 pixels=1263600 mismatches=0 max=0
+check=5 pixels=1263600 mismatches=0 max=0
+check=6 pixels=1263600 mismatches=0 max=0
+fallback=true resumed=true
+check=7 pixels=1263600 mismatches=0 max=0
+check=8 pixels=1263600 mismatches=0 max=0
+trial=0 old=true scroll frames=120 hz=119.972868750719 total50=3.035992 total95=3.982268 gpu50=0.768867 gpu95=1.208594 draw50=0.561562 draw95=0.786914 late=0 lost=0
+trial=0 old=false scroll frames=120 hz=119.95898862258146 total50=3.090731 total95=7.013405 gpu50=0.844883 gpu95=1.374766 draw50=0.52582 draw95=1.514765 late=0 lost=0
+trial=0 old=false lift frames=120 hz=119.93950195079483 total50=9.977123 total95=10.411336 gpu50=5.398672 gpu95=6.95625 draw50=1.640625 draw95=2.347148 late=0 lost=0
+trial=0 old=true lift frames=120 hz=119.99433921158813 total50=7.040748 total95=8.298574 gpu50=1.326133 gpu95=1.543125 draw50=1.868554 draw95=2.288086 late=0 lost=0
+trial=0 old=true tint frames=104 hz=119.96428165332196 total50=4.965982 total95=6.547505 gpu50=1.087539 gpu95=1.376172 draw50=0.749883 draw95=1.13168 late=0 lost=0
+trial=0 old=false tint frames=104 hz=119.98105472931476 total50=7.24911 total95=10.110441 gpu50=1.268359 gpu95=6.459414 draw50=0.908476 draw95=1.217969 late=2 lost=0
+trial=0 old=false resize frames=120 hz=119.95649893490473 total50=9.96838 total95=10.34025 gpu50=4.251718 gpu95=5.882071 draw50=2.161601 draw95=2.683203 late=0 lost=0
+trial=0 old=true resize frames=120 hz=119.97419163582481 total50=9.999753 total95=10.413902 gpu50=4.804219 gpu95=6.932265 draw50=2.05586 draw95=2.868555 late=0 lost=0
+trial=1 old=false scroll frames=120 hz=119.96484461479909 total50=5.519017 total95=7.081437 gpu50=1.331055 gpu95=1.514179 draw50=0.854336 draw95=1.210703 late=1 lost=0
+trial=1 old=true scroll frames=120 hz=119.964475877458 total50=5.447958 total95=6.711747 gpu50=1.356953 gpu95=1.519101 draw50=0.819492 draw95=1.105664 late=0 lost=0
+trial=1 old=true lift frames=120 hz=119.97103379033769 total50=10.087969 total95=10.453556 gpu50=5.756758 gpu95=7.406797 draw50=1.082656 draw95=1.547461 late=0 lost=0
+trial=1 old=false lift frames=120 hz=119.96257333038663 total50=6.848044 total95=7.878693 gpu50=1.339258 gpu95=1.481718 draw50=1.465976 draw95=1.867656 late=0 lost=0
+trial=1 old=false tint frames=104 hz=119.97081063801906 total50=5.3661 total95=6.34148 gpu50=1.206016 gpu95=1.370859 draw50=0.818554 draw95=1.135156 late=1 lost=0
+trial=1 old=true tint frames=104 hz=119.94639287268937 total50=4.969082 total95=6.785349 gpu50=1.161172 gpu95=1.369336 draw50=0.781016 draw95=1.095742 late=0 lost=0
+trial=1 old=true resize frames=120 hz=119.9856866150416 total50=9.91104 total95=10.245438 gpu50=4.79543 gpu95=7.01629 draw50=1.793633 draw95=2.486133 late=0 lost=0
+trial=1 old=false resize frames=120 hz=119.96630483209417 total50=7.052333 total95=8.515033 gpu50=1.241914 gpu95=1.450859 draw50=1.914687 draw95=2.356133 late=0 lost=0
+trial=2 old=true scroll frames=120 hz=119.96721044106691 total50=10.048814 total95=10.543531 gpu50=5.720078 gpu95=7.521524 draw50=0.775937 draw95=1.048672 late=0 lost=0
+trial=2 old=false scroll frames=120 hz=119.98098154238996 total50=10.102564 total95=10.495272 gpu50=5.141523 gpu95=6.413672 draw50=0.845078 draw95=1.133242 late=0 lost=0
+trial=2 old=false lift frames=120 hz=119.94791986307294 total50=10.004143 total95=10.519458 gpu50=5.689219 gpu95=7.325469 draw50=1.216718 draw95=1.658047 late=0 lost=0
+trial=2 old=true lift frames=120 hz=119.97780180793117 total50=10.164374 total95=10.487234 gpu50=4.977226 gpu95=6.498007 draw50=1.322304 draw95=1.863086 late=0 lost=0
+trial=2 old=true tint frames=104 hz=119.98011249984653 total50=4.815345 total95=6.996499 gpu50=1.15207 gpu95=1.366757 draw50=0.793477 draw95=1.052226 late=2 lost=0
+trial=2 old=false tint frames=104 hz=119.98957199870915 total50=5.394241 total95=7.185435 gpu50=1.232618 gpu95=1.538711 draw50=0.851211 draw95=1.113359 late=2 lost=0
+trial=2 old=false resize frames=120 hz=119.9684300354389 total50=9.851848 total95=10.457431 gpu50=3.605977 gpu95=5.85082 draw50=1.665274 draw95=2.167656 late=0 lost=0
+trial=2 old=true resize frames=120 hz=120.01459946338164 total50=10.030453 total95=10.467995 gpu50=4.400742 gpu95=6.303476 draw50=1.852187 draw95=2.555937 late=0 lost=0
+trial=3 old=false scroll frames=120 hz=119.93497710098616 total50=10.136866 total95=10.877164 gpu50=5.359258 gpu95=7.184063 draw50=0.785703 draw95=1.203477 late=0 lost=0
+trial=3 old=true scroll frames=120 hz=119.97798869704306 total50=10.025602 total95=10.445442 gpu50=5.716172 gpu95=7.18457 draw50=0.742656 draw95=1.16582 late=0 lost=0
+trial=3 old=true lift frames=120 hz=119.96410472366324 total50=6.522352 total95=7.004841 gpu50=1.393554 gpu95=1.537461 draw50=1.299961 draw95=1.634453 late=0 lost=0
+trial=3 old=false lift frames=120 hz=119.97203659509654 total50=5.385925 total95=7.38163 gpu50=1.295 gpu95=1.502227 draw50=1.049883 draw95=1.560196 late=0 lost=0
+trial=3 old=false tint frames=104 hz=119.9919454549528 total50=5.225992 total95=6.467156 gpu50=1.237032 gpu95=1.414375 draw50=0.787929 draw95=1.026016 late=0 lost=0
+trial=3 old=true tint frames=104 hz=119.98877578609081 total50=4.586938 total95=5.934633 gpu50=1.150274 gpu95=1.307226 draw50=0.790235 draw95=1.032735 late=0 lost=0
+trial=3 old=true resize frames=120 hz=119.95245536255143 total50=10.110151 total95=10.65325 gpu50=4.335 gpu95=6.421289 draw50=1.857344 draw95=2.367578 late=0 lost=0
+trial=3 old=false resize frames=120 hz=119.97834263879477 total50=9.908313 total95=10.457641 gpu50=4.896172 gpu95=6.738828 draw50=1.413906 draw95=1.981055 late=0 lost=0
+complete
