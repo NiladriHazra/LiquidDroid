@@ -18,7 +18,7 @@ dependencyResolutionManagement {
     }
 }
 rootProject.name = "RuneDroid"
-include(":liquid", ":compose", ":gallery")
+include(":liquid", ":compose", ":gallery", ":portable")
 
 // Resolve all six modules to the same immutable Git dependency. Its current
 // source and the binary release have the same version string but different code.

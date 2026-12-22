@@ -26,6 +26,8 @@ Install the APK on an **arm64** device. The gallery opens on **Components**. Sea
 
 ## Use it in your app
 
+For **Android 8+** apps that already have Compose controls, the [portable backdrop](portable/README.md) adds glass behind an existing toolbar, composer or panel. It uses the Android graphics stack, supports all ABIs and includes a solid fallback through Android 11. This module is available from source separately from the 0.2.0 ZIP.
+
 Download the [Compose ZIP](https://github.com/NiladriHazra/RuneDroid-Liquid-Glass/releases/download/v0.2.0/RuneDroid-Compose-arm64.zip) and unzip it outside your app. Open the extracted folder in Android Studio to run the example. For your own project choose the scope below. You need **arm64-v8a**, **min SDK 31**, **compile SDK 37.1** and Compose. The ZIP includes the Android libraries and notices. No Rust installation or package registry account is required.
 
 ### Match your SwiftUI app

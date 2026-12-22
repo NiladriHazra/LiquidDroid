@@ -7,6 +7,7 @@ For a first integration use the [Android starter](local-bundle.md). For source w
 | Folder | Purpose |
 | --- | --- |
 | [compose](../compose) | Kotlin controls and the live Compose backdrop |
+| [portable](../portable) | Standalone Compose backdrop for apps supporting Android 8 and newer |
 | [liquid](../liquid) | Android lifecycle, accessibility and the scene API for the native engine |
 | [glass](../glass) | Rust widgets, gestures, rendering and WGSL shaders |
 | [gallery](../gallery) | The installable Android app, search, examples and the optional frame meter |
@@ -22,6 +23,7 @@ From the repository root, run the checks that cover the files you changed.
 
 ```sh
 cargo test --locked --manifest-path glass/Cargo.toml --lib
+./scripts/runedroid :portable:testDebugUnitTest :portable:assembleRelease :portable:lintRelease
 bash scripts/verify-components.sh
 python3 -B scripts/test_android_bundle.py
 python3 -B scripts/test_pixel_diff.py
