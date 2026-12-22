@@ -15,6 +15,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.viewinterop.AndroidView
@@ -145,6 +146,9 @@ public class LiquidView private constructor(context: Context) :
     }
 }
 
+/** Controls feedback from the Android Rune surface. Android's system haptic settings still apply. */
+public val LocalRuneHapticsEnabled = staticCompositionLocalOf { true }
+
 @Composable
 public fun RuneDroid(
     scene: LiquidScene?,
@@ -156,6 +160,7 @@ public fun RuneDroid(
     val presented by rememberUpdatedState(onFirstFrame)
     val failed by rememberUpdatedState(onRenderError)
     val dispatcher = LocalOnBackPressedDispatcherOwner.current?.onBackPressedDispatcher
+    val haptics = LocalRuneHapticsEnabled.current
     var surface by remember { mutableStateOf<LiquidView?>(null) }
     AndroidView(
         modifier = modifier,
@@ -166,7 +171,10 @@ public fun RuneDroid(
                 surface = view
             }
         },
-        update = { it.submit(scene) },
+        update = {
+            it.isHapticFeedbackEnabled = haptics
+            it.submit(scene)
+        },
         onRelease = { it.release() },
     )
     DisposableEffect(surface, owner, dispatcher) {

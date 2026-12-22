@@ -14,6 +14,10 @@ mod menu;
 mod rows;
 use rows::Order;
 
+// Only the RG envelope has this bit. In an ordinary component packet it
+// continues to mean reduced motion.
+const GALLERY_PICKER_HOST: u8 = 0x10;
+
 thread_local! {
     // Rune's Android host and LiquidView live on the same main looper.
     static NEXT: RefCell<Option<Option<Scene>>> = const {RefCell::new(None)};
@@ -414,7 +418,7 @@ impl Scene {
         // A separate fixed-size envelope keeps the version 1 and 2 component
         // protocols untouched. A gallery request cannot carry custom nodes.
         if let [b'R', b'G', 1, example @ 0..=4, flags] = *packet {
-            if flags & !0x2c != 0 || flags & 0x0c == 0x0c {
+            if flags & !(0x2c | GALLERY_PICKER_HOST) != 0 || flags & 0x0c == 0x0c {
                 return None;
             }
             return Some(Self {
@@ -1233,6 +1237,16 @@ pub(super) fn close_example() {
     emit(0, "");
 }
 
+pub(super) fn open_picker(name: &'static str) -> bool {
+    // A gallery frame can start one navigation. Ignore overlapping activations
+    // until the Android host consumes that frame's events.
+    if !EVENTS.with_borrow(Vec::is_empty) {
+        return false;
+    }
+    emit(1, name);
+    true
+}
+
 fn emit(id: i32, text: &str) {
     EVENTS.with_borrow_mut(|events| {
         if text.len() + events.len() + 8 > 1_048_576 {
@@ -1252,6 +1266,7 @@ pub(super) fn poll(s: &mut Studio, dt: f64, tx: &mut Tx) -> bool {
     }
     dirty |= s.lagoon.host_changed();
     if let Some(mut next) = NEXT.take() {
+        s.hosted_pickers = false;
         if s.catalog.standalone {
             s.catalog = catalog::Catalog::default();
         }
@@ -1261,6 +1276,7 @@ pub(super) fn poll(s: &mut Studio, dt: f64, tx: &mut Tx) -> bool {
         {
             s.catalog = catalog::Catalog::default();
             s.select(0);
+            s.hosted_pickers = flags & GALLERY_PICKER_HOST != 0;
             s.appearance = match (flags >> 2) & 3 {
                 1 => Some(false),
                 2 => Some(true),
@@ -1292,7 +1308,7 @@ mod tests {
     #[test]
     fn gallery_envelope_rejects_unknown_routes_and_invalid_flags() {
         for example in 0..=4 {
-            for flags in [0, 4, 8, 32, 36, 40] {
+            for flags in [0, 4, 8, 16, 20, 24, 32, 36, 40, 48, 52, 56] {
                 let scene = Scene::parse(&[b'R', b'G', 1, example, flags]).unwrap();
                 assert_eq!(scene.example, Some(example));
                 assert_eq!(scene.flags, flags);
@@ -1304,6 +1320,8 @@ mod tests {
             b"RG\x02\x00\x00",
             b"RG\x01\x05\x00",
             b"RG\x01\x01\x0c",
+            b"RG\x01\x01\x1c",
+            b"RG\x01\x01\x40",
             b"RG\x01\x01\x80",
         ] {
             assert!(Scene::parse(invalid).is_none());
@@ -1311,6 +1329,42 @@ mod tests {
         EVENTS.with_borrow_mut(Vec::clear);
         close_example();
         assert_eq!(EVENTS.take(), [0; 8]);
+    }
+
+    #[test]
+    fn picker_host_is_scoped_to_gallery_submissions() {
+        let mut ui = rune::Runtime::new(
+            Studio::default(),
+            super::super::view,
+            (390., 844.),
+            rune::Env::new(false, 1.),
+        );
+        ui.poll = Some(Studio::poll);
+        NEXT.set(Some(Scene::parse(b"RG\x01\x00\x38")));
+        ui.frame(0.);
+        assert!(ui.state.hosted_pickers);
+        assert!(ui.state.glass.reduced_transparency);
+        assert_eq!(ui.state.appearance, Some(true));
+        assert!(ui.state.custom.is_none());
+        let mut custom = example();
+        custom.flags |= 16;
+        NEXT.set(Some(Some(custom)));
+        ui.frame(1. / 60.);
+        assert!(!ui.state.hosted_pickers);
+        assert!(ui.state.custom.as_ref().unwrap().reduces_motion());
+        NEXT.set(Some(Scene::parse(b"RG\x01\x00\x00")));
+        ui.frame(1. / 60.);
+        assert!(!ui.state.hosted_pickers);
+    }
+
+    #[test]
+    fn only_one_picker_can_open_per_event_batch() {
+        EVENTS.take();
+        assert!(open_picker("Timer"));
+        assert!(!open_picker("Date"));
+        assert_eq!(EVENTS.take(), b"\x00\x00\x00\x01\x00\x00\x00\x05Timer");
+        assert!(open_picker("Date"));
+        EVENTS.take();
     }
 
     #[test]

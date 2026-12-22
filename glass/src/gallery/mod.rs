@@ -3,6 +3,7 @@ mod art;
 mod bridge;
 mod catalog;
 mod materials;
+mod picker_catalog;
 use crate::{
     Emphasis, Glass, GlassCompositor, Material, Quality, Track,
     inputs::Field,
@@ -87,6 +88,7 @@ pub struct Studio {
     intensity: f32,
     bands: i32,
     saved: bool,
+    hosted_pickers: bool,
     picker: usize,
     time: TimeWheelState,
     date: DatePickerState,
@@ -113,7 +115,7 @@ pub struct Studio {
 
 impl Default for Studio {
     fn default() -> Self {
-        let initial_date = DateValue::new(2026, 12, 19).unwrap();
+        let initial_date = picker_catalog::initial_date(std::time::SystemTime::now());
         Self {
             custom: None,
             detached: Default::default(),
@@ -140,6 +142,7 @@ impl Default for Studio {
             intensity: 0.5,
             bands: 16,
             saved: false,
+            hosted_pickers: false,
             picker: 1,
             time: TimeWheelState::new(TimeValue::hm(8, 30).unwrap()),
             date: DatePickerState::new(Some(initial_date)),
@@ -497,6 +500,9 @@ fn lists(s: &Studio, g: Glass, w: f32) -> El {
     list
 }
 fn pickers(s: &Studio, g: Glass, w: f32) -> El {
+    if s.hosted_pickers {
+        return picker_catalog::page(g, w);
+    }
     let picker = g.picker(
         "waves",
         "Water",
@@ -769,18 +775,7 @@ fn popup(s: &Studio, g: Glass, b: Bounds, kind: Popup, cx: &Cx<Studio>) -> El {
             label("Drag the lens over the sun.", 15., 550., g.ink()),
             close,
         ),
-        Popup::Popover => g.popover(
-            b,
-            anchor,
-            [258., 136.],
-            "Accent",
-            col()
-                .items_center()
-                .gap(12.)
-                .child(label(s.color.hex(), 22., 650., s.color.to_color()))
-                .child(g.button("dismiss", "Done", 116., Emphasis::Regular, close)),
-            close,
-        ),
+        Popup::Popover => picker_catalog::color_editor(s, g, b, anchor),
         Popup::Reactions(_) => g.popover(
             b,
             anchor,
@@ -930,12 +925,13 @@ fn view(s: &Studio, cx: &mut Cx<Studio>) -> El {
             3 => pickers(s, g, w),
             _ => layers(s, g, w),
         };
-        g.scaffold(
+        g.scaffold_with_refresh(
             cx,
             &format!("page-{idx}"),
             TABS[idx].label,
             &s.page,
             |s: &mut Studio| &mut s.page,
+            (!(idx == 3 && s.hosted_pickers)).then_some(("Pull to refresh", false)),
             |s: &mut Studio| {
                 s.refreshed += 1;
                 s.sky = (s.sky + 1) % 3;
