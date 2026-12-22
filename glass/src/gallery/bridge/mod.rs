@@ -1191,7 +1191,7 @@ impl Node {
                         .center()
                         .role("button")
                         .label(name)
-                        .on_press(trigger);
+                        .on_press(crate::feedback::action(trigger));
                     let pane = g.material(el().size(w, 144.).center(), 30., style).child(
                         g.content_label(name, 20., 600., g.ink())
                             .mt(2.)

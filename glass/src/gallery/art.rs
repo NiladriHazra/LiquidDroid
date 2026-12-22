@@ -49,7 +49,9 @@ pub(super) fn scene(s: &Studio, g: Glass, w: f32) -> El {
         .role("button")
         .label("Move glass lens")
         .focusable(true)
-        .on_press(|s: &mut Studio| s.lens = [1. - s.lens[0], 1. - s.lens[1]])
+        .on_press(crate::feedback::action(|s: &mut Studio| {
+            s.lens = [1. - s.lens[0], 1. - s.lens[1]];
+        }))
         .on_drag(move |s: &mut Studio, drag, _| {
             if drag.phase == Phase::Down {
                 drag.data_xy = s.lens;

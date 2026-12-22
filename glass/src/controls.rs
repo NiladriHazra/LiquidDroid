@@ -26,7 +26,8 @@ pub enum Track {
 }
 
 /// The Rust callback receives every terminal state, including a cancelled
-/// drag's restored value. Only actual detent changes get tactile feedback.
+/// drag's restored value. Continuous sliders tick once on commit. Stepped
+/// sliders tick when crossing detents, without a second pulse on release.
 fn bind_slider<S: 'static>(
     motion: Driver<S>,
     mut slider: Slider,
@@ -53,7 +54,12 @@ fn bind_slider<S: 'static>(
                 follow.follow(s, start, next * travel);
             }
             let old = previous.replace(next);
-            if step > 0. && phase != SliderChangePhase::Cancel && (next - old).abs() > step * 0.4 {
+            let tick = if step > 0. {
+                phase != SliderChangePhase::Cancel && (next - old).abs() > step * 0.4
+            } else {
+                phase == SliderChangePhase::Commit
+            };
+            if tick {
                 tx.haptic(Haptic::Selection);
             }
             change(s, next, done);
@@ -166,7 +172,7 @@ impl Glass {
             let lift = (13.5 / w).clamp(0.032, 0.108);
             hit = hit.press_scale_xy(1. + lift, 1. + lift * 0.85);
         }
-        hit.on_press(press).child(body)
+        hit.on_press(crate::feedback::action(press)).child(body)
     }
 
     pub fn icon_button<S: 'static>(
@@ -179,7 +185,7 @@ impl Glass {
         self.pressable(self.control_surface(el().key(key).size(48., 48.).center(), 24., None))
             .label(name)
             .role("button")
-            .on_press(press)
+            .on_press(crate::feedback::action(press))
             .child(icon(glyph, 23.).color(self.ink()).a11y_hidden())
     }
 
@@ -322,7 +328,7 @@ impl<S: 'static> crate::Controls<'_, S> {
             .on_press(move |s: &mut S, tx: &mut Tx| {
                 tap_motion.release(s, checked_x, TRAVEL - checked_x);
                 tap(s, !checked);
-                tx.haptic(Haptic::Selection);
+                tx.haptic(crate::feedback::toggle(!checked));
             })
             .touch_drag_axis(true)
             .claims_drag_axis(true)
@@ -347,7 +353,7 @@ impl<S: 'static> crate::Controls<'_, S> {
                 drag_motion.release(s, checked_x, f32::from(next) * TRAVEL);
                 if checked != next {
                     change(s, next);
-                    tx.haptic(Haptic::Selection);
+                    tx.haptic(crate::feedback::toggle(next));
                 }
             });
         let body = motion.observe(body, checked_x);
@@ -656,6 +662,9 @@ impl<S: 'static> crate::Controls<'_, S> {
                         index.min(n - 1)
                     };
                     motion.release(s, initial, i as f32 * cell);
+                    if !d.cancelled() && d.data as usize != i {
+                        tx.haptic(Haptic::Selection);
+                    }
                     if i != selected {
                         select(s, i);
                     }
@@ -745,7 +754,12 @@ impl Glass {
                     .role("tab")
                     .a11y_selected(i == current)
                     .focusable(true)
-                    .on_press(move |s: &mut S| select(s, i))
+                    .on_press(move |s: &mut S, tx: &mut Tx| {
+                        if i != current {
+                            tx.haptic(Haptic::Selection);
+                        }
+                        select(s, i);
+                    })
                     .child(
                         el().size(if i == current { 21. } else { 8. }, 8.)
                             .radius(4.)

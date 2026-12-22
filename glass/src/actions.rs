@@ -1,7 +1,7 @@
 //! A toolbar of neighboring glass circles. Hit targets remain separate
 //! while the optical edge joins and splits as the spacing changes.
 use crate::{Glass, Quality, material::LENS};
-use rune::{El, Haptic, Icon, Tx, el, icon, row};
+use rune::{El, Icon, el, icon, row};
 use std::rc::Rc;
 
 #[derive(Clone, Copy)]
@@ -116,10 +116,7 @@ impl Glass {
             group = group.child(
                 self.pressable(hit)
                     .press_group()
-                    .on_press(move |s: &mut S, tx: &mut Tx| {
-                        tx.haptic(Haptic::Selection);
-                        handler(s, i);
-                    })
+                    .on_press(crate::feedback::action(move |s: &mut S| handler(s, i)))
                     .child(symbol),
             );
         }

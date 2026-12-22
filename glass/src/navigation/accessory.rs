@@ -154,7 +154,11 @@ impl Glass {
                 .role("button")
                 .on_pressing_change(pressed)
                 .on_press(move |s: &mut S, tx: &mut Tx| {
-                    access(s).expand_tabs();
+                    let tabs = access(s);
+                    if tabs.accessory.as_ref().is_some_and(|bar| bar.compact) {
+                        tabs.expand_tabs();
+                        tx.haptic(crate::feedback::ACTIVATE);
+                    }
                     tx.wake_after(std::time::Duration::ZERO);
                 })
                 .child(icon(selected.icon, 24.).color(self.accent()).a11y_hidden());
@@ -215,7 +219,7 @@ impl Glass {
             .label(format!("{}, {}", accessory.action, accessory.title))
             .press_fill(self.ink().alpha(0.10))
             .on_pressing_change(pressed)
-            .on_press(on_action)
+            .on_press(crate::feedback::action(on_action))
             .child(
                 icon(accessory.action_icon, 23.)
                     .color(self.ink())

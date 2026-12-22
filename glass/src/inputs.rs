@@ -83,7 +83,7 @@ impl Glass {
                 .fill(self.accent().alpha(0.14)),
         )
         .label(format!("Remove {name}"))
-        .on_press(remove)
+        .on_press(crate::feedback::action(remove))
         .child(label(name, 15., 540., self.accent()).a11y_hidden())
         .child(
             rune::icon(&glyphs::CLOSE, 14.)
@@ -113,6 +113,9 @@ impl Glass {
                 .key(key)
                 .label(name)
                 .on_edit(access)
+                .on_select_tx(|_: &mut S, _, tx| tx.haptic(rune::Haptic::Selection))
+                .on_range_anchor_tx(|_: &mut S, _, tx| tx.haptic(rune::Haptic::Selection))
+                .on_select_range_tx(|_: &mut S, _, tx| tx.haptic(rune::Haptic::Selection))
                 .build(&self.kit()),
         )
     }
@@ -197,7 +200,7 @@ impl Glass {
                 .border(2., self.ink().alpha(0.16)),
         )
         .label(format!("{name} {}", hsv.hex()))
-        .on_press(open)
+        .on_press(crate::feedback::action(open))
         .child(el().size(38., 38.).radius(19.).fill(hsv.to_color()))
     }
 
@@ -222,6 +225,7 @@ impl Glass {
             .size(w, 160.)
             .swatches(colors.map(Hsv::from_srgb8))
             .on_change(move |s: &mut S, value, _| change(s, value))
+            .on_commit(|_: &mut S, _, tx| tx.haptic(rune::Haptic::Selection))
             .build(&self.kit())
             .key(key)
     }

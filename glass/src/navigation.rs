@@ -242,6 +242,9 @@ impl Glass {
                 let index = cursor.round() as usize;
                 if d.phase == Phase::Up {
                     let index = if d.cancelled() { tab.selected } else { index };
+                    if !d.cancelled() && index != tab.preview {
+                        tx.haptic(Haptic::Selection);
+                    }
                     tab.select(index);
                     if !d.cancelled() {
                         change(s, index);
@@ -289,7 +292,12 @@ impl Glass {
                     .focusable(true)
                     .role("tab")
                     .a11y_selected(selected == i)
-                    .on_press(move |s: &mut S| go(s, i))
+                    .on_press(move |s: &mut S, tx: &mut Tx| {
+                        if i != selected {
+                            tx.haptic(Haptic::Selection);
+                        }
+                        go(s, i);
+                    })
                     .radius(24.)
                     .fill(c.alpha(if selected == i { 0.15 } else { 0.055 }))
                     .child(label(v.as_ref(), 15., 560., c)),

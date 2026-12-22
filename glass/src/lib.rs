@@ -1,6 +1,7 @@
 //! RuneDroid controls render in a single Rune scene.
 mod actions;
 pub mod controls;
+mod feedback;
 pub use actions::ToolbarAction;
 mod typography;
 pub use typography::TextRole;

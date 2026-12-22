@@ -80,6 +80,7 @@ impl Glass {
                 .label(name)
                 .on_press(move |s: &mut S, tx: &mut Tx| {
                     access(s).open();
+                    tx.haptic(crate::feedback::ACTIVATE);
                     tx.focus(&editor_key, false);
                 })
                 .child(icon(&symbols::SEARCH, 24.).color(self.ink()).a11y_hidden());
@@ -162,6 +163,9 @@ impl Glass {
             .scale(0.82 + 0.18 * progress)
             .opacity(progress)
             .on_press(move |s: &mut S, tx: &mut Tx| {
+                if access(s).is_open() {
+                    tx.haptic(crate::feedback::ACTIVATE);
+                }
                 tx.blur();
                 access(s).close();
             })

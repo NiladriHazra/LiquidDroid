@@ -221,7 +221,7 @@ fn sheet_pan<S: 'static>(
                 Phase::Up => {
                     let from = sheet.detent;
                     sheet.release(d.data, d.dy, d.velocity()[1], available, d.cancelled());
-                    if sheet.detent != from {
+                    if !d.cancelled() && sheet.detent != from {
                         tx.haptic(Haptic::Selection);
                     }
                 }
@@ -275,7 +275,8 @@ impl Glass {
             })
             .role("button")
             .focusable(true)
-            .on_press(move |s: &mut S| {
+            .on_press(move |s: &mut S, tx: &mut rune::Tx| {
+                tx.haptic(Haptic::Selection);
                 let sh = access(s);
                 sh.show(if sh.detent == 2 {
                     Detent::Medium

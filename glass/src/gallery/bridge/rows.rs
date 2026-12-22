@@ -33,8 +33,9 @@ pub(super) fn valid_actions(options: &[String]) -> bool {
 pub(super) fn swipe(spec: &Spec, key: &str, w: f32, g: Glass, state: &SwipeState<usize>) -> El {
     let id = spec.id;
     let action = |key: &str, offset: usize, code: u8| {
-        let a = SwipeAction::new(key, &spec.options[offset])
-            .on_trigger(move |s: &mut Studio| s.scene().event(id, code));
+        let a = SwipeAction::new(key, &spec.options[offset]).on_trigger_tx(
+            crate::feedback::swipe_action(move |s: &mut Studio| s.scene().event(id, code)),
+        );
         if spec.options[offset + 1] == "1" {
             a.danger()
         } else {

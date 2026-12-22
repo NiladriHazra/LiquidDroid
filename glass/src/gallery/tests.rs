@@ -74,6 +74,120 @@ fn calendar_and_wheels_share_one_date_without_repeated_writes() {
 }
 
 #[test]
+fn haptics_only_follow_successful_activations_and_selection_changes() {
+    use crate::feedback::ACTIVATE;
+    use rune::Haptic::Selection;
+    let mut d = Device::new(Studio::default());
+    let p = d.center("favorite");
+    d.touch(Started, p);
+    assert!(d.ui.take_haptics().is_empty());
+    d.touch(Cancelled, p);
+    assert!(d.ui.take_haptics().is_empty());
+    d.tap("favorite");
+    assert_eq!(d.ui.take_haptics(), [ACTIVATE]);
+    d.tap("clear");
+    assert_eq!(d.ui.take_haptics(), [Selection]);
+    d.tap("tabs-1");
+    assert_eq!(d.ui.take_haptics(), [Selection]);
+    d.tap("tabs-1");
+    assert!(d.ui.take_haptics().is_empty());
+    d.tap("save");
+    assert_eq!(d.ui.take_haptics(), [Selection]);
+    d.tap("save");
+    assert_eq!(d.ui.take_haptics(), [ACTIVATE]);
+    d.tap("sky-2");
+    assert_eq!(d.ui.take_haptics(), [Selection]);
+    d.tap("sky-2");
+    assert!(d.ui.take_haptics().is_empty());
+}
+
+#[test]
+fn haptics_for_continuous_sliders_only_fire_on_commit() {
+    let mut d = Device::new(Studio::default());
+    d.tap("tabs-1");
+    d.ui.take_haptics();
+    let p = d.center("light");
+    let start = (p.0 + 15., p.1);
+    let end = (p.0 + 100., p.1);
+    d.drag(start, end, true);
+    assert!(d.ui.take_haptics().is_empty());
+    d.drag(start, end, false);
+    assert_eq!(d.ui.take_haptics(), [rune::Haptic::Selection]);
+    d.wait(30);
+    assert!(d.ui.take_haptics().is_empty());
+}
+
+#[test]
+fn haptics_for_alert_actions_do_not_repeat_during_presentation() {
+    use crate::feedback::ACTIVATE;
+    let mut d = Device::new(Studio::default());
+    d.tap("tabs-4");
+    d.ui.take_haptics();
+    d.tap("Alert");
+    d.wait(30);
+    assert_eq!(d.ui.take_haptics(), [ACTIVATE]);
+    d.tap("alert-cancel");
+    d.wait(30);
+    assert_eq!(d.ui.take_haptics(), [rune::Haptic::Selection]);
+    d.tap("Alert");
+    d.wait(30);
+    d.tap("alert-confirm");
+    d.wait(30);
+    assert_eq!(d.ui.take_haptics(), [ACTIVATE, ACTIVATE]);
+}
+
+#[test]
+fn haptics_for_swipe_tray_taps_and_full_swipes_do_not_stack() {
+    let mut d = Device::new(Studio::default());
+    d.tap("tabs-2");
+    d.ui.take_haptics();
+    let p = d.center("scene-0");
+    d.drag(p, (p.0 - 90., p.1), false);
+    d.wait(50);
+    assert!(d.ui.take_haptics().is_empty());
+    d.tap("swipe-0-action-fav");
+    assert!(d.ui.state.saved);
+    assert_eq!(d.ui.take_haptics(), [crate::feedback::ACTIVATE]);
+    d.wait(50);
+    let p = d.center("scene-1");
+    d.drag((p.0 + 145., p.1), (p.0 - 145., p.1), false);
+    d.wait(50);
+    assert_eq!(d.ui.state.sky, 1);
+    assert_eq!(
+        d.ui.take_haptics(),
+        [rune::Haptic::Impact(rune::ImpactStrength::Medium)]
+    );
+}
+
+#[test]
+fn haptics_for_picker_commits_follow_the_selection() {
+    fn pickers(s: &Studio, _: &mut Cx<Studio>) -> El {
+        let g = Glass::default();
+        col()
+            .w(390.)
+            .child(g.calendar("date", "Date", 360., &s.date, |s: &mut Studio| &mut s.date))
+            .child(
+                g.color_picker("color", "Color", 340., s.color, |s: &mut Studio, c| {
+                    s.color = c
+                }),
+            )
+    }
+    let mut state = Studio::default();
+    state.date = DatePickerState::new(DateValue::new(2024, 2, 27));
+    let mut ui = Runtime::new(state, pickers, (390., 980.), Env::new(false, 1.));
+    ui.frame(0.);
+    let mut d = Device { ui, time: 0. };
+    assert!(d.ui.take_haptics().is_empty());
+    d.tap("date-day-2024-02-29");
+    assert_eq!(d.ui.state.date.selected(), DateValue::new(2024, 2, 29));
+    assert_eq!(d.ui.take_haptics(), [rune::Haptic::Selection]);
+    let before = d.ui.state.color.hex();
+    d.tap("swatch1");
+    assert_ne!(d.ui.state.color.hex(), before);
+    assert_eq!(d.ui.take_haptics(), [rune::Haptic::Selection]);
+}
+
+#[test]
 fn touch_tabs_route_once_and_cancel_returns_to_selection() {
     let mut d = Device::new(Studio::default());
     d.tap("tabs-2");
@@ -217,7 +331,9 @@ fn vertical_scroll_starting_on_slider_preserves_value() {
     d.wait(55);
     let start = d.center("light-thumb");
     let original = d.ui.state.light;
+    d.ui.take_haptics();
     d.drag(start, (start.0 + 21., start.1 - 125.), false);
+    assert!(d.ui.take_haptics().is_empty());
     assert_eq!(d.ui.state.light, original);
     assert!(d.center("light-thumb").1 < start.1 - 35.);
 }
@@ -615,9 +731,12 @@ fn minimizing_navigation_keeps_its_accessory_action_and_expands_on_tap() {
     assert!(compact.1 > expanded.1 + 56.);
     let button = d.center("rd-40-expand");
     assert!((button.1 - compact.1).abs() < 1.);
+    assert!(d.ui.take_haptics().is_empty());
     d.tap("rd-40-action");
+    assert_eq!(d.ui.take_haptics(), [crate::feedback::ACTIVATE]);
     assert!(d.ui.find("rd-40-expand").is_some());
     d.tap("rd-40-expand");
+    assert_eq!(d.ui.take_haptics(), [crate::feedback::ACTIVATE]);
     d.wait(60);
     assert!(d.ui.find("rd-40-expand").is_none());
     assert_eq!(d.center("navigation-0"), tab);
@@ -657,8 +776,10 @@ fn selection_action_keeps_keyboard_focus_and_replaces_text() {
     });
     d.tap("rd-2");
     d.wait(5);
+    d.ui.take_haptics();
     d.tap("rd-2-selection-all");
     d.wait(5);
+    assert_eq!(d.ui.take_haptics(), [rune::Haptic::Selection]);
     assert!(d.ui.ime_area().is_some());
     d.ui.ime(rune::Ime::Commit("Twilight".into()));
     d.wait(5);
@@ -675,11 +796,14 @@ fn kotlin_row_drags_are_confined_to_the_grip() {
     d.wait(10);
     let start = d.center("rd-6-grip-10");
     let end = d.center("rd-6-grip-30");
+    d.ui.take_haptics();
     d.drag(start, end, true);
     d.wait(50);
+    assert!(d.ui.take_haptics().is_empty());
     assert!((d.center("rd-6-grip-10").1 - start.1).abs() < 1.);
     d.drag(start, end, false);
     d.wait(60);
+    assert_eq!(d.ui.take_haptics(), [rune::Haptic::Selection]);
     assert!(d.center("rd-6-grip-10").1 > d.center("rd-6-grip-20").1);
 }
 
@@ -797,8 +921,10 @@ fn floating_search_focuses_and_filters_with_the_keyboard_open() {
     d.tap("catalog");
     d.wait(50);
     let closed = d.center("catalog-filter");
+    assert_eq!(d.ui.take_haptics(), [crate::feedback::ACTIVATE]);
     d.tap("catalog-filter");
     d.wait(55);
+    assert_eq!(d.ui.take_haptics(), [crate::feedback::ACTIVATE]);
     assert!(d.ui.state.catalog.query.editor.focused);
     for inset in [42., 137., 224., 283., 310.] {
         d.ui.set_keyboard_inset(inset);
@@ -816,8 +942,10 @@ fn floating_search_focuses_and_filters_with_the_keyboard_open() {
     assert_eq!(d.ui.state.catalog.query.editor.text, "slider");
     assert!(d.ui.find("entry-1").is_some());
     assert!(d.ui.find("entry-2").is_none());
+    assert!(d.ui.take_haptics().is_empty());
     d.tap("catalog-filter-close");
     d.wait(55);
+    assert_eq!(d.ui.take_haptics(), [crate::feedback::ACTIVATE]);
     assert!(d.ui.state.catalog.query.editor.text.is_empty());
     assert!(d.ui.find("entry-2").is_some());
 }

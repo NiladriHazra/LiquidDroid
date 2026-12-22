@@ -405,18 +405,18 @@ fn lists(s: &Studio, g: Glass, w: f32) -> El {
             )
             .fill(g.body());
         let actions = SwipeActions::new()
-            .leading(
-                SwipeAction::new("apply", "Apply").on_trigger(move |s: &mut Studio| {
+            .leading(SwipeAction::new("apply", "Apply").on_trigger_tx(
+                crate::feedback::swipe_action(move |s: &mut Studio| {
                     s.sky = id;
                     s.select(1);
                 }),
-            )
-            .trailing(
-                SwipeAction::new("fav", "Favorite").on_trigger(move |s: &mut Studio| {
+            ))
+            .trailing(SwipeAction::new("fav", "Favorite").on_trigger_tx(
+                crate::feedback::swipe_action(move |s: &mut Studio| {
                     s.sky = id;
                     s.saved = true;
                 }),
-            );
+            ));
         group.push(g.swipe_row(
             &format!("swipe-{id}"),
             id,

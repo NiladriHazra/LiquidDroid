@@ -115,9 +115,22 @@ impl Glass {
                             return;
                         }
                         match action {
-                            Action::All => edit.set_selection(0, edit.text.len()),
+                            Action::All => {
+                                let changed = edit.selected().len() != edit.text.len();
+                                edit.set_selection(0, edit.text.len());
+                                if changed {
+                                    tx.haptic(rune::Haptic::Selection);
+                                }
+                            }
                             Action::Copy if !edit.selected().is_empty() => {
-                                tx.copy(edit.selected().to_owned())
+                                tx.copy_then(
+                                    edit.selected().to_owned(),
+                                    |_: &mut S, result, tx| {
+                                        if result.is_ok() {
+                                            tx.haptic(crate::feedback::ACTIVATE);
+                                        }
+                                    },
+                                );
                             }
                             Action::Cut if !edit.selected().is_empty() => {
                                 let Some(check) = PendingEdit::begin(edit) else {
@@ -125,9 +138,9 @@ impl Glass {
                                 };
                                 tx.copy_then(
                                     edit.selected().to_owned(),
-                                    move |s: &mut S, result, _| {
-                                        if result.is_ok() {
-                                            check.finish(access(s), "");
+                                    move |s: &mut S, result, tx| {
+                                        if result.is_ok() && check.finish(access(s), "") {
+                                            tx.haptic(crate::feedback::ACTIVATE);
                                         }
                                     },
                                 );
@@ -136,10 +149,10 @@ impl Glass {
                                 let Some(check) = PendingEdit::begin(edit) else {
                                     return;
                                 };
-                                tx.read_clipboard(move |s: &mut S, content, _| {
+                                tx.read_clipboard(move |s: &mut S, content, tx| {
                                     let text = content.text();
-                                    if !text.is_empty() {
-                                        check.finish(access(s), text);
+                                    if !text.is_empty() && check.finish(access(s), text) {
+                                        tx.haptic(crate::feedback::ACTIVATE);
                                     }
                                 });
                             }

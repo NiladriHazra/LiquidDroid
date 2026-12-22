@@ -382,6 +382,7 @@ fn grid(s: &Studio, g: Glass, w: f32) -> El {
             .on_press(move |s: &mut Studio, tx: &mut Tx| {
                 tx.blur();
                 open(s, index);
+                tx.haptic(crate::feedback::ACTIVATE);
             });
         items = items.child(item);
     }
@@ -494,7 +495,10 @@ fn study(s: &Studio, g: Glass, b: Bounds, (w, h): (f32, f32)) -> El {
         })
         .role("button")
         .focusable(true)
-        .on_press(move |s: &mut Studio| s.catalog.clear = !clear)
+        .on_press(move |s: &mut Studio, tx: &mut Tx| {
+            s.catalog.clear = !clear;
+            tx.haptic(crate::feedback::toggle(!clear));
+        })
         .on_drag(move |s: &mut Studio, d, _| {
             if d.phase == Phase::Down {
                 d.data_xy = s.catalog.study;
@@ -851,7 +855,12 @@ fn tools(s: &Studio, g: Glass, w: f32) -> El {
                 .role("button")
                 .label(name),
         )
-        .on_press(move |s: &mut Studio| s.catalog.tool = target)
+        .on_press(move |s: &mut Studio, tx: &mut Tx| {
+            if s.catalog.tool != target {
+                s.catalog.tool = target;
+                tx.haptic(rune::Haptic::Selection);
+            }
+        })
         .child(
             icon(glyph, 23.)
                 .color(if s.catalog.tool == target {

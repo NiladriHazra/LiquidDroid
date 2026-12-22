@@ -229,6 +229,7 @@ impl Glass {
             .label(title)
             .on_press(move |s: &mut S, tx: &mut Tx| {
                 let lens = access(s);
+                tx.haptic(crate::feedback::ACTIVATE);
                 if lens.visible() {
                     lens.dismiss()
                 } else if let Some(p) = tx.press_point() {

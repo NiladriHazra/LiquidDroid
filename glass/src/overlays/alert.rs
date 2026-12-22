@@ -84,7 +84,14 @@ impl Glass {
                     .radius(height * 0.5)
                     .fill(back),
             )
-            .on_press(move |s: &mut S| cb(s, ok))
+            .on_press(move |s: &mut S, tx: &mut rune::Tx| {
+                cb(s, ok);
+                tx.haptic(if ok {
+                    crate::feedback::ACTIVATE
+                } else {
+                    rune::Haptic::Selection
+                });
+            })
             .child(
                 self.content_label(name, 17., if ok { 570. } else { 510. }, ink)
                     .max_w((width - 20.).max(1.))

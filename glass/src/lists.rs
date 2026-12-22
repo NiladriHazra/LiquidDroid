@@ -78,7 +78,7 @@ impl Glass {
             .focusable(true)
             .role("button")
             .press_fill(self.ink().alpha(0.09))
-            .on_press(press);
+            .on_press(crate::feedback::action(press));
         if self.rtl {
             body.child(mark).child(words)
         } else {
@@ -124,7 +124,10 @@ impl Glass {
             .gap(4.)
             .items(items)
             .state(state, access)
-            .on_move(move |s: &mut S, mv| on_move(s, mv.from_index, mv.to_index))
+            .on_move_tx(move |s: &mut S, mv, tx| {
+                on_move(s, mv.from_index, mv.to_index);
+                tx.haptic(rune::Haptic::Selection);
+            })
             .build(&self.kit())
     }
 
@@ -137,7 +140,10 @@ impl Glass {
                     .center()
                     .focusable(true)
                     .label(title)
-                    .on_press(move |_: &mut S, tx: &mut Tx| tx.scroll_into_view(target.clone()))
+                    .on_press(move |_: &mut S, tx: &mut Tx| {
+                        tx.scroll_into_view(target.clone());
+                        tx.haptic(rune::Haptic::Selection);
+                    })
                     .child(label(title, 14., 650., self.accent()).a11y_hidden()),
             );
         }
@@ -188,11 +194,14 @@ impl Glass {
             .label(body)
             .role("button")
             .on_long_press(move |s: &mut S, _, tx| {
-                tx.haptic(rune::Haptic::Selection);
+                tx.haptic(crate::feedback::CONTEXT);
                 menu(s);
             })
-            .on_secondary_press(move |s: &mut S, _, _| menu(s))
-            .on_press(menu)
+            .on_secondary_press(move |s: &mut S, _, tx| {
+                menu(s);
+                tx.haptic(crate::feedback::CONTEXT);
+            })
+            .on_press(crate::feedback::action(menu))
             .child(
                 self.content_label(body, 17., 420., ink)
                     .max_w((width - 28.).max(1.))
@@ -213,7 +222,10 @@ impl Glass {
             bar = bar.child(
                 self.pressable(el().size(48., 48.).center().radius(24.))
                     .label(name)
-                    .on_press(move |s: &mut S| select(s, i))
+                    .on_press(move |s: &mut S, tx: &mut Tx| {
+                        select(s, i);
+                        tx.haptic(rune::Haptic::Selection);
+                    })
                     .child(label(glyph, 23., 640., self.ink()).a11y_hidden()),
             );
         }

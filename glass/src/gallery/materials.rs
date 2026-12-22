@@ -18,7 +18,10 @@ fn sample(g: Glass, w: f32, h: f32, style: Material, photo: bool) -> El {
         .role("button")
         .focusable(true)
         .label(format!("{name} glass, change wallpaper"))
-        .on_press(|s: &mut Studio| s.wallpaper = (s.wallpaper + 1) % 4)
+        .on_press(|s: &mut Studio, tx: &mut Tx| {
+            s.wallpaper = (s.wallpaper + 1) % 4;
+            tx.haptic(rune::Haptic::Selection);
+        })
         .touch_drag_axis(true)
         .claims_drag_axis(true)
         .drag_threshold(4.)
