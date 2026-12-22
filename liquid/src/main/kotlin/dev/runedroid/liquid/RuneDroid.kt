@@ -3,6 +3,7 @@ package dev.runedroid.liquid
 import android.content.Context
 import android.content.res.Configuration
 import android.os.Looper
+import android.view.HapticFeedbackConstants
 import android.view.accessibility.AccessibilityEvent
 import android.view.accessibility.AccessibilityManager
 import android.view.accessibility.AccessibilityNodeProvider
@@ -18,6 +19,9 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.hapticfeedback.HapticFeedback
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.lifecycle.DefaultLifecycleObserver
 import androidx.lifecycle.LifecycleOwner
@@ -37,11 +41,41 @@ public class LiquidView private constructor(context: Context) :
     RuneView(context, "runedroid_glass"), DefaultLifecycleObserver {
     private var current: LiquidScene? = null
     private var released = false
+    internal var composeHaptics: HapticFeedback? = null
+    private var forwardingHaptic = false
     private val services = context.getSystemService(AccessibilityManager::class.java)
     private var prepareTree = false
     private val onServiceChanged = AccessibilityManager.AccessibilityStateChangeListener { enabled ->
         prepareTree = enabled
         if (enabled && !released) postWake()
+    }
+
+    // RuneView.performHaptic calls this on the UI thread after a visible frame. A raw
+    // LiquidView has no Compose host and keeps the original Android effect and flags.
+    override fun performHapticFeedback(feedbackConstant: Int): Boolean {
+        if (released || !isHapticFeedbackEnabled) return false
+        val feedback = composeHaptics
+        if (feedback == null || forwardingHaptic) return super.performHapticFeedback(feedbackConstant)
+        val type = when (feedbackConstant) {
+            HapticFeedbackConstants.LONG_PRESS -> HapticFeedbackType.LongPress
+            HapticFeedbackConstants.VIRTUAL_KEY -> HapticFeedbackType.VirtualKey
+            HapticFeedbackConstants.KEYBOARD_TAP -> HapticFeedbackType.KeyboardTap
+            HapticFeedbackConstants.CONTEXT_CLICK -> HapticFeedbackType.ContextClick
+            HapticFeedbackConstants.CONFIRM -> HapticFeedbackType.Confirm
+            HapticFeedbackConstants.REJECT -> HapticFeedbackType.Reject
+            // Rune uses CLOCK_TICK for selections on Android 12 and 13.
+            HapticFeedbackConstants.CLOCK_TICK, HapticFeedbackConstants.SEGMENT_TICK ->
+                HapticFeedbackType.SegmentTick
+            HapticFeedbackConstants.SEGMENT_FREQUENT_TICK -> HapticFeedbackType.SegmentFrequentTick
+            else -> return super.performHapticFeedback(feedbackConstant)
+        }
+        forwardingHaptic = true
+        try {
+            feedback.performHapticFeedback(type)
+            return true
+        } finally {
+            forwardingHaptic = false
+        }
     }
 
     override fun onAttachedToWindow() {
@@ -135,6 +169,7 @@ public class LiquidView private constructor(context: Context) :
         if (released) return
         check(Looper.myLooper() == Looper.getMainLooper())
         released = true
+        composeHaptics = null
         current = null
         onFirstFrame = null
         onRenderError = null
@@ -161,6 +196,7 @@ public fun RuneDroid(
     val failed by rememberUpdatedState(onRenderError)
     val dispatcher = LocalOnBackPressedDispatcherOwner.current?.onBackPressedDispatcher
     val haptics = LocalRuneHapticsEnabled.current
+    val feedback = LocalHapticFeedback.current
     var surface by remember { mutableStateOf<LiquidView?>(null) }
     AndroidView(
         modifier = modifier,
@@ -173,6 +209,7 @@ public fun RuneDroid(
         },
         update = {
             it.isHapticFeedbackEnabled = haptics
+            it.composeHaptics = feedback
             it.submit(scene)
         },
         onRelease = { it.release() },
