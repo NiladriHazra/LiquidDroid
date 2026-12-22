@@ -18,6 +18,7 @@ internal data class GalleryOptions(
     val fixedNavigation: Boolean = false,
     val compactCatalog: Boolean = false,
     val showFps: Boolean = false,
+    val strongHaptics: Boolean = true,
 )
 
 /** Only gallery presentation choices cross launches. Never persist demo text or user images. */
@@ -30,6 +31,7 @@ internal class GalleryPreferences(context: Context) {
                 appearance = GlassAppearance.entries.find { it.name == store.getString("theme", null) }
                     ?: GlassAppearance.System,
                 reducedTransparency = store.getBoolean("opaque", false),
+                haptics = store.getBoolean("haptics", true),
                 refraction = store.getBoolean("lens", true),
                 adaptiveColor = store.getBoolean("adaptive", false),
                 diffusion = normalizeGlassDiffusion(store.getFloat("diffusion", .5f)),
@@ -39,6 +41,7 @@ internal class GalleryPreferences(context: Context) {
             fixedNavigation = store.getBoolean("fixed", false),
             compactCatalog = store.getBoolean("compact_catalog", false),
             showFps = store.getBoolean("show_fps", false),
+            strongHaptics = store.getBoolean("strong_haptics", true),
         ),
     )
         private set
@@ -50,6 +53,7 @@ internal class GalleryPreferences(context: Context) {
         store.edit()
             .putString("theme", glass.appearance.name)
             .putBoolean("opaque", glass.reducedTransparency)
+            .putBoolean("haptics", glass.haptics)
             .putBoolean("lens", glass.refraction)
             .putBoolean("adaptive", glass.adaptiveColor)
             .putFloat("diffusion", glass.diffusion)
@@ -58,6 +62,7 @@ internal class GalleryPreferences(context: Context) {
             .putBoolean("fixed", options.fixedNavigation)
             .putBoolean("compact_catalog", options.compactCatalog)
             .putBoolean("show_fps", options.showFps)
+            .putBoolean("strong_haptics", options.strongHaptics)
             .apply()
     }
 }

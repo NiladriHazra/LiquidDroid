@@ -15,6 +15,7 @@ import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalConfiguration
@@ -44,7 +45,7 @@ internal fun catalogRows(
     go: (Page) -> Unit,
     openRune: (Example) -> Unit,
 ): LazyListScope.() -> Unit {
-    var query by remember { mutableStateOf(TextFieldValue()) }
+    var query by rememberSaveable(stateSaver = TextFieldValue.Saver) { mutableStateOf(TextFieldValue()) }
     var editing by remember { mutableStateOf(false) }
     val focus = LocalFocusManager.current
     val visible = LocalPageVisible.current
@@ -66,19 +67,13 @@ internal fun catalogRows(
         }
     }
     fun open(entry: Example) {
-        // Opening a separate Activity leaves Browse attached. Keep the filtered
-        // grid so that Back returns to the same choices with the keyboard hidden.
-        if (entry.page == null) focus.clearFocus() else finish(text.isNotEmpty())
+        // Keep the same grid and scroll offset under the outgoing page.
+        // Clearing belongs to Cancel or Back in the directory itself.
+        finish(false)
         entry.open(go, openRune)
     }
     LaunchedEffect(visible) {
-        if (!visible) {
-            editing = false
-            if (query.text.isNotEmpty()) {
-                query = TextFieldValue()
-                scroll.requestScrollToItem(0)
-            }
-        }
+        if (!visible) editing = false
     }
     BackHandler(visible && (editing || text.isNotEmpty())) { finish(true) }
     val width = Modifier.widthIn(max = 560.dp).fillMaxWidth()
@@ -97,7 +92,7 @@ internal fun catalogRows(
                     placeholder = "Search components",
                     closeContentDescription = "Cancel search",
                     onSearch = {
-                        val only = results.singleOrNull()
+                        val only = Example.submitted(text, results)
                         if (only != null) open(only) else focus.clearFocus()
                     },
                 )

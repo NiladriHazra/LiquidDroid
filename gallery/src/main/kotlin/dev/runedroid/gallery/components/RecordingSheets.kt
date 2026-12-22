@@ -18,6 +18,8 @@ import androidx.compose.runtime.saveable.listSaver
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
@@ -31,10 +33,10 @@ import dev.runedroid.compose.LocalLiquidSheetContentPadding
 import dev.runedroid.compose.rememberLiquidSheetState
 import io.github.neoruaa.glasmio.core.IosTypography
 import io.github.neoruaa.glasmio.core.LocalGlassColors
-import io.github.neoruaa.glasmio.glass.GlassEmphasis
+import dev.runedroid.liquid.ButtonStyle
 import io.github.neoruaa.glasmio.icons.SfIcon
 import io.github.neoruaa.glasmio.scaffold.rememberGlasmioHeaderScrollEdge
-import io.github.neoruaa.glasmio.ui.GlasmioButton
+import dev.runedroid.compose.LiquidButton
 import io.github.neoruaa.glasmio.ui.GlasmioButtonSize
 import io.github.neoruaa.glasmio.ui.GlasmioGroupedList
 import io.github.neoruaa.glasmio.ui.GlasmioSheetCardList
@@ -144,15 +146,19 @@ internal fun SessionNoteSheet(visible: Boolean, note: String, dismiss: () -> Uni
 
 @Composable
 private fun EditingToolbar(title: String, dismiss: () -> Unit) {
+    val feedback = LocalHapticFeedback.current
     GlasmioSheetTopToolbar(title = title, actions = {
-        GlasmioSheetToolbarButton(onClick = dismiss) { SfIcon("xmark", "Cancel") }
+        GlasmioSheetToolbarButton(onClick = {
+            dismiss()
+            feedback.performHapticFeedback(HapticFeedbackType.SegmentTick)
+        }) { SfIcon("xmark", "Cancel") }
     })
 }
 
 @Composable
 private fun SaveButton(modifier: Modifier = Modifier, onClick: () -> Unit) {
-    GlasmioButton(
+    LiquidButton(
         onClick = onClick, modifier = modifier.fillMaxWidth(),
-        size = GlasmioButtonSize.Large, emphasis = GlassEmphasis.Prominent,
+        size = GlasmioButtonSize.Large, style = ButtonStyle.Prominent,
     ) { Text("Done") }
 }

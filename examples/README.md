@@ -1,11 +1,22 @@
 # Examples
 
+[Download the Android Studio starter](https://github.com/NiladriHazra/RuneDroid-Liquid-Glass/releases/download/v0.2.0/RuneDroid-Compose-arm64.zip) and open the extracted folder. Use JDK 21, Android SDK 37.1 and an Android 12 or newer arm64 phone or emulator. The ZIP includes the Gradle wrapper, lagoon photo and prebuilt libraries. The `android/` directory here supplies the source files used to assemble it.
+
+## Try the Android starter
+
+1. Tap the sliders at the top right. Set a date and time, pick a marker color and tap the checkmark. Tap the date chip to edit it again.
+2. Toggle **Haptic feedback** in the sheet to try the same controls with feedback enabled or disabled.
+3. Turn on **Night mode**. Tap **Explore by night**, **Clear Large**, then **Return**. The Kotlin screen and Rune scene share the same night setting.
+
+The visit is a local preview. It never creates a system calendar event or schedules a notification.
+
 | Goal | Start here |
 | --- | --- |
-| Add a button and switch to a Kotlin screen | [Android starter](android/src/main/kotlin/dev/runedroid/starter/MainActivity.kt) |
+| Read the complete Kotlin example | [Starter activity](android/src/main/kotlin/dev/runedroid/starter/MainActivity.kt) |
+| Add a control to an existing app | [Installation and copyable prompts](../docs/integration.md) |
+| Pick a date, color or duration | [Session editor](../docs/compose.md#pick-dates-colors-and-durations) |
+| Embed the native Buttons example | [Hosted Rune destination](../docs/integration.md#embed-a-rune-example) |
 | Build a chart in Rust with seven days of synthetic data | [Weekly view](weekly) |
 | Compare a Kotlin time series with an optional Rust JNI helper | [Series helper](series-jni) |
 
-The Android starter shares a theme switch between an existing Compose screen and a full Rune scene. The [release ZIP](https://github.com/NiladriHazra/RuneDroid-Liquid-Glass/releases/download/v0.1.0/RuneDroid-Compose-arm64.zip) includes that project, the Gradle wrapper, the photo and all eight library modules. Open the extracted directory in Android Studio. The source folder here contains the files used to assemble that ZIP.
-
-For the full component browser, see [Gallery](../gallery). To build or install the smaller project, see the [Android install guide](../docs/local-bundle.md).
+For the full component browser, see the [gallery](../gallery). The [bundle guide](../docs/local-bundle.md) covers installation and troubleshooting.

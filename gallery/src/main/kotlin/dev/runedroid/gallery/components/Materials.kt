@@ -7,6 +7,8 @@ import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
@@ -136,9 +138,14 @@ private fun MaterialOption(title: String, active: Boolean, line: Boolean, change
 internal fun SettingSwitch(
     title: String, value: Boolean, showLine: Boolean = true, change: (Boolean) -> Unit,
 ) {
+    val feedback = LocalHapticFeedback.current
     GlasmioListRow(
         title = title, showTopSeparator = showLine,
-        onClick = { change(!value) }, showDisclosure = false,
+        onClick = {
+            change(!value)
+            feedback.performHapticFeedback(if (value) HapticFeedbackType.ToggleOff else HapticFeedbackType.ToggleOn)
+        },
+        showDisclosure = false,
         trailing = {
             Box(contentAlignment = Alignment.Center) {
                 LiquidSwitch(value, change, Modifier.semantics { contentDescription = title })

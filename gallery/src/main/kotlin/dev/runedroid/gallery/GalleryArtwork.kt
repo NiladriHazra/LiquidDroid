@@ -50,6 +50,16 @@ internal class GalleryArtwork(private val resources: Resources, private val scop
 
 private val LocalGalleryArtwork = staticCompositionLocalOf<GalleryArtwork> { error("Missing gallery artwork") }
 
+/** The preview and eyedropper share the original, CPU-readable wallpaper bitmap. */
+@Composable
+internal fun rememberGalleryPhoto(): ImageBitmap? {
+    val images = LocalGalleryArtwork.current
+    val image by produceState<ImageBitmap?>(null, images) {
+        value = images.load(R.drawable.lagoon).await()
+    }
+    return image
+}
+
 private fun imageId(photo: Boolean, dark: Boolean) = when {
     photo -> R.drawable.lagoon
     dark -> R.drawable.rune_pearl_dark
@@ -85,6 +95,8 @@ internal fun WithGalleryArtwork(
         withFrameNanos { }
         withFrameNanos { }
         onPresented()
+        // The directory's first glass tab should never open on a flat placeholder.
+        if (initial == Page.Catalog) images.load(imageId(false, dark))
     }
     CompositionLocalProvider(LocalGalleryArtwork provides images, content = content)
 }
@@ -110,6 +122,10 @@ internal fun Wallpaper(photo: Boolean, dark: Boolean, modifier: Modifier = Modif
     val target = imageId(photo, dark)
     // Keep the previous image visible while an uncached replacement loads.
     val image by produceState<ImageBitmap?>(null, images, target) {
+        if (value == null) {
+            val large = images.load(target)
+            if (!large.isCompleted) value = images.preview(target).await()
+        }
         value = images.load(target).await()
     }
     Box(modifier.fillMaxSize().background(LocalGlassColors.current.groupedBackground)) {

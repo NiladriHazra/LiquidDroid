@@ -1,13 +1,10 @@
 package dev.runedroid.gallery
 
 import android.content.ContentResolver
-import android.content.Intent
 import android.graphics.Bitmap
 import android.graphics.ImageDecoder
 import android.net.Uri
 import android.os.Bundle
-import android.widget.TextView
-import android.view.Gravity
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -15,6 +12,9 @@ import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.ui.platform.LocalHapticFeedback
+import dev.runedroid.compose.rememberLiquidTouchFeedback
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
@@ -26,7 +26,6 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.viewinterop.AndroidView
 import dev.runedroid.gallery.components.Example
 import dev.runedroid.liquid.ButtonStyle
 import dev.runedroid.liquid.GalleryExample
@@ -34,7 +33,6 @@ import dev.runedroid.liquid.GlassAppearance
 import dev.runedroid.liquid.GlassBackdrop
 import dev.runedroid.liquid.GlassIcon
 import dev.runedroid.liquid.GlassQuality
-import dev.runedroid.liquid.LiquidView
 import dev.runedroid.liquid.MenuEntry
 import dev.runedroid.liquid.ReorderItem
 import dev.runedroid.liquid.RuneDroid
@@ -43,7 +41,6 @@ import dev.runedroid.liquid.SwipeAction
 import dev.runedroid.liquid.Tab
 import dev.runedroid.liquid.TextRole
 import dev.runedroid.liquid.ToolbarAction
-import dev.runedroid.liquid.galleryScene
 import dev.runedroid.liquid.liquidScene
 import java.io.ByteArrayOutputStream
 import java.io.IOException
@@ -83,59 +80,27 @@ class GalleryActivity : ComponentActivity() {
                 view.postDelayed({ if (cover === view) reveal() }, 3000)
             }
         }
-        if (!fromKotlin && !intent.getBooleanExtra("rune", false)) {
-            setContent {
-                val preferences by produceState<GalleryPreferences?>(null) {
-                    value = withContext(Dispatchers.IO) { GalleryPreferences(applicationContext) }
-                }
-                val loaded = preferences ?: return@setContent
-                Showcase(intent.getStringExtra("page"), loaded, onPresented = { reveal(); reportFullyDrawn() }) { example ->
-                    startActivity(Intent(this, GalleryActivity::class.java)
-                        .putExtra(if (example == Example.Mixer) "kotlin" else "rune", true)
-                        .putExtra("example", example.demo?.name))
-                }
+        val entry = when {
+            fromKotlin -> Example.Mixer
+            !intent.getBooleanExtra("rune", false) -> null
+            else -> {
+                val demo = GalleryExample.entries.find { it.name == intent.getStringExtra("example") }
+                    ?: GalleryExample.Materials
+                Example.entries.single { it.demo == demo }
             }
-            return
         }
-        val example = GalleryExample.entries.find { it.name == intent.getStringExtra("example") }
-            ?: GalleryExample.Materials
         setContent {
-            var failed by remember { mutableStateOf(false) }
-            val settings by produceState<GalleryOptions?>(null) {
-                try {
-                    value = withContext(Dispatchers.IO) {
-                        LiquidView.preloadRenderer()
-                        GalleryPreferences(applicationContext).current
+            val preferences by produceState<GalleryPreferences?>(null) {
+                value = withContext(Dispatchers.IO) { GalleryPreferences(applicationContext) }
+            }
+            preferences?.let { loaded ->
+                val feedback = rememberLiquidTouchFeedback(loaded.current.strongHaptics)
+                CompositionLocalProvider(LocalHapticFeedback provides feedback) {
+                    GalleryRoot(entry, intent.getStringExtra("page"), loaded, ::finish) {
+                        reveal()
+                        reportFullyDrawn()
                     }
-                } catch (_: UnsatisfiedLinkError) {
-                    failed = true
-                    reveal()
                 }
-            }
-            if (failed) {
-                AndroidView(
-                    factory = { ctx ->
-                        TextView(ctx).apply {
-                            gravity = Gravity.CENTER
-                            text = getString(R.string.renderer_error)
-                            textSize = 18f
-                            setPadding(48, 0, 48, 0)
-                        }
-                    },
-                    modifier = Modifier.fillMaxSize(),
-                )
-                return@setContent
-            }
-            val glass = settings?.glass ?: return@setContent
-            if (settings?.showFps == true) FrameRateOverlay(window, rune = true)
-            val presented: () -> Unit = { reveal(); reportFullyDrawn() }
-            val error: (String) -> Unit = { failed = true; reveal() }
-            if (fromKotlin) Mixer(presented, error, glass.appearance, glass.reducedTransparency)
-            else {
-                val scene = remember(example, glass) {
-                    galleryScene(example, glass.appearance, glass.reducedTransparency) { finish() }
-                }
-                RuneDroid(scene, Modifier.fillMaxSize(), presented, error)
             }
         }
     }
@@ -179,7 +144,7 @@ private fun preparePhoto(resolver: ContentResolver, uri: Uri): GlassBackdrop? {
 
 /** A fully controlled Kotlin screen. The active control keeps its motion state while Kotlin updates labels. */
 @Composable
-private fun Mixer(presented: () -> Unit, error: (String) -> Unit, appearance: GlassAppearance, opaque: Boolean) {
+internal fun Mixer(presented: () -> Unit, error: (String) -> Unit, appearance: GlassAppearance, opaque: Boolean) {
     var tab by rememberSaveable { mutableIntStateOf(0) }
     var spatial by rememberSaveable { mutableStateOf(true) }
     var level by rememberSaveable { mutableFloatStateOf(0.65f) }

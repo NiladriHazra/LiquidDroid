@@ -31,6 +31,8 @@ import dev.runedroid.compose.GlassButtonSize
 import dev.runedroid.compose.GlassSliderStyle
 import dev.runedroid.compose.GlassTrack
 import dev.runedroid.compose.LiquidButton
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.platform.LocalHapticFeedback
 import dev.runedroid.compose.LiquidSegments
 import dev.runedroid.compose.LiquidSlider
 import dev.runedroid.compose.LiquidSwitch
@@ -54,6 +56,7 @@ private val panTrack = magnets.copy(
 
 @Composable
 internal fun MixerSettings() {
+    val feedback = LocalHapticFeedback.current
     var open by rememberSaveable { mutableStateOf(false) }
     var enabled by rememberSaveable { mutableStateOf(true) }
     var tab by rememberSaveable { mutableIntStateOf(0) }
@@ -63,7 +66,10 @@ internal fun MixerSettings() {
             title = "Mixer settings",
             subtitle = if (open) null else "Levels, listening modes and count-in",
             modifier = Modifier.semantics { stateDescription = if (open) "Expanded" else "Collapsed" },
-            onClick = { open = !open },
+            onClick = {
+                open = !open
+                feedback.performHapticFeedback(HapticFeedbackType.SegmentTick)
+            },
             showTopSeparator = false,
             trailing = { SfIcon(if (open) "chevron.up" else "chevron.down", null, size = 15.dp) },
         )

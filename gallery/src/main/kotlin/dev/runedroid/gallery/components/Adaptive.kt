@@ -23,7 +23,7 @@ import io.github.neoruaa.glasmio.core.IosPageHorizontalPadding
 import io.github.neoruaa.glasmio.glass.render.LocalGlassAdaptiveLuminanceRange
 import io.github.neoruaa.glasmio.core.LocalGlassAppearance
 import io.github.neoruaa.glasmio.core.swipeBackExcluded
-import io.github.neoruaa.glasmio.glass.GlasmioBackdropHost
+import dev.runedroid.compose.LiquidWallpaperLayer
 import kotlin.math.roundToInt
 
 @Composable
@@ -38,9 +38,9 @@ internal fun AdaptiveExample(
         LocalGlassAppearance provides appearance,
         LocalGlassAdaptiveLuminanceRange provides (0.2f..0.5f),
     ) {
-        GlasmioBackdropHost(
-            sampledContentClipped = true, modifier = Modifier.fillMaxSize(),
-            sampledContent = {
+        LiquidWallpaperLayer(
+            modifier = Modifier.fillMaxSize(),
+            wallpaper = {
                 // Both sources cover the window. Clip at the same physical row
                 // so crossing the seam never changes the image's crop.
                 for (dark in listOf(false, true)) {

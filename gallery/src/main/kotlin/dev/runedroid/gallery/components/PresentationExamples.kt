@@ -19,6 +19,8 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.selected
@@ -47,7 +49,7 @@ import io.github.neoruaa.glasmio.icons.SfIcon
 import io.github.neoruaa.glasmio.ui.GlasmioActionSheetContent
 import io.github.neoruaa.glasmio.ui.GlasmioAlertFieldGroup
 import io.github.neoruaa.glasmio.ui.GlasmioAlertTextField
-import io.github.neoruaa.glasmio.ui.GlasmioButton
+import dev.runedroid.compose.LiquidButton
 import io.github.neoruaa.glasmio.ui.GlasmioCascadingMenu
 import io.github.neoruaa.glasmio.ui.GlasmioCascadingMenuItem
 import io.github.neoruaa.glasmio.ui.GlasmioGroupedList
@@ -81,7 +83,18 @@ fun PresentationExamples() {
     var window by rememberSaveable { mutableStateOf<PresetWindow?>(null) }
     var roomDraft by rememberSaveable { mutableStateOf(room) }
     var nameDraft by rememberSaveable(stateSaver = TextFieldValue.Saver) { mutableStateOf(TextFieldValue(name)) }
+    val feedback = LocalHapticFeedback.current
     val dismiss: () -> Unit = { window = null }
+    fun present(next: PresetWindow) {
+        if (window == next) return
+        window = next
+        feedback.performHapticFeedback(HapticFeedbackType.VirtualKey)
+    }
+    fun setNormalize(next: Boolean) {
+        if (normalize == next) return
+        normalize = next
+        feedback.performHapticFeedback(if (next) HapticFeedbackType.ToggleOn else HapticFeedbackType.ToggleOff)
+    }
     val rename: () -> Unit = {
         nameDraft = TextFieldValue(name, TextRange(0, name.length))
         window = PresetWindow.Rename
@@ -111,10 +124,13 @@ fun PresentationExamples() {
         GlasmioGroupedList {
             GlasmioListRow("Room", detail = room, showTopSeparator = false, onClick = {
                 roomDraft = room
-                window = PresetWindow.Room
+                present(PresetWindow.Room)
             })
-            GlasmioListRow("Input", detail = input, onClick = { window = PresetWindow.Input })
-            GlasmioListRow("Output", detail = output, onClick = { more = true })
+            GlasmioListRow("Input", detail = input, onClick = { present(PresetWindow.Input) })
+            GlasmioListRow("Output", detail = output, onClick = {
+                more = true
+                feedback.performHapticFeedback(HapticFeedbackType.VirtualKey)
+            })
         }
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
             LiquidMenu(
@@ -125,7 +141,7 @@ fun PresentationExamples() {
                 reserveCheckmarkSpace = true,
                 modifier = Modifier.weight(1f),
                 anchor = { open ->
-                    GlasmioButton(onClick = open, modifier = Modifier.fillMaxWidth()) {
+                    LiquidButton(onClick = open, modifier = Modifier.fillMaxWidth()) {
                         Text(channels)
                         SfIcon("chevron.up.chevron.down", "Format", size = 15.dp)
                     }
@@ -141,7 +157,7 @@ fun PresentationExamples() {
                     )
                 }
                 LiquidMenuSeparator()
-                GlasmioMenuSwitchItem("Normalize", normalize, { normalize = it })
+                GlasmioMenuSwitchItem("Normalize", normalize, ::setNormalize)
                 LiquidMenuSeparator()
                 LiquidMenuItem(
                     title = "Reset format", systemName = "arrow.counterclockwise",
@@ -158,7 +174,7 @@ fun PresentationExamples() {
                 title = "Preset details", adaptToSheet = false, backdrop = backdrop,
                 modifier = Modifier.weight(1f),
                 anchor = {
-                    GlasmioButton(onClick = { window = PresetWindow.Info }, modifier = Modifier.fillMaxWidth()) {
+                    LiquidButton(onClick = { window = PresetWindow.Info }, modifier = Modifier.fillMaxWidth()) {
                         Text("Details")
                     }
                 },
@@ -171,18 +187,21 @@ fun PresentationExamples() {
                     Text(quality.summary, style = IosTypography.subheadline)
                     if (note.isNotBlank()) Text(note, style = IosTypography.body,
                         maxLines = 2, overflow = TextOverflow.Ellipsis)
-                    GlasmioMenuSwitchItem("Normalize", normalize, { normalize = it })
+                    GlasmioMenuSwitchItem("Normalize", normalize, ::setNormalize)
                 }
             }
         }
         GlasmioGroupedList {
-            GlasmioListRow("Rename preset", onClick = rename, showTopSeparator = false, showDisclosure = false)
-            GlasmioListRow("Reset preset", titleColor = colors.destructive, onClick = reset, showDisclosure = false)
+            GlasmioListRow("Rename preset", showTopSeparator = false, showDisclosure = false, onClick = {
+                rename()
+                feedback.performHapticFeedback(HapticFeedbackType.VirtualKey)
+            })
+            GlasmioListRow("Reset preset", titleColor = colors.destructive, onClick = { present(PresetWindow.Reset) }, showDisclosure = false)
         }
         GlasmioGroupedList {
             GlasmioListRow(
                 "Recording quality", subtitle = quality.summary, showTopSeparator = false,
-                onClick = { window = PresetWindow.Quality },
+                onClick = { present(PresetWindow.Quality) },
             )
             GlasmioListRow(
                 titleContent = { GlasmioListRowText("Session note", Modifier.fillMaxWidth()) },
@@ -192,7 +211,7 @@ fun PresentationExamples() {
                         secondary = true, maxLines = 2,
                     )
                 },
-                onClick = { window = PresetWindow.Note },
+                onClick = { present(PresetWindow.Note) },
             )
         }
     }
@@ -232,7 +251,10 @@ fun PresentationExamples() {
                 input = it
                 dismiss()
             }
-            GlasmioSheetButton(onClick = dismiss, modifier = Modifier.fillMaxWidth()) { Text("Cancel") }
+            GlasmioSheetButton(onClick = {
+                dismiss()
+                feedback.performHapticFeedback(HapticFeedbackType.SegmentTick)
+            }, modifier = Modifier.fillMaxWidth()) { Text("Cancel") }
         }
     }
 
@@ -297,6 +319,7 @@ private fun RoomSheet(
     dismiss: () -> Unit,
     apply: () -> Unit,
 ) {
+    val feedback = LocalHapticFeedback.current
     val scroll = rememberScrollState()
     val blurDistance = with(LocalDensity.current) { 28.dp.toPx() }
     // Once the header is fully covered, scrolling the column no longer
@@ -312,8 +335,18 @@ private fun RoomSheet(
         topBar = {
             GlasmioSheetTopToolbar(
                 title = "Room",
-                navigation = { GlasmioSheetButton(onClick = dismiss) { Text("Cancel") } },
-                actions = { GlasmioSheetButton(onClick = apply) { Text("Done") } },
+                navigation = {
+                    GlasmioSheetButton(onClick = {
+                        dismiss()
+                        feedback.performHapticFeedback(HapticFeedbackType.SegmentTick)
+                    }) { Text("Cancel") }
+                },
+                actions = {
+                    GlasmioSheetButton(onClick = {
+                        apply()
+                        feedback.performHapticFeedback(HapticFeedbackType.Confirm)
+                    }) { Text("Done") }
+                },
             )
         },
     ) {
@@ -326,12 +359,16 @@ private fun RoomSheet(
 
 @Composable
 internal fun AudioChoices(options: List<String>, current: String, select: (String) -> Unit) {
+    val feedback = LocalHapticFeedback.current
     GlasmioGroupedList {
         options.forEachIndexed { index, choice ->
             GlasmioListRow(
                 choice, showTopSeparator = index > 0, showDisclosure = false,
                 modifier = Modifier.semantics { selected = choice == current },
-                onClick = { select(choice) },
+                onClick = {
+                    select(choice)
+                    if (choice != current) feedback.performHapticFeedback(HapticFeedbackType.SegmentTick)
+                },
                 trailing = {
                     if (choice == current) {
                         SfIcon("checkmark", null, tint = LocalGlassColors.current.accent, size = 18.dp)

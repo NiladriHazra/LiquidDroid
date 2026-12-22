@@ -4,6 +4,7 @@ import android.graphics.Color
 import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
 import android.os.Handler
+import android.os.HandlerThread
 import android.os.Looper
 import android.os.SystemClock
 import android.view.Gravity
@@ -16,17 +17,21 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.LocalActivity
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.remember
 import androidx.lifecycle.DefaultLifecycleObserver
 import androidx.lifecycle.LifecycleOwner
 import dev.runedroid.liquid.LiquidView
+import java.util.concurrent.atomic.AtomicLong
 import kotlin.math.roundToInt
 
 /** The readout has a separate, non-interactive window. Updating it cannot count as an app frame. */
 @Composable
 internal fun FrameRateOverlay(window: Window, rune: Boolean) {
     val activity = LocalActivity.current as? ComponentActivity ?: return
-    DisposableEffect(window, activity, rune) {
-        val overlay = FrameRateMeter(window, rune)
+    val overlay = remember(window, activity) { FrameRateMeter(window, rune) }
+    SideEffect { overlay.setSource(rune) }
+    DisposableEffect(overlay, activity) {
         activity.lifecycle.addObserver(overlay)
         onDispose {
             activity.lifecycle.removeObserver(overlay)
@@ -42,7 +47,7 @@ internal fun sampledFps(frames: Long, elapsedMs: Long): Int? {
 
 private class FrameRateMeter(
     private val window: Window,
-    private val rune: Boolean,
+    private var rune: Boolean,
 ) : DefaultLifecycleObserver, Runnable {
     private val decor = window.decorView
     private val main = Handler(Looper.getMainLooper())
@@ -56,7 +61,8 @@ private class FrameRateMeter(
         includeFontPadding = false
         setTextColor(Color.WHITE)
         setPadding(dp(8), dp(3), dp(8), dp(3))
-        minWidth = dp(67)
+        setSingleLine()
+        width = maxOf(dp(67), paint.measureText("FPS idle").roundToInt() + dp(16))
         background = GradientDrawable().apply {
             cornerRadius = dp(24).toFloat()
             setColor(0xE0202228.toInt())
@@ -69,16 +75,45 @@ private class FrameRateMeter(
         setIsLaidOutInScreen(true)
         animationStyle = 0
     }
-    private var appFrames = 0L
-    private val metrics = Window.OnFrameMetricsAvailableListener { _, _, missedReports ->
-        // Android can drop reports if the listener is busy. Those frames were rendered.
-        appFrames += 1L + missedReports
-    }
+    // The callback is on a separate looper. Only the two label updates per second
+    // run on the main thread, even when the screen is producing 120 frames per second.
+    private var appFrames = AtomicLong()
+    private var worker: HandlerThread? = null
+    private var listener: Window.OnFrameMetricsAvailableListener? = null
     private var running = false
-    private var listening = false
     private var previous = 0L
     private var started = 0L
-    private fun count() = if (rune) LiquidView.drawnFrameCount() else appFrames
+    private fun count() = if (rune) LiquidView.drawnFrameCount() else appFrames.get()
+
+    private fun observeWindow() {
+        val counter = AtomicLong()
+        appFrames = counter
+        val thread = worker ?: HandlerThread("RuneDroid frames").apply { start() }.also { worker = it }
+        val metrics = Window.OnFrameMetricsAvailableListener { _, _, missedReports ->
+            // Dropped reports still represent rendered frames.
+            counter.addAndGet(1L + missedReports)
+        }
+        window.addOnFrameMetricsAvailableListener(metrics, Handler(thread.looper))
+        listener = metrics
+    }
+
+    private fun stopObserving() {
+        listener?.let(window::removeOnFrameMetricsAvailableListener)
+        listener = null
+    }
+
+    fun setSource(native: Boolean) {
+        if (rune == native) return
+        rune = native
+        if (!running || !popup.isShowing) return
+        stopObserving()
+        if (!rune) observeWindow()
+        label.text = IDLE
+        started = SystemClock.elapsedRealtime()
+        previous = count()
+        main.removeCallbacks(this)
+        main.postDelayed(this, 500)
+    }
 
     override fun onResume(owner: LifecycleOwner) {
         if (running) return
@@ -91,8 +126,9 @@ private class FrameRateMeter(
     fun stop() {
         running = false
         main.removeCallbacks(this)
-        if (listening) window.removeOnFrameMetricsAvailableListener(metrics)
-        listening = false
+        stopObserving()
+        worker?.quitSafely()
+        worker = null
         popup.dismiss()
     }
 
@@ -112,10 +148,7 @@ private class FrameRateMeter(
             label.text = IDLE
             val offset = cutout?.let { it.bottom + dp(2) } ?: ((top - dp(20)) / 2).coerceAtLeast(0)
             popup.showAtLocation(decor, Gravity.TOP or Gravity.CENTER_HORIZONTAL, 0, offset)
-            if (!rune && !listening) {
-                window.addOnFrameMetricsAvailableListener(metrics, main)
-                listening = true
-            }
+            if (!rune && listener == null) observeWindow()
             previous = count()
         } else {
             val frames = count()

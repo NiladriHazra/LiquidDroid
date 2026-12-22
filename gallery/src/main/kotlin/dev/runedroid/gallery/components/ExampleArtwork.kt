@@ -35,7 +35,8 @@ import io.github.neoruaa.glasmio.icons.SfSymbol
 internal fun ExampleArtwork(example: Example) {
     val palette = LocalGlassColors.current
     val tint = when (example) {
-        Example.Pickers, Example.Presentations -> palette.destructive
+        Example.Pickers, Example.Date, Example.DateTime, Example.Calendar, Example.Presentations -> palette.destructive
+        Example.Timer, Example.Countdown -> if (palette.isDark) Color(0xFFFF9F0A) else Color(0xFFFF9500)
         Example.Messages, Example.Lists -> if (palette.isDark) Color(0xFF30D158) else Color(0xFF34C759)
         Example.Settings, Example.Type -> palette.secondaryContent
         else -> palette.accent
@@ -173,14 +174,68 @@ private fun ControlArtwork(example: Example, tint: Color) {
                     bar(34f, 38f, 44f, 5f, palette.content)
                     bar(34f, 54f, 64f, 13f, palette.accent)
                 }
-                Example.Pickers -> {
+                Example.Color -> {
+                    bar(21f, 11f, 90f, 66f, surface, 15f)
+                    for (row in 0..4) for (column in 0..6) {
+                        val x = 33f + column * 11f
+                        val y = 22f + row * 11f
+                        val hue = (column * 48f + 200f) % 360f
+                        val color = Color.hsv(hue, .38f + .14f * row, 1f - .08f * row)
+                        bar(x - 5f, y - 5f, 10f, 10f, color, 2f)
+                    }
+                    drawCircle(Color.White, 6.5f, Offset(77f, 44f), style = Stroke(2f))
+                }
+                Example.Time, Example.Timer -> {
+                    val center = Offset(66f, 44f)
+                    drawCircle(surface, 33f, center)
+                    if (example == Example.Timer) {
+                        drawCircle(muted, 29f, center, style = Stroke(4f))
+                        drawArc(tint, -90f, 230f, false, Offset(37f, 15f), Size(58f, 58f),
+                            style = Stroke(4f, cap = StrokeCap.Round))
+                        bar(59f, 35f, 5f, 18f, tint)
+                        bar(68f, 35f, 5f, 18f, tint)
+                    } else {
+                        repeat(12) { i ->
+                            withTransform({ rotate(i * 30f, center) }) {
+                                bar(65f, 15f, 2f, 5f, muted)
+                            }
+                        }
+                        drawLine(palette.content, center, Offset(54f, 35f), 3f, StrokeCap.Round)
+                        drawLine(palette.content, center, Offset(83f, 32f), 3f, StrokeCap.Round)
+                        drawLine(tint, center, Offset(66f, 65f), 1.6f, StrokeCap.Round)
+                        drawCircle(tint, 2.5f, center)
+                    }
+                }
+                Example.Wheels, Example.Countdown, Example.MonthYear -> {
+                    bar(12f, 10f, 108f, 68f, surface, 15f)
+                    bar(17f, 34f, 98f, 20f, tint.copy(alpha = .15f), 7f)
+                    val columns = if (example == Example.Wheels) 3 else 2
+                    for (col in 0 until columns) for (row in -1..1) {
+                        val x = 21f + (col + .5f) * 90f / columns
+                        val width = when (example) {
+                            Example.MonthYear -> if (col == 0) 35f else 22f
+                            Example.Countdown -> if (row == 0) 30f else 14f
+                            else -> 15f
+                        }
+                        bar(x - width / 2, 41f + row * 19f, width, 6f,
+                            if (row == 0) palette.content else muted)
+                    }
+                }
+                Example.Pickers, Example.Date, Example.DateTime, Example.Calendar -> {
                     bar(28f, 10f, 76f, 68f, surface, 15f)
                     bar(55f, 18f, 22f, 4f, tint)
+                    if (example == Example.Calendar) bar(48f, 41.5f, 36f, 13f, tint.copy(alpha = .23f))
                     for (row in 0..2) for (col in 0..4) {
                         val point = Offset(42f + 12f * col, 34f + 14f * row)
-                        val selected = row == 1 && col == 3
+                        val selected = row == 1 && (col == 3 || example == Example.Calendar && col == 1)
                         if (selected) drawCircle(tint, 6.5f, point)
                         drawCircle(if (selected) Color.White else muted, 2f, point)
+                    }
+                    if (example == Example.DateTime) {
+                        val center = Offset(93f, 63f)
+                        drawCircle(tint, 15f, center)
+                        drawLine(Color.White, center, Offset(93f, 54f), 2f, StrokeCap.Round)
+                        drawLine(Color.White, center, Offset(99f, 67f), 2f, StrokeCap.Round)
                     }
                 }
                 Example.Messages -> {

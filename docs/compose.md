@@ -1,32 +1,133 @@
 # Compose guide
 
-The Compose host draws a live backdrop and a separate foreground in the same window. Put the photo, map drawing, scrolling list or existing Compose content in `backdrop`. Keep the glass and its labels in `content`. A child surface with a separate compositor, including a Rune window, cannot be sampled by this host.
+[Download the Android starter](https://github.com/NiladriHazra/RuneDroid-Liquid-Glass/releases/download/v0.2.0/RuneDroid-Compose-arm64.zip) · [Install in an existing app](integration.md) · [Find a control](#choose-a-control) · [Browse the examples](#examples)
+
+RuneDroid supplies Kotlin composables for Android 12 and later. You own the state and callbacks. The release includes the renderer for `arm64-v8a` devices. Open the [starter activity](../examples/android/src/main/kotlin/dev/runedroid/starter/MainActivity.kt) to see a complete screen, a planning sheet and a Rune destination in one file.
 
 ## Setup
 
-For an independent project, use the [Android starter](local-bundle.md) or follow the [mobile integration guide](integration.md). For an app in this checkout, initialize the pinned source dependency once per clone, then add the Compose module.
+For an existing app, copy the [bundled libraries](local-bundle.md#add-it-to-an-existing-compose-app) and add `implementation(runedroid.compose)`. Inside this repository, initialize the pinned source dependency with `git submodule update --init --recursive` and use `implementation(project(":compose"))`. The build uses JDK 21 and compile SDK 37.1. Keep the source dependency at the revision recorded by Git so the UI and graphics modules match.
 
-```sh
-git submodule update --init --recursive
-```
+## Add an icon button
+
+This example works inside a plain Compose screen. It uses a uniform theme surface until you provide a backdrop.
 
 ```kotlin
-dependencies {
-    implementation(project(":compose"))
+import androidx.compose.runtime.Composable
+import dev.runedroid.compose.GlassSymbol
+import dev.runedroid.compose.LiquidIconButton
+
+@Composable
+fun PlaybackButton(playing: Boolean, onPlayingChange: (Boolean) -> Unit) {
+    LiquidIconButton(
+        symbol = if (playing) GlassSymbol.Pause else GlassSymbol.Play,
+        contentDescription = if (playing) "Pause" else "Play",
+        prominent = true,
+    ) { onPlayingChange(!playing) }
 }
 ```
 
-This build uses JDK 21, Android 12 or later and a 64-bit ARM device. Keep the source dependency at the revision recorded by Git. The included build resolves the core, graphics, icons, UI, preferences and scaffold modules together. A published binary with the same version number can have different shader and input behavior. The [Kotlin entry points](../compose/src/main/kotlin/dev/runedroid/compose/LiquidGlass.kt) delegate drawing, gesture ownership and motion to these modules. The source modules retain their original package names and notices.
+The default button is 48 dp across with a 22 dp icon. Adjust `size` and `iconSize` independently. Use `GlassSymbol.Vector(yourImageVector)` for app artwork or `GlassSymbol.Named("slider.horizontal.3")` for a catalog symbol. `GlassSymbol.Back` and `Forward` mirror in right-to-left layouts. When a text label already names the action, use `LiquidIcon(GlassSymbol.Check, contentDescription = null)` inside `LiquidButton`. See [the playback controls](../gallery/src/main/kotlin/dev/runedroid/gallery/components/FadePlaybackActions.kt).
 
-## Keep scrolling content live
+## Choose a backdrop
+
+| What sits behind the controls | Use |
+| --- | --- |
+| A single photo | `LiquidWallpaperHost(image)` crops the bitmap to fill its bounds and reuses the recorded image. |
+| A scrolling list, a changing image or a gradient | `LiquidGlassHost(backdrop = { ... })` draws the content and controls in separate layers. |
+| A flat fill | `LiquidGlassHost(background = color)` can reuse the sampled color while the control moves. |
+| A page with a floating header or footer | `LiquidScaffold` and `LiquidListPage` share a page backdrop and content padding. |
+
+The host samples Compose content inside its own layer. Camera and video `SurfaceView` instances and native Rune windows have separate compositors.
+
+## Put controls on a photo
+
+Pass a decoded `ImageBitmap`. For a local JPEG you can call `ImageBitmap.imageResource(R.drawable.lagoon)` with `androidx.compose.ui.res.imageResource` imported. The starter ZIP includes this photo.
 
 ```kotlin
 import androidx.compose.foundation.layout.*
+import androidx.compose.material3.Text
 import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.unit.dp
+import dev.runedroid.compose.*
+
+@Composable
+fun PhotoOptions(photo: ImageBitmap) {
+    var haptics by rememberSaveable { mutableStateOf(true) }
+    LiquidGlassTheme(GlassSettings(haptics = haptics)) {
+        LiquidWallpaperHost(photo, Modifier.fillMaxSize()) {
+            LiquidPane(
+                modifier = Modifier.align(Alignment.BottomCenter)
+                    .safeDrawingPadding().padding(20.dp),
+            ) {
+                Row(
+                    Modifier.fillMaxWidth().padding(20.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text("Haptic feedback", Modifier.weight(1f))
+                    LiquidSwitch(
+                        haptics, { haptics = it },
+                        Modifier.semantics { contentDescription = "Haptic feedback" },
+                    )
+                }
+            }
+        }
+    }
+}
+```
+
+`GlassSettings.haptics` defaults to true. Android still controls whether feedback plays. Turning it off silences requests from the themed controls and embedded Rune views. The example keeps the setting across activity recreation. For a lasting preference, save the value in your settings store as the [gallery does](../gallery/src/main/kotlin/dev/runedroid/gallery/GalleryOptions.kt).
+
+`GlassSettings` also controls appearance, reduced transparency, diffusion, refraction and adaptive color. Hosts inherit the surrounding theme and font. Set `reducedTransparency = true` to disable sampling. Android 12 and 12L use a blur fallback in Compose. Use a regular glass recipe for labels over busy images. Check foreground contrast in both light and dark mode before switching to Clear.
+
+### Stronger taps
+
+The default delegates to Android. To use the stronger clicks from the gallery, add
+`<uses-permission android:name="android.permission.VIBRATE" />` to the app manifest.
+This is a normal permission. The reusable library leaves the choice to your app.
+
+```kotlin
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.ui.platform.LocalHapticFeedback
+import dev.runedroid.compose.GlassSettings
+import dev.runedroid.compose.LiquidGlassTheme
+import dev.runedroid.compose.rememberLiquidTouchFeedback
+
+@Composable
+fun AppGlass(enabled: Boolean, strong: Boolean, content: @Composable () -> Unit) {
+    val feedback = rememberLiquidTouchFeedback(strong)
+    CompositionLocalProvider(LocalHapticFeedback provides feedback) {
+        LiquidGlassTheme(GlassSettings(haptics = enabled), content = content)
+    }
+}
+```
+
+Apply this once above your app's controls. Taps and confirmations get a distinct click.
+Choices and wheel detents use lighter feedback. `LiquidVolumeSlider` ticks at mute and
+full volume. A continuous drag between those limits stays quiet. Avoid vibrating again
+in the callback. Without vibration permission the same code uses Android's built-in feedback.
+On a phone, use **Settings → Haptic feedback → Test haptics** in the gallery and compare
+both positions of **Stronger taps**. Android's touch settings and the device motor affect the result.
+
+## Keep scrolling content live
+
+Pass your existing screen to `library`. Keep the button in the foreground slot so the backdrop never samples the button itself.
+
+```kotlin
+import androidx.compose.foundation.layout.*
+import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
-import dev.runedroid.compose.*
+import dev.runedroid.compose.LiquidButton
+import dev.runedroid.compose.LiquidGlassHost
 import dev.runedroid.liquid.ButtonStyle
 
 @Composable
@@ -47,17 +148,83 @@ fun Player(
 }
 ```
 
-The host owns the sampling layer. A control does not need to capture a screenshot or upload the whole screen for each gesture. `LiquidPane` accepts `RegularSmall`, `RegularMedium`, `RegularLarge` and `Clear`. Use a regular material with text over busy content. Clear transmits more detail, so check foreground contrast on the lightest and darkest parts of an image. `GlassSettings` controls appearance, transparency, diffusion and adaptive color. Set `reducedTransparency` to disable sampling. On Android 12 and 12L the Compose path uses the platform blur fallback. The native path uses its own wgpu shader.
+## Pick dates, colors and durations
 
-When the whole backdrop is a single color, use `LiquidGlassHost(background = Color.White, modifier = Modifier.fillMaxSize()) { … }`. It can reuse the material while the sampled region stays within the same uniform fill. Use the backdrop slot for artwork, gradients and changing content.
+Paste this screen into a Compose app. A date and time edit the same local appointment. The timer selects a duration. The app decides when that timer starts.
 
-Both hosts inherit `GlassSettings` and the font from the surrounding `LiquidGlassTheme`. You can override either at a host without changing the other. A titled `LiquidButton` keeps its name and reports indeterminate progress while loading. For a pane that only opens a context menu, set `onLongClick` and leave `onClick` unset. TalkBack can invoke the hold action directly. With a keyboard, press Menu or Shift+F10.
+```kotlin
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.toArgb
+import androidx.compose.ui.unit.dp
+import dev.runedroid.compose.*
+import java.time.Duration
+import java.time.LocalDate
+
+@Composable
+fun SessionEditor(photo: ImageBitmap? = null) {
+    var start by rememberSaveable { mutableStateOf(LocalDate.now().atTime(9, 0)) }
+    var marker by rememberSaveable { mutableIntStateOf(0xFF007AFF.toInt()) }
+    var seconds by rememberSaveable { mutableLongStateOf(1_500L) }
+    LiquidGlassTheme {
+        LiquidGlassHost(MaterialTheme.colorScheme.surface, Modifier.fillMaxSize()) {
+            Column(
+                Modifier.fillMaxWidth().safeDrawingPadding()
+                    .verticalScroll(rememberScrollState()).padding(20.dp),
+                verticalArrangement = Arrangement.spacedBy(16.dp),
+            ) {
+                Text("Starts", style = MaterialTheme.typography.titleMedium)
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    LiquidDatePicker(start.toLocalDate(), { start = start.with(it) })
+                    LiquidTimePicker(start.toLocalTime(), { start = start.with(it) })
+                }
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text("Marker", Modifier.weight(1f))
+                    LiquidColorWell(
+                        color = Color(marker), onColorChange = { marker = it.toArgb() },
+                        title = "Marker color", eyedropperSource = photo,
+                        modifier = Modifier.size(44.dp),
+                    )
+                }
+                Text("Duration", style = MaterialTheme.typography.titleMedium)
+                LiquidTimerPicker(
+                    Duration.ofSeconds(seconds), { seconds = it.seconds },
+                    modifier = Modifier.fillMaxWidth(),
+                )
+            }
+        }
+    }
+}
+```
+
+- Use `LiquidDateTimePicker` when the first or last day has time limits. Use `GlassDatePickerStyle.Inline` for an embedded calendar or `Wheels` for rotating columns. Date and time values use the caller’s local calendar, without time zone conversion.
+- The clock follows the device’s 12 or 24-hour setting. A custom `minuteInterval` must divide 60 and be between 1 and 30. Initialize the time on that interval.
+- Supply a CPU-readable bitmap to enable the color eyedropper. It samples that bitmap. The well still opens the color selector without a bitmap.
+- `LiquidTimerPicker` uses hours, minutes and seconds from zero through 23:59:59. `LiquidCountdownPicker` selects hours and minutes with an optional minute interval. To start, pause or resume a timer, see the [gallery clock](../gallery/src/main/kotlin/dev/runedroid/gallery/components/TimerExample.kt).
 
 ## Keep a list behind floating controls
 
-Use `LiquidScaffold` when a header or footer needs to sample the page. Pass its padding through to `LiquidListPage` so the first and last rows are reachable. Set `edgeBlur = false` if both bars are opaque.
+Pass the scaffold padding to the list so the first and last rows stay reachable. Set `edgeBlur = false` if the bars are opaque.
 
 ```kotlin
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.unit.dp
+import dev.runedroid.compose.*
+
 @Composable
 fun ListeningModes(selected: Int, choose: (Int) -> Unit) {
     val modes = remember { listOf(0 to "Day", 1 to "Night") }
@@ -71,9 +238,7 @@ fun ListeningModes(selected: Int, choose: (Int) -> Unit) {
             },
         ) { insets ->
             LiquidListPage(contentPadding = insets) {
-                items(40) { index ->
-                    androidx.compose.material3.Text("Track ${index + 1}", Modifier.padding(20.dp))
-                }
+                items(40) { index -> Text("Track ${index + 1}", Modifier.padding(20.dp)) }
             }
         }
     }
@@ -84,22 +249,24 @@ fun ListeningModes(selected: Int, choose: (Int) -> Unit) {
 
 | Need | API and state |
 | --- | --- |
-| Press or hold | `LiquidButton` and `LiquidIconButton`. Give an icon-only action a content description. |
+| Press or hold | `LiquidButton`, `LiquidIconButton` and `LiquidPane`. A titled loading button keeps its name and reports progress. For a hold-only pane, supply just `onLongClick`. |
 | Adjust a value | `LiquidSwitch`, `LiquidStepper`, `LiquidSlider` or `LiquidAdaptiveSlider`. Use a positive step and an inclusive range. |
-| Choose a mode | `LiquidSegments` accepts stable keys paired with labels. Its adaptive overload can turn a selected segment into a slider. |
-| Pick a value | `LiquidSelect`, `LiquidWheelPicker` and `GlassWheelColumn`. Update the selected value when the callback fires. |
-| Schedule | `LiquidDatePicker`, `LiquidTimePicker`, `LiquidDateTimePicker` and `LiquidCountdownPicker` use local Java time values. A minute interval must divide 60 and be between 1 and 30. |
-| Choose a color | `LiquidColorWell` opens its own picker. For a custom anchor, control `LiquidColorPicker` with `visible`. |
-| Show actions | `LiquidMenu` supplies a backdrop and a close callback to its rows. Use `LiquidMenuItem` and `LiquidMenuSeparator` and include both counts. |
-| Confirm or edit | Keep `LiquidAlert` and `LiquidSheet` in composition as `visible` changes. Button callbacks decide when to close the alert. |
+| Choose a mode | `LiquidSegments` accepts stable keys paired with labels. The adaptive overload expands one segment into a slider. |
+| Pick a value | `LiquidSelect`, `LiquidWheelPicker` and `GlassWheelColumn`. Write the requested selection to state when the callback fires. |
+| Schedule | `LiquidDatePicker`, `LiquidTimePicker`, `LiquidDateTimePicker` and `LiquidMonthYearPicker` take local date and time values. |
+| Mark dates | `LiquidCalendar` accepts inclusive bounds and optional `selectedDates`. Toggle the tapped day in your set, and use `decoration` to mark events. |
+| Set a duration | `LiquidCountdownPicker` for two wheels or `LiquidTimerPicker` for three. |
+| Choose a color | `LiquidColorWell` opens its picker. For a custom anchor, control `LiquidColorPicker` with `visible`. |
+| Show actions | `LiquidMenu` supplies a backdrop and close callback. Include both item and separator counts. |
+| Confirm or edit | Keep `LiquidAlert` and `LiquidSheet` composed as `visible` changes. Your callbacks decide when to close them. |
 
-Give adaptive controls a bounded width in a horizontal list. The wheel defaults to 320 dp and can fill a wider parent with `Modifier.fillMaxWidth()`.
+A hold-only pane exposes the action to TalkBack and keyboard users through Menu or Shift+F10. Give adaptive controls a bounded width in a horizontal list. Wheels default to 320 dp and can fill a wider parent with `Modifier.fillMaxWidth()`.
 
-Use `rememberLiquidSheetState(skipPartiallyExpanded = false, mediumHeight = 360.dp)` for a sheet with a medium detent. Pass the state to `LiquidSheet`. A sheet with a custom header exposes `LocalLiquidSheetContentPadding` for its scrolling body.
+For a short sheet, use `fitContent = true` as in the [starter](../examples/android/src/main/kotlin/dev/runedroid/starter/MainActivity.kt#L134-L170). For a medium detent, pass `rememberLiquidSheetState(skipPartiallyExpanded = false, mediumHeight = 360.dp)` as the sheet state. A custom header exposes `LocalLiquidSheetContentPadding` for the scrolling body.
 
 ## Examples
 
-The gallery opens on **Components**. Switch between previews and the compact list using the upper-left button. Search for a component, behavior or material. **Settings → Show FPS** adds a readout to both Compose and Rune screens. Turn it off when recording benchmark results.
+The gallery opens on **Components**. Switch between previews and the compact list using the upper-left button. Search for a component, behavior or material. **Settings → Haptic feedback** controls touch feedback. **Show FPS** adds a readout to both Compose and Rune screens. Turn it off when recording benchmark results.
 
 The [showcase](../gallery/src/main/kotlin/dev/runedroid/gallery/Showcase.kt) provides shared navigation, safe areas, theme and glass layers. Use the functions in these files as starting points for state in your own application.
 
@@ -111,13 +278,13 @@ The [showcase](../gallery/src/main/kotlin/dev/runedroid/gallery/Showcase.kt) pro
 | [Navigation and indicators](../gallery/src/main/kotlin/dev/runedroid/gallery/components/Navigation.kt) | Collapsing tabs, badges, scrollable tabs, button sizes, a 16-track pager and scrubber, download progress and empty states |
 | [Lists](../gallery/src/main/kotlin/dev/runedroid/gallery/components/ListExamples.kt) | Preferences, grids, refresh, filtering, swipe, undo and reordering |
 | [Presentations](../gallery/src/main/kotlin/dev/runedroid/gallery/components/PresentationExamples.kt) and [recording sheets](../gallery/src/main/kotlin/dev/runedroid/gallery/components/RecordingSheets.kt) | Cascading menus, switches, popovers, alerts, action sheets and detents |
-| [Pickers](../gallery/src/main/kotlin/dev/runedroid/gallery/components/PickerExamples.kt) | Wheels, color, date, time, countdown, inline calendar and multiple dates |
+| [Pickers](../gallery/src/main/kotlin/dev/runedroid/gallery/components/PickerExamples.kt) | Wheels, color, [date and time](../gallery/src/main/kotlin/dev/runedroid/gallery/components/DatePickerExamples.kt), countdown, inline calendar, multiple dates and a [timer](../gallery/src/main/kotlin/dev/runedroid/gallery/components/TimerExample.kt) |
 | [Typography and editing](../gallery/src/main/kotlin/dev/runedroid/gallery/components/Reading.kt) | Dynamic Type sizes, selection, keyboard and editing actions |
 | [Messages](../gallery/src/main/kotlin/dev/runedroid/gallery/components/Messages.kt) | Reactions, quotes, pins, editing and deletion |
 | [Browse and search](../gallery/src/main/kotlin/dev/runedroid/gallery/components/Browse.kt) | Picture grid, compact list, keyword search and a sidebar on wide screens |
 | [Settings](../gallery/src/main/kotlin/dev/runedroid/gallery/components/Catalog.kt) | Appearance, diffusion preview, navigation and display options |
 
-Open Browse and select Rune gallery for the [native scene API](components.md). The two renderers have separate input and graphics pipelines. Test a component in its intended renderer before using comparative timings.
+Open **Rune gallery** to try the [native scene API](components.md). The two renderers have separate input and graphics pipelines. Test a component in its intended renderer before using comparative timings.
 
 ## Check the rendering
 
@@ -134,7 +301,7 @@ adb -s "$ANDROID_SERIAL" shell am instrument -w dev.runedroid.gallery.test/andro
 
 [NativeBackdropTest](../gallery/src/androidTest/kotlin/dev/runedroid/gallery/NativeBackdropTest.kt) uses PixelCopy to read the Rune surface on Android 13 and newer. It compares the interiors and edges of two glass recipes over the same photo in light and dark appearances. Labels are outside the comparison. This test requires a portrait phone layout and normal text scale.
 
-[PublicApiTest](../gallery/src/androidTest/kotlin/dev/runedroid/gallery/PublicApiTest.kt) exercises scrolling under floating bars and disabling an open color well. [ShowcaseTest](../gallery/src/androidTest/kotlin/dev/runedroid/gallery/ShowcaseTest.kt) opens the real gallery, recreates an activity while a pane is displaced, exercises search and tabs, and uses an action sheet and alert.
+[LiquidHapticsTest](../gallery/src/androidTest/kotlin/dev/runedroid/gallery/LiquidHapticsTest.kt) checks requested feedback with a test recorder. [PublicApiTest](../gallery/src/androidTest/kotlin/dev/runedroid/gallery/PublicApiTest.kt) exercises scrolling under floating bars and disabling an open color well. [ShowcaseTest](../gallery/src/androidTest/kotlin/dev/runedroid/gallery/ShowcaseTest.kt) opens the real gallery, recreates an activity while a pane is displaced, exercises search and tabs, and uses an action sheet and alert.
 
 The gallery ships an original Pearl wallpaper. To regenerate the light and dark artwork on a Mac, run `scripts/render-wallpaper.sh`. The Rust renderer exports each image directly from its shader. For local review builds, `-PgalleryWallpaperDirectory=path/to/images` accepts a directory with `ios27_wallpaper_light.png` and `ios27_wallpaper_dark.png`. Use images you have permission to use. Default builds use the original artwork in [gallery/art](../gallery/art).
 

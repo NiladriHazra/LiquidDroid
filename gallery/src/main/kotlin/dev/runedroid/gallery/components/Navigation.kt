@@ -9,6 +9,8 @@ import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.liveRegion
@@ -16,9 +18,16 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import dev.runedroid.compose.GlassButtonSize
+import dev.runedroid.compose.GlassBadge
+import dev.runedroid.compose.GlassSymbol
+import dev.runedroid.compose.GlassToolbarStyle
+import dev.runedroid.compose.LiquidBadgedIcon
 import dev.runedroid.compose.LiquidButton
+import dev.runedroid.compose.LiquidIconButton
+import dev.runedroid.compose.LiquidSelect
 import dev.runedroid.compose.LiquidSegments
 import dev.runedroid.compose.LiquidSlider
+import dev.runedroid.compose.LiquidToolbar
 import dev.runedroid.gallery.LocalPageVisible
 import dev.runedroid.liquid.ButtonStyle
 import io.github.neoruaa.glasmio.core.IosTypography
@@ -47,6 +56,7 @@ private val folders = listOf("Library", "Favorites", "Recent", "Artists", "Playl
 
 @Composable
 internal fun NavigationExamples() {
+    val feedback = LocalHapticFeedback.current
     var section by rememberSaveable { mutableIntStateOf(0) }
     var folder by rememberSaveable { mutableIntStateOf(0) }
     var unread by rememberSaveable { mutableIntStateOf(3) }
@@ -59,8 +69,15 @@ internal fun NavigationExamples() {
     )
     GlasmioNavigationBar(
         items = buttons, selectedKey = section,
-        onSelected = { section = it; if (it == 2) unread = 0 },
-        onExpand = { size.floatValue = 0f }, compactProgress = size, compactSize = 44.dp,
+        onSelected = {
+            if (it != section) feedback.performHapticFeedback(HapticFeedbackType.SegmentTick)
+            section = it
+            if (it == 2) unread = 0
+        },
+        onExpand = {
+            if (size.floatValue > 0f) feedback.performHapticFeedback(HapticFeedbackType.SegmentTick)
+            size.floatValue = 0f
+        }, compactProgress = size, compactSize = 44.dp,
         modifier = Modifier.fillMaxWidth(),
     )
     GlasmioGroupedList {
@@ -74,8 +91,32 @@ internal fun NavigationExamples() {
                 .semantics { contentDescription = "Tab size" },
         )
     }
-    GlasmioScrollableTabRow(folders.mapIndexed { i, name -> i to name }, folder, { folder = it })
-    Text(folders[folder], style = IosTypography.title2)
+    GlasmioScrollableTabRow(folders.mapIndexed { i, name -> i to name }, folder, {
+        if (it != folder) feedback.performHapticFeedback(HapticFeedbackType.SegmentTick)
+        folder = it
+    })
+    var toolbar by rememberSaveable { mutableStateOf(GlassToolbarStyle.Default) }
+    GlasmioGroupedList {
+        GlasmioListRow("Toolbar", showTopSeparator = false, trailing = {
+            LiquidSelect(toolbar, GlassToolbarStyle.entries, { toolbar = it }, { style ->
+                when (style) {
+                    GlassToolbarStyle.Default -> "Default"
+                    GlassToolbarStyle.LargeTitle -> "Large title"
+                    GlassToolbarStyle.CompactLargeTitle -> "Compact title"
+                    GlassToolbarStyle.TwoLine -> "Two lines"
+                    GlassToolbarStyle.TwoLineLeading -> "Leading"
+                }
+            })
+        })
+    }
+    LiquidToolbar(folders[folder], style = toolbar, subtitle = buttons[section].label) {
+        LiquidIconButton(onClick = { unread++ }) {
+            LiquidBadgedIcon(
+                GlassSymbol.Named("bell"), "Add a saved track",
+                if (unread > 0) GlassBadge.indicatorBadge("$unread new tracks") else null,
+            )
+        }
+    }
     GlassButtonSize.entries.forEach { shape ->
         LiquidButton(
             onClick = { unread++ },
@@ -106,6 +147,15 @@ internal fun IndicatorExamples() {
 private fun AlbumPager() {
     // PagerState saves both the page and its offset on recreation.
     val pager = rememberPagerState(initialPage = 3) { playlist.size }
+    val feedback = LocalHapticFeedback.current
+    // The page control and pager converge here, including keyboard or accessibility changes.
+    LaunchedEffect(pager, feedback) {
+        var previous = pager.settledPage
+        snapshotFlow { pager.settledPage }.collect { page ->
+            if (page != previous) feedback.performHapticFeedback(HapticFeedbackType.SegmentFrequentTick)
+            previous = page
+        }
+    }
     GlasmioGroupedList {
         Column(Modifier.fillMaxWidth().padding(bottom = 12.dp), horizontalAlignment = Alignment.CenterHorizontally) {
             HorizontalPager(state = pager, modifier = Modifier.fillMaxWidth().swipeBackExcluded()) { index ->
@@ -145,6 +195,7 @@ private fun TrackScrubber(pager: PagerState) {
 
 @Composable
 private fun DownloadPreview() {
+    val feedback = LocalHapticFeedback.current
     var progress by rememberSaveable { mutableFloatStateOf(.42f) }
     var running by rememberSaveable { mutableStateOf(false) }
     val visible = LocalPageVisible.current
@@ -192,6 +243,7 @@ private fun DownloadPreview() {
             GlasmioListRow(
                 title = action, titleColor = colors.accent, showDisclosure = false,
                 onClick = {
+                    feedback.performHapticFeedback(HapticFeedbackType.VirtualKey)
                     if (complete) progress = 0f
                     running = !running
                 },

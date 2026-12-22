@@ -21,6 +21,8 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import dev.runedroid.compose.LiquidButton
 import dev.runedroid.compose.LiquidIconButton
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.platform.LocalHapticFeedback
 import dev.runedroid.gallery.LocalPageVisible
 import io.github.neoruaa.glasmio.core.IosTypography
 import io.github.neoruaa.glasmio.core.LocalGlassColors
@@ -238,6 +240,7 @@ private fun ColumnScope.ConversationBubble(
     delete: () -> Unit,
 ) {
     val clipboard = LocalClipboardManager.current
+    val feedback = LocalHapticFeedback.current
     val side = if (message.outgoing) Alignment.End else Alignment.Start
     val options = if (message.custom.isEmpty()) reactions
         else reactions + GlasmioMessageReaction("custom", message.custom, message.custom)
@@ -251,7 +254,10 @@ private fun ColumnScope.ConversationBubble(
         }))
         add(GlasmioCascadingMenuItem(
             if (message.pinned) "Unpin" else "Pin", if (message.pinned) "pin.slash" else "pin",
-            onClick = { update(message.copy(pinned = !message.pinned)) },
+            onClick = {
+                update(message.copy(pinned = !message.pinned))
+                feedback.performHapticFeedback(HapticFeedbackType.SegmentTick)
+            },
         ))
         add(GlasmioCascadingMenuItem("Delete", "trash", destructive = true, separatorBefore = true, onClick = delete))
     }
@@ -263,7 +269,10 @@ private fun ColumnScope.ConversationBubble(
             outgoing = message.outgoing, expanded = open, onExpandedChange = onOpenChange, actions = actions,
             shape = MessageBubbleDefaults.shape(message.outgoing, tail),
             reactions = options, selectedReaction = message.reaction.ifEmpty { null },
-            onReaction = { update(message.copy(reaction = if (it.id == message.reaction) "" else it.id)) },
+        onReaction = {
+            update(message.copy(reaction = if (it.id == message.reaction) "" else it.id))
+            feedback.performHapticFeedback(HapticFeedbackType.SegmentTick)
+        },
             onMoreReactions = { edit(MessageAction.React) },
         ) {
             GlasmioMessageBubble(outgoing = message.outgoing, showTail = tail) {

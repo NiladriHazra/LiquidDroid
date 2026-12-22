@@ -27,16 +27,13 @@ import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.unit.dp
-import dev.runedroid.compose.GlassButtonSize
 import dev.runedroid.compose.GlassTrack
 import dev.runedroid.compose.LiquidAdaptiveSlider
-import dev.runedroid.compose.LiquidButton
 import dev.runedroid.compose.LiquidSegments
 import dev.runedroid.compose.LiquidSlider
 import dev.runedroid.compose.LiquidStepper
 import dev.runedroid.compose.LiquidSwitch
 import dev.runedroid.gallery.LocalPageVisible
-import dev.runedroid.liquid.ButtonStyle
 import io.github.neoruaa.glasmio.core.IosTypography
 import io.github.neoruaa.glasmio.core.LocalGlassColors
 import io.github.neoruaa.glasmio.ui.GlasmioActivityIndicator
@@ -45,7 +42,9 @@ import io.github.neoruaa.glasmio.ui.GlasmioListRow
 import io.github.neoruaa.glasmio.ui.GlasmioPageControl
 import io.github.neoruaa.glasmio.ui.GlasmioProgressView
 import io.github.neoruaa.glasmio.ui.GlasmioTextField
-import io.github.neoruaa.glasmio.ui.GlasmioVolumeSlider
+import dev.runedroid.compose.LiquidVolumeSlider
+import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import kotlin.math.roundToInt
 
 private val profiles = listOf("Morning", "Focus", "Evening")
@@ -58,6 +57,7 @@ fun ControlExamples() {
     var page by rememberSaveable { mutableIntStateOf(0) }
     val savedProfiles = rememberSaveableStateHolder()
     val focus = LocalFocusManager.current
+    val feedback = LocalHapticFeedback.current
     Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(16.dp)) {
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
             Text(
@@ -69,7 +69,13 @@ fun ControlExamples() {
             GlasmioPageControl(
                 numberOfPages = profiles.size,
                 currentPage = page,
-                onPageChange = { focus.clearFocus(); page = it },
+                onPageChange = {
+                    if (page != it) {
+                        focus.clearFocus()
+                        page = it
+                        feedback.performHapticFeedback(HapticFeedbackType.SegmentTick)
+                    }
+                },
                 modifier = Modifier.semantics { contentDescription = "Sound profile" },
             )
         }
@@ -163,7 +169,7 @@ private fun MixerSliders(page: Int) {
         }
     }
     ControlSection("Volume", { "${(volume * 100).roundToInt()}%" }) {
-        GlasmioVolumeSlider(
+        LiquidVolumeSlider(
             value = volume,
             onValueChange = { volume = it },
             modifier = Modifier.fillMaxWidth().semantics { contentDescription = "Volume" },
@@ -212,6 +218,8 @@ private fun FadePreview(name: String, seconds: Int) {
         val initial = elapsed
         while (elapsed < 1f) {
             val delta = withFrameNanos { it } - start
+            // A reset or skip can land before the effect is cancelled on the next frame.
+            if (!running) return@LaunchedEffect
             elapsed = (initial + delta / (seconds * 1_000_000_000.0)).toFloat().coerceIn(0f, 1f)
         }
         running = false
@@ -230,22 +238,23 @@ private fun FadePreview(name: String, seconds: Int) {
                     .semantics { contentDescription = "Fade progress" },
             )
         }
-        LiquidButton(
-            onClick = {
+        FadePlaybackActions(
+            running = running,
+            started = elapsed > 0f,
+            finished = elapsed >= 1f,
+            onReset = {
+                running = false
+                elapsed = 0f
+            },
+            onToggle = {
                 if (elapsed >= 1f) elapsed = 0f
                 running = !running
             },
-            modifier = Modifier.fillMaxWidth(),
-            size = GlassButtonSize.Large,
-            style = ButtonStyle.Prominent,
-        ) {
-            Text(when {
-                running -> "Pause"
-                elapsed >= 1f -> "Replay fade"
-                elapsed > 0f -> "Resume"
-                else -> "Preview fade"
-            })
-        }
+            onFinish = {
+                running = false
+                elapsed = 1f
+            },
+        )
     }
 }
 

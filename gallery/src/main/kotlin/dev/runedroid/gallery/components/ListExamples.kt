@@ -22,6 +22,8 @@ import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import dev.runedroid.compose.LiquidIconButton
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.platform.LocalHapticFeedback
 import io.github.neoruaa.glasmio.core.IosTypography
 import io.github.neoruaa.glasmio.core.LocalGlassColors
 import io.github.neoruaa.glasmio.icons.SfIcon
@@ -67,6 +69,7 @@ internal fun CollectionRefresh(top: Dp, content: @Composable () -> Unit) {
     var count by rememberSaveable { mutableIntStateOf(firstBatch) }
     var refreshing by remember { mutableStateOf(false) }
     val request = { refreshing = true }
+    val haptics = LocalHapticFeedback.current
     LaunchedEffect(refreshing) {
         if (refreshing) {
             // Reveal a pair from the local sample album. The preview requires no network.
@@ -76,7 +79,12 @@ internal fun CollectionRefresh(top: Dp, content: @Composable () -> Unit) {
         }
     }
     GlasmioPullToRefreshBox(
-        isRefreshing = refreshing, onRefresh = request, modifier = Modifier.fillMaxSize(),
+        isRefreshing = refreshing, onRefresh = {
+            if (!refreshing) {
+                request()
+                haptics.performHapticFeedback(HapticFeedbackType.GestureThresholdActivate)
+            }
+        }, modifier = Modifier.fillMaxSize(),
         indicatorPadding = PaddingValues(top = top),
     ) {
         CompositionLocalProvider(LocalAlbum provides AlbumFeed(count, refreshing, request)) { content() }
@@ -86,6 +94,7 @@ internal fun CollectionRefresh(top: Dp, content: @Composable () -> Unit) {
 /** A reversible shot list. A shot keeps its identity when rows move or disappear. */
 @Composable
 fun ListExamples() {
+    val haptics = LocalHapticFeedback.current
     val feed = LocalAlbum.current
     var name by rememberSaveable { mutableStateOf("Coast walk") }
     var view by rememberSaveable { mutableIntStateOf(0) }
@@ -113,6 +122,7 @@ fun ListExamples() {
         val bit = 1 shl id
         checkpoint(if (favorites and bit == 0) "Added to favorites" else "Removed from favorites")
         favorites = favorites xor bit
+        haptics.performHapticFeedback(HapticFeedbackType.SegmentTick)
     }
 
     Column(Modifier.fillMaxWidth()) {
@@ -215,6 +225,7 @@ fun ListExamples() {
                     onClick = {
                         swipe.close()
                         favorites = snapshot[0]
+                        haptics.performHapticFeedback(HapticFeedbackType.Confirm)
                         archived = snapshot[1]
                         deleted = snapshot[2]
                         order = snapshot.copyOfRange(3, snapshot.size)
@@ -245,6 +256,7 @@ fun ListExamples() {
                 selectedValue = view, values = views.indices.toList(), valueText = { views[it] },
                 onValueSelected = {
                     swipe.close()
+                    if (view != it) haptics.performHapticFeedback(HapticFeedbackType.SegmentTick)
                     view = it
                     arranging = false
                 },
@@ -254,6 +266,11 @@ fun ListExamples() {
                 checked = arranging,
                 onCheckedChange = {
                     swipe.close()
+                    if (arranging != it) {
+                        haptics.performHapticFeedback(
+                            if (it) HapticFeedbackType.ToggleOn else HapticFeedbackType.ToggleOff,
+                        )
+                    }
                     arranging = it
                     if (it) grid = false
                 },
@@ -265,6 +282,7 @@ fun ListExamples() {
                 titleColor = LocalGlassColors.current.destructive,
                 onClick = {
                     checkpoint("Emptied Archive")
+                    haptics.performHapticFeedback(HapticFeedbackType.Confirm)
                     deleted = deleted or archived
                     archived = 0
                 },
@@ -274,6 +292,7 @@ fun ListExamples() {
                     "Restore deleted shots", showDisclosure = false, titleColor = LocalGlassColors.current.accent,
                     onClick = {
                         checkpoint("Restored deleted shots")
+                        haptics.performHapticFeedback(HapticFeedbackType.Confirm)
                         deleted = 0
                         view = 0
                     },

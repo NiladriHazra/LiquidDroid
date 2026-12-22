@@ -1,35 +1,115 @@
 # Use RuneDroid in a mobile app
 
-**Start with Compose** if you want to change a few controls on an Android screen. Choose Rune when you want the native renderer to own the whole screen. Both paths ship in the [Android starter ZIP](https://github.com/NiladriHazra/RuneDroid-Liquid-Glass/releases/download/v0.1.0/RuneDroid-Compose-arm64.zip). The gallery APK is a separate demo.
+RuneDroid is an Android UI library. Add individual Compose controls to a screen you already have, or let the Rust and Rune renderer own a destination. The [gallery APK](https://github.com/NiladriHazra/RuneDroid-Liquid-Glass/releases/download/v0.2.0/RuneDroid-Gallery-arm64.apk) lets you try the controls. The [Android Studio starter ZIP](https://github.com/NiladriHazra/RuneDroid-Liquid-Glass/releases/download/v0.2.0/RuneDroid-Compose-arm64.zip) contains the library and a runnable Kotlin project.
 
-This release targets **Android 12+ on arm64** and requires **compile SDK 37.1 or newer**. Follow the [install guide](local-bundle.md#add-it-to-an-existing-compose-app) to copy `vendor/runedroid/`, apply the settings script and add `implementation(runedroid.compose)`. You can use either path from Kotlin without installing Rust.
+## Add it to an existing app
+
+Use Compose, Android 12 or newer, compile SDK 37.1 or higher and an `arm64-v8a` device. The ZIP includes the native libraries, so you can use either renderer from Kotlin without a Rust toolchain.
+
+1. Extract the starter. Copy its `vendor/runedroid/` folder, including notices, beside your app’s `settings.gradle.kts`.
+2. Add the settings script below after the existing plugin and repository blocks.
+3. Add the dependency to the app module and sync Gradle. Keep the usual Google and Maven Central repositories.
+
+```kotlin
+// settings.gradle.kts
+apply(from = "vendor/runedroid/runedroid.settings.gradle")
+```
+
+```kotlin
+// app/build.gradle.kts
+dependencies {
+    implementation(runedroid.compose)
+}
+```
+
+Paste this function into a Kotlin file and call `FavoriteAction` from a screen that already owns the favorite state. It draws against the theme surface until you add a live host.
+
+```kotlin
+import androidx.compose.runtime.Composable
+import dev.runedroid.compose.GlassSymbol
+import dev.runedroid.compose.LiquidIconButton
+
+@Composable
+fun FavoriteAction(favorite: Boolean, onChange: (Boolean) -> Unit) {
+    LiquidIconButton(
+        symbol = if (favorite) GlassSymbol.HeartFilled else GlassSymbol.Heart,
+        contentDescription = if (favorite) "Remove from favorites" else "Add to favorites",
+        prominent = favorite,
+    ) { onChange(!favorite) }
+}
+```
+
+Use your app’s localized strings and existing state owner in production. See [bundle setup and troubleshooting](local-bundle.md) for project requirements, other ABIs and repository policies.
 
 ## Choose where the glass belongs
 
-| Goal | What to change | Working example |
-| --- | --- | --- |
-| Float an action over a photo or list | Put the scrolling content in the `backdrop` slot of `LiquidGlassHost`. Put the button or switch in its foreground. | [Compose controls](../examples/android/src/main/kotlin/dev/runedroid/starter/MainActivity.kt#L64-L89) |
-| Render a full page with Rune | Create a `liquidScene` with stable, positive control IDs. Pass it to one `RuneDroid` host. Each scene samples its own background. | [Native scene](../examples/android/src/main/kotlin/dev/runedroid/starter/MainActivity.kt#L45-L62) |
+| Goal | Working example |
+| --- | --- |
+| Put a button over a scrolling screen | [Live Compose backdrop](compose.md#keep-scrolling-content-live) |
+| Draw over a single photo and control haptics | [Wallpaper host](compose.md#put-controls-on-a-photo) |
+| Edit date, time, color or a timer | [Session editor](compose.md#pick-dates-colors-and-durations) |
+| Present the controls in a sheet | [Starter visit planner](../examples/android/src/main/kotlin/dev/runedroid/starter/MainActivity.kt#L134-L170) |
+| Give Rune a full destination | [Kotlin scene and shared night mode](../examples/android/src/main/kotlin/dev/runedroid/starter/MainActivity.kt#L55-L77) |
+| Keep an existing Fragment | [ComposeView binding](#add-one-control-to-an-xml-fragment) |
 
-Try both in the starter. Turn on **Night mode**, tap **Explore by night**, tap **Clear Large**, then **Return**. The switch is off because both screens update the same Kotlin value. Keep your own screen state in one place, following Android’s [state hoisting guide](https://developer.android.com/develop/ui/compose/state-hoisting).
+**Try the starter.** Open the extracted folder in Android Studio using JDK 21 and run the app. Tap the sliders at the top right, select a date, time and marker color, then tap the checkmark. Tap the resulting date chip to edit the plan. The color picker’s eyedropper samples the lagoon photo.
 
-For more options, see the [Compose control list](compose.md#choose-a-control) or the [Rune API map](components.md#api-map).
+Turn on **Night mode**, tap **Explore by night**, then tap **Clear Large** and **Return**. The switch turns off because both renderers update the same Kotlin value. The visit survives this round trip. The example stores screen state across activity recreation. For long-term storage, connect the callbacks to your app’s persistence layer.
+
+## Embed a Rune example
+
+This destination displays the native Buttons example. Android owns the route and both Back actions use the same callback. Paste it into an activity with Compose and `activity-compose` enabled.
+
+```kotlin
+import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.ui.Modifier
+import dev.runedroid.liquid.GalleryExample
+import dev.runedroid.liquid.RuneDroid
+import dev.runedroid.liquid.galleryScene
+
+@Composable
+fun ButtonStudy(onExit: () -> Unit) {
+    val exit by rememberUpdatedState(onExit)
+    BackHandler { exit() }
+    val scene = remember {
+        galleryScene(GalleryExample.Buttons) { exit() }
+    }
+    RuneDroid(scene, Modifier.fillMaxSize())
+}
+```
+
+For the full native gallery, pass `GalleryExample.Materials`. The optional `onPicker` callback lets your Android navigation open Compose pickers from that gallery. Your app then owns those routes and their Back behavior. See [the gallery scene API](../liquid/src/main/kotlin/dev/runedroid/liquid/GalleryScene.kt).
+
+For your own screen, use [`liquidScene`](components.md#api-map) with stable positive control IDs, rebuild it when its input state changes and keep one `RuneDroid` host. Rune samples its own scene. Compose glass can sample the content drawn inside its own backdrop.
 
 ## Give a coding assistant one change at a time
 
-After setup, paste the prompt that fits your screen. Replace the example names with your own.
+After setup, paste a prompt and substitute the name of your screen or state owner.
+
+**Add an action to a photo**
+
+> In PhotoDetail, use LiquidWallpaperHost for the existing photo bitmap. Put a LiquidIconButton with GlassSymbol.Heart or HeartFilled inside the top safe area. Bind it to the existing favorite state and localized action label. Honor the app’s haptics preference with GlassSettings. Keep navigation and loading states intact. Check light mode, dark mode, TalkBack and rapid taps.
 
 **Switch between views**
 
-> On the Library screen, replace the All and Favorites selector with LiquidSegments. Pair each existing filter key with its localized label. Bind selected and onSelected to the existing filter state. Keep the scrolling list in LiquidGlassHost’s backdrop and the selector above it. Preserve the current insets and scroll position. Build the app and test tapping and dragging in both directions.
+> On the Library screen, replace the All and Favorites selector with LiquidSegments. Pair each existing filter key with a localized label. Bind selected and onSelected to the existing filter state. Keep the scrolling list in LiquidGlassHost’s backdrop and the selector above it. Preserve current insets and scroll position. Build the app and test tapping and dragging in both directions.
+
+**Add a date and time**
+
+> Add LiquidDateTimePicker to the existing event editor. Use its current local date and time and respect the allowed range. Preserve the existing time zone conversion at the save boundary. Keep the editor open until Save or Cancel. Test the earliest and latest times and both clock formats.
 
 **Adjust playback**
 
-> Replace the player’s volume slider with LiquidSlider inside the existing glass host. Preserve the valueRange and disabled state. Use onValueChange for live feedback and onValueChangeFinished for the final save. Keep the accessible name and the current player callbacks. Test both endpoints, a drag and TalkBack adjustment. Report what you could verify.
+> Replace the player’s volume slider with LiquidSlider inside the existing glass host. Preserve valueRange and disabled state. Use onValueChange for live feedback and onValueChangeFinished for the final save. Keep the accessible name and player callbacks. Test both endpoints, a drag and TalkBack adjustment.
 
 **Try a Rune screen**
 
-> Add a settings screen using liquidScene and RuneDroid. Use one toggle for Night mode and a Return button with distinct, stable positive IDs. Read the same setting as the previous screen. Rebuild the scene when that setting changes. Keep the app’s existing navigation. Verify that Return and Android Back both preserve the setting.
+> Add a settings destination using liquidScene and RuneDroid. Give the Night mode toggle and Return button distinct, stable positive IDs. Read the same setting as the previous screen. Rebuild the scene when that setting changes. Keep the app’s existing navigation. Verify that Return and Android Back both preserve the setting.
 
 ## Add one control to an XML fragment
 

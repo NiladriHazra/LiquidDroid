@@ -3,6 +3,8 @@ package dev.runedroid.gallery
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListScope
+import androidx.compose.foundation.lazy.LazyListState
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.Text
 import androidx.compose.runtime.*
@@ -13,6 +15,7 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.unit.dp
+import dev.runedroid.compose.LiquidIconButton
 import dev.runedroid.gallery.components.Destinations
 import dev.runedroid.gallery.components.Example
 import io.github.neoruaa.glasmio.core.IosCardGroupSpacing
@@ -35,6 +38,8 @@ internal fun GalleryBrowser(
     select: (Page) -> Unit,
     back: () -> Unit,
     openRune: (Example) -> Unit,
+    openResult: (Page) -> Unit,
+    backTo: (List<Page>) -> Unit,
     content: @Composable (
         GlasmioAdaptiveNavigationState, State<Float>, (Rect) -> Unit, (Page) -> GlasmioHeaderAction,
     ) -> Unit,
@@ -44,29 +49,41 @@ internal fun GalleryBrowser(
     var origin by remember(layout) { mutableStateOf<Rect?>(null) }
     val transition = rememberGlasmioSearchTransition(active)
     val panel = rememberGlasmioAdaptiveNavigationState()
-    val go: (Page) -> Unit = { destination ->
-        input = TextFieldValue()
-        open(destination)
+    // Keep the selection and list outside the fading results layer. The floating
+    // toolbar clears its editor on disposal, even while drilling into a result.
+    val resultList = rememberLazyListState()
+    val editorActive by rememberUpdatedState(active)
+    val showKeyboard = remember(active) { active && input.text.isEmpty() }
+    fun edit(value: TextFieldValue) {
+        if (!editorActive) return
+        if (value.text != input.text) resultList.requestScrollToItem(0)
+        input = value
     }
     GlasmioAdaptiveNavigationScaffold(
         state = panel, layout = layout, contentBackdrop = source,
         sidebar = {
             if (layout == GlasmioNavigationLayout.TopTabs) {
-                BrowserSidebar(tabs, page, { panel.sidebarExpanded = false }, select, go, openRune)
+                BrowserSidebar(tabs, page, { panel.sidebarExpanded = false }, select, open, openRune)
             }
         },
     ) {
         GlasmioFloatingSearch(
-            active = active, query = input, onQueryChange = { input = it },
-            onSearch = { query -> Example.matching(query, titlesOnly).singleOrNull()?.open(go, openRune) },
+            active = active, query = input, onQueryChange = ::edit, autoFocus = showKeyboard,
+            onSearch = { query ->
+                Example.submitted(query, Example.matching(query, titlesOnly))?.open(openResult, openRune)
+            },
             onDismiss = back, placeholder = "Search components", cancelLabel = "Cancel",
             backdrop = source, sourceBoundsInWindow = origin, transition = transition,
-            results = { padding -> Results(input.text, padding, go, openRune, titlesOnly) { titlesOnly = it } },
+            results = { padding ->
+                Results(input.text, padding, resultList, openResult, openRune, titlesOnly) {
+                    if (titlesOnly != it) resultList.requestScrollToItem(0)
+                    titlesOnly = it
+                }
+            },
         ) {
             GlasmioNavigationBackMenu(
                 backStack = path, pageTitle = { it.label }, backdrop = source,
-                // The gallery has one detail level per tab.
-                onBackStackChange = { if (it.size < path.size) back() },
+                onBackStackChange = backTo,
             ) { action ->
                 content(panel, transition.progressState, { origin = it }, action)
             }
@@ -89,11 +106,13 @@ internal fun LazyListScope.searchLanding(open: (Page) -> Unit, openRune: (Exampl
 
 @Composable
 private fun Results(
-    query: String, padding: PaddingValues, open: (Page) -> Unit, openRune: (Example) -> Unit,
+    query: String, padding: PaddingValues, list: LazyListState,
+    open: (Page) -> Unit, openRune: (Example) -> Unit,
     titlesOnly: Boolean, setTitlesOnly: (Boolean) -> Unit,
 ) {
     val matches = remember(query, titlesOnly) { Example.matching(query, titlesOnly) }
     LazyColumn(
+        state = list,
         modifier = Modifier.fillMaxSize().glasmioHorizontalEdgeToEdge().consumeWindowInsets(padding),
         contentPadding = glasmioHorizontalContentPadding(padding),
         flingBehavior = rememberGlasmioFlingBehavior(),
@@ -140,7 +159,7 @@ private fun BrowserSidebar(
         GlasmioSidebarToolbar(
             leading = { Text("RuneDroid", style = IosTypography.headline, modifier = Modifier.padding(start = 12.dp)) },
             trailing = {
-                GlasmioIconButton(onClick = close, modifier = Modifier.semantics { contentDescription = "Hide sidebar" }) {
+                LiquidIconButton(onClick = close, modifier = Modifier.semantics { contentDescription = "Hide sidebar" }) {
                     GlasmioSidebarToggleIcon()
                 }
             },

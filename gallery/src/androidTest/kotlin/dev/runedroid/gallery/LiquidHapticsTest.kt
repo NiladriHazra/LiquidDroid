@@ -52,6 +52,68 @@ class LiquidHapticsTest {
         }
     }
 
+    @Test fun repeatedRefractionChangesKeepOnePulsePerAcceptedTapWhileTheLensSettles() {
+        var checked by mutableStateOf(true)
+        ui.setContent {
+            CompositionLocalProvider(LocalHapticFeedback provides recorder) {
+                LiquidGlassHost(
+                    Color.White, Modifier.fillMaxSize(),
+                    GlassSettings(refraction = checked, adaptiveColor = true),
+                ) {
+                    LiquidSwitch(checked, { checked = it }, Modifier.testTag("refraction"))
+                }
+            }
+        }
+        val knob = ui.onNodeWithTag("refraction")
+        knob.assertIsOn()
+        ui.mainClock.autoAdvance = false
+        try {
+            repeat(8) {
+                knob.performTouchInput { click() }
+                ui.mainClock.advanceTimeBy(96)
+                if (it % 2 == 0) knob.assertIsOff() else knob.assertIsOn()
+            }
+        } finally {
+            ui.mainClock.autoAdvance = true
+        }
+        ui.runOnIdle {
+            assertTrue(checked)
+            assertEquals(List(8) {
+                if (it % 2 == 0) HapticFeedbackType.ToggleOff else HapticFeedbackType.ToggleOn
+            }, events)
+        }
+    }
+
+    @Test fun volumeTicksOnlyAtAcceptedEndsAndRespectsLiveOptOut() {
+        var level by mutableStateOf(.5f)
+        var accept by mutableStateOf(true)
+        var haptics by mutableStateOf(true)
+        ui.setContent {
+            CompositionLocalProvider(LocalHapticFeedback provides recorder) {
+                LiquidGlassHost(Color.White, Modifier.fillMaxSize(), GlassSettings(haptics = haptics)) {
+                    LiquidVolumeSlider(level, { if (accept) level = it }, Modifier.fillMaxWidth().testTag("level"))
+                }
+            }
+        }
+        fun set(level: Float) {
+            ui.onNodeWithTag("level").performSemanticsAction(SemanticsActions.SetProgress) { it(level) }
+        }
+        set(.6f)
+        expect()
+        set(1f)
+        expect(HapticFeedbackType.SegmentTick)
+        ui.runOnIdle { accept = false }
+        set(0f)
+        expect()
+        ui.runOnIdle { accept = true }
+        set(0f)
+        expect(HapticFeedbackType.SegmentTick)
+        ui.runOnIdle { haptics = false }
+        set(1f)
+        expect()
+        ui.runOnIdle { assertEquals(1f, level, 0f) }
+    }
+
     @Test fun namedIconWorksWithoutABackdropAndOnlyEnabledClicksPulse() {
         var clicks = 0
         var enabled by mutableStateOf(true)

@@ -7,6 +7,8 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
@@ -77,13 +79,29 @@ internal fun SettingsExamples(
             }
         }
     }
+    val feedback = LocalHapticFeedback.current
+    GlasmioGroupedList {
+        SettingSwitch("Haptic feedback", glass.haptics, false) { change(glass.copy(haptics = it)) }
+        if (glass.haptics) {
+            SettingSwitch("Stronger taps", options.strongHaptics) { update(options.copy(strongHaptics = it)) }
+            GlasmioListRow(
+                title = "Test haptics", showDisclosure = false,
+                onClick = { feedback.performHapticFeedback(HapticFeedbackType.VirtualKey) },
+            )
+        }
+    }
     Diffusion(glass) { change(glass.copy(diffusion = it)) }
     GlasmioGroupedList {
         SettingSwitch("Group search with tabs", options.joinedSearch, false) {
             update(options.copy(joinedSearch = it))
         }
         SettingSwitch("Keep tabs expanded", options.fixedNavigation) { update(options.copy(fixedNavigation = it)) }
-        GlasmioListRow("Reset appearance", showDisclosure = false, onClick = { update(GalleryOptions()) })
+        GlasmioListRow("Reset appearance", showDisclosure = false, onClick = {
+            if (options != GalleryOptions()) {
+                update(GalleryOptions())
+                feedback.performHapticFeedback(HapticFeedbackType.Confirm)
+            }
+        })
     }
     Renderers(openRune)
 }
@@ -129,8 +147,12 @@ private fun Diffusion(glass: GlassSettings, commit: (Float) -> Unit) {
 
 @Composable
 private fun Endpoint(name: String, label: String, enabled: Boolean, onClick: () -> Unit) {
+    val feedback = LocalHapticFeedback.current
     Box(
-        Modifier.size(32.dp).clickable(enabled = enabled, role = Role.Button, onClick = onClick),
+        Modifier.size(32.dp).clickable(enabled = enabled, role = Role.Button) {
+            onClick()
+            feedback.performHapticFeedback(HapticFeedbackType.SegmentTick)
+        },
         contentAlignment = Alignment.Center,
     ) { SfIcon(name, label, size = 22.dp) }
 }

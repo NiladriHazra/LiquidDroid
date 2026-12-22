@@ -69,8 +69,37 @@ class ShowcaseTest {
         label("Switches, sliders, segments and steppers").tap()
         icon("Spatial audio").assertIsDisplayed()
         icon("Back").tap()
+        visible(hasSetTextAction() and hasText("toggle")).assertIsDisplayed()
+        label("Switches, sliders, segments and steppers").assertIsDisplayed()
+        ui.runOnUiThread { ui.activity.onBackPressedDispatcher.onBackPressed() }
         label("Kotlin mixer").assertIsDisplayed()
         label("Rune gallery").assertIsDisplayed()
+    }
+
+    @Test fun searchOpensAFocusedPickerAndRestoresItsQueryAndSourceTab() {
+        icon("Controls").tap()
+        icon("Spatial audio").assertIsDisplayed()
+        icon("Search").tap()
+        visible(hasSetTextAction()).performTextInput("time picker")
+        label(Page.Time.detail).tap()
+        visible(hasText("Wheels") or hasContentDescription("Wheels")).assertIsDisplayed()
+        icon("Back").tap()
+        visible(hasSetTextAction() and hasText("time picker")).assertIsDisplayed()
+        label(Page.Time.detail).assertIsDisplayed()
+        visible(hasContentDescription("Cancel") or hasText("Cancel")).tap()
+        icon("Spatial audio").assertIsDisplayed()
+    }
+
+    @Test fun nestedPickerReturnsToTheOverviewBeforeBrowse() {
+        openExample("Pickers")
+        label("Date picker").tap()
+        visible(hasText("Inline") or hasContentDescription("Inline")).assertIsDisplayed()
+        ui.activityRule.scenario.recreate()
+        visible(hasText("Inline") or hasContentDescription("Inline")).assertIsDisplayed()
+        icon("Back").tap()
+        label("Photo session").assertIsDisplayed()
+        icon("Back").tap()
+        label(Page.Pickers.detail).assertIsDisplayed()
     }
 
     @Test fun sidebarRetainsPrimaryAndSecondaryKeywordMatchesExactlyOnce() {
