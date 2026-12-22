@@ -75,6 +75,12 @@ class MaterialAdaptersTest {
         val switch = ui.onNodeWithContentDescription("Updates")
         switch.assertIsOff().performTouchInput { click() }
         switch.assertIsOn().performSemanticsAction(SemanticsActions.RequestFocus)
+        switch.performKeyInput {
+            keyDown(Key.CtrlLeft)
+            pressKey(Key.Spacebar)
+            keyUp(Key.CtrlLeft)
+        }
+        switch.assertIsOn()
         switch.performKeyInput { pressKey(Key.Spacebar) }
         switch.assertIsOff().performClick()
         switch.assertIsOn()

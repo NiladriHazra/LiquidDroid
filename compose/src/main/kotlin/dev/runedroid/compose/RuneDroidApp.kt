@@ -22,11 +22,17 @@ internal fun GlassControl(content: @Composable () -> Unit) {
     when {
         LocalAppHost.current -> content()
         !hasLiquidTheme() -> RuneDroidApp(content = content)
-        else -> {
-            // Keep a page's live backdrop and any overridden theme, font and haptics.
-            val surface = rememberCanvasBackdrop(MaterialTheme.colorScheme.surface)
-            CompositionLocalProvider(LocalGlassBackdrop providesDefault surface, content = content)
-        }
+        else -> ProvideFallbackBackdrop(content)
+    }
+}
+
+@Composable
+private fun ProvideFallbackBackdrop(content: @Composable () -> Unit) {
+    val surface = rememberCanvasBackdrop(MaterialTheme.colorScheme.surface)
+    CompositionLocalProvider(LocalGlassBackdrop providesDefault surface) {
+        // Only fill a missing host. A live host may have separate sources for controls and sheets.
+        if (LocalGlassBackdrop.current === surface) GlasmioBackdropProvider(surface, content)
+        else content()
     }
 }
 
@@ -67,21 +73,14 @@ public fun RuneDroidApp(
                 shapes = if (preserveMaterialTheme) shapes else MaterialTheme.shapes,
                 typography = if (preserveMaterialTheme) typography else MaterialTheme.typography,
             ) {
-                val surface = rememberCanvasBackdrop(MaterialTheme.colorScheme.surface)
                 CompositionLocalProvider(
                     LocalAppHost provides true,
                     LocalContentColor provides (if (preserveMaterialTheme) contentColor else LocalContentColor.current),
                     LocalTextStyle provides (if (preserveMaterialTheme) textStyle else LocalTextStyle.current),
                     LocalTextSelectionColors provides (if (preserveMaterialTheme) selection else LocalTextSelectionColors.current),
                     LocalIndication provides (if (preserveMaterialTheme) indication else LocalIndication.current),
-                    LocalGlassBackdrop providesDefault surface,
                 ) {
-                    // A surrounding live host may have separate sources for controls and sheets.
-                    if (LocalGlassBackdrop.current === surface) {
-                        GlasmioBackdropProvider(surface, content)
-                    } else {
-                        content()
-                    }
+                    ProvideFallbackBackdrop(content)
                 }
             }
         }

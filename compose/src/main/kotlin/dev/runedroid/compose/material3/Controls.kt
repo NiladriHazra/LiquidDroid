@@ -6,12 +6,21 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.wrapContentSize
 import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.focusProperties
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.isAltPressed
+import androidx.compose.ui.input.key.isCtrlPressed
+import androidx.compose.ui.input.key.isMetaPressed
+import androidx.compose.ui.input.key.isShiftPressed
 import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onKeyEvent
 import androidx.compose.ui.input.key.type
@@ -37,7 +46,7 @@ public fun Switch(
             // Keep the enabled appearance, but hide the inner toggle action and hit-test
             // the transparent sibling. No events are consumed, so a toggleable row still works.
             Box(Modifier.clearAndSetSemantics { }) {
-                LiquidSwitch(checked, {}, enabled = enabled)
+                LiquidSwitch(checked, {}, Modifier.focusProperties { canFocus = false }, enabled)
                 Spacer(Modifier.matchParentSize().pointerInput(Unit) { awaitCancellation() })
             }
         }
@@ -46,15 +55,23 @@ public fun Switch(
     val request = selectionFeedback(
         checked, enabled, if (checked) HapticFeedbackType.ToggleOn else HapticFeedbackType.ToggleOff,
     )
+    var down by remember(enabled) { mutableStateOf<Key?>(null) }
     val target = modifier.minimumInteractiveComponentSize().wrapContentSize()
+        .onFocusChanged { if (!it.isFocused) down = null }
         .onKeyEvent { event ->
-            if (!enabled) return@onKeyEvent false
+            if (!enabled || event.isAltPressed || event.isCtrlPressed || event.isMetaPressed || event.isShiftPressed) {
+                down = null
+                return@onKeyEvent false
+            }
             when (event.key) {
                 Key.Enter, Key.NumPadEnter, Key.DirectionCenter, Key.Spacebar -> {
-                    if (event.type == KeyEventType.KeyUp) {
+                    if (event.type == KeyEventType.KeyDown) {
+                        down = event.key
+                    } else if (event.type == KeyEventType.KeyUp && down == event.key) {
+                        down = null
                         request(!checked)
                         onCheckedChange(!checked)
-                    }
+                    } else return@onKeyEvent false
                     true
                 }
                 else -> false
