@@ -123,6 +123,53 @@ class InstallerTest(unittest.TestCase):
         self.assertIn(adopt.DEPENDENCY, (module / "build.gradle.kts").read_text())
         self.assertEqual(tests.read_bytes(), self.original[self.screen])
 
+    def swift(self, body):
+        ios = self.root.parent / "iOS"
+        ios.mkdir()
+        swift = ios / "SettingsView.swift"
+        swift.write_text("import SwiftUI\nstruct SettingsView: View { var body: some View { " + body + " } }")
+        return swift
+
+    def test_two_projects_preview_scope_and_rerun(self):
+        swift = self.swift('Button("Save") { save() }.buttonStyle(.glass).accessibilityIdentifier("save")')
+        self.screen.write_bytes(self.screen.read_bytes().replace(b"onClick = ::save",
+            b'onClick = ::save, modifier = Modifier.testTag("save")'))
+        other = self.root / "features/feed"
+        (other / "src/main/kotlin").mkdir(parents=True)
+        (other / "src/main/kotlin/Feed.kt").write_bytes(self.original[self.screen])
+        gradle = other / "build.gradle.kts"
+        gradle.write_text("dependencies { }")
+        plan = self.root.parent / "plan.json"
+        before, reference = self.snapshot(), swift.read_bytes()
+        options = ("--module", "app", "--module", "features/feed", "--ios", str(swift))
+        self.invoke(*options, "--report", str(plan))
+        self.assertEqual(json.loads(plan.read_bytes())["summary"]["ready"], 1)
+        self.assertEqual(before, self.snapshot())
+        self.invoke(*options, "--apply", "--report", str(plan), expected=1)
+        self.assertEqual(before, self.snapshot())
+        self.invoke(*options, "--apply")
+        self.assertIn(adopt.DEPENDENCY, self.module.read_text())
+        self.assertIn(b"dev.runedroid.compose.material3.FilledTonalButton(", self.screen.read_bytes())
+        self.assertIn(b"\r\n    Switch(checked", self.screen.read_bytes())
+        self.assertEqual(gradle.read_bytes(), before[gradle])
+        after = self.snapshot()
+        self.assertIn("No matching source edits", self.invoke(*options, "--apply"))
+        self.assertEqual(after, self.snapshot())
+        self.assertEqual(reference, swift.read_bytes())
+
+    def test_unknown_id_does_not_install(self):
+        swift = self.swift('Button("Save") {}.accessibilityIdentifier("unmatched")')
+        self.assertIn("No matching source edits", self.invoke("--ios", str(swift), "--apply"))
+        self.assertEqual(self.original, self.snapshot())
+
+    def test_reference_and_reports_stay_separate(self):
+        swift = self.swift('Button("Save") {}')
+        plan = swift.parent / "plan.json"
+        self.invoke("--ios", str(swift.parent), "--report", str(plan), "--apply", expected=1)
+        self.assertFalse(plan.exists())
+        self.invoke("--ios", str(self.screen.parent), "--apply", expected=1)
+        self.assertEqual(self.original, self.snapshot())
+
     def test_setup_only_preserves_source(self):
         self.invoke("--setup-only", "--apply")
         self.assertEqual(self.original[self.screen], self.screen.read_bytes())

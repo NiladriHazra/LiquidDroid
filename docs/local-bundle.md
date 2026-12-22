@@ -14,6 +14,20 @@ The example lives in `src/main/kotlin/dev/runedroid/starter/MainActivity.kt`. To
 
 Use an app with Compose enabled, `minSdk` 31 or higher and `compileSdk` 37.1 or higher. This build includes native libraries for `arm64-v8a` only. Keep your app’s other device targets intact. If you also ship other ABIs, try the library in a dedicated arm64 build variant first.
 
+## Match an iOS app
+
+If you already have SwiftUI and Android apps, point your agent at `AGENTS.md` in this package. For example, use the following prompt with your paths.
+
+> Read the RuneDroid AGENTS.md and use runedroid-port. Treat ../iOS as a read-only reference. Compare it with ../Android across app and features/settings. Adapt the confirmed matches, starting with shared controls. Handle the remaining cases in one pass, preserve the existing Android logic and verify the build and interactions. Summarize unresolved product decisions together.
+
+To preview locally, set `RD` to the extracted folder. Run this command from your Android project, choosing a new private report path.
+
+```sh
+python3 "$RD/adopt.py" --ios ../iOS --project . --module app --report ../private-plan.json
+```
+
+Review the locations and actions. Use the same options with `--apply` in place of `--report ../private-plan.json`. The [paired example](https://github.com/NiladriHazra/RuneDroid-Liquid-Glass/tree/v0.2.0/examples/paired) covers IDs, styles, manual reviews and a calendar conversion. The ZIP includes these files under `examples/paired/`.
+
 ## Adopt controls across an app
 
 Extract the ZIP outside your project. In a clean Git working tree, open a terminal in the Android project root. Set `RD` to the extracted folder. The installer needs Python 3.9 or newer and Kotlin DSL build files.

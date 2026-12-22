@@ -25,7 +25,8 @@ cargo test --locked --manifest-path glass/Cargo.toml --lib
 bash scripts/verify-components.sh
 python3 -B scripts/test_android_bundle.py
 python3 -B scripts/test_pixel_diff.py
-python3 -B scripts/frame-benchmark/test_measure.py
+python3 -B -m unittest discover -s scripts -p 'test_*.py'
+python3 -B -m unittest discover -s scripts/frame-benchmark -p 'test_*.py'
 python3 -B scripts/scene-benchmark/test_summarize.py
 python3 -B scripts/verify-benchmarks.py docs/benchmarks/v0.1.0
 ```

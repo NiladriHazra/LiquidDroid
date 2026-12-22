@@ -27,7 +27,14 @@ def starter_files() -> dict[str, Path]:
     ):
         files[name] = starter / name
     files["README.md"] = ROOT / "docs/local-bundle.md"
-    for name in ("adopt.py", "adopt_controls.py"):
+    files["AGENTS.md"] = ROOT / "docs/agent-starter.md"
+    for name in (
+        ".agents/skills/runedroid-port/SKILL.md", "docs/swiftui-controls.md",
+        "examples/paired/README.md", "examples/paired/ios/SettingsView.swift",
+        "examples/paired/android/SettingsScreen.kt", "examples/paired/reviewed/ReviewedCalendar.kt",
+    ):
+        files[name] = ROOT / name
+    for name in ("adopt.py", "adopt_controls.py", "android_inventory.py", "swift_reference.py", "parity.py"):
         files[name] = ROOT / "scripts" / name
     files["src/main/res/drawable-nodpi/lagoon.jpg"] = ROOT / "glass/assets/lagoon.jpg"
     for icon in ("mipmap-anydpi-v26/ic_launcher.xml", "drawable/prism.xml",

@@ -8,6 +8,16 @@ else:
 
 
 class MigrationTests(unittest.TestCase):
+    def test_escaped_calls_and_slot_parameters_preserve_their_implementation(self):
+        for source in (
+            "import androidx.compose.material3.Button\n"
+            "fun Screen() { Button(::ok) {}\n`Button`(onClick = ::save, colors = special) {} }",
+            "import androidx.compose.material3.*\n"
+            "fun Screen() { Dialog { Button, cancel -> Button(::save) { Text(\"OK\") } } }",
+        ):
+            with self.subTest(source=source):
+                self.assertEqual(migrate(source)[0], source)
+
     def check(self, src, expected, only=None):
         migrated, notes = migrate(src, only)
         self.assertEqual(expected, migrated)

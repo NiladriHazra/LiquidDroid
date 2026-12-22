@@ -32,12 +32,16 @@ Extract the starter ZIP into a fresh directory and run `./gradlew assembleDebug 
 
 ## Distribute
 
+Run `python3 -B scripts/verify-adoption.py --output build/adoption-check` in the RuneDroid checkout. Choose a fresh output directory. This checks the preview, adapts an independent Material 3 project, confirms that a custom button stays intact and a second pass makes no edits, then builds and lints both apps.
+
+After changing the pinned source transforms, a Kotlin cache from a previous source set can report duplicate symbols. Recompile the affected variant with `./scripts/runedroid :compose-source:glasmio-ui:compileReleaseKotlin --rerun` before repeating the export. Do the same for the debug task if affected.
+
 Publish only the verified signed APK, the [local Maven bundle](local-bundle.md), the standalone AAR, documented evidence and checksums. Keep the third-party notices intact. The license for the library source does not replace the terms for bundled assets. Retain the matching R8 mapping privately for interpreting crash reports.
 
 ```sh
 cd build/deliverables
 shasum -a 256 RuneDroid-Gallery-arm64.apk RuneDroid-Liquid-arm64.aar \
-  RuneDroid-Compose-arm64.zip RuneDroid-Gallery.mp4 RuneDroid-Verification-v0.1.0.zip > SHA256SUMS
+  RuneDroid-Compose-arm64.zip RuneDroid-Gallery.mp4 RuneDroid-Verification-v0.2.0.zip > SHA256SUMS
 shasum -a 256 -c SHA256SUMS
 ```
 

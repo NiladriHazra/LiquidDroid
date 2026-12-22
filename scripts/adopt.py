@@ -183,7 +183,10 @@ def run(args: argparse.Namespace, bundle: Path) -> None:
         raise ValueError("Specify each module once.")
     if project == bundle or bundle in project.parents:
         raise ValueError("Use --project to select your own Android project outside the extracted example.")
-    files = package_files(bundle, project)
+    packaged = (bundle / "runedroid-files.json").is_file()
+    if not packaged and (not args.ios or args.apply):
+        raise ValueError("Extract the Compose ZIP and run its adopt.py, or pass --bundle EXTRACTED_FOLDER.")
+    files = package_files(bundle, project) if packaged else {}
     edits = []
     for path in [project / "settings.gradle.kts", *(m / "build.gradle.kts" for m in modules)]:
         path = inside(project, path.relative_to(project))
@@ -191,16 +194,46 @@ def run(args: argparse.Namespace, bundle: Path) -> None:
             raise ValueError(f"Missing {path}. Select a Kotlin DSL Android module with --module.")
         if edit := gradle_edit(path, path.name == "settings.gradle.kts"):
             edits.append(edit)
+    paths = [] if args.setup_only else sources(project, modules, args.file)
+    count = skipped = hosts = 0
+    sources_to_write = {}
+    scoped = None
+    only = set(args.only) if args.only else None
+    if args.ios:
+        from parity import reconcile, show
+        ios = args.ios.resolve(strict=True)
+        if (project == ios or ios in project.parents or
+                any(root == ios or root in ios.parents or ios in root.parents
+                    for root in [project / VENDOR, *(m / "src" for m in modules)])):
+            raise ValueError("Select a separate iOS source folder and Android project")
+        if args.report and (ios == args.report.resolve() or ios in args.report.resolve().parents):
+            raise ValueError("Save the report outside the reference iOS directory")
+        source = {path: path.read_bytes().decode("utf-8") for path in paths}
+        report, scoped = reconcile(args.ios, project, source, args.mapping, only)
+        show(report, args.report)
+        if not scoped:
+            print("No matching source edits. The Android project stays unchanged.")
+            return
+        # A multi-module preview can find matches in just one feature.
+        # The same module filter must apply to source and Gradle writes.
+        owners = {m for m in modules if any((m / "src") in p.parents for p in scoped)}
+        edits = [e for e in edits if e.path == project / "settings.gradle.kts" or e.path.parent in owners]
+        skipped = report["summary"].get("review", 0)
+        if not packaged:
+            print("Source preview. Use --bundle with the extracted Compose ZIP before applying.")
     if files:
         print(f"Install {len(files)} verified files in {VENDOR}/")
     for edit in edits:
         print(f"Configure {edit.path.relative_to(project)}")
-    paths = [] if args.setup_only else sources(project, modules, args.file)
-    count = skipped = hosts = 0
-    sources_to_write = {}
     for path in paths:
-        before = path.read_bytes()
-        result, messages = migrate(before.decode("utf-8"), only=set(args.only) if args.only else None)
+        if scoped is not None:
+            if path not in scoped:
+                continue
+            before = source[path].encode("utf-8")
+            result, messages = scoped[path]
+        else:
+            before = path.read_bytes()
+            result, messages = migrate(before.decode("utf-8"), only=only)
         after = result.encode("utf-8")
         if before != after or b"setContent" in before:
             sources_to_write[path] = Edit(path, before, after)
@@ -208,7 +241,7 @@ def run(args: argparse.Namespace, bundle: Path) -> None:
             print(f"{path.relative_to(project)}:{message}")
             if ": adapted " in message:
                 count += 1
-            else:
+            elif scoped is None:
                 skipped += 1
     for path, edit in sources_to_write.items():
         if count and not (args.only or args.file or args.controls_only) and b"setContent" in edit.after:
@@ -239,6 +272,10 @@ def run(args: argparse.Namespace, bundle: Path) -> None:
 def main(argv: list[str] | None = None, bundle: Path = BUNDLE) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--project", type=Path, default=Path.cwd(), help="Android project root (default: current directory)")
+    parser.add_argument("--ios", type=Path, help="Read-only SwiftUI reference directory or .swift file")
+    parser.add_argument("--mapping", type=Path, help="JSON with optional screens and ids maps from iOS to Android")
+    parser.add_argument("--report", type=Path, help="New local migration plan JSON. Requires --ios")
+    parser.add_argument("--bundle", type=Path, help="Extracted Compose package, when using the source checkout")
     parser.add_argument("--module", action="append", help="Android module path, repeatable (default: app)")
     parser.add_argument("--file", action="append", default=[], help="Only adapt this project-relative .kt file, repeatable")
     parser.add_argument("--only", action="append", choices=sorted(CONTROLS), help="Limit adaptation to these names, repeatable")
@@ -246,10 +283,12 @@ def main(argv: list[str] | None = None, bundle: Path = BUNDLE) -> int:
     parser.add_argument("--controls-only", action="store_true", help="Keep the activity root unchanged")
     parser.add_argument("--apply", action="store_true", help="Write the previewed edits")
     args = parser.parse_args(argv)
-    if args.setup_only and (args.only or args.file):
-        parser.error("--setup-only cannot be combined with --only or --file")
+    if args.setup_only and (args.only or args.file or args.ios):
+        parser.error("--setup-only cannot be combined with --only, --file or --ios")
+    if not args.ios and (args.mapping or args.report):
+        parser.error("--mapping and --report require --ios")
     try:
-        run(args, bundle.resolve())
+        run(args, (args.bundle or bundle).resolve())
     except (OSError, ValueError) as error:
         print(f"RuneDroid stopped: {error}", file=sys.stderr)
         return 1

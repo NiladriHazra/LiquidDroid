@@ -182,7 +182,9 @@ def _unsupported(control, args, trailing):
     return None
 
 
-def migrate(source: str, only: set[str] | None = None) -> tuple[str, list[str]]:
+def migrate(source: str, only: set[str] | None = None, *,
+            targets: dict[int, str] | None = None,
+            outcomes: dict[int, str] | None = None) -> tuple[str, list[str]]:
     """Return rewritten Kotlin and diagnostics. 'only' contains canonical component names."""
     selected = CONTROLS | MANUAL if only is None else CONTROLS.intersection(only)
     if not selected:
@@ -197,7 +199,12 @@ def migrate(source: str, only: set[str] | None = None) -> tuple[str, list[str]]:
     shadowed = set()
     declarations = {"fun", "class", "val", "var", "interface", "object", "typealias"}
     for i, word in enumerate(words):
+        # An escaped call still uses the same import. Keep mixed spellings
+        # on the original implementation, including unsupported overloads.
+        if word.startswith("`"):
+            shadowed.add(word.strip("`"))
         if ((i and words[i - 1] in declarations) or words[i + 1:i + 2] in ([":"], ["->"])
+                or (i and words[i - 1] in {"{", ",", "("} and words[i + 1:i + 2] == [","])
                 or (i and words[i - 1] == ">" and words[i + 1:i + 2] == ["("])
                 or (i >= 3 and words[i - 3] == "fun" and words[i - 1] == ".")):
             shadowed.add(word)
@@ -208,6 +215,8 @@ def migrate(source: str, only: set[str] | None = None) -> tuple[str, list[str]]:
             continue
         qualified = words[max(0, i - 6):i] == ["androidx", ".", "compose", ".", "material3", "."]
         start = i - 6 if qualified else i
+        if targets is not None and tokens[start].start not in targets:
+            continue
         prev = words[start - 1] if start else ""
         if prev in declarations or prev in {"@", "::", "import", "."}:
             continue
@@ -241,25 +250,30 @@ def migrate(source: str, only: set[str] | None = None) -> tuple[str, list[str]]:
             after += 2
         trailing = words[after:after + 1] == ["{"]
         reason = reason or _unsupported(control, list(_arguments(words, pairs, opening)), trailing)
-        if not reason and name != control:
+        target = control if targets is None else targets[tokens[start].start]
+        if target != control and (control not in BUTTONS or target not in BUTTONS or
+                                  ("IconButton" in target) != ("IconButton" in control)):
+            reason = "incompatible replacement"
+        if not reason and name != target:
             end = pairs[after] + 1 if trailing else after
             if (any(words[j:j + 2] == ["@", name] for j in range(opening, end))
                     or "return@" + name in source[tokens[opening].start:tokens[end - 1].end]):
                 labels.setdefault(name, set()).add(start)
-        sites.append((start, name, control, qualified, reason))
+        sites.append((start, name, target, qualified, reason))
 
     # Keep idiomatic calls (including return@Alias) by changing just the import
     # when all uses are supported. Qualify individual calls in mixed files.
     edits, diagnostics, kept = {}, [], set()
     accepted = {i for i, _, _, _, reason in sites if not reason}
-    for name in {name for _, name, _, qualified, reason in sites
-                 if not qualified and not reason and name in names}:
+    for name in {name for _, name, target, qualified, reason in sites
+                 if not qualified and not reason and name in names and names[name][0][0] == target}:
         _, root = names[name][0]
         uses = {j for j, word in enumerate(words) if word == name
                 and j != root + 6 and (j == 0 or words[j - 1] not in {"@", "as"})}
         hidden = any(t.text == "<literal>" and "$" in source[t.start:t.end]
                      and name in source[t.start:t.end] for t in tokens)
-        if not hidden and uses <= accepted:
+        same_target = all(target == names[name][0][0] for _, alias, target, _, _ in sites if alias == name)
+        if same_target and not hidden and uses <= accepted:
             kept.add(name)
             edits[root] = "dev.runedroid"
 
@@ -267,11 +281,15 @@ def migrate(source: str, only: set[str] | None = None) -> tuple[str, list[str]]:
         if name not in kept and start in labels.get(name, ()):
             reason = reason or "implicit alias label"
         line = bisect_right(newlines, tokens[start].start) + 1
+        if outcomes is not None:
+            outcomes[tokens[start].start] = reason or "adapted"
         if reason:
             diagnostics.append(f"L{line}: skipped {name} ({reason})")
             continue
         if qualified or name not in kept:
             edits[start] = "dev.runedroid" if qualified else f"{TARGET}.{control}"
+            if qualified and name != control:
+                edits[start + 6] = control
         diagnostics.append(f"L{line}: adapted {name}")
     parts, cursor = [], 0
     for index in sorted(edits):

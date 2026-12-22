@@ -6,6 +6,8 @@ RuneDroid is an Android UI library. Add individual Compose controls to a screen 
 
 For a Kotlin DSL project, start with the [installer and one-screen examples](local-bundle.md#adopt-controls-across-an-app). The installer previews which buttons, switches and sliders it can adapt. It can also add a shared `RuneDroidApp` inside a conventional activity theme. Custom screens keep their existing behavior until you choose a replacement.
 
+Have a SwiftUI reference app? Follow the [paired screen walkthrough](../examples/paired/README.md). Your agent can start with the [migration workflow](../.agents/skills/runedroid-port/SKILL.md) and [SwiftUI control map](swiftui-controls.md). The source comparison stays local.
+
 Use `--module` to select shared design-system modules. Use `--only` or `--file` to limit the first change. Add `--setup-only` if you only want the library. The manual steps below give the same dependency setup.
 
 ## Add it to an existing app
