@@ -195,6 +195,7 @@ fun ListExamples() {
                                         checkpoint("Deleted $title")
                                         deleted = deleted or bit
                                         archived = archived and bit.inv()
+                                        haptics.performHapticFeedback(HapticFeedbackType.Confirm)
                                     },
                                     GlasmioContextualAction(
                                         title = if (restore) "Restore" else "Archive",
@@ -202,6 +203,7 @@ fun ListExamples() {
                                     ) {
                                         checkpoint(if (restore) "Restored $title" else "Archived $title")
                                         archived = archived xor bit
+                                        haptics.performHapticFeedback(HapticFeedbackType.Confirm)
                                     },
                                 ),
                             ),
@@ -248,7 +250,11 @@ fun ListExamples() {
         GlasmioGroupedList {
             GlasmioEditTextPreference(
                 title = { GlasmioListRowText("Name") }, value = name,
-                onValueChange = { name = it.trim() }, isInputValid = { it.trim().length in 1..32 },
+                onValueChange = {
+                    name = it.trim()
+                    haptics.performHapticFeedback(HapticFeedbackType.Confirm)
+                },
+                isInputValid = { it.trim().length in 1..32 },
                 showTopSeparator = false,
             )
             GlasmioListPreference(

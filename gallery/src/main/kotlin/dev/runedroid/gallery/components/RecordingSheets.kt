@@ -126,6 +126,7 @@ internal fun SessionNoteSheet(visible: Boolean, note: String, dismiss: () -> Uni
             mutableStateOf(TextFieldValue(note, TextRange(note.length)))
         }
         val commit: () -> Unit = { save(draft.text.trim()) }
+        val feedback = LocalHapticFeedback.current
         Column(
             Modifier.fillMaxWidth().padding(LocalLiquidSheetContentPadding.current)
                 .verticalScroll(rememberScrollState()).padding(horizontal = 16.dp, vertical = 12.dp),
@@ -136,7 +137,10 @@ internal fun SessionNoteSheet(visible: Boolean, note: String, dismiss: () -> Uni
                     value = draft, onValueChange = { draft = it }, placeholder = "Add a note",
                     modifier = Modifier.semantics { contentDescription = "Session note" },
                     keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
-                    keyboardActions = KeyboardActions(onDone = { commit() }),
+                    keyboardActions = KeyboardActions(onDone = {
+                        commit()
+                        feedback.performHapticFeedback(HapticFeedbackType.Confirm)
+                    }),
                 )
             }
             SaveButton(onClick = commit)

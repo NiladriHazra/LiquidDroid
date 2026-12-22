@@ -116,6 +116,24 @@ import androidx.compose.ui.platform.LocalHapticFeedback''')
     }''')
     }
 
+    private static String choiceMenu(File root) {
+        String src = checked(root, 'IosMenus.kt',
+            'c71bbb35ff4ec380e9d65ab6c5e0ebfd67839a53c46b806e9aca2da8c9b7c507')
+        src = replaceOnce(src, '    val trailingIconInset = LocalOptionTrailingIconInset.current',
+            '''    // Modified by RuneDroid. Signal a successful open. The choice owns its own tick.
+    val openFeedback = androidx.compose.ui.platform.LocalHapticFeedback.current
+    val trailingIconInset = LocalOptionTrailingIconInset.current''')
+        return replaceOnce(src, 'onExpandedChange = { if (enabled || !it) expanded = it },',
+            '''onExpandedChange = { next ->
+            if ((enabled || !next) && expanded != next) {
+                expanded = next
+                if (next) openFeedback.performHapticFeedback(
+                    androidx.compose.ui.hapticfeedback.HapticFeedbackType.VirtualKey,
+                )
+            }
+        },''')
+    }
+
     private static String wheels(File root) {
         String src = checked(root, 'GlasmioPickerView.kt',
             '56da17ebaaa148025f9cc1b41b9b0a410262dfe9a3d503973661e5ce181de0b5')
@@ -178,6 +196,7 @@ val LocalGlassAppearance = compositionLocalOf''')
         new File(output, TARGET).setText(result, 'UTF-8')
         File dir = new File(output, TARGET).parentFile
         new File(dir, 'GlassControls.kt').setText(controls(root), 'UTF-8')
+        new File(dir, 'IosMenus.kt').setText(choiceMenu(root), 'UTF-8')
         new File(dir, 'GlasmioPickerView.kt').setText(wheels(root), 'UTF-8')
         new File(dir, 'GlassBottomBar.kt').setText(navigation(root, false), 'UTF-8')
         new File(dir, 'GlasmioTabBar.kt').setText(navigation(root, true), 'UTF-8')

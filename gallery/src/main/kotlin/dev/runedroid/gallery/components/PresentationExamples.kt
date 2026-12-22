@@ -97,9 +97,8 @@ fun PresentationExamples() {
     }
     val rename: () -> Unit = {
         nameDraft = TextFieldValue(name, TextRange(0, name.length))
-        window = PresetWindow.Rename
+        present(PresetWindow.Rename)
     }
-    val reset: () -> Unit = { window = PresetWindow.Reset }
     val backdrop = LocalBlurBackdrop.current
     val colors = LocalGlassColors.current
     val menuAnchor = rememberGlasmioMenuAnchorState()
@@ -192,10 +191,7 @@ fun PresentationExamples() {
             }
         }
         GlasmioGroupedList {
-            GlasmioListRow("Rename preset", showTopSeparator = false, showDisclosure = false, onClick = {
-                rename()
-                feedback.performHapticFeedback(HapticFeedbackType.VirtualKey)
-            })
+            GlasmioListRow("Rename preset", showTopSeparator = false, showDisclosure = false, onClick = rename)
             GlasmioListRow("Reset preset", titleColor = colors.destructive, onClick = { present(PresetWindow.Reset) }, showDisclosure = false)
         }
         GlasmioGroupedList {
@@ -222,10 +218,20 @@ fun PresentationExamples() {
             title = "Preset actions", expandedDescription = "Expanded", collapsedDescription = "Collapsed",
             backdrop = backdrop, onDismiss = { more = false },
             items = listOf(
-                outputMenu(output) { output = it },
-                GlasmioCascadingMenuItem("Favorite", checked = favorite, onClick = { favorite = !favorite }),
+                outputMenu(output) {
+                    if (it != output) {
+                        output = it
+                        feedback.performHapticFeedback(HapticFeedbackType.SegmentTick)
+                    }
+                },
+                GlasmioCascadingMenuItem("Favorite", checked = favorite, onClick = {
+                    favorite = !favorite
+                    feedback.performHapticFeedback(if (favorite) HapticFeedbackType.ToggleOn else HapticFeedbackType.ToggleOff)
+                }),
                 GlasmioCascadingMenuItem("Rename", systemName = "pencil", onClick = rename),
-                GlasmioCascadingMenuItem("Reset", destructive = true, separatorBefore = true, onClick = reset),
+                GlasmioCascadingMenuItem("Reset", destructive = true, separatorBefore = true, onClick = {
+                    present(PresetWindow.Reset)
+                }),
             ),
         )
     }
@@ -275,7 +281,12 @@ fun PresentationExamples() {
             GlasmioAlertTextField(
                 value = nameDraft, onValueChange = { nameDraft = it }, placeholder = "Preset name",
                 keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
-                keyboardActions = KeyboardActions(onDone = { save() }),
+                keyboardActions = KeyboardActions(onDone = {
+                    if (valid) {
+                        save()
+                        feedback.performHapticFeedback(HapticFeedbackType.Confirm)
+                    }
+                }),
             )
         }
     }

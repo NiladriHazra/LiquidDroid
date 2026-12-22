@@ -20,6 +20,7 @@ import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import dev.runedroid.compose.LiquidButton
+import dev.runedroid.compose.LiquidAlert
 import dev.runedroid.compose.LiquidIconButton
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalHapticFeedback
@@ -29,7 +30,6 @@ import io.github.neoruaa.glasmio.core.LocalGlassColors
 import io.github.neoruaa.glasmio.icons.SfIcon
 import io.github.neoruaa.glasmio.ui.GlasmioAlertButtonRole
 import io.github.neoruaa.glasmio.ui.GlasmioAlertButtonSpec
-import io.github.neoruaa.glasmio.ui.GlasmioAlertDialog
 import io.github.neoruaa.glasmio.ui.GlasmioAlertFieldGroup
 import io.github.neoruaa.glasmio.ui.GlasmioAlertTextField
 import io.github.neoruaa.glasmio.ui.GlasmioCascadingMenuItem
@@ -129,7 +129,7 @@ internal fun conversationRows(list: LazyListState): LazyListScope.() -> Unit {
         })
     }
     val dismiss = { targetId = 0 }
-    GlasmioAlertDialog(
+    LiquidAlert(
         visible = target != null && visible, title = mode.label, onDismissRequest = dismiss,
         message = preview.takeUnless { mode == MessageAction.Edit },
         buttons = listOf(
@@ -244,13 +244,18 @@ private fun ColumnScope.ConversationBubble(
     val side = if (message.outgoing) Alignment.End else Alignment.Start
     val options = if (message.custom.isEmpty()) reactions
         else reactions + GlasmioMessageReaction("custom", message.custom, message.custom)
+    fun prompt(action: MessageAction) {
+        edit(action)
+        feedback.performHapticFeedback(HapticFeedbackType.VirtualKey)
+    }
     val actions = buildList {
-        add(GlasmioCascadingMenuItem("Reply", "arrowshape.turn.up.left", onClick = { edit(MessageAction.Reply) }))
+        add(GlasmioCascadingMenuItem("Reply", "arrowshape.turn.up.left", onClick = { prompt(MessageAction.Reply) }))
         if (message.outgoing) {
-            add(GlasmioCascadingMenuItem("Edit", "pencil", onClick = { edit(MessageAction.Edit) }))
+            add(GlasmioCascadingMenuItem("Edit", "pencil", onClick = { prompt(MessageAction.Edit) }))
         }
         add(GlasmioCascadingMenuItem("Copy", "document.on.clipboard", onClick = {
             clipboard.setText(AnnotatedString(message.text))
+            feedback.performHapticFeedback(HapticFeedbackType.Confirm)
         }))
         add(GlasmioCascadingMenuItem(
             if (message.pinned) "Unpin" else "Pin", if (message.pinned) "pin.slash" else "pin",
@@ -259,7 +264,10 @@ private fun ColumnScope.ConversationBubble(
                 feedback.performHapticFeedback(HapticFeedbackType.SegmentTick)
             },
         ))
-        add(GlasmioCascadingMenuItem("Delete", "trash", destructive = true, separatorBefore = true, onClick = delete))
+        add(GlasmioCascadingMenuItem("Delete", "trash", destructive = true, separatorBefore = true, onClick = {
+            delete()
+            feedback.performHapticFeedback(HapticFeedbackType.Confirm)
+        }))
     }
     Column(
         Modifier.align(side).fillMaxWidth(.8f), horizontalAlignment = side,
@@ -273,7 +281,7 @@ private fun ColumnScope.ConversationBubble(
             update(message.copy(reaction = if (it.id == message.reaction) "" else it.id))
             feedback.performHapticFeedback(HapticFeedbackType.SegmentTick)
         },
-            onMoreReactions = { edit(MessageAction.React) },
+            onMoreReactions = { prompt(MessageAction.React) },
         ) {
             GlasmioMessageBubble(outgoing = message.outgoing, showTail = tail) {
                 if (message.quote.isNotEmpty()) {

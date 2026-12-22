@@ -13,7 +13,9 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
@@ -130,9 +132,11 @@ internal fun EditingPage(top: Dp, bottom: Dp, scroll: ScrollState) {
     val colors = LocalGlassColors.current
     val paper = if (colors.isDark) Color.Black else Color.White
     val layer = rememberLayerBackdrop()
-    val actions = remember(active, clipboard) {
+    val feedback = LocalHapticFeedback.current
+    val actions = remember(active, clipboard, feedback) {
         fun insert(text: String) {
             active.value = active.value.replaceSelection(if (active === title) text.lineSequence().first() else text)
+            feedback.performHapticFeedback(HapticFeedbackType.VirtualKey)
         }
         fun selected(): String {
             val text = active.value
@@ -148,6 +152,7 @@ internal fun EditingPage(top: Dp, bottom: Dp, scroll: ScrollState) {
                 linkEnd = active.value.selection.max
                 address = TextFieldValue()
                 linkOpen = true
+                feedback.performHapticFeedback(HapticFeedbackType.VirtualKey)
             }),
             GlasmioCascadingMenuItem("Replace…", "character.cursor.ibeam", separatorBefore = true, children = listOf(
                 GlasmioCascadingMenuItem("Sunrise", onClick = { insert("Sunrise") }),
@@ -199,7 +204,10 @@ internal fun EditingPage(top: Dp, bottom: Dp, scroll: ScrollState) {
         }
     }
 
-    val dismiss = { linkOpen = false }
+    val dismiss = {
+        linkOpen = false
+        feedback.performHapticFeedback(HapticFeedbackType.SegmentTick)
+    }
     val url = address.text.trim()
     val valid = remember(url) {
         val uri = Uri.parse(url)
@@ -216,7 +224,8 @@ internal fun EditingPage(top: Dp, bottom: Dp, scroll: ScrollState) {
                 val bounds = 0..value.text.length
                 val range = TextRange(linkStart.coerceIn(bounds), linkEnd.coerceIn(bounds))
                 target.value = value.copy(selection = range).withLink(url, colors.accent)
-                dismiss()
+                linkOpen = false
+                feedback.performHapticFeedback(HapticFeedbackType.Confirm)
             }, enabled = valid),
         ),
     ) {

@@ -256,6 +256,11 @@ private fun DownloadPreview() {
 private fun UnavailablePreview() {
     var mode by rememberSaveable { mutableIntStateOf(0) }
     var checked by rememberSaveable { mutableStateOf(false) }
+    val feedback = LocalHapticFeedback.current
+    fun action(label: String, next: Int) = GlasmioContentUnavailableAction(label) {
+        mode = next
+        feedback.performHapticFeedback(HapticFeedbackType.VirtualKey)
+    }
     val visible = LocalPageVisible.current
     LaunchedEffect(mode, visible) {
         if (visible && mode == 1) {
@@ -270,11 +275,11 @@ private fun UnavailablePreview() {
             "No saved playlists",
             if (checked) "Checked just now." else "Save a playlist to find it here.",
             "music.note.list",
-        ).copy(button = GlasmioContentUnavailableAction("Refresh") { mode = 1 })
+        ).copy(button = action("Refresh", 1))
         1 -> GlasmioContentUnavailableConfiguration.loading("Checking playlists")
-            .copy(button = GlasmioContentUnavailableAction("Cancel") { mode = 0 })
+            .copy(button = action("Cancel", 0))
         else -> GlasmioContentUnavailableConfiguration.search("No matching playlists", "Try another name.")
-            .copy(button = GlasmioContentUnavailableAction("Clear search") { mode = 0 })
+            .copy(button = action("Clear search", 0))
     }
     GlasmioGroupedList {
         if (visible || mode != 1) {

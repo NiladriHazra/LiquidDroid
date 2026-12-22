@@ -77,7 +77,7 @@ public fun LiquidCalendar(
     Column(modifier.fillMaxWidth()) {
         CalendarHeader(
             month, firstMonth, lastMonth, locale, enabled, choosingMonth,
-            onToggle = { choosingMonth = !choosingMonth },
+            onToggle = feedbackClick(enabled) { choosingMonth = !choosingMonth },
             onBrowse = { browse(it) },
         )
         if (choosingMonth) {
@@ -111,14 +111,22 @@ public fun LiquidMonthYearPicker(
     locale: Locale = LocalLocale.current.platformLocale,
     enabled: Boolean = true,
 ) {
-    GlasmioDatePicker(
-        date = month.atDay(1).atStartOfDay(),
-        onDateChange = { onMonthChange(YearMonth.from(it)) },
-        modifier = modifier.wheelDetents(enabled),
-        mode = GlasmioDatePickerMode.YearAndMonth,
-        minimumDate = minimumMonth?.atDay(1)?.atStartOfDay(),
-        maximumDate = maximumMonth?.atDay(1)?.atStartOfDay(),
-        locale = locale,
-        enabled = enabled,
-    )
+    val request = selectionFeedback(month, enabled, HapticFeedbackType.SegmentFrequentTick)
+    val wheel = modifier.wheelDetents(enabled)
+    DeferWheelTick {
+        GlasmioDatePicker(
+            date = month.atDay(1).atStartOfDay(),
+            onDateChange = {
+                val next = YearMonth.from(it)
+                request(next)
+                onMonthChange(next)
+            },
+            modifier = wheel,
+            mode = GlasmioDatePickerMode.YearAndMonth,
+            minimumDate = minimumMonth?.atDay(1)?.atStartOfDay(),
+            maximumDate = maximumMonth?.atDay(1)?.atStartOfDay(),
+            locale = locale,
+            enabled = enabled,
+        )
+    }
 }

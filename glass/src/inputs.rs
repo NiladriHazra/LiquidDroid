@@ -52,10 +52,24 @@ impl Glass {
                 self.type_size(17.).min(29.),
                 430.,
             ))
-            .plain()
-            .on_edit(access);
-        if !edit.text.is_empty() {
-            field = field.clear_button();
+            .plain();
+        if edit.text.is_empty() {
+            field = field.on_edit(access);
+        } else {
+            // Rune draws the clear accessory but leaves its action to the host.
+            let model = edit.model_id();
+            let access = std::rc::Rc::new(access);
+            let clear = access.clone();
+            field = field
+                .on_edit(move |s: &mut S| access(s))
+                .clear_button()
+                .on_action(move |s: &mut S, tx| {
+                    let edit = clear(s);
+                    if edit.model_id() == model && !edit.text.is_empty() {
+                        edit.replace_text_recorded("");
+                        tx.haptic(crate::feedback::ACTIVATE);
+                    }
+                });
         }
         if matches!(kind, Field::Search) {
             field = field.leading_icon(&glyphs::SEARCH).leading_icon_size(19.);
@@ -228,5 +242,53 @@ impl Glass {
             .on_commit(|_: &mut S, _, tx| tx.haptic(rune::Haptic::Selection))
             .build(&self.kit())
             .key(key)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use rune::{Cx, Env, Runtime, TouchPhase};
+
+    #[test]
+    fn clear_button_only_clears_on_activation_and_preserves_undo() {
+        fn field(edit: &TextEdit, _: &mut Cx<TextEdit>) -> El {
+            Glass::default().field(
+                "query",
+                "Query",
+                320.,
+                Field::Search,
+                edit,
+                |s: &mut TextEdit| s,
+            )
+        }
+        let mut ui = Runtime::new(
+            TextEdit::new("Ocean 🌊"),
+            field,
+            (340., 90.),
+            Env::new(false, 1.),
+        );
+        ui.frame(0.);
+        let (x, y) = ui.find("action").expect("clear button");
+        ui.touch(1, TouchPhase::Started, x, y, 0.1);
+        ui.frame(0.1);
+        ui.touch(1, TouchPhase::Cancelled, x, y, 0.2);
+        ui.frame(0.1);
+        assert_eq!(ui.state.text, "Ocean 🌊");
+        assert!(ui.take_haptics().is_empty());
+
+        ui.touch(1, TouchPhase::Started, x, y, 0.3);
+        ui.frame(0.1);
+        ui.touch(1, TouchPhase::Ended, x, y, 0.4);
+        ui.frame(0.1);
+        assert!(ui.state.text.is_empty());
+        assert!(ui.find("action").is_none());
+        assert_eq!(ui.take_haptics(), [crate::feedback::ACTIVATE]);
+
+        ui.state.undo();
+        assert_eq!(ui.state.text, "Ocean 🌊");
+        ui.state.replace_text("");
+        ui.frame(0.1);
+        assert!(ui.take_haptics().is_empty());
     }
 }

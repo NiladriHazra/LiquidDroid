@@ -274,6 +274,8 @@ public fun LiquidColorPicker(
     eyedropperSource: ImageBitmap? = null,
 ) {
     val request = selectionFeedback(color.toArgb(), visible)
+    // A dismissal can publish a final edit. Count just the close once the owner accepts it.
+    val requestDismiss = selectionFeedback(visible, enabled = true)
     var lastEdit by remember(visible) { mutableLongStateOf(0L) }
     GlasmioColorPicker(
         visible = visible, selectedColor = color,
@@ -288,6 +290,10 @@ public fun LiquidColorPicker(
             }
             onColorChange(next)
         },
-        onDismiss = onDismiss, title = title, labels = labels, eyedropperSource = eyedropperSource,
+        onDismiss = {
+            requestDismiss(false)
+            onDismiss()
+        },
+        title = title, labels = labels, eyedropperSource = eyedropperSource,
     )
 }

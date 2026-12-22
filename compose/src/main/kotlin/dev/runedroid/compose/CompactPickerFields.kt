@@ -32,7 +32,8 @@ private fun PickerField(
     val height = with(LocalDensity.current) { LocalWindowInfo.current.containerSize.height.toDp() }
     Box(modifier) {
         GlasmioPopover(
-            visible = open, title = title, onDismissRequest = { open = false },
+            visible = open, title = title,
+            onDismissRequest = feedbackClick(enabled && open) { open = false },
             maxWidth = 354.dp, adaptToSheet = height < 480.dp,
             anchor = {
                 GlasmioListValuePill(
