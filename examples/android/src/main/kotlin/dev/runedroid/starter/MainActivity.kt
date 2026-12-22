@@ -56,7 +56,10 @@ private fun Example() {
     val appearance = if (night) GlassAppearance.Dark else GlassAppearance.Light
     BackHandler(enabled = showRune) { showRune = false }
 
-    LiquidGlassTheme(GlassSettings(appearance = appearance, haptics = haptics)) {
+    RuneDroidApp(
+        settings = GlassSettings(appearance = appearance, haptics = haptics),
+        preserveMaterialTheme = false,
+    ) {
         if (showRune) {
             // The native scene reads the same Kotlin state and owns its own background.
             val scene = remember(night) {
@@ -73,7 +76,7 @@ private fun Example() {
                 }
             }
             RuneDroid(scene, Modifier.fillMaxSize())
-            return@LiquidGlassTheme
+            return@RuneDroidApp
         }
 
         val photo = ImageBitmap.imageResource(R.drawable.lagoon)

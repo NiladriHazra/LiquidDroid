@@ -74,6 +74,9 @@ private val LocalSettings = compositionLocalOf<GlassSettings?> { null }
 private val LocalFont = staticCompositionLocalOf<FontFamily> { FontFamily.Default }
 private val DefaultSettings = GlassSettings()
 
+@Composable
+internal fun hasLiquidTheme(): Boolean = LocalSettings.current != null
+
 /** A shared appearance for screens that supply their own page-level backdrops.
  * Hosts inherit both settings and font. Each can be overridden independently. */
 @Composable
