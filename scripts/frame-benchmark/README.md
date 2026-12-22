@@ -1,5 +1,26 @@
 # Gallery frame pacing
 
+## High refresh phones
+
+Install the signed gallery APK, open Settings and choose the effects to measure. For the
+full-effects pass turn on refraction, adaptive color and HDR highlights, keep transparency
+enabled, set diffusion to 50% and hide Show FPS. Leave the phone unlocked in portrait.
+
+```sh
+python3 scripts/frame-benchmark/motion.py --serial "$ANDROID_SERIAL" \
+  --output build/phone-review --target-hz 120 --pages Glass Catalog Adaptive --pairs 3
+```
+
+The script records the installed APK digest, model and Android version. Each page gets one
+warm-up pair, then a forward and reverse 700 ms drag per measured pair. Every interval
+overlapping 100–520 ms from the first new presentation counts, including a stall crossing
+either edge. The weighted rate is the number of intervals divided by their total duration.
+Each JSON contains the raw intervals and before/after refresh periods in nanoseconds.
+The requested refresh rate is a comparison budget. It never changes the phone's display
+settings. A variable-rate panel can present at a different rate.
+
+## Fixed-size emulator run
+
 Use the signed gallery release or a minified `:gallery:assembleDemo` build on a dedicated, unlocked Android 12 (API 31) or Android 15 (API 35) test device. Use English, default font scale, portrait 720 × 1560 at 300 dpi and a fixed 60 Hz refresh rate. Leave animations enabled. The host needs Python 3.9+, Pillow and Android platform tools.
 
 ```sh

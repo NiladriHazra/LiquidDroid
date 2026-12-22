@@ -54,7 +54,7 @@ def layer_names(text, renderer):
         if renderer == "rune":
             if not name.startswith(("SurfaceView[", "SurfaceView - ")):
                 continue
-        elif not name.startswith(PACKAGE + "/"):
+        elif not name.startswith((PACKAGE + "/", "VRI-" + PACKAGE + "/")):
             continue
         yield from dict.fromkeys((name, re.sub(r"#\d+$", "", name)))
 

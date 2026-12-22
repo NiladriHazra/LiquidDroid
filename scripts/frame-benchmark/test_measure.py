@@ -2,9 +2,24 @@
 import unittest
 
 import measure
+import motion
 
 
 class FrameTests(unittest.TestCase):
+    def test_active_rate_target_survives_idle_refresh_switch(self):
+        # Samsung uses a VRI surface, and its idle refresh period can differ
+        # from the rate selected during the gesture.
+        label = f"VRI-{measure.PACKAGE}/{measure.PACKAGE}.GalleryActivity$_78#123"
+        self.assertEqual([label, label[:-4]], list(measure.layer_names(
+            f"RequestedLayerState{{{label} parentId=11}}", "compose")))
+        first, step = 1000000000, 8333333
+        frames = [first + i * step for i in range(78) if i not in (32, 33, 34)]
+        selected = motion.windowed((16_666_667, [123]), (step, [123] + frames))
+        self.assertEqual(4 * step, max(selected))
+        self.assertEqual(3, motion.summarize(selected, step)["estimated_missed_slots"])
+        with self.assertRaises(RuntimeError):
+            motion.windowed((step, [123]), (step, frames))
+
     def test_press_scale_does_not_change_drag_distance(self):
         swipes = measure.pane_swipes((33, 506, 686, 783))
         self.assertEqual([(196, 644, 523, 644), (523, 644, 196, 644)], swipes)
