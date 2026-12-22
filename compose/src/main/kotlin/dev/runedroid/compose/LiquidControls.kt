@@ -12,6 +12,7 @@ import io.github.neoruaa.glasmio.ui.GlasmioAdaptiveSlider
 import io.github.neoruaa.glasmio.ui.GlasmioIconButton
 import io.github.neoruaa.glasmio.ui.GlasmioSegmentedControl
 import io.github.neoruaa.glasmio.ui.GlasmioStepper
+import io.github.neoruaa.glasmio.ui.GlasmioVolumeSlider
 
 private val percentageLabels = listOf("0%", "50%", "100%")
 
@@ -81,7 +82,9 @@ public fun <T> LiquidSegments(
         },
         adaptiveItem = adaptiveItem,
         adaptiveValue = adaptiveValue,
-        onAdaptiveValueChange = onAdaptiveValueChange,
+        onAdaptiveValueChange = levelFeedback(
+            adaptiveValue, enabled && adaptiveEnabled, onAdaptiveValueChange, discrete = adaptiveDiscrete,
+        ),
         modifier = modifier,
         enabled = enabled,
         adaptiveEnabled = adaptiveEnabled,
@@ -115,7 +118,7 @@ public fun LiquidAdaptiveSlider(
 ) {
     GlasmioAdaptiveSlider(
         value = value,
-        onValueChange = onValueChange,
+        onValueChange = levelFeedback(value, enabled, onValueChange, discrete),
         modifier = modifier,
         enabled = enabled,
         discrete = discrete,
@@ -125,6 +128,20 @@ public fun LiquidAdaptiveSlider(
         deferSelection = deferSelection,
         onValueChangeFinished = onValueChangeFinished,
         thumbContent = thumbContent,
+    )
+}
+
+/** A filled volume track with feedback when the caller accepts mute or full volume. */
+@Composable
+public fun LiquidVolumeSlider(
+    value: Float,
+    onValueChange: (Float) -> Unit,
+    modifier: Modifier = Modifier,
+    enabled: Boolean = true,
+    onValueChangeFinished: (() -> Unit)? = null,
+) {
+    GlasmioVolumeSlider(
+        value, levelFeedback(value, enabled, onValueChange), modifier, enabled, onValueChangeFinished,
     )
 }
 

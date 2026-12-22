@@ -38,6 +38,32 @@ internal fun feedbackClick(enabled: Boolean, action: () -> Unit): () -> Unit {
 
 private class PendingChoice<T>(val value: T)
 
+/** Discrete values own every stop. A continuous drag only ticks at its limits. */
+@Composable
+internal fun levelFeedback(
+    value: Float?, enabled: Boolean, onChange: (Float) -> Unit,
+    discrete: Boolean = false,
+    range: ClosedFloatingPointRange<Float> = 0f..1f,
+    track: GlassTrack? = null,
+): (Float) -> Unit {
+    val request = selectionFeedback(value, enabled)
+    val minimum = track?.enabledRange?.start ?: 0f
+    val maximum = track?.enabledRange?.endInclusive ?: 1f
+    return { next ->
+        if (enabled && next != value) {
+            val span = range.endInclusive - range.start
+            val fraction = if (span > 0f) (next - range.start) / span else 0f
+            if (discrete || fraction <= minimum + 1e-6f || fraction >= maximum - 1e-6f) {
+                // The underlying slider already owns haptics at explicit tick marks.
+                if (track?.ticks?.none { kotlin.math.abs(it.position - fraction) <= 1e-6f } != false) {
+                    request(next)
+                }
+            }
+        }
+        onChange(next)
+    }
+}
+
 /**
  * Arm one tick for a user request. Programmatic changes and rejected requests stay quiet.
  * A pending choice expires on the next composition, including when the host does nothing.

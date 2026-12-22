@@ -14,6 +14,7 @@ import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.staticCompositionLocalOf
+import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -69,7 +70,7 @@ public data class GlassSettings(
     )
 }
 
-private val LocalSettings = staticCompositionLocalOf<GlassSettings?> { null }
+private val LocalSettings = compositionLocalOf<GlassSettings?> { null }
 private val LocalFont = staticCompositionLocalOf<FontFamily> { FontFamily.Default }
 private val DefaultSettings = GlassSettings()
 
@@ -277,7 +278,7 @@ public fun LiquidSlider(
 ) {
     GlasmioSlider(
         value = value,
-        onValueChange = onValueChange,
+        onValueChange = levelFeedback(value, enabled, onValueChange, range = valueRange, track = track),
         modifier = modifier,
         valueRange = valueRange,
         trackConfiguration = track,

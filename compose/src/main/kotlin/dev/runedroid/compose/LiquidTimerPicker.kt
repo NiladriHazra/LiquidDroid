@@ -1,14 +1,17 @@
 package dev.runedroid.compose
 
+import android.icu.text.DateTimePatternGenerator
 import android.icu.text.MeasureFormat
 import android.icu.util.Measure
 import android.icu.util.MeasureUnit
+import android.icu.util.ULocale
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.material3.Text
@@ -25,12 +28,12 @@ import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.rememberTextMeasurer
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import io.github.neoruaa.glasmio.core.GlasmioTheme
 import io.github.neoruaa.glasmio.core.IosTypography
-import io.github.neoruaa.glasmio.ui.GlasmioPickerComponent
-import io.github.neoruaa.glasmio.ui.GlasmioPickerView
 import java.text.NumberFormat
 import java.time.Duration
 import java.util.Locale
@@ -44,10 +47,10 @@ internal fun replaceTimerRow(seconds: Int, column: Int, row: Int): Int = when (c
     else -> error("Unknown timer column $column")
 }
 
-private class TimerLabels(private val locale: Locale) {
+private class TimerLabels(private val locale: Locale, interval: Int) {
     private val numbers = NumberFormat.getIntegerInstance(locale)
     val hours = (0..23).map { numbers.format(it) }
-    val minutesOrSeconds = (0..59).map { numbers.format(it) }
+    val minutes = (0..59 step interval).map { numbers.format(it) }
     val sample = numbers.format(88)
     private val units = listOf(MeasureUnit.HOUR, MeasureUnit.MINUTE, MeasureUnit.SECOND)
     private fun labels(width: MeasureFormat.FormatWidth): List<String> {
@@ -56,20 +59,19 @@ private class TimerLabels(private val locale: Locale) {
     }
     private val wide = MeasureFormat.getInstance(locale, MeasureFormat.FormatWidth.WIDE)
     val full = labels(MeasureFormat.FormatWidth.WIDE)
+    val short = if (locale.language == "en") listOf("hr", "min", "sec") else labels(MeasureFormat.FormatWidth.SHORT)
+    val narrow = labels(MeasureFormat.FormatWidth.NARROW)
+    val countdownNames = DateTimePatternGenerator.getInstance(ULocale.forLocale(locale)).let { generator ->
+        listOf(DateTimePatternGenerator.HOUR, DateTimePatternGenerator.MINUTE).map(generator::getAppendItemName)
+    }
     fun hourUnit(hour: Int): String {
-        // Keep ICU's plural form, including languages that put the number after the unit.
         val value = hours[hour]
         return wide.format(Measure(hour, MeasureUnit.HOUR))
             .removePrefix(value).removeSuffix(value).trim().ifEmpty { full.first() }
     }
-    val short = labels(MeasureFormat.FormatWidth.SHORT)
-    val narrow = labels(MeasureFormat.FormatWidth.NARROW)
 }
 
 private data class TimerUnit(val text: String, val width: Dp)
-
-// Match the columns and gutter in GlasmioPickerView. Only the numbers turn under these labels.
-private val wheelGap = 5.dp
 private val unitGap = 5.dp
 
 /**
@@ -84,93 +86,111 @@ public fun LiquidTimerPicker(
     modifier: Modifier = Modifier,
     enabled: Boolean = true,
 ) {
-    val locale = LocalLocale.current.platformLocale
-    val labels = remember(locale) { TimerLabels(locale) }
-    val seconds = duration.timerSeconds()
-    // Two flings may settle before the host recomposes. Merge both edits into the next
-    // callback, then let the caller's value win even if it declined an edit.
-    val pending = remember(seconds) { mutableIntStateOf(seconds) }
-    if (pending.intValue != seconds) SideEffect { pending.intValue = seconds }
+    DurationPicker(duration, onDurationChange, modifier, 1, LocalLocale.current.platformLocale, enabled, seconds = true)
+}
 
-    val hour = seconds / 3600
+@Composable
+internal fun DurationPicker(
+    duration: Duration,
+    onDurationChange: (Duration) -> Unit,
+    modifier: Modifier,
+    minuteInterval: Int,
+    locale: Locale,
+    enabled: Boolean,
+    seconds: Boolean,
+) {
+    require(minuteInterval in 1..30 && 60 % minuteInterval == 0) { "Minute interval must divide 60 and be in 1..30." }
+    val labels = remember(locale, minuteInterval) { TimerLabels(locale, minuteInterval) }
+    val step = if (seconds) 1 else minuteInterval * 60
+    val total = duration.timerSeconds() / step * step
+    // Merge independent flings settling in the same frame, then honor the owner's value.
+    val pending = remember(total) { mutableIntStateOf(total) }
+    if (pending.intValue != total) SideEffect { pending.intValue = total }
+    val hour = total / 3600
     val hourUnit = remember(labels, hour) { labels.hourUnit(hour) }
-    val wheels = listOf(
-        GlasmioPickerComponent(labels.hours, hour, labels.full[0]),
-        GlasmioPickerComponent(labels.minutesOrSeconds, seconds / 60 % 60, labels.full[1]),
-        GlasmioPickerComponent(labels.minutesOrSeconds, seconds % 60, labels.full[2]),
-    )
+    val names = if (seconds) labels.full else labels.countdownNames
+    val wheels = buildList {
+        add(GlassWheelColumn(labels.hours, hour, names[0]))
+        add(GlassWheelColumn(labels.minutes, total / 60 % 60 / minuteInterval, names[1]))
+        if (seconds) add(GlassWheelColumn(labels.minutes, total % 60, names[2]))
+    }
     val ink = GlasmioTheme.colors.content
-    val numberStyle = IosTypography.title3.copy(fontFeatureSettings = "'tnum' 1")
-    val unitStyle = IosTypography.body.copy(fontWeight = FontWeight.SemiBold)
+    val numberStyle = wheelNumberStyle()
+    val unitStyle = IosTypography.body.copy(fontSize = 17.sp, lineHeight = 21.sp, fontWeight = FontWeight.SemiBold)
     val density = LocalDensity.current
     val measurer = rememberTextMeasurer()
-
-    BoxWithConstraints(modifier.width(320.dp)) {
-        val wheelWidth = (maxWidth - wheelGap * 2) / 3
-        val sample = remember(measurer, labels, numberStyle) {
-            measurer.measure(labels.sample, numberStyle, softWrap = false).size
-        }
-        val numberWidth = with(density) { sample.width.toDp() } + 2.dp
-        val rowHeight = maxOf(36.dp, with(density) { sample.height.toDp() } + 6.dp)
-        val units = remember(measurer, density, wheelWidth, numberWidth, labels, hourUnit, unitStyle) {
-            List(3) { index ->
-                val preferred = if (index == 0) hourUnit else labels.short[index]
-                val options = listOf(preferred, labels.short[index], labels.narrow[index]).distinct()
-                options.map { text ->
-                    val size = measurer.measure(text, unitStyle, softWrap = false).size
-                    TimerUnit(text, with(density) { size.width.toDp() })
-                }.let { sizes ->
-                    sizes.firstOrNull { numberWidth + unitGap + it.width + 16.dp <= wheelWidth } ?: sizes.last()
+    Box(modifier, contentAlignment = Alignment.Center) {
+        BoxWithConstraints(Modifier.width(320.dp)) {
+            val wheelWidth = (maxWidth - PickerGutter.dp * (wheels.size - 1)) / wheels.size
+            val numberWidth = remember(measurer, density, labels, numberStyle) {
+                val sample = measurer.measure(labels.sample, numberStyle, softWrap = false)
+                with(density) { sample.size.width.toDp() } + 1.dp
+            }
+            val units = remember(measurer, density, wheelWidth, numberWidth, labels, hourUnit, unitStyle, seconds) {
+                List(wheels.size) { index ->
+                    val preferred = if (index == 0) hourUnit else labels.short[index]
+                    val options = listOf(preferred, labels.short[index], labels.narrow[index]).distinct()
+                    val sizes = options.map { text ->
+                        val size = measurer.measure(text, unitStyle, softWrap = false).size
+                        TimerUnit(text, with(density) { size.width.toDp() })
+                    }
+                    sizes.firstOrNull { numberWidth + unitGap + it.width + 12.dp <= wheelWidth } ?: sizes.last()
                 }
             }
-        }
-        val inline = units.all { numberWidth + unitGap + it.width + 16.dp <= wheelWidth }
-        val unitInk = if (enabled) ink else ink.copy(alpha = ink.alpha * .4f)
-        Column {
-            if (!inline) TimerUnits(units, 0.dp, unitStyle, unitInk)
-            Box {
-                GlasmioPickerView(
+            val inline = units.all { numberWidth + unitGap + it.width + 12.dp <= wheelWidth }
+            val unitInk = if (enabled) ink else ink.copy(alpha = ink.alpha * .4f)
+            Column {
+                if (!inline) TimerUnits(units, null, unitStyle, unitInk)
+                PickerWheelFrame(
                     components = wheels,
-                    onSelectedRowChange = { column, row ->
-                        val next = replaceTimerRow(pending.intValue, column, row)
+                    onSelect = { column, row ->
+                        val value = if (column == 1) row * minuteInterval else row
+                        val next = replaceTimerRow(pending.intValue, column, value)
                         pending.intValue = next
                         onDurationChange(Duration.ofSeconds(next.toLong()))
                     },
-                    modifier = Modifier.fillMaxWidth(),
                     enabled = enabled,
-                    rowHeight = rowHeight,
-                    visibleRowCount = if (rowHeight > 40.dp) 5 else 7,
-                ) { column, _, label ->
-                    val inset = if (inline) units[column].width + unitGap else 0.dp
-                    Text(
-                        label, modifier = Modifier.padding(end = inset),
-                        style = numberStyle, color = ink, maxLines = 1,
-                    )
-                }
-                if (inline) {
-                    TimerUnits(units, numberWidth + unitGap, unitStyle, unitInk, Modifier.align(Alignment.Center))
+                    overlay = {
+                        if (inline) TimerUnits(units, numberWidth, unitStyle, unitInk)
+                    },
+                ) { column, label ->
+                    val unit = units[column]
+                    val reserve = if (inline) unit.width + unitGap else 0.dp
+                    Box(Modifier.fillMaxWidth(), contentAlignment = alignment(column, inline && !seconds)) {
+                        Text(
+                            label, modifier = Modifier.width(numberWidth + reserve).padding(end = reserve),
+                            style = numberStyle, color = ink, maxLines = 1, textAlign = TextAlign.End,
+                        )
+                    }
                 }
             }
         }
     }
 }
 
+private fun alignment(index: Int, paired: Boolean) = when {
+    !paired -> Alignment.Center
+    index == 0 -> Alignment.CenterEnd
+    else -> Alignment.CenterStart
+}
+
 @Composable
-private fun TimerUnits(
-    units: List<TimerUnit>,
-    inset: Dp,
-    style: TextStyle,
-    color: Color,
-    modifier: Modifier = Modifier,
-) {
-    // Each underlying wheel already exposes its full localized name and adjustable value.
+private fun TimerUnits(units: List<TimerUnit>, numberWidth: Dp?, style: TextStyle, color: Color) {
+    // The wheel owns its adjustable semantics. These unit labels stay put as numbers turn.
     Row(
-        modifier.fillMaxWidth().clearAndSetSemantics {},
-        horizontalArrangement = Arrangement.spacedBy(wheelGap),
+        Modifier.fillMaxWidth().clearAndSetSemantics { },
+        horizontalArrangement = Arrangement.spacedBy(PickerGutter.dp),
     ) {
-        units.forEach { unit ->
-            Box(Modifier.weight(1f).padding(start = inset), contentAlignment = Alignment.Center) {
-                Text(unit.text, style = style, color = color, maxLines = 1)
+        units.forEachIndexed { index, unit ->
+            Box(
+                Modifier.weight(1f).padding(horizontal = PickerRowInset.dp),
+                contentAlignment = alignment(index, numberWidth != null && units.size == 2),
+            ) {
+                val inset = if (numberWidth == null) 0.dp else numberWidth + unitGap
+                Text(
+                    unit.text, modifier = Modifier.padding(start = inset).offset(y = 2.dp),
+                    style = style, color = color, maxLines = 1,
+                )
             }
         }
     }

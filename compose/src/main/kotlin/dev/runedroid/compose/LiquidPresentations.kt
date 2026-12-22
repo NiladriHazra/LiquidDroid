@@ -4,7 +4,16 @@ import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocal
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.hapticfeedback.HapticFeedback
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.unit.Dp
 import io.github.neoruaa.glasmio.glass.render.backdrops.LayerBackdrop
 import io.github.neoruaa.glasmio.ui.GlasmioAlertButtonLayout
@@ -72,9 +81,33 @@ public fun LiquidSheet(
     topBarBlurProgress: Float = 0f,
     content: @Composable ColumnScope.() -> Unit,
 ) {
+    val feedback by rememberUpdatedState(LocalHapticFeedback.current)
+    // Never pulse on initial presentation, keyboard expansion or programmatic closure.
+    // A drag that returns to the same detent also remains silent.
+    LaunchedEffect(sheetState, visible) {
+        if (!visible || sheetState.skipPartiallyExpanded) return@LaunchedEffect
+        var origin: GlassSheetValue? = null
+        snapshotFlow {
+            Triple(sheetState.isDragging, sheetState.isAnimationRunning, sheetState.currentValue)
+        }.collect { (dragging, animating, settled) ->
+            if (dragging) {
+                if (origin == null) origin = settled
+            } else if (!animating) {
+                val start = origin
+                origin = null
+                if (start != null && start != GlassSheetValue.Hidden &&
+                    settled != GlassSheetValue.Hidden && start != settled
+                ) feedback.performHapticFeedback(HapticFeedbackType.SegmentTick)
+            }
+        }
+    }
     GlasmioBottomSheet(
         visible = visible,
-        onDismissRequest = onDismissRequest,
+        onDismissRequest = {
+            // The renderer invokes this only after an accepted user dismissal.
+            onDismissRequest()
+            feedback.performHapticFeedback(HapticFeedbackType.SegmentTick)
+        },
         modifier = modifier,
         title = title,
         skipPartiallyExpanded = sheetState.skipPartiallyExpanded,
@@ -105,11 +138,26 @@ public fun LiquidAlert(
     buttonLayout: GlassAlertLayout = GlassAlertLayout.Automatic,
     content: @Composable ColumnScope.() -> Unit = {},
 ) {
+    val feedback = LocalHapticFeedback.current
+    val actions = remember(buttons, feedback) {
+        buttons.map { button ->
+            if (!button.enabled) button else button.copy(onClick = {
+                button.onClick()
+                feedback.performHapticFeedback(
+                    if (button.role == GlassAlertRole.Cancel) HapticFeedbackType.SegmentTick
+                    else HapticFeedbackType.Confirm,
+                )
+            })
+        }
+    }
     GlasmioAlertDialog(
         visible = visible,
-        onDismissRequest = onDismissRequest,
+        onDismissRequest = {
+            onDismissRequest()
+            feedback.performHapticFeedback(HapticFeedbackType.SegmentTick)
+        },
         title = title,
-        buttons = buttons,
+        buttons = actions,
         modifier = modifier,
         message = message,
         buttonLayout = buttonLayout,
@@ -135,18 +183,22 @@ public fun LiquidMenu(
     anchor: @Composable (open: () -> Unit) -> Unit,
     content: @Composable ColumnScope.(GlassMenuLayer, close: () -> Unit) -> Unit,
 ) {
-    GlasmioMenu(
-        expanded = expanded,
-        onExpandedChange = onExpandedChange,
-        itemCount = itemCount,
-        modifier = modifier,
-        separatorCount = separatorCount,
-        reserveCheckmarkSpace = reserveCheckmarkSpace,
-        anchorEnabled = anchorEnabled,
-        onClosed = onClosed,
-        anchor = anchor,
-        content = content,
-    )
+    val feedback = LocalHapticFeedback.current
+    val menu = remember(feedback, expanded) { MenuFeedback(feedback) }
+    CompositionLocalProvider(LocalHapticFeedback provides menu) {
+        GlasmioMenu(
+            expanded = expanded,
+            onExpandedChange = onExpandedChange,
+            itemCount = itemCount,
+            modifier = modifier,
+            separatorCount = separatorCount,
+            reserveCheckmarkSpace = reserveCheckmarkSpace,
+            anchorEnabled = anchorEnabled,
+            onClosed = onClosed,
+            anchor = anchor,
+            content = content,
+        )
+    }
 }
 
 /** Leave [checked] null for a regular action. The popup supplies [backdrop] to its own rows. */
@@ -162,9 +214,18 @@ public fun LiquidMenuItem(
     systemName: String? = null,
     icon: (@Composable () -> Unit)? = null,
 ) {
+    val feedback = LocalHapticFeedback.current
     GlasmioMenuItem(
         title = title,
-        onClick = onClick,
+        onClick = {
+            if (enabled) {
+                val alreadyTicked = (feedback as? MenuFeedback)?.consumeGesture() == true
+                onClick()
+                if (!alreadyTicked) feedback.performHapticFeedback(
+                    if (checked == null) HapticFeedbackType.VirtualKey else HapticFeedbackType.SegmentTick,
+                )
+            }
+        },
         backdrop = backdrop,
         modifier = modifier,
         checked = checked,
@@ -178,4 +239,18 @@ public fun LiquidMenuItem(
 @Composable
 public fun LiquidMenuSeparator(modifier: Modifier = Modifier) {
     GlasmioMenuSeparator(modifier = modifier)
+}
+
+// Scrubbing a menu already ticks as the highlighted row changes. A long press also
+// generates its own feedback. Both deliver the ordinary click callback on activation.
+private class MenuFeedback(private val parent: HapticFeedback) : HapticFeedback {
+    private var gestureTicked = false
+
+    override fun performHapticFeedback(hapticFeedbackType: HapticFeedbackType) {
+        gestureTicked = hapticFeedbackType == HapticFeedbackType.SegmentFrequentTick ||
+            hapticFeedbackType == HapticFeedbackType.LongPress
+        parent.performHapticFeedback(hapticFeedbackType)
+    }
+
+    fun consumeGesture(): Boolean = gestureTicked.also { gestureTicked = false }
 }
