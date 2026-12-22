@@ -120,7 +120,7 @@ internal fun Showcase(
     val window = LocalActivity.current?.window
     val hdr = options.hdr && !settings.reducedTransparency
     LaunchedEffect(window, hdr) { window?.let { configureGlassDynamicRange(it, hdr) } }
-    SideEffect {
+    LaunchedEffect(window, dark) {
         window?.let {
             val bars = WindowCompat.getInsetsController(it, it.decorView)
             bars.isAppearanceLightStatusBars = !dark

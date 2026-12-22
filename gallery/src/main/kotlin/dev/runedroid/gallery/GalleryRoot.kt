@@ -41,7 +41,7 @@ internal fun GalleryRoot(
     entry: Example?, initialPage: String?, preferences: GalleryPreferences,
     finish: () -> Unit, onPresented: () -> Unit,
 ) {
-    val options = preferences.current
+    val showFps by remember(preferences) { derivedStateOf { preferences.current.showFps } }
     val window = LocalActivity.current?.window
     val focus = LocalFocusManager.current
     var active by rememberSaveable { mutableStateOf(entry) }
@@ -65,7 +65,7 @@ internal fun GalleryRoot(
             else -> closing = true
         }
     }
-    if (options.showFps && window != null) {
+    if (showFps && window != null) {
         FrameRateOverlay(window, rune = visible != null && presented && picker == null)
     }
     LaunchedEffect(presented, closing) {
@@ -104,7 +104,7 @@ internal fun GalleryRoot(
             // Register first so Rune gets first refusal for its own sheet and detail stack.
             BackHandler(onBack = close)
             NativeExample(
-                visible, options,
+                visible, preferences.current,
                 onPresented = {
                     presented = true
                     if (direct) onPresented()
@@ -112,7 +112,7 @@ internal fun GalleryRoot(
                 onPicker = { if (picker == null && !closing) picker = it },
                 close = close,
             )
-            HostedPickers(picker, options.glass, onClose = { picker = null })
+            HostedPickers(picker, preferences.current.glass, onClose = { picker = null })
             if (!direct && (closing || !hidden)) {
                 // Absorb a second tap while the new surface is still being attached.
                 Box(Modifier.fillMaxSize().zIndex(2f).pointerInput(Unit) {

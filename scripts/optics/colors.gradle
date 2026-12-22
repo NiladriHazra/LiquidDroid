@@ -110,7 +110,8 @@ import androidx.compose.ui.platform.LocalHapticFeedback''')
     val appearance = if (isLifted && restingLens != requestedAppearance.liquidGlassEnabled) {
         requestedAppearance.copy(liquidGlassEnabled = restingLens)
     } else requestedAppearance
-    if (!isLifted && restingLens != requestedAppearance.liquidGlassEnabled) {
+    if (!isLifted) {
+        // Do not subscribe idle switches to the value they write after a theme change.
         androidx.compose.runtime.SideEffect { restingLens = requestedAppearance.liquidGlassEnabled }
     }''')
     }
@@ -125,15 +126,51 @@ import androidx.compose.ui.platform.LocalHapticFeedback''')
             'val emphasis = 1f - 0.646f *')
     }
 
+    private static String navigation(File root, boolean sidebar) {
+        String src = sidebar
+            ? checked(root, 'GlasmioTabBar.kt', 'a9e4fa46aea2da07415d419f3a417ae772dd980135c6abca9a3b6604fecc1dc2')
+            : checked(root, 'GlassBottomBar.kt', '47ab9c2edf08a114989eaaaee1aa07c77157bd2325eee0970ac7ba5cf2b62e64')
+        String selected = sidebar ? 'selectedIndex >= 0' : 'hasSelection'
+        String dark = sidebar ? 'colors.isDark' : '!isLight'
+        String enabled = selected + ' && appearance.usesRefraction && isRuntimeShaderSupported()'
+        src = replaceOnce(src, """        if ($enabled) {
+            NavigationIndicatorLensWarmup(isDark = $dark)
+        }""", """        // Modified by RuneDroid. Keep completed shader warmup across optics toggles.
+        NavigationIndicatorLensWarmup(isDark = $dark, enabled = $enabled)""")
+        if (sidebar) return src
+        return replaceOnce(src, '''internal fun NavigationIndicatorLensWarmup(isDark: Boolean) {
+    var warmed by remember { mutableStateOf(false) }
+    if (warmed) return
+    LaunchedEffect(Unit)''', '''internal fun NavigationIndicatorLensWarmup(isDark: Boolean, enabled: Boolean) {
+    var warmed by remember(isDark) { mutableStateOf(false) }
+    if (!enabled || warmed) return
+    LaunchedEffect(isDark)''')
+    }
+
     @TaskAction void generate() {
         File root = original.get().asFile
+        File output = generated.get().asFile
+        String tokens = 'io/github/neoruaa/glasmio/core/GlassTokens.kt'
+        if (new File(root, tokens).isFile()) {
+            byte[] originalTokens = new File(root, tokens).bytes
+            if (MessageDigest.getInstance('SHA-256').digest(originalTokens).encodeHex().toString() !=
+                    '35c26e9da6e18ff1e8d466b694751a68667cf01ef04148542d4ae2f11eacfaa3') {
+                throw new GradleException("Unexpected glass appearance source. Review the new dependency pin.")
+            }
+            filesService.sync { spec -> spec.from(root); spec.into(output) }
+            String tracked = replaceOnce(new String(originalTokens, 'UTF-8'),
+                'val LocalGlassAppearance = staticCompositionLocalOf',
+                '''// Modified by RuneDroid. Invalidate appearance readers only, including retained pages.
+val LocalGlassAppearance = compositionLocalOf''')
+            new File(output, tokens).setText(tracked, 'UTF-8')
+            return
+        }
         byte[] bytes = new File(root, TARGET).bytes
         String actual = MessageDigest.getInstance('SHA-256').digest(bytes).encodeHex().toString()
         if (actual != ORIGINAL_SHA256) {
             throw new GradleException("Unexpected IosColorPicker.kt SHA-256 " + actual)
         }
         String result = patch(new String(bytes, 'UTF-8'))
-        File output = generated.get().asFile
         filesService.sync { spec ->
             spec.from(root)
             spec.into(output)
@@ -142,11 +179,13 @@ import androidx.compose.ui.platform.LocalHapticFeedback''')
         File dir = new File(output, TARGET).parentFile
         new File(dir, 'GlassControls.kt').setText(controls(root), 'UTF-8')
         new File(dir, 'GlasmioPickerView.kt').setText(wheels(root), 'UTF-8')
+        new File(dir, 'GlassBottomBar.kt').setText(navigation(root, false), 'UTF-8')
+        new File(dir, 'GlasmioTabBar.kt').setText(navigation(root, true), 'UTF-8')
     }
 }
 
 allprojects { p ->
-    if (p.rootProject.name != 'Glasmio' || p.path != ':glasmio-ui') return
+    if (p.rootProject.name != 'Glasmio' || !(p.path in [':glasmio-ui', ':glasmio-core'])) return
     File dependency = p.rootDir.canonicalFile
     File root = dependency.parentFile.parentFile
     if (new File(root, 'dependencies/compose').canonicalFile != dependency) return
@@ -154,7 +193,7 @@ allprojects { p ->
     p.pluginManager.withPlugin('com.android.library') {
         def components = p.extensions.getByName('androidComponents')
         components.finalizeDsl({ android ->
-            // This pin keeps the whole UI module under main/java. Fail rather than hide sources
+            // This pin keeps both modules under main/java. Fail rather than hide sources
             // if a future revision adds a parallel Kotlin tree.
             if (new File(p.projectDir, 'src/main/kotlin').exists()) {
                 throw new GradleException('Review color picker overlay for new main/kotlin sources')

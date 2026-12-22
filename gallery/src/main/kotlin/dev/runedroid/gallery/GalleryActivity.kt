@@ -16,6 +16,7 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.platform.LocalHapticFeedback
 import dev.runedroid.compose.rememberLiquidTouchFeedback
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.mutableFloatStateOf
@@ -94,7 +95,8 @@ class GalleryActivity : ComponentActivity() {
                 value = withContext(Dispatchers.IO) { GalleryPreferences(applicationContext) }
             }
             preferences?.let { loaded ->
-                val feedback = rememberLiquidTouchFeedback(loaded.current.strongHaptics)
+                val strong by remember(loaded) { derivedStateOf { loaded.current.strongHaptics } }
+                val feedback = rememberLiquidTouchFeedback(strong)
                 CompositionLocalProvider(LocalHapticFeedback provides feedback) {
                     GalleryRoot(entry, intent.getStringExtra("page"), loaded, ::finish) {
                         reveal()

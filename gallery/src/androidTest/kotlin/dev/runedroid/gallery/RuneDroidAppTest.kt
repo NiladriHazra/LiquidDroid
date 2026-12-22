@@ -13,6 +13,7 @@ import androidx.compose.material3.Shapes
 import androidx.compose.material3.Typography
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.Composable
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -41,6 +42,7 @@ import dev.runedroid.compose.RuneDroidApp
 import dev.runedroid.liquid.LocalRuneHapticsEnabled
 import io.github.neoruaa.glasmio.glass.LocalBlurBackdrop
 import io.github.neoruaa.glasmio.glass.LocalGlassBackdrop
+import io.github.neoruaa.glasmio.core.LocalGlassAppearance
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotSame
@@ -53,6 +55,37 @@ import org.junit.runner.RunWith
 @RunWith(AndroidJUnit4::class)
 class RuneDroidAppTest {
     @get:Rule val ui = createComposeRule()
+
+    @Test fun opticalChangesUpdateReadersWithoutRecomposingUnrelatedContent() {
+        var glass by mutableStateOf(GlassSettings())
+        var unrelated = 0
+        val received = mutableListOf<Pair<Boolean, Boolean>>()
+        val fixed: @Composable () -> Unit = { SideEffect { unrelated++ } }
+        val observer: @Composable () -> Unit = {
+            val optical = LocalGlassAppearance.current
+            SideEffect { received += optical.liquidGlassEnabled to optical.adaptiveColorScheme }
+        }
+        ui.setContent {
+            RuneDroidApp(settings = glass) {
+                fixed()
+                observer()
+            }
+        }
+        val baseline = ui.runOnIdle {
+            assertEquals(true to false, received.last())
+            glass = glass.copy(refraction = false, adaptiveColor = true)
+            unrelated
+        }
+        ui.runOnIdle {
+            assertEquals(false to true, received.last())
+            assertEquals(baseline, unrelated)
+            glass = glass.copy(refraction = true)
+        }
+        ui.runOnIdle {
+            assertEquals(true to true, received.last())
+            assertEquals(baseline, unrelated)
+        }
+    }
 
     @Test fun existingMaterialThemeAndScreenStateSurvivePaletteChanges() {
         val brand = lightColorScheme(primary = Color(0xff612172))
