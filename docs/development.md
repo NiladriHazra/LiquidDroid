@@ -29,6 +29,7 @@ python3 -B -m unittest discover -s scripts -p 'test_*.py'
 python3 -B -m unittest discover -s scripts/frame-benchmark -p 'test_*.py'
 python3 -B scripts/scene-benchmark/test_summarize.py
 python3 -B scripts/verify-benchmarks.py docs/benchmarks/v0.1.0
+python3 -B scripts/frame-benchmark/check_release.py
 ```
 
 The host component tests need JDK 21 and a C++17 compiler. On macOS with Python 3 and Pillow, `bash scripts/render-gallery.sh` renders the gallery, checks the edges of the refracted image, holds the controls and verifies that the released scene settles. Run the interactive Rust view with `cargo run --locked --manifest-path glass/Cargo.toml --bin runedroid-glass`.

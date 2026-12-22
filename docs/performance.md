@@ -1,5 +1,19 @@
 # Android performance and visual checks
 
+## 0.2.0 preview
+
+The [current test report](benchmarks/v0.2.0/README.md) separates the release APK, earlier phone builds, raw presentation data and the rapid refraction test. It also covers the paired SwiftUI migration and the signed Android gallery.
+
+- The final APK produced 222 measured intervals per renderer on the Android 15 emulator at 60 Hz. Compose p95 was 17.697 ms and Rune p95 was 18.950 ms. Neither run crossed the estimated missed-slot threshold. Compared with the previous APK on the same emulator, Compose p95 fell 0.215 ms and Rune p95 rose 0.758 ms.
+- On an SM-S721B, an earlier candidate improved the Materials scroll from 13.9 to 89.2 presented frames/s. The Catalog rose from 18.5 to 78.3 and Adaptive stayed near 120. A 216.662 ms catalog pause remains visible in the data. See the [matched phone comparison](benchmarks/v0.2.0/comparison.md) before drawing conclusions about a specific device.
+- Two development builds each logged 32 completed haptic effects across 32 refraction toggles. The final gallery expanded the button and picker coverage after that measurement. Hardware feel depends on the phone, its vibration settings and the interaction.
+
+For API 31, keep the [earlier compatibility findings](#scope-and-limitations) in mind. The gallery and library accept Android 12 devices, and the visual issues seen on that emulator still need a physical-device check.
+
+## 0.1.0 archive
+
+The remaining sections describe the earlier release, including its original recording and test counts.
+
 [Version 0.1.0](https://github.com/NiladriHazra/RuneDroid-Liquid-Glass/releases/tag/v0.1.0) · [Results and SHA-256](benchmarks/v0.1.0/summary.json) · [Frame intervals](benchmarks/v0.1.0/frame-intervals.csv) · [Touch data](benchmarks/v0.1.0/touch.csv)
 
 The tests used Android 15 and Android 12 arm64 emulators on one Mac, one RuneDroid device at a time, at 720 × 1560, 300 dpi and 60 Hz. The gallery APK was signed and minified. Android 12 compatibility checks are listed separately below. Other workloads were active on the host. Emulator scheduling affects long frames and touch timing. These results do not establish sustained FPS on physical phones.

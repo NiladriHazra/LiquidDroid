@@ -1,0 +1,34 @@
+{
+  "layer": "dev.runedroid.gallery/dev.runedroid.gallery.GalleryActivity#3264",
+  "refresh_ns": 16666666,
+  "gestures": [
+    [
+      360,
+      1227,
+      360,
+      595
+    ],
+    [
+      360,
+      595,
+      360,
+      1311
+    ]
+  ],
+  "sample_region": [
+    70,
+    245,
+    650,
+    1075
+  ],
+  "swipes": 6,
+  "settled_drift": 0.0,
+  "intervals": 222,
+  "p50_ms": 16.669,
+  "p95_ms": 17.697,
+  "p99_ms": 18.259,
+  "max_ms": 18.661,
+  "late_intervals": 0,
+  "estimated_missed_slots": 0,
+  "estimated_miss_percent": 0.0
+}

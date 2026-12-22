@@ -96,6 +96,16 @@ def metrics(deltas, period):
     }
 
 
+def list_swipes(low, high):
+    """Keep both strokes above the dock across normal and tall status insets."""
+    require(500 < low - high < 750 and 380 < high < low < 1360, "Unexpected Materials layout")
+    # The original large-pane center is 1227. Move both endpoints by the
+    # same inset delta, preserving travel and the 84 px touch-slop allowance.
+    shift = max(0, low - 1227)
+    low, high = low - shift, high - shift
+    return [(360, low, 360, high), (360, high, 360, low + 84)]
+
+
 def pane_swipes(bounds):
     x, y, r, b = bounds
     require(r - x > 500 and 200 < y < b < 1200, "Unexpected Rune pane bounds")
@@ -158,10 +168,7 @@ class Gallery:
                         centers[label] = (x, y, r, b)
             if renderer == "compose" and {"Regular Small", "Regular Large"} <= centers.keys():
                 low, high = [sum(centers[k][1::2]) // 2 for k in ("Regular Large", "Regular Small")]
-                # Continue the reverse stroke past the original touch point. A
-                # symmetric swipe can end a few pixels short due to touch slop.
-                require(500 < low - high < 750 and low + 84 < 1360, "Unexpected Materials layout")
-                return [(360, low, 360, high), (360, high, 360, low + 84)]
+                return list_swipes(low, high)
             clear = centers.get("Clear Large glass, change wallpaper")
             if renderer == "rune" and clear:
                 return pane_swipes(clear)

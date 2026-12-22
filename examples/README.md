@@ -2,6 +2,10 @@
 
 [Download the Android Studio starter](https://github.com/NiladriHazra/RuneDroid-Liquid-Glass/releases/download/v0.2.0/RuneDroid-Compose-arm64.zip) and open the extracted folder. Use JDK 21, Android SDK 37.1 and an Android 12 or newer arm64 phone or emulator. The ZIP includes the Gradle wrapper, lagoon photo and prebuilt libraries. The `android/` directory here supplies the source files used to assemble it.
 
+## Match an iOS screen
+
+The [paired settings screen](paired/README.md) shows the SwiftUI source, existing Android controls, a reviewed calendar bridge and the commands to inspect the result. The [Android capture](../docs/images/paired.png) shows the two callback counters after testing both actions.
+
 ## Try the Android starter
 
 1. Tap the sliders at the top right. Set a date and time, pick a marker color and tap the checkmark. Tap the date chip to edit it again.

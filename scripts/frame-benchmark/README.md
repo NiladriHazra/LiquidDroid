@@ -1,5 +1,7 @@
 # Gallery frame pacing
 
+For the published 0.2.0 results, run `python3 -B scripts/frame-benchmark/check_release.py` from the checkout with Pillow installed. Pass `--apk build/deliverables/RuneDroid-Gallery-arm64.apk` to check the exact APK measured on the emulator. The [evidence guide](../../docs/benchmarks/v0.2.0/README.md) identifies which builds ran on the phone.
+
 ## High refresh phones
 
 Install the signed gallery APK, open Settings and choose the effects to measure. For the
@@ -19,6 +21,28 @@ Each JSON contains the raw intervals and before/after refresh periods in nanosec
 The requested refresh rate is a comparison budget. It never changes the phone's display
 settings. A variable-rate panel can present at a different rate.
 
+## Additional timing check for phones
+
+The original phone protocol pauses for 700 ms before each motion. A fading scrollbar can still present a frame in that interval. Add `--settled` to let the page settle for 1.1 s and verify a further 300 ms of quiet presentation history before starting each gesture. This mode stores relative frame timestamps, retry counts and all measured intervals, including stalls.
+
+Use the same protocol, page order, settings, screen size, target Hz and pair count for both builds. The comparison rejects a cross-protocol result.
+
+```sh
+python3 scripts/frame-benchmark/compare.py --before build/old --after build/new \
+  --apk build/deliverables/RuneDroid-Gallery-arm64.apk
+```
+
+## Rapid refraction changes on the test phone
+
+Run this separate stress test only on an authorized SM-S721B with the gallery already in front. Use the 1080 × 2340 portrait layout with default font scaling. Open the top of Settings, keep transparency enabled, turn on adaptive color, refraction, HDR and haptics, turn off Show FPS and verify that (906, 1080) is inside the Refraction switch. The checker rejects another foreground app, a shifted switch or missing controls.
+
+```sh
+python3 -B scripts/frame-benchmark/refraction.py --serial "$ANDROID_SERIAL" \
+  --output build/refraction.json --confirm-target
+```
+
+Each of four runs resets this gallery’s frame statistics, taps the same switch eight times with a 105 ms delay after each input and reads Android’s frame summary. A complete run leaves the switch in its initial state. Check it manually if interrupted. The script counts completed click effects from the phone’s vibrator history. It stores only effect types. The device may drop history or lack this vendor format. Those counts cannot establish tactile strength, subjective feel or feedback coverage on other controls. The frame percentiles here measure drawing deadlines. Keep them separate from the compositor presentation intervals above.
+
 ## Fixed-size emulator run
 
 Use the signed gallery release or a minified `:gallery:assembleDemo` build on a dedicated, unlocked Android 12 (API 31) or Android 15 (API 35) test device. Use English, default font scale, portrait 720 × 1560 at 300 dpi and a fixed 60 Hz refresh rate. Leave animations enabled. The host needs Python 3.9+, Pillow and Android platform tools.
@@ -31,6 +55,8 @@ python3 -B scripts/frame-benchmark/measure.py --serial "$ANDROID_SERIAL" \
 Choose a new or empty output directory each time. Use `--renderer compose` or `--renderer rune` to isolate one path. The script force-stops and restarts the gallery for each path. It checks focus and process identity before input. It leaves device settings, package data and global frame statistics intact.
 
 ## What runs
+
+The emulator list gesture compensates for taller status bars by moving both endpoints up together. This keeps the return stroke above the dock while preserving the forward and reverse distances.
 
 Each path starts on Materials, locates its panes in the accessibility tree and warms up with one unmeasured out-and-back pair. Three measured pairs give six swipes per path. Use more pairs to characterize variation between gestures.
 

@@ -13,6 +13,8 @@ from measure import Gallery, PACKAGE, ACTIVITY, require, latency, metrics, MS, w
 
 # A 127-event SurfaceFlinger ring fits our 700 ms drag plus tails at up to 120 Hz.
 DURATION = 700
+SETTLED_PROTOCOL = "settled-v1"
+SETTLE_MS, QUIET_MS, MAX_PROBES = 1100, 300, 5
 
 
 def windowed(before, after):
@@ -43,7 +45,28 @@ def build_info(app):
     }
 
 
-def timing(app, page, pairs, output, target_hz):
+def settled_capture(app, snap, motion):
+    """Require an unchanged layer and refresh period immediately before injecting input."""
+    # Keep both checks and the swipe in one device shell. No host round trip
+    # between the final snapshot and injection. Never retry a completed gesture.
+    command = (
+        f'initial=$({snap}) || exit 1; sleep {QUIET_MS / 1000:.3f} || exit 1; '
+        f'baseline=$({snap}) || exit 1; '
+        'if [ -z "$baseline" ] || [ "$initial" != "$baseline" ]; then '
+        'echo UNSTABLE; exit 0; fi; '
+        f'{motion} & gesture=$!; '
+        'printf "%s\\nMARK\\n" "$baseline"; sleep .34; '
+        f'{snap}; echo MARK; wait "$gesture" || exit 1; {snap}'
+    )
+    for retry in range(MAX_PROBES):
+        raw = app.shell(command)
+        if raw != "UNSTABLE":
+            return raw, retry
+        app.guard()
+    raise RuntimeError(f"Layer still changing after {MAX_PROBES} quiet checks. No swipe injected.")
+
+
+def timing(app, page, pairs, output, target_hz, settled=False):
     period = round(1e9 / target_hz)
     result = app.shell(f"am start -W -S -n {ACTIVITY} --es page {page}")
     require("Status: ok" in result, "Could not start the gallery")
@@ -73,15 +96,18 @@ def timing(app, page, pairs, output, target_hz):
     samples = []
     for pair in range(pairs + 1):
         for i, gesture in enumerate(gestures):
-            time.sleep(.7)
+            time.sleep(SETTLE_MS / 1000 if settled else .7)
             app.guard()
             # Some devices expose only 64 history slots. A midpoint sample prevents a
             # fast 120 Hz gesture from erasing its own first frames. All times come from
             # the same layer, with no global latency reset or host-clock alignment.
             snap = "dumpsys SurfaceFlinger --latency " + shlex.quote(layer)
             motion = "input touchscreen swipe %s %d" % (" ".join(map(str, gesture)), DURATION)
-            raw = app.shell(f"{snap}; echo MARK; {motion} & gesture=$!; sleep .34; "
-                            f"{snap}; echo MARK; wait $gesture; {snap}")
+            if settled:
+                raw, retries = settled_capture(app, snap, motion)
+            else:
+                raw = app.shell(f"{snap}; echo MARK; {motion} & gesture=$!; sleep .34; "
+                                f"{snap}; echo MARK; wait $gesture; {snap}")
             before, middle, after = [latency(segment) for segment in raw.split("MARK")]
             require(before and middle and after, "Missing latency data")
             if before[1][-1] not in after[1]:
@@ -91,11 +117,19 @@ def timing(app, page, pairs, output, target_hz):
             app.guard()
             intervals = windowed(before, after)
             if pair:
-                samples.append(dict(before_ns=before[0], after_ns=after[0], pair=pair, direction=i, intervals_ns=intervals))
+                sample = dict(before_ns=before[0], after_ns=after[0], pair=pair, direction=i, intervals_ns=intervals)
+                if settled:
+                    # Retain the full post-baseline sequence for independent
+                    # window reconstruction. Exclude the pre-gesture idle gap.
+                    active = after[1][after[1].index(before[1][-1]) + 1:]
+                    sample.update(quiet_retries=retries, active_offsets_ns=[t - active[0] for t in active])
+                samples.append(sample)
                 print(page, pair, i, summarize(intervals, period), flush=True)
     summary = summarize([x for s in samples for x in s["intervals_ns"]], period)
     detail = dict(page=page, target_period_ns=period, size=[width, height], gestures=gestures,
                   duration_ms=DURATION, results=summary, samples=samples)
+    if settled:
+        detail.update(protocol=SETTLED_PROTOCOL, settle_ms=SETTLE_MS, quiet_ms=QUIET_MS)
     (output / (page + ".json")).write_text(json.dumps(detail, indent=2) + "\n")
     print("Combined", page, summary, flush=True)
 
@@ -106,6 +140,8 @@ if __name__ == "__main__":
     parser.add_argument("--output", type=Path, required=True)
     parser.add_argument("--target-hz", type=int, choices=[60, 90, 120], default=120)
     parser.add_argument("--pairs", type=int, default=3)
+    parser.add_argument("--settled", action="store_true",
+                        help="Wait 1.1 s and require 300 ms of layer stability before each swipe.")
     parser.add_argument("--pages", nargs="+", choices=["Glass", "Adaptive", "Catalog", "Controls"],
                         default=["Glass", "Adaptive", "Catalog"])
     args = parser.parse_args()
@@ -117,5 +153,5 @@ if __name__ == "__main__":
     write(args.output / "device.json", device)
     for page in args.pages:
         require(not (args.output / (page + ".json")).exists(), "Choose an empty output directory")
-        timing(app, page, args.pairs, args.output, args.target_hz)
+        timing(app, page, args.pairs, args.output, args.target_hz, settled=args.settled)
     require(build_info(app) == device, "Device or APK changed during the measurement")

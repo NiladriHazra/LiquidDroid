@@ -135,6 +135,14 @@ class Gallery:
         self.screen("return", "Photo", "Fine tune")
         self.tap("Controls")
         self.screen("controls", "Favorite", "Fine tune")
+        # In portrait the dock can cover the center of a partially visible
+        # button. Scroll from the gap below the switch, then locate it again.
+        x, bottom = self.locate("Lists", clickable=True)
+        if self.locate("Fine tune", clickable=True)[1] >= bottom * .90:
+            self.foreground()
+            self.run("shell", "input", "swipe", str(x), str(round(bottom * .92)),
+                     str(x), str(round(bottom * .68)), "540")
+            time.sleep(.7)
         self.tap("Fine tune")
         self.screen("sheet", "Fine tune", "Apply scene")
         self.back()

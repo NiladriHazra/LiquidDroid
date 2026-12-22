@@ -1,0 +1,81 @@
+{
+  "api": 37,
+  "model": "SM-S721B",
+  "apk_sha256": "3507fdaa9030197655dddb28340ac847fcb862330be7fbb157371bdf88d0b7d2",
+  "taps": 8,
+  "delay_after_tap_ms": 105,
+  "runs": [
+    {
+      "frames": 262,
+      "janky": 11,
+      "p50_ms": 10,
+      "p90_ms": 22,
+      "p95_ms": 36,
+      "p99_ms": 48,
+      "effects": [
+        "CLICK",
+        "HEAVY_CLICK",
+        "CLICK",
+        "HEAVY_CLICK",
+        "CLICK",
+        "HEAVY_CLICK",
+        "CLICK",
+        "HEAVY_CLICK"
+      ]
+    },
+    {
+      "frames": 281,
+      "janky": 11,
+      "p50_ms": 9,
+      "p90_ms": 19,
+      "p95_ms": 31,
+      "p99_ms": 42,
+      "effects": [
+        "CLICK",
+        "HEAVY_CLICK",
+        "CLICK",
+        "HEAVY_CLICK",
+        "CLICK",
+        "HEAVY_CLICK",
+        "CLICK",
+        "HEAVY_CLICK"
+      ]
+    },
+    {
+      "frames": 292,
+      "janky": 11,
+      "p50_ms": 10,
+      "p90_ms": 19,
+      "p95_ms": 31,
+      "p99_ms": 40,
+      "effects": [
+        "CLICK",
+        "HEAVY_CLICK",
+        "CLICK",
+        "HEAVY_CLICK",
+        "CLICK",
+        "HEAVY_CLICK",
+        "CLICK",
+        "HEAVY_CLICK"
+      ]
+    },
+    {
+      "frames": 285,
+      "janky": 11,
+      "p50_ms": 10,
+      "p90_ms": 19,
+      "p95_ms": 30,
+      "p99_ms": 40,
+      "effects": [
+        "CLICK",
+        "HEAVY_CLICK",
+        "CLICK",
+        "HEAVY_CLICK",
+        "CLICK",
+        "HEAVY_CLICK",
+        "CLICK",
+        "HEAVY_CLICK"
+      ]
+    }
+  ]
+}

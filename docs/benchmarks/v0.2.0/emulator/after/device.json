@@ -1,0 +1,10 @@
+{
+  "api": 35,
+  "model": "sdk_gphone64_arm64",
+  "apk_sha256": "d98e7bebb4070637ac254557933ca6cfee14e4fbe8404ec27a9e27fc026b0f9d",
+  "swipe_ms": 1100,
+  "active_window_ms": [
+    160,
+    760
+  ]
+}

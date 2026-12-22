@@ -1,0 +1,239 @@
+{
+  "version": "0.2.0",
+  "version_code": 4,
+  "artifacts_sha256": {
+    "RuneDroid-Gallery-arm64.apk": "d98e7bebb4070637ac254557933ca6cfee14e4fbe8404ec27a9e27fc026b0f9d",
+    "RuneDroid-Compose-arm64.zip": "32587e818ba588956eb31c12831790d9e3b98636322ed12404e3c4e4302de5e8",
+    "RuneDroid-Liquid-arm64.aar": "d1ba55a7a24c10bc92f1bba6ea90640b97759aea2a9b6f5d742e22c0955101e7",
+    "RuneDroid-Gallery.mp4": "281518062088d95d06227f970e25cfc0d4ddc7a7b2ecf9ab5174ac4559b13fc9"
+  },
+  "jvm": {
+    "compose": {
+      "tests": 12,
+      "failures": 0,
+      "errors": 0,
+      "skipped": 0
+    },
+    "liquid": {
+      "tests": 31,
+      "failures": 0,
+      "errors": 0,
+      "skipped": 0
+    },
+    "dependencies/compose/glasmio-core": {
+      "tests": 6,
+      "failures": 0,
+      "errors": 0,
+      "skipped": 0
+    },
+    "dependencies/compose/glasmio-glass": {
+      "tests": 102,
+      "failures": 0,
+      "errors": 0,
+      "skipped": 0
+    },
+    "dependencies/compose/glasmio-scaffold": {
+      "tests": 40,
+      "failures": 0,
+      "errors": 0,
+      "skipped": 0
+    },
+    "dependencies/compose/glasmio-ui": {
+      "tests": 109,
+      "failures": 0,
+      "errors": 0,
+      "skipped": 0
+    }
+  },
+  "rust": {
+    "renderer": 101,
+    "readback": 4
+  },
+  "python": {
+    "installer_and_tools": 74,
+    "frame_tools": 22,
+    "scene_summary": 6
+  },
+  "android_15": {
+    "debug_instrumentation": [
+      "GalleryButtonHapticsTest.emptyStateActionsPulseOnceAndRespectLiveOptOut",
+      "GalleryRoutesTest.fullNamesAndPickerAliasesOpenTheCorrectScreen",
+      "GalleryRoutesTest.pickerLinksReturnToTheEntryPoint",
+      "GalleryRoutesTest.repeatedTabsKeepTheirDetailsUntilReselected",
+      "GalleryRoutesTest.searchRemembersItsSourceAndSupportsNestedResults",
+      "LiquidHapticsTest.acceptedChangesTickOnceAndIgnoredOrProgrammaticChangesStayQuiet",
+      "LiquidHapticsTest.buttonTapAndLongPressHaveSeparateOwners",
+      "LiquidHapticsTest.existingWheelFeedbackHonorsLiveOptOutAndACalendarTapAddsOneTick",
+      "LiquidHapticsTest.namedIconWorksWithoutABackdropAndOnlyEnabledClicksPulse",
+      "LiquidHapticsTest.repeatedRefractionChangesKeepOnePulsePerAcceptedTapWhileTheLensSettles",
+      "LiquidHapticsTest.volumeTicksOnlyAtAcceptedEndsAndRespectsLiveOptOut",
+      "MaterialAdaptersTest.aSwitchWithNoCallbackLeavesTheParentAsTheOnlyToggle",
+      "MaterialAdaptersTest.activeSwitchRespondsToTouchKeyboardAndAccessibilityAndHonorsDisabling",
+      "MaterialAdaptersTest.buttonsKeepRowScopeContentAndDisabledActionsStayQuiet",
+      "MaterialAdaptersTest.individualImportsWorkUnderAnExistingMaterialTheme",
+      "MaterialAdaptersTest.sliderKeepsItsRealRangeInteriorStopsAndSingleCompletion",
+      "MaterialParityTest.aBackdropInheritsThemeAndFontUnlessOverridden",
+      "MaterialParityTest.dark",
+      "MaterialParityTest.heldLensesDrawAndCancelWithoutCommitting",
+      "MaterialParityTest.light",
+      "MaterialParityTest.opaque",
+      "NativeBackdropTest.dark",
+      "NativeBackdropTest.light",
+      "NativeContactTest.liftedThumbReadsAndBendsTheLiveRailBeforeAnyMovement",
+      "PickerFeedbackTest.calendarHeaderTapsAndAcceptedMonthChangesEachPulseOnce",
+      "PickerFeedbackTest.menuOpenAndChoiceAreTwoDistinctGestures",
+      "PickerFeedbackTest.onlyAcceptedUserDismissalsOfTheColorSheetPulse",
+      "PickerInteractionTest.calendarKeepsMultipleDatesSeparateFromReverseRange",
+      "PickerInteractionTest.colorsSamplePhotoAndKeepEditedSwatchesAcrossVisits",
+      "PickerInteractionTest.combinedDateAndTimeSharesOneSelectionAcrossStyles",
+      "PickerInteractionTest.timerRestoresPausedValueAndResumesTheSameCountdown",
+      "PublicApiTest.aLoadingButtonKeepsItsNameAndReportsProgressWithoutATapTarget",
+      "PublicApiTest.aLongPressOnlyPaneSupportsTouchKeyboardAndTalkBackWithoutInventingATap",
+      "PublicApiTest.disablingASelectClosesItsMenuWithoutCommitting",
+      "PublicApiTest.disablingAnOpenWellDismissesThePickerAndDoesNotReopenIt",
+      "PublicApiTest.heldSliderInTheBarFollowsBodyColorWithoutSamplingItself",
+      "PublicApiTest.listScrollsBehindTheBarsAndStopsInsideTheirInsets",
+      "RuneDroidAppTest.aLiveHostTakesPrecedenceOverTheDefaultSurfaceInEitherNestingOrder",
+      "RuneDroidAppTest.acceptedTapsPulseOnceAndOptOutAlsoGatesStrongFeedback",
+      "RuneDroidAppTest.existingMaterialThemeAndScreenStateSurvivePaletteChanges",
+      "RuneDroidAppTest.opticalChangesUpdateReadersWithoutRecomposingUnrelatedContent",
+      "ShowcaseTest.adaptivePaneTracksAndRestoresItsPosition",
+      "ShowcaseTest.albumPagerSynchronizesTheScrubberAndRestoresSelection",
+      "ShowcaseTest.directoryCoversEveryDemoAndFindsControlsByName",
+      "ShowcaseTest.directoryLayoutSurvivesRecreationAndKeepsTheSameDestinations",
+      "ShowcaseTest.fpsSwitchIsOptionalAndSurvivesRecreation",
+      "ShowcaseTest.gallerySheetAndAlertReturnToTheSamePage",
+      "ShowcaseTest.hiddenPagesKeepValuesAndSearchReturnsToTheActiveTab",
+      "ShowcaseTest.materialButtonReleasesStayOnTheSameBackdrop",
+      "ShowcaseTest.messageActionsFollowTheSelectedBubbleAndSurviveRecreation",
+      "ShowcaseTest.nestedPickerReturnsToTheOverviewBeforeBrowse",
+      "ShowcaseTest.noteTextAndTitleSurviveRecreation",
+      "ShowcaseTest.searchOpensAFocusedPickerAndRestoresItsQueryAndSourceTab",
+      "ShowcaseTest.sidebarRetainsPrimaryAndSecondaryKeywordMatchesExactlyOnce"
+    ],
+    "signed_gallery_screens": [
+      "browse",
+      "alternate",
+      "native-entry",
+      "return-to-browse",
+      "mixer-entry",
+      "find-buttons",
+      "return-buttons",
+      "find-magnifier",
+      "return-magnifier",
+      "find-morphing",
+      "return-morphing",
+      "find-study",
+      "return-study",
+      "materials",
+      "photo",
+      "catalog",
+      "return",
+      "controls",
+      "sheet",
+      "dismissed",
+      "mixer",
+      "menu",
+      "submenu",
+      "menu-return",
+      "changed-format",
+      "choices",
+      "dismissed-choices",
+      "changed-input",
+      "editor"
+    ],
+    "emulator_fps_control": "on, idle and off"
+  },
+  "lint": {
+    "gallery": {
+      "errors": 0,
+      "warnings": 9
+    },
+    "starter": {
+      "errors": 0,
+      "warnings": 2
+    },
+    "example": {
+      "errors": 0,
+      "warnings": 3
+    }
+  },
+  "paired_app": {
+    "plan": {
+      "ready": 4,
+      "review": 1,
+      "android_only": 12
+    },
+    "after_calendar_review": {
+      "existing": 5,
+      "android_only": 12
+    },
+    "repeat_source_edits": 0,
+    "swift_typechecked": "arm64 iOS 26 simulator target, SDK 27.2",
+    "checks": [
+      "Independent Preview and Save callbacks",
+      "Disabled Save ignored",
+      "Switch value retained",
+      "December 16 still selected after navigating to January and back"
+    ]
+  },
+  "standalone_starter": {
+    "day_night_round_trips": 2
+  },
+  "gallery_recording": {
+    "Directory": {
+      "duration": 9.495333,
+      "frames": 307,
+      "first": 0.0,
+      "last": 9.4787
+    },
+    "LargePanes": {
+      "duration": 8.991167,
+      "frames": 413,
+      "first": 0.0,
+      "last": 8.975911
+    },
+    "Colors": {
+      "duration": 9.175133,
+      "frames": 415,
+      "first": 0.0,
+      "last": 8.991533
+    },
+    "DateTime": {
+      "duration": 7.102344,
+      "frames": 285,
+      "first": 0.0,
+      "last": 7.0858
+    },
+    "Calendar": {
+      "duration": 6.362633,
+      "frames": 208,
+      "first": 0.0,
+      "last": 6.228878
+    },
+    "Timer": {
+      "duration": 6.8877,
+      "frames": 303,
+      "first": 0.0,
+      "last": 6.871322
+    },
+    "Materials": {
+      "duration": 15.7933,
+      "frames": 713,
+      "first": 0.0,
+      "last": 15.776689
+    },
+    "Mixer": {
+      "duration": 10.410989,
+      "frames": 505,
+      "first": 0.0,
+      "last": 10.394044
+    },
+    "tour": {
+      "duration": 74.2186,
+      "frames": 3149,
+      "first": 0.0,
+      "last": 74.201656
+    }
+  }
+}

@@ -6,6 +6,14 @@ import motion
 
 
 class FrameTests(unittest.TestCase):
+    def test_material_strokes_clear_dock_and_keep_original_distance(self):
+        expected = [(360, 1227, 360, 595), (360, 595, 360, 1311)]
+        self.assertEqual(expected, measure.list_swipes(1227, 595))
+        self.assertEqual(expected, measure.list_swipes(1310, 678))
+        for wrong in ((1498, 866), (1230, 1140), (1230, 880)):
+            with self.assertRaises(RuntimeError):
+                measure.list_swipes(*wrong)
+
     def test_active_rate_target_survives_idle_refresh_switch(self):
         # Samsung uses a VRI surface, and its idle refresh period can differ
         # from the rate selected during the gesture.
