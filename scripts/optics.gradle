@@ -1,0 +1,183 @@
+// SPDX-License-Identifier: Apache-2.0
+// Opt-in included-build overlay. Invoke from RuneDroid with ./gradlew -I scripts/optics.gradle ...
+import java.security.MessageDigest
+import javax.inject.Inject
+import kotlin.jvm.functions.Function1
+import org.gradle.api.file.DirectoryProperty
+import org.gradle.api.file.FileSystemOperations
+import org.gradle.api.file.RegularFileProperty
+import org.gradle.api.tasks.CacheableTask
+import org.gradle.api.tasks.InputDirectory
+import org.gradle.api.tasks.InputFile
+import org.gradle.api.tasks.OutputDirectory
+import org.gradle.api.tasks.PathSensitive
+import org.gradle.api.tasks.PathSensitivity
+import org.gradle.api.tasks.TaskAction
+
+@CacheableTask
+abstract class PrepareRuneDroidOptics extends DefaultTask {
+    @InputDirectory @PathSensitive(PathSensitivity.RELATIVE)
+    abstract DirectoryProperty getOriginal()
+
+    @InputFile @PathSensitive(PathSensitivity.NAME_ONLY)
+    abstract RegularFileProperty getHelper()
+
+    @InputFile @PathSensitive(PathSensitivity.NAME_ONLY)
+    abstract RegularFileProperty getAsyncHelper()
+    @InputFile @PathSensitive(PathSensitivity.NAME_ONLY)
+    abstract RegularFileProperty getNativeHelper()
+
+    @OutputDirectory abstract DirectoryProperty getGenerated()
+    @Inject abstract FileSystemOperations getFilesService()
+
+    private static final String PACKAGE_DIR = 'io/github/neoruaa/glasmio/glass/render'
+    private static final String TARGET = PACKAGE_DIR + '/DrawBackdropModifier.kt'
+    private static final String ORIGINAL_SHA256 = '89b3aa7edb4c64304818ba1895eb078b0302483fe0a8b4a9599d110ddeb957b3'
+
+    private static String edit(String input, String before, String after, int count = 1) {
+        if (input.count(before) != count) {
+            throw new GradleException("Optics overlay no longer matches expected source at: " + before.take(90))
+        }
+        return input.replace(before, after)
+    }
+
+    private static String patch(String src) {
+        // Keep all source headers and the original weighted sRGB reduction and generation guards.
+        src = edit(src, 'package io.github.neoruaa.glasmio.glass.render',
+            '// Modified by RuneDroid to coalesce concurrent adaptive probes on Android.\n' +
+            'package io.github.neoruaa.glasmio.glass.render')
+        src = edit(src, 'import kotlinx.coroutines.Dispatchers\n', '')
+        src = edit(src, 'import kotlinx.coroutines.withContext\n', '')
+        src = edit(src, '    private var luminanceCapturing = false',
+            '    private var luminanceCapturing = false\n' +
+            '    private var pendingProbe: RuneDroidPendingProbe? = null')
+        src = edit(src, '        luminanceGeneration++',
+            '        pendingProbe = null\n        luminanceGeneration++', 3)
+
+        // The first draw records normally. During the 30 Hz wait, retain placement only.
+        // Source changes that never draw again still reach the original retained-source fallback.
+        src = edit(src, '''        val sourcePadding = padding
+        recordLayer(this@DrawBackdropNode, probe, IntSize(16, 16)) {''',
+            '''        val sourcePadding = padding
+        if (luminanceJob != null) {
+            val next = pendingProbe ?: RuneDroidPendingProbe().also { pendingProbe = it }
+            next.offer(luminanceRevision, source, width, height, Offset(-sourcePadding, -sourcePadding))
+            return
+        }
+        recordLayer(this@DrawBackdropNode, probe, IntSize(16, 16)) {''')
+        src = edit(src, '''        recordLayer(this@DrawBackdropNode, probe, IntSize(16, 16)) {
+            scale(16f / width, 16f / height, Offset.Zero) {
+                translate(translation.x * 0.5f, translation.y * 0.5f) {''',
+            '''        if (luminanceJob != null) {
+            val next = pendingProbe ?: RuneDroidPendingProbe().also { pendingProbe = it }
+            next.offer(luminanceRevision, sharedBase, width, height, translation * 0.5f, sharedBaseSize)
+            return
+        }
+        recordLayer(this@DrawBackdropNode, probe, IntSize(16, 16)) {
+            scale(16f / width, 16f / height, Offset.Zero) {
+                translate(translation.x * 0.5f, translation.y * 0.5f) {''')
+        src = edit(src, '''        if (luminanceCapturing) return
+        val probe = luminanceProbeLayer''',
+            '''        if (luminanceJob != null) return
+        val probe = luminanceProbeLayer''')
+        src = edit(src, '''                    if (!recordRetainedLuminanceProbe(probe)) return@launch''',
+            '''                    if (pendingProbe?.recordIfCurrent(
+                            capturedRevision, probe, luminanceLogicalDensity, luminanceLayoutDirection,
+                        ) == true
+                    ) {
+                        luminanceSourceDirty = false
+                        luminanceProbeRevision = capturedRevision
+                    } else if (!recordRetainedLuminanceProbe(probe)) return@launch''')
+
+        int first = src.indexOf('                lastLuminanceStartNanos = System.nanoTime()')
+        String lastLine = '                withContext(Dispatchers.Default) { image.readPixels(pixels) }'
+        int last = src.indexOf(lastLine)
+        if (first < 0 || last < first) throw new GradleException('Missing raw luminance readback section')
+        return edit(src, src.substring(first, last + lastLine.length()),
+            '''                val pixels = luminancePixels ?: IntArray(16 * 16).also { luminancePixels = it }
+                RuneDroidProbeReadback.read(requireGraphicsContext(), probe, pixels) { started ->
+                    lastLuminanceStartNanos = started
+                }''')
+    }
+
+    @TaskAction void generate() {
+        File root = original.get().asFile
+        File dir = generated.get().asFile
+        File extra = helper.get().asFile
+        File async = asyncHelper.get().asFile
+        File bridge = nativeHelper.get().asFile
+        byte[] bytes = new File(root, TARGET).bytes
+        String actual = MessageDigest.getInstance('SHA-256').digest(bytes).encodeHex().toString()
+        if (actual != ORIGINAL_SHA256) {
+            throw new GradleException("Unexpected DrawBackdropModifier.kt SHA-256 " + actual)
+        }
+        if ([extra, async, bridge].any { new File(root, PACKAGE_DIR + '/' + it.name).exists() }) {
+            throw new GradleException('Optics helper shadows an existing dependency file')
+        }
+        String modified = patch(new String(bytes, 'UTF-8'))
+        filesService.sync { spec ->
+            spec.from(root)
+            spec.into(dir)
+        }
+        new File(dir, TARGET).setText(modified, 'UTF-8')
+        new File(dir, PACKAGE_DIR + '/' + extra.name).bytes = extra.bytes
+        new File(dir, PACKAGE_DIR + '/' + async.name).bytes = async.bytes
+        new File(dir, PACKAGE_DIR + '/' + bridge.name).bytes = bridge.bytes
+    }
+}
+
+def pin = '53cd0dd45f6cd39244bfd060a06a675632c2bcb1'
+
+allprojects { p ->
+    if (p.rootProject.name != 'Glasmio' || p.path != ':glasmio-glass') return
+    File dependency = p.rootDir.canonicalFile
+    File root = dependency.parentFile.parentFile
+    if (new File(root, 'dependencies/compose').canonicalFile != dependency) return
+    File helperFile = new File(root, 'scripts/optics/RuneDroidProbeReadback.kt')
+    if (!helperFile.isFile()) throw new GradleException("Optics helper missing at " + helperFile)
+
+    def git = { List<String> args ->
+        p.providers.exec { spec ->
+            spec.workingDir(dependency)
+            spec.commandLine(['git'] + args)
+        }.standardOutput.asText.get().trim()
+    }
+    if (git(['rev-parse', 'HEAD']) != pin || !git(['status', '--porcelain']).isEmpty()) {
+        throw new GradleException("Optics requires a clean dependencies/compose at " + pin)
+    }
+
+    p.pluginManager.withPlugin('com.android.library') {
+        def components = p.extensions.getByName('androidComponents')
+        File rust = new File(helperFile.parentFile, 'native')
+        def libs = p.layout.buildDirectory.dir('generated/runedroid/jniLibs')
+        def nativeBuild = p.tasks.register('buildRuneDroidReadback', Exec) { task ->
+            task.workingDir(root)
+            task.inputs.files(new File(rust, 'build.sh'), new File(rust, 'jni.c'),
+                new File(rust, 'readback.rs'), new File(root, 'rust-toolchain.toml'))
+            task.outputs.dir(libs)
+            task.commandLine('bash', new File(rust, 'build.sh'), libs.get().asFile)
+        }
+        p.tasks.named('preBuild').configure { dependsOn(nativeBuild) }
+        components.finalizeDsl({ android ->
+            // All 84 pinned Kotlin sources are under src/main/java. AGP 9 built-in Kotlin also
+            // includes Java source directories. Remove both defaults to avoid duplicate classes.
+            def main = android.sourceSets.getByName('main')
+            main.java.directories.clear()
+            main.kotlin.directories.clear()
+            main.jniLibs.srcDir(libs.get().asFile)
+        } as Action)
+        components.onVariants(components.selector().all(), { variant ->
+            String variantName = variant.name
+            def generator = p.tasks.register("prepareRuneDroidOptics" + variantName.capitalize(),
+                    PrepareRuneDroidOptics) { task ->
+                task.original.set(p.layout.projectDirectory.dir('src/main/java'))
+                task.helper.fileValue(helperFile)
+                task.asyncHelper.fileValue(new File(helperFile.parentFile, 'RuneDroidAsyncReadback.kt'))
+                task.nativeHelper.fileValue(new File(rust, 'RuneDroidNativeReadback.kt'))
+            }
+            // AGP supplies a separate output under build/generated and wires compile dependencies.
+            variant.sources.kotlin.addGeneratedSourceDirectory(generator,
+                { task -> task.generated } as Function1)
+        } as Action)
+    }
+}

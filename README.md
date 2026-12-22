@@ -78,7 +78,7 @@ Use JDK 21, Android SDK 37.1, NDK 27.1.12297006, CMake 3.22.1, Git, rustup and P
 git clone --recurse-submodules https://github.com/NiladriHazra/RuneDroid-Liquid-Glass.git
 cd RuneDroid-Liquid-Glass
 rustup target add aarch64-linux-android
-./gradlew --max-workers=1 :gallery:assembleDebug
+./scripts/runedroid :gallery:assembleDebug
 ```
 
 The app is at `gallery/build/outputs/apk/debug/gallery-debug.apk`. For an existing checkout, run `git submodule update --init --recursive` first.

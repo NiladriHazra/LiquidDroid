@@ -1,0 +1,175 @@
+// SPDX-License-Identifier: Apache-2.0
+// Included-build color picker overlay. Use -I scripts/optics/colors.gradle with the pinned sources.
+import java.security.MessageDigest
+import javax.inject.Inject
+import kotlin.jvm.functions.Function1
+import org.gradle.api.file.DirectoryProperty
+import org.gradle.api.file.FileSystemOperations
+import org.gradle.api.tasks.CacheableTask
+import org.gradle.api.tasks.InputDirectory
+import org.gradle.api.tasks.OutputDirectory
+import org.gradle.api.tasks.PathSensitive
+import org.gradle.api.tasks.PathSensitivity
+import org.gradle.api.tasks.TaskAction
+
+@CacheableTask
+abstract class PrepareRuneDroidColors extends DefaultTask {
+    @InputDirectory @PathSensitive(PathSensitivity.RELATIVE)
+    abstract DirectoryProperty getOriginal()
+
+    @OutputDirectory abstract DirectoryProperty getGenerated()
+    @Inject abstract FileSystemOperations getFilesService()
+
+    private static final String TARGET = 'io/github/neoruaa/glasmio/ui/IosColorPicker.kt'
+    private static final String ORIGINAL_SHA256 = 'cd96d2636a95ef14363bdce67697c684bfa17c6dd74a5924167a2161f36a134b'
+
+    private static String replaceOnce(String source, String before, String after) {
+        if (source.count(before) != 1) {
+            throw new GradleException("Color picker overlay expected one occurrence of " + before.take(80))
+        }
+        return source.replace(before, after)
+    }
+
+    private static String patch(String source) {
+        // Retain the source package, attribution, comments, close button and accessibility labels.
+        source = replaceOnce(source, 'package io.github.neoruaa.glasmio.ui',
+            '''// Modified by RuneDroid for the opacity track, quick palette and selection feedback.
+package io.github.neoruaa.glasmio.ui
+
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.platform.LocalHapticFeedback''')
+
+        // Compare swatch order across color spaces, keeping canonical sRGB components.
+        // Favorites still take precedence. Leave the original 12 x 10 hue grid untouched.
+        source = replaceOnce(source,
+            '0xFF34C759, 0xFFFFCC00, 0xFFFF8D28, 0xFFFF383C, 0xFFCB30E0, 0xFF0088FF, 0xFF6155F5, 0xFFFF2D55, 0xFFAC7F5E',
+            '0xFF000000, 0xFF007AFF, 0xFF34C759, 0xFFFFCC00, 0xFFFF3B30, 0xFFFF8D28, 0xFFCB30E0, 0xFF6155F5, 0xFFFF2D55')
+        // Keep RGB sliders and the actual alpha value unchanged. The existing gradient
+        // draws over two nearby neutrals instead of alternating black and white.
+        source = replaceOnce(source, 'val cellSize = Size(cell, cell)',
+            '''val cellSize = Size(cell, cell)
+                    val checkA = if (isDark) Color(0xFF39393D) else Color(0xFFD9D9DB)
+                    val checkB = if (isDark) Color(0xFF4B4B50) else Color(0xFFEBEBED)''')
+        source = replaceOnce(source,
+            'if ((row + column) % 2 == 0) Color.White else Color.Black,',
+            'if ((row + column) % 2 == 0) checkA else checkB,')
+
+        // LocalHapticFeedback is the host's enabled/disabled and strength-aware delegate.
+        // Only explicit toolbar toggles tick here. Sampling a pixel and moving an opacity
+        // slider already run through the public color-change handler.
+        source = replaceOnce(source, '    var mode by remember { mutableIntStateOf(0) }',
+            '''    val feedback by rememberUpdatedState(LocalHapticFeedback.current)
+    var mode by remember { mutableIntStateOf(0) }
+    fun toggleSampler() {
+        sampling = !sampling
+        feedback.performHapticFeedback(if (sampling) HapticFeedbackType.ToggleOn else HapticFeedbackType.ToggleOff)
+    }''')
+        source = replaceOnce(source,
+            'GlasmioSheetToolbarButton(onClick = { sampling = !sampling })',
+            'GlasmioSheetToolbarButton(onClick = ::toggleSampler)')
+        source = replaceOnce(source,
+            '''                    sampling = false
+                    mode = it''',
+            '''                    val changed = mode != it || sampling
+                    sampling = false
+                    mode = it
+                    if (changed) feedback.performHapticFeedback(HapticFeedbackType.SegmentTick)''')
+        source = replaceOnce(source, 'onReselect = { sampling = false },',
+            'onReselect = { if (sampling) toggleSampler() },')
+        source = replaceOnce(source,
+            '''                                            favorites = (listOf(previewColor.toArgb()) + favorites.toList())
+                                                .distinct().take(9).toIntArray()''',
+            '''                                            val saved = previewColor.toArgb()
+                                            if (favorites.firstOrNull() != saved) {
+                                                favorites = (listOf(saved) + favorites.toList()).distinct().take(9).toIntArray()
+                                                feedback.performHapticFeedback(HapticFeedbackType.Confirm)
+                                            }''')
+        return source
+    }
+
+    private static String checked(File root, String name, String digest) {
+        byte[] bytes = new File(root, new File(TARGET).parent + '/' + name).bytes
+        if (MessageDigest.getInstance('SHA-256').digest(bytes).encodeHex().toString() != digest) {
+            throw new GradleException("Unexpected source for " + name)
+        }
+        return new String(bytes, 'UTF-8')
+    }
+
+    private static String controls(File root) {
+        String src = checked(root, 'GlassControls.kt',
+            'db019c6a4dafce286b8bf796a1bc56a535346fc689555f70e846ede2a5fc3a8f')
+        src = replaceOnce(src, '''    val appearance = LocalGlassAppearance.current
+    val rowContentAlpha = LocalOptionRowContentAlpha.current''',
+            '''    val requestedAppearance = LocalGlassAppearance.current
+    val rowContentAlpha = LocalOptionRowContentAlpha.current''')
+        String anchor = '    val isLifted by remember(animation) { derivedStateOf { animation.pressProgress > 0.0001f } }'
+        return replaceOnce(src, anchor, anchor + '''
+    // RuneDroid modification. Refraction can change at pointer-up while the spring is
+    // still lifting the knob. Swap its optical layer only after this gesture settles.
+    var restingLens by remember { mutableStateOf(requestedAppearance.liquidGlassEnabled) }
+    val appearance = if (isLifted && restingLens != requestedAppearance.liquidGlassEnabled) {
+        requestedAppearance.copy(liquidGlassEnabled = restingLens)
+    } else requestedAppearance
+    if (!isLifted && restingLens != requestedAppearance.liquidGlassEnabled) {
+        androidx.compose.runtime.SideEffect { restingLens = requestedAppearance.liquidGlassEnabled }
+    }''')
+    }
+
+    private static String wheels(File root) {
+        String src = checked(root, 'GlasmioPickerView.kt',
+            '56da17ebaaa148025f9cc1b41b9b0a410262dfe9a3d503973661e5ce181de0b5')
+        src = replaceOnce(src, 'val radius = projectedRowCount / 3f',
+            '''// RuneDroid modification. Preserve the snap axis and tighten outer row spacing.
+                        val radius = projectedRowCount / 3.22f''')
+        return replaceOnce(src, 'val emphasis = 1f - 0.553f *',
+            'val emphasis = 1f - 0.646f *')
+    }
+
+    @TaskAction void generate() {
+        File root = original.get().asFile
+        byte[] bytes = new File(root, TARGET).bytes
+        String actual = MessageDigest.getInstance('SHA-256').digest(bytes).encodeHex().toString()
+        if (actual != ORIGINAL_SHA256) {
+            throw new GradleException("Unexpected IosColorPicker.kt SHA-256 " + actual)
+        }
+        String result = patch(new String(bytes, 'UTF-8'))
+        File output = generated.get().asFile
+        filesService.sync { spec ->
+            spec.from(root)
+            spec.into(output)
+        }
+        new File(output, TARGET).setText(result, 'UTF-8')
+        File dir = new File(output, TARGET).parentFile
+        new File(dir, 'GlassControls.kt').setText(controls(root), 'UTF-8')
+        new File(dir, 'GlasmioPickerView.kt').setText(wheels(root), 'UTF-8')
+    }
+}
+
+allprojects { p ->
+    if (p.rootProject.name != 'Glasmio' || p.path != ':glasmio-ui') return
+    File dependency = p.rootDir.canonicalFile
+    File root = dependency.parentFile.parentFile
+    if (new File(root, 'dependencies/compose').canonicalFile != dependency) return
+
+    p.pluginManager.withPlugin('com.android.library') {
+        def components = p.extensions.getByName('androidComponents')
+        components.finalizeDsl({ android ->
+            // This pin keeps the whole UI module under main/java. Fail rather than hide sources
+            // if a future revision adds a parallel Kotlin tree.
+            if (new File(p.projectDir, 'src/main/kotlin').exists()) {
+                throw new GradleException('Review color picker overlay for new main/kotlin sources')
+            }
+            def main = android.sourceSets.getByName('main')
+            main.java.directories.clear()
+            main.kotlin.directories.clear()
+        } as Action)
+        components.onVariants(components.selector().all(), { variant ->
+            String name = 'prepareRuneDroidColors' + variant.name.capitalize()
+            def generator = p.tasks.register(name, PrepareRuneDroidColors) { task ->
+                task.original.set(p.layout.projectDirectory.dir('src/main/java'))
+            }
+            variant.sources.kotlin.addGeneratedSourceDirectory(generator,
+                { task -> task.generated } as Function1)
+        } as Action)
+    }
+}

@@ -27,6 +27,8 @@ def verify_aar(path, name):
     with ZipFile(path) as aar:
         if name in NATIVE:
             aar.getinfo("jni/arm64-v8a/" + NATIVE[name])
+        if name == "glasmio-glass":
+            aar.getinfo("jni/arm64-v8a/librunedroid_optics.so")
         with ZipFile(io.BytesIO(aar.read("classes.jar"))) as classes:
             if name in LIBRARIES:
                 for notice in ("LICENSE", "THIRD_PARTY_NOTICES.md", "licenses/Apache-2.0.txt"):
@@ -81,10 +83,10 @@ def main():
     # Version the host-selected icon set along with the source pin. A new
     # local version also avoids stale Gradle caches during working tree edits.
     stamp = strftime("%Y%m%d%H%M%S", gmtime())
-    version = f"0.1.0-local.{stamp}"
+    version = f"0.2.0-local.{stamp}"
     source_version = f"{properties['VERSION_NAME']}-rd.{pin[:12]}.{stamp}"
     versions = {"dev.runedroid": version, GROUP: source_version}
-    command = ["./gradlew", "--no-daemon", "--max-workers=1", "-I", "scripts/export-compose.gradle",
+    command = ["./scripts/runedroid", "--no-daemon", "-I", "scripts/export-compose.gradle",
                *sys.argv[1:], f"-PruneExportVersion={version}", f"-PVERSION_NAME={source_version}"]
     for name in ARTIFACTS:
         project = (":compose-source:" if name in LIBRARIES else ":") + name

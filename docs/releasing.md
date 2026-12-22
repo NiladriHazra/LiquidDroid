@@ -14,7 +14,7 @@ Start with the [build prerequisites](../README.md#build-from-source). Increment 
 
 ```sh
 git submodule update --init --recursive
-./gradlew --no-daemon --max-workers=1 :gallery:assembleRelease :liquid:assembleRelease
+./scripts/runedroid --no-daemon :gallery:assembleRelease :liquid:assembleRelease
 python3 scripts/export-compose.py
 python3 scripts/sign-gallery.py
 cp liquid/build/outputs/aar/liquid-release.aar build/deliverables/RuneDroid-Liquid-arm64.aar
