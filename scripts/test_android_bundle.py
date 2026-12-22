@@ -63,6 +63,8 @@ class BundleTest(unittest.TestCase):
         with ZipFile(data, "w") as z:
             for name, content in self.files.items():
                 z.writestr(name, content)
+            if checker.INVENTORY not in self.files:
+                z.writestr(checker.INVENTORY, checker.inventory(z))
             if duplicate:
                 with warnings.catch_warnings():
                     warnings.simplefilter("ignore", UserWarning)
@@ -74,6 +76,11 @@ class BundleTest(unittest.TestCase):
 
     def test_complete_export(self):
         self.verify()
+
+    def test_stale_installer_inventory(self):
+        self.files[checker.INVENTORY] = "{}"
+        with self.assertRaisesRegex(SystemExit, "installer inventory"):
+            self.verify()
 
     def test_missing_starter_helper(self):
         del self.files[HELPER]

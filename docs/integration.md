@@ -2,6 +2,12 @@
 
 RuneDroid is an Android UI library. Add individual Compose controls to a screen you already have, or let the Rust and Rune renderer own a destination. The [gallery APK](https://github.com/NiladriHazra/RuneDroid-Liquid-Glass/releases/download/v0.2.0/RuneDroid-Gallery-arm64.apk) lets you try the controls. The [Android Studio starter ZIP](https://github.com/NiladriHazra/RuneDroid-Liquid-Glass/releases/download/v0.2.0/RuneDroid-Compose-arm64.zip) contains the library and a runnable Kotlin project.
 
+## Apply it across an app
+
+For a Kotlin DSL project, start with the [installer and one-screen examples](local-bundle.md#adopt-controls-across-an-app). The installer previews which buttons, switches and sliders it can adapt. It can also add a shared `RuneDroidApp` inside a conventional activity theme. Custom screens keep their existing behavior until you choose a replacement.
+
+Use `--module` to select shared design-system modules. Use `--only` or `--file` to limit the first change. Add `--setup-only` if you only want the library. The manual steps below give the same dependency setup.
+
 ## Add it to an existing app
 
 Use Compose, Android 12 or newer, compile SDK 37.1 or higher and an `arm64-v8a` device. The ZIP includes the native libraries, so you can use either renderer from Kotlin without a Rust toolchain.

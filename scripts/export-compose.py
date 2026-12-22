@@ -9,7 +9,7 @@ import sys
 import tempfile
 from time import strftime, gmtime
 from zipfile import ZIP_DEFLATED, ZipFile
-from bundle_layout import VENDOR, starter_files
+from bundle_layout import INVENTORY, VENDOR, inventory, starter_files
 
 ROOT = Path(__file__).resolve().parents[1]
 SOURCE = ROOT / "dependencies/compose"
@@ -109,6 +109,7 @@ def main():
             bundle.writestr(VENDOR + "compose-source-revision.txt", pin + "\n")
             for name, source in starter_files().items():
                 bundle.write(source, name)
+            bundle.writestr(INVENTORY, inventory(bundle))
         archive.replace(target)
     print(f"{target}\n{coordinate}")
 

@@ -1,6 +1,6 @@
 # Add glass to an Android app
 
-[Download RuneDroid for Compose](https://github.com/NiladriHazra/RuneDroid-Liquid-Glass/releases/download/v0.1.0/RuneDroid-Compose-arm64.zip) and extract it into an empty folder. The ZIP contains a small Android app and the libraries it uses. You can run it without cloning the library, installing Rust or building native code.
+[Download RuneDroid for Compose](https://github.com/NiladriHazra/RuneDroid-Liquid-Glass/releases/download/v0.2.0/RuneDroid-Compose-arm64.zip) and extract it into an empty folder. The ZIP contains a small Android app and the libraries it uses. You can run it without cloning the library, installing Rust or building native code.
 
 ## Try the starter
 
@@ -13,6 +13,78 @@ The example lives in `src/main/kotlin/dev/runedroid/starter/MainActivity.kt`. To
 ## Add it to an existing Compose app
 
 Use an app with Compose enabled, `minSdk` 31 or higher and `compileSdk` 37.1 or higher. This build includes native libraries for `arm64-v8a` only. Keep your app’s other device targets intact. If you also ship other ABIs, try the library in a dedicated arm64 build variant first.
+
+## Adopt controls across an app
+
+Extract the ZIP outside your project. In a clean Git working tree, open a terminal in the Android project root. Set `RD` to the extracted folder. The installer needs Python 3.9 or newer and Kotlin DSL build files.
+
+```sh
+RD="$HOME/Downloads/RuneDroid-Compose-arm64"
+python3 "$RD/adopt.py" --project .
+```
+
+Read the preview. It lists source locations, planned edits and calls that need review. When the selection looks right, apply it and build.
+
+```sh
+python3 "$RD/adopt.py" --project . --apply
+git diff
+./gradlew :app:assembleDebug
+```
+
+The installer checks the package inventory, copies the local libraries to `vendor/runedroid/` and adds the Gradle settings and dependency. It scans `app/src/main/kotlin` and `app/src/main/java` for Kotlin source files. It uses one shared host for a conventional `setContent { AppTheme { … } }` entry point. It leaves your callbacks, navigation graph, content and state in place. It never runs Gradle or changes device support. Keep the new vendor files alongside the edits, or restore the same verified files before your CI build.
+
+| Goal | Options to add to either command |
+| --- | --- |
+| Multiple Android modules | `--module app --module features/player` |
+| A project with the app at its root | `--module .` |
+| Just switches on one screen | `--only Switch --file app/src/main/kotlin/example/Settings.kt` |
+| Buttons and sliders in a module | `--module features/editor --only Button --only Slider` |
+| Keep the activity root untouched | `--controls-only` |
+| Install without changing any source | `--setup-only` |
+
+The standard Material 3 button, tonal, outlined, text, elevated and four icon button variants, switches and value sliders have compatible adapters. A clean import can change once for the entire file. Mixed files use qualified calls so custom styling stays intact. Selecting a file or control type leaves the activity root alone.
+
+The scanner reads Kotlin syntax. It cannot resolve every name across a project. Check the diff, compile, and try the affected screens. A custom overload, app-specific design system, XML layout, picker, dialog, sheet or navigation bar needs a separate decision. For shared components, start in your design-system module so all callers inherit the change.
+
+### One shared host
+
+If the preview flags a custom entry point, put the wrapper inside your app’s theme. Keep each activity’s navigation graph where it is.
+
+```kotlin
+import dev.runedroid.compose.RuneDroidApp
+
+AppTheme {
+    RuneDroidApp {
+        AppNavHost()
+    }
+}
+```
+
+The host preserves your Material colors, typography and shapes by default. Pass `preserveMaterialTheme = false` to use the RuneDroid palette and typography. The host supplies a uniform surface, shared settings and haptics. It cannot intercept custom drawing or replace other controls by itself. Use `LiquidGlassHost` for live content behind glass.
+
+### One control
+
+After setup, change the import in a file containing a standard Material 3 button. Keep the original call. For a single instance in a mixed file, use an alias.
+
+```kotlin
+import dev.runedroid.compose.material3.Button as GlassButton
+
+GlassButton(onClick = onSave, enabled = canSave) {
+    Text("Save")
+}
+```
+
+This button works in an existing Material theme without an app wrapper. An individual `LiquidButton` inside a live host gives you more control over size, style and loading.
+
+### Ask an agent to do it
+
+> Use the extracted RuneDroid Compose package at [path]. Check that this is a compatible Kotlin Compose app and find our shared UI modules. Preview adopt.py in the Android project root for those modules. Review its changes, apply supported controls, and preserve our app theme, callbacks, state, semantics, navigation and platform support. Where it flags a custom root, add one RuneDroidApp inside our theme. Show me every skipped item. Build the affected modules and test a button, switch, slider and navigation before handing it back.
+
+To try one action, add `Use --setup-only and replace only the Save action on the editor screen. Leave every other call unchanged.`
+
+### Manual Gradle setup
+
+Use this path if your team manages dependencies centrally or prefers a manual setup.
 
 Copy **only `vendor/runedroid/`** from the extracted starter to the same path beside your app’s `settings.gradle.kts`. Keep the directory intact, including the notices.
 
@@ -65,7 +137,7 @@ Paste this into your mobile project after copying the folder.
 ## Setup details
 
 - The prebuilt example uses Gradle 9.6.0, Android Gradle Plugin 9.4.1 and Kotlin Compose 2.4.21. Check the example build file for the compile SDK minor version syntax.
-- The [settings script](https://github.com/NiladriHazra/RuneDroid-Liquid-Glass/blob/v0.1.0/scripts/runedroid.settings.gradle) registers the local Maven repository for exactly eight modules and creates a `runedroid` version catalog. Keep `google()` and `mavenCentral()`. Avoid a second catalog with that name or a different version of the same renderer.
+- The [settings script](https://github.com/NiladriHazra/RuneDroid-Liquid-Glass/blob/v0.2.0/scripts/runedroid.settings.gradle) registers the local Maven repository for exactly eight modules and creates a `runedroid` version catalog. Keep `google()` and `mavenCentral()`. Avoid a second catalog with that name or a different version of the same renderer.
 - This setup uses repositories declared in settings. If project-level repositories take precedence in your build, register the same local Maven directory there or use your team’s private mirror.
 - If your team manages repositories manually, mirror the `maven/` directory from the vendor folder to your private repository. Use the exact coordinate from `coordinate.txt`. Keep the source revision, transitive dependency versions and notices together.
 - For CI, restore the verified ZIP from your private artifact store before Gradle sync. To upgrade, replace `vendor/runedroid/` as a unit. The APK is a separate gallery app. The standalone AAR only supplies the Rune path.

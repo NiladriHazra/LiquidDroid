@@ -1,0 +1,179 @@
+"""Check the public installer in temporary Android projects, without invoking a build."""
+from contextlib import redirect_stderr, redirect_stdout
+import hashlib
+import io
+import json
+from pathlib import Path
+from tempfile import TemporaryDirectory
+import unittest
+from unittest.mock import patch
+
+import adopt
+
+
+class InstallerTest(unittest.TestCase):
+    def setUp(self):
+        temp = TemporaryDirectory(dir=Path(__file__).parent)
+        self.addCleanup(temp.cleanup)
+        self.bundle = Path(temp.name) / "bundle"
+        self.root = Path(temp.name) / "Android App"
+        self.vendor = self.root / adopt.VENDOR
+        payload = self.bundle / adopt.VENDOR
+        inventory = {}
+        for item in ("LICENSE", "coordinate.txt", "runedroid.settings.gradle", "maven/sample.aar"):
+            target = payload / item
+            target.parent.mkdir(parents=True, exist_ok=True)
+            target.write_text(item)
+            inventory[item] = hashlib.sha256(target.read_bytes()).hexdigest()
+        (self.bundle / "runedroid-files.json").write_text(json.dumps(inventory))
+        self.path = "app/src/main/kotlin/Screen.kt"
+        self.screen = self.root / self.path
+        self.screen.parent.mkdir(parents=True)
+        self.screen.write_bytes(
+            b"import androidx.compose.material3.*\r\n"
+            b"@Composable fun Screen() {\r\n"
+            b"    Button(onClick = ::save) { Text(\"Save\") }\r\n"
+            b"    Switch(checked, ::setChecked)\r\n"
+            b"    Button(colors = special, onClick = ::close) {}\r\n"
+            b"}\r\n"
+        )
+        self.module = self.root / "app/build.gradle.kts"
+        self.module.write_bytes(b"android { defaultConfig { minSdk = 31 } }\r\n// implementation(runedroid.compose)\r\n")
+        self.settings = self.root / "settings.gradle.kts"
+        self.settings.write_text("// " + adopt.REPO + '\ninclude(":app")')
+        self.original = self.snapshot()
+
+    def snapshot(self):
+        return {p: p.read_bytes() for p in self.root.rglob("*") if p.is_file() and not p.is_symlink()}
+
+    def invoke(self, *options, expected=0):
+        output = io.StringIO()
+        with redirect_stderr(output), redirect_stdout(output):
+            code = adopt.main(["--project", str(self.root), *options], bundle=self.bundle)
+        self.assertEqual(code, expected, output.getvalue())
+        return output.getvalue()
+
+    def test_preview_then_apply_twice(self):
+        preview = self.invoke()
+        self.assertIn("Preview only", preview)
+        self.assertIn("2 controls to adapt", preview)
+        self.assertIn("skipped Button", preview)
+        self.assertEqual(self.original, self.snapshot())
+        self.invoke("--apply")
+        self.assertIn("dev.runedroid.compose.material3.Switch", self.screen.read_text())
+        self.assertIn("Button(colors = special", self.screen.read_text())
+        self.assertTrue((self.vendor / "maven/sample.aar").is_file())
+        self.assertTrue(self.settings.read_text().endswith("\n" + adopt.REPO + "\n"))
+        self.assertIn(b"dependencies {\r\n    implementation(runedroid.compose)", self.module.read_bytes())
+        self.assertNotIn(b"\n", self.screen.read_bytes().replace(b"\r\n", b""))
+        installed = self.snapshot()
+        self.assertIn("No edits needed", self.invoke("--apply"))
+        self.assertEqual(installed, self.snapshot())
+
+    def test_one_file_and_one_type(self):
+        other = self.screen.with_name("Other.kt")
+        other.write_bytes(self.screen.read_bytes())
+        self.invoke("--file", self.path, "--only", "Switch", "--apply")
+        self.assertIn("dev.runedroid.compose.material3.Switch", self.screen.read_text())
+        self.assertNotIn("dev.runedroid.compose.material3.Button", self.screen.read_text())
+        self.assertEqual(other.read_bytes(), self.original[self.screen])
+
+    def test_automatic_activity_host_across_files_and_existing_theme(self):
+        activity = self.screen.with_name("Main.kt")
+        original = (
+            "import androidx.activity.compose.setContent\r\n"
+            "fun start() { setContent {\r\n"
+            "    MyTheme(dark = enabled) {\r\n"
+            "        AppNavHost()\r\n"
+            "    }\r\n"
+            "} }\r\n"
+        ).encode()
+        activity.write_bytes(original)
+        self.assertIn("1 app hosts", self.invoke())
+        self.assertEqual(original, activity.read_bytes())
+        self.invoke("--apply")
+        self.assertIn(b"        dev.runedroid.compose.RuneDroidApp {\r\n            AppNavHost()", activity.read_bytes())
+        self.assertIn("No edits needed", self.invoke("--apply"))
+        self.assertEqual(1, activity.read_text().count("RuneDroidApp"))
+
+    def test_limited_migration_never_changes_root(self):
+        activity = self.screen.with_name("Main.kt")
+        activity.write_text("import androidx.activity.compose.setContent\nfun start() { setContent { MyTheme { App() } } }")
+        for flags in [("--only", "Button"), ("--controls-only",), ("--file", self.path)]:
+            self.assertNotIn("shared app host", self.invoke(*flags))
+        self.assertIn("shared app host", self.invoke())
+
+    def test_manual_host_for_complex_activity(self):
+        for block in ["App()", "MyTheme { return@MyTheme }", "MyTheme { LiquidGlassHost { } }",
+                      "MyTheme { val s = \"\"\"hello\nworld\"\"\" }", "MyTheme { App() }\nFooter()"]:
+            src = "import androidx.activity.compose.setContent\nfun start() { setContent { " + block + " } }"
+            self.assertEqual(src, adopt.share_theme(src)[0])
+
+    def test_multiple_modules_and_excluding_tests(self):
+        module = self.root / "features/feed"
+        (module / "src/main/java").mkdir(parents=True)
+        main = module / "src/main/java/Feed.kt"
+        main.write_bytes(self.screen.read_bytes())
+        tests = module / "src/androidTest/kotlin/Feed.kt"
+        tests.parent.mkdir(parents=True)
+        tests.write_bytes(self.screen.read_bytes())
+        (module / "build.gradle.kts").write_text("dependencies { }")
+        self.invoke("--module", "app", "--module", "features/feed", "--apply")
+        self.assertEqual(main.read_bytes(), self.screen.read_bytes())
+        self.assertIn(adopt.DEPENDENCY, (module / "build.gradle.kts").read_text())
+        self.assertEqual(tests.read_bytes(), self.original[self.screen])
+
+    def test_setup_only_preserves_source(self):
+        self.invoke("--setup-only", "--apply")
+        self.assertEqual(self.original[self.screen], self.screen.read_bytes())
+        self.assertTrue(self.vendor.exists())
+
+    def test_preserve_existing_vendor_and_block_tampered_package(self):
+        self.vendor.mkdir(parents=True)
+        existing = self.vendor / "coordinate.txt"
+        existing.write_text("existing")
+        first = self.snapshot()
+        self.invoke("--apply", expected=1)
+        self.assertEqual(first, self.snapshot())
+        existing.unlink()
+        self.vendor.rmdir()
+        (self.bundle / adopt.VENDOR / "maven/sample.aar").write_bytes(b"bad")
+        self.invoke("--apply", expected=1)
+        self.assertEqual(self.original, self.snapshot())
+
+    def test_minsdk_and_conflicting_settings_block_writes(self):
+        self.module.write_text("android { defaultConfig { minSdk = 31 } productFlavors { create(\"demo\") { minSdk = 28 } } }")
+        self.assertIn("minSdk 31", self.invoke("--apply", expected=1))
+        self.module.write_bytes(self.original[self.module])
+        self.settings.write_text('versionCatalogs { create("runedroid") { } }')
+        self.invoke("--apply", expected=1)
+        self.assertFalse(self.vendor.exists())
+
+    def test_no_traversal_or_links(self):
+        for flags in [("--module", ".."), ("--file", "settings.gradle.kts"),
+                      ("--file", str(self.screen)), ("--file", "app/../Screen.kt")]:
+            self.invoke(*flags, "--apply", expected=1)
+        self.screen.with_name("Link.kt").symlink_to(self.screen)
+        self.invoke("--apply", expected=1)
+        (self.root / "vendor").symlink_to(self.bundle / "vendor", target_is_directory=True)
+        self.invoke("--setup-only", "--apply", expected=1)
+        (self.root / "vendor").unlink()
+        self.assertEqual(self.original, self.snapshot())
+
+    def test_rollback_after_partial_write(self):
+        replace = adopt.replace
+
+        def fail_at_module(path, value):
+            if path == self.module:
+                raise OSError("test write failure")
+            replace(path, value)
+
+        with patch.object(adopt, "replace", side_effect=fail_at_module):
+            self.invoke("--apply", expected=1)
+        self.assertEqual(self.original, self.snapshot())
+        self.assertFalse(self.vendor.exists())
+        self.assertFalse(self.vendor.parent.exists())
+
+
+if __name__ == "__main__":
+    unittest.main()

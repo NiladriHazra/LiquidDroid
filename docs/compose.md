@@ -6,6 +6,18 @@ RuneDroid supplies Kotlin composables for Android 12 and later. You own the stat
 
 ## Setup
 
+To adopt several screens at once, [preview the installer](local-bundle.md#adopt-controls-across-an-app). It can adapt common Material 3 calls in the modules you choose. For a single button, import `dev.runedroid.compose.material3.Button as GlassButton` and change just that call. Both paths can share an app host.
+
+```kotlin
+AppTheme {
+    RuneDroidApp(settings = GlassSettings(adaptiveColor = true)) {
+        AppNavHost()
+    }
+}
+```
+
+The host preserves Material styles by default. `GlassSettings(haptics = false)` mutes RuneDroid feedback. For stronger taps, declare `android.permission.VIBRATE` in the app manifest and set `strongHaptics = true` on `RuneDroidApp`. The app still respects device feedback settings. A plain host uses your theme’s surface. Add a local `LiquidGlassHost` where the controls should refract a real image, list or canvas.
+
 For an existing app, copy the [bundled libraries](local-bundle.md#add-it-to-an-existing-compose-app) and add `implementation(runedroid.compose)`. Inside this repository, initialize the pinned source dependency with `git submodule update --init --recursive` and use `implementation(project(":compose"))`. The build uses JDK 21 and compile SDK 37.1. Keep the source dependency at the revision recorded by Git so the UI and graphics modules match.
 
 ## Add an icon button

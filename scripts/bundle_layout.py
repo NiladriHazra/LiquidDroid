@@ -1,8 +1,18 @@
 """Release ZIP paths. Ship only source files from this explicit list."""
+import hashlib
+import json
 from pathlib import Path
+from zipfile import ZipFile
 
 ROOT = Path(__file__).resolve().parents[1]
 VENDOR = "vendor/runedroid/"
+INVENTORY = "runedroid-files.json"
+
+
+def inventory(bundle: ZipFile) -> bytes:
+    files = {name[len(VENDOR):]: hashlib.sha256(bundle.read(name)).hexdigest()
+             for name in bundle.namelist() if name.startswith(VENDOR)}
+    return (json.dumps(files, sort_keys=True, indent=2) + "\n").encode()
 
 
 def starter_files() -> dict[str, Path]:
@@ -17,7 +27,13 @@ def starter_files() -> dict[str, Path]:
     ):
         files[name] = starter / name
     files["README.md"] = ROOT / "docs/local-bundle.md"
+    for name in ("adopt.py", "adopt_controls.py"):
+        files[name] = ROOT / "scripts" / name
     files["src/main/res/drawable-nodpi/lagoon.jpg"] = ROOT / "glass/assets/lagoon.jpg"
+    for icon in ("mipmap-anydpi-v26/ic_launcher.xml", "drawable/prism.xml",
+                 "drawable/prism_mono.xml", "drawable/prism_background.xml"):
+        resource = "src/main/res/" + icon
+        files[resource] = ROOT / "gallery" / resource
     files[VENDOR + "runedroid.settings.gradle"] = ROOT / "scripts/runedroid.settings.gradle"
     files[VENDOR + "LICENSE"] = ROOT / "LICENSE"
     for notice in sorted((ROOT / "docs/licenses").glob("*.txt")):

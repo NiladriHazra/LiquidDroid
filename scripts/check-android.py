@@ -10,7 +10,7 @@ import re
 import subprocess
 from zipfile import ZipFile
 
-from bundle_layout import VENDOR, starter_files
+from bundle_layout import INVENTORY, VENDOR, inventory, starter_files
 
 ROOT = Path(__file__).resolve().parents[1]
 SOURCE_GROUP = "io.github.neoruaa.glasmio"
@@ -93,7 +93,7 @@ def verify_bundle(bundle, aar):
         source_version = f"{match[1]}-rd.{pin[:12]}.{version.rsplit('.', 1)[1]}"
         versions = {("dev.runedroid", name): version for name in ("compose", "liquid")}
         versions.update({(SOURCE_GROUP, "glasmio-" + name): source_version for name in COMPONENTS})
-        expected = set(starter) | {coordinate_path, pin_path}
+        expected = set(starter) | {coordinate_path, pin_path, INVENTORY}
         for (group, module), revision in versions.items():
             base = module_path(group, module, revision)
             expected.update(base + "." + ext for ext in ("aar", "module", "pom"))
@@ -108,6 +108,7 @@ def verify_bundle(bundle, aar):
                 raise SystemExit(f"Invalid Gradle module metadata for {module}: {exc}") from exc
         path = module_path("dev.runedroid", "liquid", version) + ".aar"
         check(repo.read(path) == aar.read_bytes(), "Bundle and standalone Rune AAR differ")
+        check(repo.read(INVENTORY) == inventory(repo), "Invalid installer inventory")
         print("Verified starter files, eight modules and their source pin. Compose bundle and standalone Rune AAR agree")
 
 
