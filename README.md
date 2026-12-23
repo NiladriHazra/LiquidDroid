@@ -9,16 +9,17 @@
   &nbsp; · &nbsp;
   <a href="https://github.com/NiladriHazra/LiquidDroid/releases/download/v0.3.0/LiquidDroid-Compose-arm64.zip">Android Studio starter</a>
   &nbsp; · &nbsp;
-  <a href="https://github.com/NiladriHazra/LiquidDroid/releases/download/v0.3.0/LiquidDroid-Gallery.mp4">Watch the 22s tour ↗</a>
+  <a href="https://github.com/NiladriHazra/LiquidDroid/releases/download/v0.3.0/LiquidDroid-Phones.mp4">Watch the 22s tour ↗</a>
 </p>
 
 <p align="center">
-  <a href="https://liquiddroid.pages.dev/#/components">
+  <a href="https://github.com/NiladriHazra/LiquidDroid/releases/download/v0.3.0/LiquidDroid-Phones.mp4">
     <picture>
-      <source media="(prefers-reduced-motion: reduce)" srcset="docs/images/gallery-still.png">
-      <img src="docs/images/gallery.gif" width="896" alt="Android controls in motion on a Galaxy S24 FE. Slide between tabs, scrub a slider, spin a time picker and choose a color.">
+      <source media="(prefers-reduced-motion: reduce)" srcset="docs/images/phones-still.png">
+      <img src="docs/images/phones.gif" width="100%" alt="Four Android recordings side by side. Select a calendar day, spin a date wheel, set the time and adjust a timer.">
     </picture>
   </a>
+  <br><sub>Galaxy S24 FE recordings in illustrative phone frames · 24 controls in the full video</sub>
 </p>
 
 ## Bring it to your app
@@ -29,7 +30,9 @@ Open the starter in Android Studio with JDK 21 and SDK 37.1. Run on **arm64 Andr
 
 [![How the volume slider works. The live backdrop moves independently, the glass bends light and the controls stay sharp.](docs/images/inside-glass.svg)](docs/compose.md#keep-scrolling-content-live)
 
-## Dock performance
+## How fast is it?
+
+The dock’s first frame arrived **8.4 ms sooner** in 0.3.0, about one refresh at 120 Hz. Sustained smoothness varied with heat.
 
 Galaxy S24 FE · Android 17 · 120 Hz · 45 taps per run · Adaptive color, reflections and HDR highlights on
 
@@ -40,6 +43,18 @@ Galaxy S24 FE · Android 17 · 120 Hz · 45 taps per run · Adaptive color, refl
 | 0.3.0 after cooling | **104.5** | **33.4 ms** | **9.4%** |
 
 <sub>¹ Average across measured animation intervals. ² Median from scheduled refresh to presentation. A gap over 12.5 ms counts as late. <a href="docs/benchmarks/v0.3.0/README.md">Method and data ↗</a></sub>
+
+### Kotlin Compose and Rune
+
+Rune used **55.6% less process CPU time** for the segmented control in the [0.1.0 replay](docs/benchmarks/v0.1.0/control-replay.csv). Both paths handled the same inputs.
+
+| Control | Compose CPU | Rune CPU | CPU saved | p95 frame interval, Compose → Rune |
+| :--- | ---: | ---: | ---: | ---: |
+| Segments | 16.60 ms | 7.37 ms | **55.6%** | 51.71 → **43.81 ms** |
+| Slider | 17.44 ms | 11.38 ms | **34.7%** | 58.02 → **51.33 ms** |
+| Switch | 16.30 ms | 9.90 ms | **39.3%** | **48.92** → 58.32 ms |
+
+<sub>Four runs × 240 intervals per control and renderer. CPU time covers all threads per interval. Rune used more main-thread time on all three controls and the switch had longer p95 intervals. <a href="docs/performance.md#touch-and-animation">Replay method and tradeoffs ↗</a></sub>
 
 ---
 
