@@ -90,9 +90,13 @@ internal fun controlsFilmGesture(
 /** Fractions of the edge-to-edge 1080 × 2340 capture viewport. No IME or clipboard actions. */
 internal fun nativeFilmGesture(
     id: String,
-    tap: (Float, Float) -> Unit,
-    swipe: (Float, Float, Float, Float, Long) -> Unit,
+    screenTap: (Float, Float) -> Unit,
+    screenSwipe: (Float, Float, Float, Float, Long) -> Unit,
+    offset: Float,
 ) {
+    fun tap(x: Float, y: Float) = screenTap(x, y + offset)
+    fun swipe(x: Float, y: Float, endX: Float, endY: Float, ms: Long) =
+        screenSwipe(x, y + offset, endX, endY + offset, ms)
     when (id) {
         "native" -> {
             swipe(.32f, .42f, .76f, .42f, 720)
@@ -121,10 +125,63 @@ internal fun nativeFilmGesture(
         "actions" -> {
             tap(.48f, .20f)
             SystemClock.sleep(950)
-            tap(.50f, .883f)
+            screenTap(.50f, .883f)
         }
         "progress" -> Unit // Driven by the frame clock after first presentation.
         else -> error("Unknown native gesture $id")
+    }
+}
+
+/** Full-window controls in a 1620 × 1200, 360 dpi recording. */
+internal fun wideSceneGesture(
+    id: String,
+    tap: (Float, Float) -> Unit,
+    swipe: (Float, Float, Float, Float, Long) -> Unit,
+) {
+    when (id) {
+        "native" -> {
+            swipe(.34f, .738f, .77f, .738f, 720)
+            SystemClock.sleep(310)
+            tap(.82f, .861f)
+        }
+        "editor" -> tap(.20f, .51f)
+        "swipe" -> swipe(.75f, .434f, .40f, .434f, 620)
+        "reorder" -> swipe(.835f, .43f, .835f, .63f, 880)
+        "refresh" -> swipe(.48f, .39f, .48f, .84f, 590)
+        "message" -> tap(.22f, .37f)
+        "page-control" -> {
+            tap(.312f, .68f)
+            SystemClock.sleep(620)
+            tap(.377f, .68f)
+            SystemClock.sleep(620)
+            tap(.244f, .68f)
+        }
+        "popover" -> {
+            tap(.50f, .37f)
+            SystemClock.sleep(1380)
+            tap(.50f, .85f)
+        }
+        "search" -> tap(.224f, .356f)
+        "unavailable" -> tap(.50f, .535f)
+        "actions" -> {
+            tap(.48f, .38f)
+            SystemClock.sleep(980)
+            tap(.50f, .805f)
+        }
+        "color" -> {
+            tap(.50f, .266f)
+            SystemClock.sleep(550)
+            swipe(.16f, .58f, .81f, .62f, 1170)
+        }
+        "color-well" -> {
+            tap(.64f, .5f)
+            SystemClock.sleep(950)
+            tap(.68f, .58f)
+            SystemClock.sleep(690)
+            tap(.053f, .177f)
+        }
+        "progress" -> Unit
+        else -> error("Unknown wide gesture $id")
     }
 }
 

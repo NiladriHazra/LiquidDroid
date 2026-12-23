@@ -21,7 +21,7 @@ private val stops = listOf("Monterey", "Carmel", "Big Sur", "Morro Bay")
 
 /** The film uses the same Android host, scene packets and touch handlers as a consumer app. */
 @Composable
-internal fun FilmNative(id: String) = key(id) {
+internal fun FilmNative(id: String, backdrop: GlassBackdrop? = null) = key(id) {
     val title = when (id) {
         "native" -> "Soundscape"
         "editor" -> "Album name"
@@ -162,5 +162,5 @@ internal fun FilmNative(id: String) = key(id) {
             }
         }
     }
-    LiquidDroid(scene, Modifier.fillMaxSize(), onFirstFrame = { ready = true })
+    LiquidDroid(scene.withBackdrop(backdrop), Modifier.fillMaxSize(), onFirstFrame = { ready = true })
 }

@@ -3,7 +3,7 @@
 <p align="center">Liquid Glass for Android with Jetpack Compose, Rust and Rune.</p>
 
 <p align="center">
-  <a href="https://liquiddroid-landing.klipeo-scheduling.workers.dev/#/components"><strong>Try 51 components</strong></a>
+  <a href="https://liquiddroid-landing.klipeo-scheduling.workers.dev/#/components"><strong>Watch 51 components</strong></a>
   &nbsp; · &nbsp;
   <a href="https://github.com/NiladriHazra/LiquidDroid/releases/download/v0.3.0/LiquidDroid-Gallery-arm64.apk">Gallery APK</a>
   &nbsp; · &nbsp;
@@ -27,7 +27,7 @@
 <details>
 <summary><strong>See the other 28 app screens</strong></summary>
 
-Select a row to play its four recordings. The first and last rows use Gallery 0.2. The six in between use Gallery 0.3.
+Open a row to watch its four Android recordings. The tour includes Gallery 0.2 and 0.3.
 
 [![Daylight and night materials, adaptive glass and backdrops](docs/images/tour/light-and-glass.webp)](https://liquiddroid-landing.klipeo-scheduling.workers.dev/#/tour/light-and-glass)
 

@@ -4,6 +4,10 @@ gradle.beforeProject { project ->
         project.pluginManager.withPlugin('com.android.application') {
             project.androidComponents.finalizeDsl { extension ->
                 extension.buildTypes.getByName('debug').applicationIdSuffix = '.uitest'
+                def art = project.providers.gradleProperty('liquidFilmResources')
+                if (art.isPresent()) {
+                    extension.sourceSets.getByName('debug').res.srcDir(project.rootProject.file(art.get()))
+                }
             }
         }
     }

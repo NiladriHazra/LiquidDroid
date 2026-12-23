@@ -4,6 +4,7 @@ import androidx.compose.foundation.Image
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.key
 import androidx.compose.ui.Alignment
@@ -30,7 +31,7 @@ internal fun ComponentStage(id: String, backdrop: Int) = key(id) {
             }) {
                 if (id in pickerIds) {
                     Box(
-                        Modifier.fillMaxSize().padding(horizontal = 18.dp),
+                        Modifier.align(Alignment.Center).widthIn(max = 412.dp).fillMaxSize().padding(horizontal = 18.dp),
                         contentAlignment = Alignment.Center,
                     ) { FilmPickers(id) }
                 } else FilmControls(id, photo)

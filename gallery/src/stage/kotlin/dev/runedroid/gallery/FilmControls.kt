@@ -39,7 +39,7 @@ internal fun FilmControls(id: String, photo: ImageBitmap) {
             when (id) {
                 "host", "wallpaper", "wallpaper-layer", "portable" -> FilmBackdrop(id, photo)
                 "scaffold" -> FilmScaffold()
-                else -> Box(Modifier.fillMaxWidth().padding(horizontal = 18.dp), contentAlignment = Alignment.Center) {
+                else -> Box(Modifier.widthIn(max = 412.dp).fillMaxWidth().padding(horizontal = 18.dp), contentAlignment = Alignment.Center) {
                     when (id) {
                         "app", "theme" -> FilmAppearance(id)
                         "pane", "button", "icon", "icon-button", "badge" -> FilmButton(id)
@@ -93,12 +93,18 @@ private fun FilmAppearance(id: String) {
 @Composable
 private fun FilmBackdrop(id: String, photo: ImageBitmap) {
     var moved by rememberSaveable { mutableStateOf(false) }
-    val offset by animateFloatAsState(if (moved) 1f else -1f, tween(720), label = "Shoreline")
+    val offset by animateFloatAsState(if (moved) 1f else -1f, tween(720), label = "Glass position")
+    val caption = when (id) {
+        "host" -> "Live backdrop"
+        "wallpaper" -> "Wallpaper"
+        "wallpaper-layer" -> "Floating glass"
+        else -> "Frosted glass"
+    }
     val full = Modifier.fillMaxSize()
     val pane = @Composable {
         val position = if (id == "host") Modifier else Modifier.offset(x = (42 * offset).dp)
         LiquidPane(position.size(230.dp, 116.dp), onClick = { moved = !moved }) {
-            Caption("At the coast")
+            Caption(caption)
         }
     }
     when (id) {
@@ -124,7 +130,7 @@ private fun FilmBackdrop(id: String, photo: ImageBitmap) {
                         .runeGlass(source, RoundedCornerShape(32.dp), Color.White.copy(alpha = .32f), Color(0xFFE5EAF4))
                         .clickable { moved = !moved },
                     contentAlignment = Alignment.Center,
-                ) { Caption("At the coast") }
+                ) { Caption(caption) }
             }
         }
     }

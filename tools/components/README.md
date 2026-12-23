@@ -49,3 +49,18 @@ python3 -B scripts/film-clips.py --source "$raw" --output "$raw-reviewed" dock c
 ```
 
 Check the encoded files again for overlays, focus and gestures. Keep recordings outside Git. After verifying the copies, remove only this batch’s temporary device files and any isolated packages installed for this run.
+
+### Record at full resolution
+
+The website uses two separate Android layouts. Start with a dedicated Android 15 emulator without a display cutout. Keep the gesture navigation bar hidden during the take.
+
+| Screen | Display | Extra instrumentation arguments |
+| --- | --- | --- |
+| Portrait | 1080 × 2340 at 420 dpi | `-e liquidFullSize true -e liquidSceneOffsetPx 123` |
+| Unfolded | 1620 × 1200 at 360 dpi | `-e liquidWide true` |
+
+`liquidSceneOffsetPx` adjusts portrait gesture coordinates for the top inset. Check a single take before running a batch. Each layout has its own touch path.
+
+To film with custom artwork, put each image at `drawable-nodpi/film_<name>.jpg` inside a private Android resource directory. Add `-PliquidFilmResources=/absolute/path/to/directory` to the debug build and pass one name per component in order, for example `-e liquidArt meadow,moon` for `dock,calendar`. Use `default` for the built-in background. These resources only enter the opt-in debug build.
+
+Use the landing site's `site/tools/encode-controls.py` for the full-resolution files, with `--wide` for the unfolded set. The `film-clips.py` command above expects the original 720 × 1560 captures.
