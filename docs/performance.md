@@ -2,9 +2,15 @@
 
 For the standalone module, see the [portable backdrop benchmark](../benchmarks/portable/README.md). It compares scrolling, movement, tint and resizing against a pinned renderer in one APK. It also checks seven visual states, including switching the effect off and back on. Its results are separate from the gallery and native Rune measurements below.
 
-## 0.2.0 preview
+## 0.3.0 dock transitions
 
-The [current test report](benchmarks/v0.2.0/README.md) separates the release APK, earlier phone builds, raw presentation data and the rapid refraction test. It also covers the paired SwiftUI migration and the signed Android gallery.
+On a Samsung SM-S721B running Android 17 at 1080 × 2340 in portrait, the signed gallery’s median first input-linked frame went from **41.722 ms on 0.2.0 to 33.354 ms on cooled 0.3.0**. The 8.368 ms difference is about one refresh period at the 120 Hz target. Each group covered 45 taps with adaptive color, refraction, HDR highlights, haptics and the FPS meter on.
+
+The same signed APK recorded a **33.395 ms** median in the warm set. Gaps above 12.5 ms accounted for **13.65%** of intervals warm, **9.44%** cooled and **10.05%** on 0.2.0. The first frame metric starts at intended vsync and excludes earlier touch latency. The [dock report](benchmarks/v0.3.0/README.md) includes the Browse → Settings results, thermal checks, APK hashes and replay steps. The [per-tap data](benchmarks/v0.3.0/dock.json) separates both release runs from the unpublished candidate.
+
+## 0.2.0 archive
+
+The [0.2.0 test report](benchmarks/v0.2.0/README.md) separates the release APK, earlier phone builds, raw presentation data and the rapid refraction test. It also covers the paired SwiftUI migration and the signed Android gallery.
 
 - The final APK produced 222 measured intervals per renderer on the Android 15 emulator at 60 Hz. Compose p95 was 17.697 ms and Rune p95 was 18.950 ms. Neither run crossed the estimated missed-slot threshold. Compared with the previous APK on the same emulator, Compose p95 fell 0.215 ms and Rune p95 rose 0.758 ms.
 - On an SM-S721B, an earlier candidate improved the Materials scroll from 13.9 to 89.2 presented frames/s. The Catalog rose from 18.5 to 78.3 and Adaptive stayed near 120. A 216.662 ms catalog pause remains visible in the data. See the [matched phone comparison](benchmarks/v0.2.0/comparison.md) before drawing conclusions about a specific device.

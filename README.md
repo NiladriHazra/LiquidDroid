@@ -1,123 +1,118 @@
-# LiquidDroid
+<h1 align="center">LiquidDroid</h1>
 
-A Kotlin UI library for **Android 12+**. Adopt glass controls across a Jetpack Compose app, add a single button, or build a full screen with Rune, Rust and wgpu. The Android package includes both renderers.
+<p align="center">
+  Liquid Glass controls for Android, built for Jetpack Compose.<br>
+  Use a single switch, bring glass to an existing app, or render a screen with Rust and Rune.
+</p>
 
-**0.3.0 preview** · Start with an arm64 Android 15 or newer device. The Android 12 emulator showed stale and opaque Compose backdrops. [See the compatibility notes](docs/performance.md#scope-and-limitations).
+<p align="center">
+  <a href="https://liquiddroid.pages.dev/"><strong>Explore 51 examples</strong></a>
+  &nbsp; · &nbsp;
+  <a href="https://github.com/NiladriHazra/LiquidDroid/releases/download/v0.3.0/LiquidDroid-Gallery-arm64.apk">Install the gallery</a>
+  &nbsp; · &nbsp;
+  <a href="https://github.com/NiladriHazra/LiquidDroid/releases/download/v0.3.0/LiquidDroid-Compose-arm64.zip">Get the Android Studio starter</a>
+</p>
 
-**[Try the gallery APK](https://github.com/NiladriHazra/LiquidDroid/releases/download/v0.3.0/LiquidDroid-Gallery-arm64.apk)** · **[Get the Android Studio starter](https://github.com/NiladriHazra/LiquidDroid/releases/download/v0.3.0/LiquidDroid-Compose-arm64.zip)** · [Watch the recording](https://github.com/NiladriHazra/LiquidDroid/releases/download/v0.3.0/LiquidDroid-Gallery.mp4)
+<p align="center">
+  <a href="https://github.com/NiladriHazra/LiquidDroid/releases/download/v0.3.0/LiquidDroid-Gallery.mp4">
+    <picture>
+      <source media="(prefers-reduced-motion: reduce)" srcset="docs/images/gallery-still.png">
+      <img src="docs/images/gallery.gif" width="896" alt="The Android gallery in motion. A sliding tab bar, switch, sliders, calendar wheels and color picker on a Galaxy S24 FE.">
+    </picture>
+  </a>
+  <br>
+  <sub>Recorded on a Galaxy S24 FE running Android 17. <a href="https://github.com/NiladriHazra/LiquidDroid/releases/download/v0.3.0/LiquidDroid-Gallery.mp4">Watch the full 22-second tour</a>.</sub>
+</p>
 
-<a href="https://github.com/NiladriHazra/LiquidDroid/releases/download/v0.3.0/LiquidDroid-Gallery.mp4">
-  <picture>
-    <source media="(prefers-reduced-motion: reduce)" srcset="docs/images/gallery-still.png">
-    <img src="docs/images/gallery.gif" width="744" alt="Real Android interaction with live glass, the color picker and date and time wheels">
-  </picture>
-</a>
+## Start here
 
-Preview clips from Android 15. [Watch the Samsung gallery recording](https://github.com/NiladriHazra/LiquidDroid/releases/download/v0.3.0/LiquidDroid-Gallery.mp4). [Browse](docs/images/browse.png) · [Glass over a photo](docs/images/lagoon.png) · [Color picker](docs/images/color.png) · [Date and time](docs/images/date-time.png) · [Calendar](docs/images/calendar.png) · [Timer](docs/images/timer.png)
+| I want to… | Start with |
+| --- | --- |
+| See how the controls move | [Browse the gallery](https://liquiddroid.pages.dev/#/components) or try [the tab bar](https://liquiddroid.pages.dev/#/components/dock), [calendar](https://liquiddroid.pages.dev/#/components/calendar) and [color picker](https://liquiddroid.pages.dev/#/components/color). |
+| Feel gestures and haptics on Android | Install the [gallery APK](https://github.com/NiladriHazra/LiquidDroid/releases/download/v0.3.0/LiquidDroid-Gallery-arm64.apk). Move between Browse and Settings, try a picker and enable **Show FPS** in Settings. |
+| Try the library in Android Studio | Extract the [starter ZIP](https://github.com/NiladriHazra/LiquidDroid/releases/download/v0.3.0/LiquidDroid-Compose-arm64.zip), open the folder with JDK 21, sync Gradle and run. The ZIP includes the native libraries. |
+| Upgrade an existing installation | Follow the [0.2 migration guide](docs/local-bundle.md#upgrade-from-02). The public Kotlin packages changed in 0.3. |
 
-## Try it on a phone
+**[0.3.0 preview](https://github.com/NiladriHazra/LiquidDroid/releases/tag/v0.3.0)** · The full library targets Android 12+ and ships for `arm64-v8a`. We recommend Android 15 or later for evaluation. On the Android 12 emulator, some Compose backdrops went opaque or stopped updating. [Compatibility notes](docs/performance.md#scope-and-limitations)
 
-Install the APK on an **arm64** device. The gallery opens on **Components**. Search by name or switch to the compact list with the upper-left button.
+For an existing Compose app on Android 8+, use the separate [portable backdrop](library/portable/README.md). It adds glass behind your own controls. The full picker, navigation and Rune APIs require the Android 12+ package.
 
-- For the most detailed glass, open **Rune gallery → Appearance → Full**. Go back, choose **Photo** and drag across **Clear Large**. The shoreline bends while the label stays sharp. **Auto** can simplify the controls when frames run long.
-- Open **Pickers** for the calendar, wheels, color controls and timer. In **Settings**, try **Haptic feedback → Stronger taps**.
-- Open **Kotlin mixer** to press a switch, drag the selected segment and scrub the volume.
-- Turn on [**Settings → Show FPS**](docs/images/fps.png) to see the current drawing rate. The indicator reads **FPS idle** when the screen stops drawing.
+## Add it to your app
 
-## Use it in your app
+Use a clean branch, Kotlin DSL, Compose, `minSdk` 31+, `compileSdk` 37.1+ and Python 3.9+. Set `LD` to the folder you extracted, then run the commands from your Android project root.
 
-For **Android 8+** apps that already have Compose controls, the [portable backdrop](library/portable/README.md) adds glass behind an existing toolbar, composer or panel. It uses the Android graphics stack, supports all ABIs and includes a solid fallback through Android 11. This module is available from source separately from the 0.2.0 ZIP.
+### Add one component
 
-Download the [Compose ZIP](https://github.com/NiladriHazra/LiquidDroid/releases/download/v0.3.0/LiquidDroid-Compose-arm64.zip) and unzip it outside your app. Open the extracted folder in Android Studio to run the example. For your own project choose the scope below. You need **arm64-v8a**, **min SDK 31**, **compile SDK 37.1** and Compose. The ZIP includes the Android libraries and notices. No Rust installation or package registry account is required.
-
-### Match your SwiftUI app
-
-Give the agent the LiquidDroid folder and the two app paths. The [agent instructions](AGENTS.md), [SwiftUI control map](docs/swiftui-controls.md) and [worked example](examples/paired) ship in the repository and the starter ZIP.
-
-> Read LiquidDroid’s AGENTS.md and use liquiddroid-port. Compare my read-only iOS source at ../iOS with ../Android. Start with shared components, adapt the verified matches, and handle the manual cases in the same pass. Preserve Android state, navigation, accessibility and callbacks. Build and test the affected screens. Summarize remaining differences together.
-
-You can preview locally from the Android project. For a multi-module app, repeat `--module` for each relevant module.
+This installs the dependencies and leaves your Kotlin files alone.
 
 ```sh
 LD="$HOME/Downloads/LiquidDroid-Compose-arm64"
-python3 "$LD/adopt.py" --ios ../iOS --project . --module app --report ../new-plan.json
+python3 "$LD/adopt.py" --project . --setup-only --apply
 ```
 
-Review the proposed calls and keep the report private. To write the matches, replace `--report ../new-plan.json` with `--apply`. In the [sample screen](docs/images/paired.png), the installer recognized the toggle, slider and two buttons. A reviewed bridge connected the graphical date picker. The next scan recognized all five and made no edits. An agent still needs to check behavior and visual details for each app.
+In an existing settings row, pass the same state and callback you use today.
 
-### Apply across a Kotlin app
+```kotlin
+import androidx.compose.runtime.Composable
+import dev.liquiddroid.compose.LiquidSwitch
 
-From the root of a Kotlin DSL project, preview changes first. The installer needs Python 3.9 or later.
+@Composable
+fun NotificationsSwitch(enabled: Boolean, onChange: (Boolean) -> Unit) {
+    LiquidSwitch(checked = enabled, onCheckedChange = onChange)
+}
+```
+
+For a moving list or image, put the content behind the controls in [`LiquidGlassHost`](docs/compose.md#keep-scrolling-content-live). Camera and video surfaces in separate windows are outside the sampled layer.
+
+### Adopt controls across an app
+
+Preview the proposed edits, review the exceptions, then apply them.
 
 ```sh
-LD="$HOME/Downloads/LiquidDroid-Compose-arm64"
 python3 "$LD/adopt.py" --project .
 python3 "$LD/adopt.py" --project . --apply
 ./gradlew :app:assembleDebug
 ```
 
-The installer configures the library, adapts **11 standard Material 3 controls** and adds a shared host inside a conventional activity theme. Review the diff and the reported exceptions. For a design system, pass `--module app --module design-system` with your module paths. Use `--only Switch` or `--file` to limit changes.
+The installer adapts 11 supported Material 3 controls. You can limit changes to a module, file or control. Custom components and unusual call sites stay on a review list. For an XML screen, embed a [ComposeView](docs/integration.md#add-one-control-to-an-xml-fragment).
 
-If you have a custom activity root, wrap your existing navigation graph once. The wrapper shares settings and keeps the app’s Material theme. It leaves custom drawing, XML views and unsupported calls in your control.
+[Supported controls and flags](docs/local-bundle.md#adopt-controls-across-an-app) · [Manual Gradle setup](docs/local-bundle.md#manual-gradle-setup) · [Starter source](examples/android/src/main/kotlin/dev/liquiddroid/starter/MainActivity.kt)
 
-```kotlin
-AppTheme {
-    LiquidDroidApp { AppNavHost() }
-}
-```
+### Match an existing SwiftUI app
 
-[Supported calls and agent prompt](docs/local-bundle.md#adopt-controls-across-an-app) · [Manual Gradle setup](docs/local-bundle.md#manual-gradle-setup) · [Starter source](examples/android/src/main/kotlin/dev/liquiddroid/starter/MainActivity.kt)
+Give your coding agent the extracted starter and both project paths. Replace the paths in this prompt.
 
-### Add one component
+> Read LiquidDroid’s AGENTS.md and follow liquiddroid-port. Use ../iOS as a read-only reference. Compare it with ../Android and start with shared controls. Preview the matches, apply the supported changes, preserve Android state, navigation and accessibility, and build the app. Test the changed screens and list anything that still needs a design decision.
 
-Run the same installer with `--setup-only --apply` to leave Kotlin source untouched. Then add a single glass action to an existing screen.
+[SwiftUI control map](docs/swiftui-controls.md) · [Worked example](examples/paired/README.md) · [Agent workflow](.agents/skills/liquiddroid-port/SKILL.md)
 
-```kotlin
-import dev.liquiddroid.compose.material3.Button as GlassButton
+## Find a component
 
-GlassButton(onClick = onSave, enabled = canSave) { Text("Save") }
-```
-
-### Put live content behind glass
-
-The standalone button samples the theme surface. For a moving backdrop, place the content behind the controls in a separate slot.
-
-```kotlin
-LiquidGlassHost(Modifier.fillMaxSize(), backdrop = { PhotoList() }) {
-    LiquidButton(
-        title = "Save",
-        onClick = onSave,
-        modifier = Modifier.align(Alignment.BottomCenter)
-            .navigationBarsPadding().padding(20.dp).width(180.dp),
-    )
-}
-```
-
-`PhotoList()` and `onSave` stand for your content and callback. [Complete example with imports](docs/local-bundle.md#manual-gradle-setup) · [Starter source](examples/android/src/main/kotlin/dev/liquiddroid/starter/MainActivity.kt) · [Copyable coding prompts](docs/integration.md#give-a-coding-assistant-one-change-at-a-time)
-
-## Choose a component
-
-| What you’re building | Where to start |
+| Area | Guide |
 | --- | --- |
-| Floating buttons, switches, sliders or segments | [Compose controls](docs/compose.md#choose-a-control) |
-| Menus, sheets, alerts, pickers or navigation | [Gallery examples](docs/compose.md#examples) |
-| A screen where Rune handles gestures and rendering | [Kotlin scene](docs/native.md) and [component map](docs/components.md#api-map) |
-| A control in an XML layout | [ComposeView example](docs/integration.md#add-one-control-to-an-xml-fragment) |
-| A custom Rust view | [Renderer](library/glass/src/gallery/mod.rs), [controls](library/glass/src/controls.rs) and [weekly example](examples/weekly) |
-
-Each host samples content it draws. Keep camera previews, video surfaces and other independent windows outside the sampled layer. The release includes Android bindings only.
+| Glass, buttons, switches, sliders and icons | [Compose reference](docs/compose.md#choose-a-control) |
+| Calendar, date, time, duration and color | [Pickers](docs/compose.md#pick-dates-colors-and-durations) |
+| Tab bars, sheets, menus and alerts | [Navigation](docs/compose.md#connect-a-dock-to-existing-routes) · [Examples](docs/compose.md#examples) |
+| Haptics, gestures and frame rate | [Feedback settings](docs/compose.md#stronger-taps) · [Motion](docs/performance.md#touch-and-animation) |
+| GPU scenes using Rust, Rune and wgpu | [Kotlin scene API](docs/native.md) · [Controls](docs/components.md#api-map) · [Rendering](docs/architecture.md) |
 
 ## Performance
 
-On a Samsung SM-S721B with a 120 Hz target, a **0.2.0 test build** presented 89.2 frames/s on Materials and 78.3 on the component catalog. The same gestures on 0.1.0 measured 13.9 and 18.5. Adaptive glass stayed close to 120. The catalog still had a 217 ms stall.
+We ran the same 45 dock taps on a 120 Hz Samsung with adaptive color, reflections, HDR highlights and the FPS overlay enabled. The median first frame improved by about one refresh cycle. Frame spacing varied with the run.
 
-The [phone comparison](docs/benchmarks/v0.2.0/comparison.md) covers four gestures per screen and predates the last haptic changes. See [release verification](docs/benchmarks/v0.2.0/README.md) for the exact APK and Android 15 emulator results.
+| Signed gallery | Median first frame | Intervals over 12.5 ms |
+| --- | ---: | ---: |
+| 0.2.0 | 41.7 ms | 10.0% |
+| 0.3.0 after recording | 33.4 ms | 13.6% |
+| 0.3.0 after cooling | 33.4 ms | 9.4% |
 
-[Timings and visual comparisons](docs/performance.md) · [Raw results](docs/benchmarks/v0.2.0) · [Repeat the frame test](scripts/frame-benchmark/README.md) · [Download checksums](https://github.com/NiladriHazra/LiquidDroid/releases/download/v0.2.0/SHA256SUMS)
+The first-frame metric starts at the scheduled refresh for the input frame. It excludes time before that refresh. The warmer run had more late intervals than 0.2.0. These numbers describe one phone and one navigation task.
+
+[Method and measurements](docs/benchmarks/v0.3.0/README.md) · [Per-tap data](docs/benchmarks/v0.3.0/dock.json) · [Repeat the test](scripts/frame-benchmark/README.md) · [Other renderer tests](docs/performance.md)
 
 ## Build from source
 
-Use JDK 21, Android SDK 37.1, NDK 27.1.12297006, CMake 3.22.1, Git, rustup and Python 3. Set `JAVA_HOME` and `ANDROID_HOME`.
+For library development, install JDK 21, Android SDK 37.1, NDK 27.1.12297006, CMake 3.22.1, Git, rustup and Python 3. Set `JAVA_HOME` and `ANDROID_HOME`.
 
 ```sh
 git clone --recurse-submodules https://github.com/NiladriHazra/LiquidDroid.git
@@ -126,6 +121,6 @@ rustup target add aarch64-linux-android
 ./scripts/liquiddroid :gallery:assembleDebug
 ```
 
-The app is at `gallery/build/outputs/apk/debug/gallery-debug.apk`. For an existing checkout, run `git submodule update --init --recursive` first.
+The APK is at `gallery/build/outputs/apk/debug/gallery-debug.apk`. In an existing checkout, run `git submodule update --init --recursive` first.
 
-[Source layout and tests](docs/development.md) · [Rendering and input](docs/architecture.md) · [Build a release](docs/releasing.md) · [Apache 2.0](LICENSE) · [Dependency and asset terms](docs/development.md#licenses)
+[Source layout and tests](docs/development.md) · [Website](site/README.md) · [Release process](docs/releasing.md) · [SHA-256 checksums](https://github.com/NiladriHazra/LiquidDroid/releases/download/v0.3.0/SHA256SUMS) · [Apache 2.0](LICENSE) · [Dependency and artwork terms](docs/development.md#licenses)

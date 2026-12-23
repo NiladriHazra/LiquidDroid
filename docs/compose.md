@@ -333,7 +333,7 @@ Open **Rune gallery** to try the [native scene API](components.md). The two rend
 Build on the local machine. Run the instrumentation package on a dedicated test device selected by serial.
 
 ```sh
-./gradlew --max-workers=1 :compose:testDebugUnitTest :gallery:assembleDebug :gallery:assembleDebugAndroidTest
+./scripts/liquiddroid --max-workers=1 :compose:testDebugUnitTest :gallery:assembleDebug :gallery:assembleDebugAndroidTest
 adb -s "$ANDROID_SERIAL" install -r gallery/build/outputs/apk/debug/gallery-debug.apk
 adb -s "$ANDROID_SERIAL" install -r gallery/build/outputs/apk/androidTest/debug/gallery-debug-androidTest.apk
 adb -s "$ANDROID_SERIAL" shell am instrument -w dev.runedroid.gallery.test/androidx.test.runner.AndroidJUnitRunner
