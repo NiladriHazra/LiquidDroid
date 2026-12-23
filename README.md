@@ -11,7 +11,7 @@
   &nbsp; · &nbsp;
   <a href="https://github.com/NiladriHazra/LiquidDroid/releases/download/v0.3.0/LiquidDroid-Compose-arm64.zip">Android Studio starter</a>
   &nbsp; · &nbsp;
-  <a href="https://liquiddroid-landing.klipeo-scheduling.workers.dev/#/tour">All 8 screens ↗</a>
+  <a href="https://liquiddroid-landing.klipeo-scheduling.workers.dev/#/tour">All 32 screens ↗</a>
 </p>
 
 <p align="center">
@@ -21,8 +21,29 @@
       <img src="docs/images/app-tour.gif" width="100%" alt="Four screens from the LiquidDroid app. Adjust glass over a photo, choose a color, spin the date wheels and start a timer.">
     </picture>
   </a>
-  <br><sub>Android 15 gallery (v0.2) · <a href="https://github.com/NiladriHazra/LiquidDroid/releases/download/v0.3.0/LiquidDroid-App-Tour.mp4">Full-resolution video</a> · <a href="https://github.com/NiladriHazra/LiquidDroid/releases/download/v0.3.0/LiquidDroid-Phones.mp4">24 individual controls ↗</a></sub>
+  <br><sub>Android 15 gallery · <a href="https://github.com/NiladriHazra/LiquidDroid/releases/download/v0.3.0/LiquidDroid-32-Screens.mp4">Watch the 50-second tour</a> · <a href="https://github.com/NiladriHazra/LiquidDroid/releases/download/v0.3.0/LiquidDroid-Phones.mp4">24 controls on a Galaxy S24 FE ↗</a></sub>
 </p>
+
+<details>
+<summary><strong>See the other 28 app screens</strong></summary>
+
+Select a row to play its four recordings. The first and last rows use Gallery 0.2. The six in between use Gallery 0.3.
+
+[![Daylight and night materials, adaptive glass and backdrops](docs/images/tour/light-and-glass.webp)](https://liquiddroid-landing.klipeo-scheduling.workers.dev/#/tour/light-and-glass)
+
+[![Component browser, tab bar, search and appearance](docs/images/tour/getting-around.webp)](https://liquiddroid-landing.klipeo-scheduling.workers.dev/#/tour/getting-around)
+
+[![Morphing controls, refraction, magnification and buttons](docs/images/tour/touch-and-motion.webp)](https://liquiddroid-landing.klipeo-scheduling.workers.dev/#/tour/touch-and-motion)
+
+[![Color spectrum, time, countdown and month wheels](docs/images/tour/making-a-choice.webp)](https://liquiddroid-landing.klipeo-scheduling.workers.dev/#/tour/making-a-choice)
+
+[![Menus, popovers, message reactions and date selection](docs/images/tour/menus-and-messages.webp)](https://liquiddroid-landing.klipeo-scheduling.workers.dev/#/tour/menus-and-messages)
+
+[![Audio controls, lists, navigation and progress](docs/images/tour/working-with-controls.webp)](https://liquiddroid-landing.klipeo-scheduling.workers.dev/#/tour/working-with-controls)
+
+[![Component index, mixer, calendar and glass controls](docs/images/tour/more-from-the-gallery.webp)](https://liquiddroid-landing.klipeo-scheduling.workers.dev/#/tour/more-from-the-gallery)
+
+</details>
 
 ## Bring it to your app
 
