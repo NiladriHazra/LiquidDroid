@@ -7,6 +7,8 @@
   &nbsp; · &nbsp;
   <a href="https://github.com/NiladriHazra/LiquidDroid/releases/download/v0.3.0/LiquidDroid-Gallery-arm64.apk">Gallery APK</a>
   &nbsp; · &nbsp;
+  <a href="tools/android-viewer">Android emulator</a>
+  &nbsp; · &nbsp;
   <a href="https://github.com/NiladriHazra/LiquidDroid/releases/download/v0.3.0/LiquidDroid-Compose-arm64.zip">Android Studio starter</a>
   &nbsp; · &nbsp;
   <a href="https://github.com/NiladriHazra/LiquidDroid/releases/download/v0.3.0/LiquidDroid-App-Tour.mp4">Watch the app ↗</a>
@@ -19,7 +21,7 @@
       <img src="docs/images/app-tour.gif" width="100%" alt="Four screens from the LiquidDroid app. Adjust glass over a photo, choose a color, spin the date wheels and start a timer.">
     </picture>
   </a>
-  <br><sub>Android 15 gallery · Materials, Colors, Date &amp; Time and Timer in motion · <a href="https://github.com/NiladriHazra/LiquidDroid/releases/download/v0.3.0/LiquidDroid-Phones.mp4">24 individual controls ↗</a></sub>
+  <br><sub>Android 15 gallery (v0.2) · Materials, Colors, Date &amp; Time and Timer · <a href="https://github.com/NiladriHazra/LiquidDroid/releases/download/v0.3.0/LiquidDroid-Phones.mp4">24 individual controls ↗</a></sub>
 </p>
 
 ## Bring it to your app

@@ -1,6 +1,5 @@
 package dev.runedroid.gallery
 
-import android.os.SystemClock
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Image
@@ -9,13 +8,13 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
-import androidx.compose.ui.res.imageResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -32,13 +31,13 @@ private val ink = Color(0xFF16171C)
 private val berry = Color(0xFFDE214F)
 private val day = GlassSettings(GlassAppearance.Light)
 
-/** The capture activity owns the full-window glass host and the photograph. */
+/** The stage owns the full-window glass host and the photograph. */
 @Composable
-internal fun FilmControls(id: String) {
+internal fun FilmControls(id: String, photo: ImageBitmap) {
     key(id) {
         Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
             when (id) {
-                "host", "wallpaper", "wallpaper-layer", "portable" -> FilmBackdrop(id)
+                "host", "wallpaper", "wallpaper-layer", "portable" -> FilmBackdrop(id, photo)
                 "scaffold" -> FilmScaffold()
                 else -> Box(Modifier.fillMaxWidth().padding(horizontal = 18.dp), contentAlignment = Alignment.Center) {
                     when (id) {
@@ -78,7 +77,7 @@ private fun FilmRow(label: String, color: Color = ink, action: @Composable () ->
 
 @Composable
 private fun FilmAppearance(id: String) {
-    var on by remember { mutableStateOf(false) }
+    var on by rememberSaveable { mutableStateOf(false) }
     val toggle = @Composable { LiquidSwitch(on, { on = it }) }
     if (id == "app") {
         LiquidDroidApp(if (on) day.copy(appearance = GlassAppearance.Dark) else day) {
@@ -92,9 +91,8 @@ private fun FilmAppearance(id: String) {
 }
 
 @Composable
-private fun FilmBackdrop(id: String) {
-    val photo = ImageBitmap.imageResource(R.drawable.lagoon)
-    var moved by remember { mutableStateOf(false) }
+private fun FilmBackdrop(id: String, photo: ImageBitmap) {
+    var moved by rememberSaveable { mutableStateOf(false) }
     val offset by animateFloatAsState(if (moved) 1f else -1f, tween(720), label = "Shoreline")
     val full = Modifier.fillMaxSize()
     val pane = @Composable {
@@ -134,7 +132,7 @@ private fun FilmBackdrop(id: String) {
 
 @Composable
 private fun FilmButton(id: String) {
-    var on by remember { mutableStateOf(false) }
+    var on by rememberSaveable { mutableStateOf(false) }
     val change = { on = !on }
     val heart = if (on) GlassSymbol.HeartFilled else GlassSymbol.Heart
     when (id) {
@@ -163,7 +161,7 @@ private fun FilmButton(id: String) {
 
 @Composable
 private fun FilmSlider(id: String) {
-    var level by remember { mutableFloatStateOf(if (id == "adaptive-slider") .5f else .3f) }
+    var level by rememberSaveable { mutableFloatStateOf(if (id == "adaptive-slider") .5f else .3f) }
     val change: (Float) -> Unit = { level = it }
     LiquidPane(Modifier.fillMaxWidth()) {
         val width = Modifier.fillMaxWidth()
@@ -186,23 +184,23 @@ private fun FilmSlider(id: String) {
 private fun FilmSetting(id: String) {
     when (id) {
         "switch" -> {
-            var enabled by remember { mutableStateOf(true) }
+            var enabled by rememberSaveable { mutableStateOf(true) }
             FilmRow("Spatial audio") { LiquidSwitch(enabled, { enabled = it }) }
         }
         "stepper" -> {
-            var count by remember { mutableIntStateOf(2) }
+            var count by rememberSaveable { mutableIntStateOf(2) }
             FilmRow("Copies   $count") { LiquidStepper(count, { count = it }, range = 1..12) }
         }
         "segments" -> {
-            var filter by remember { mutableIntStateOf(0) }
+            var filter by rememberSaveable { mutableIntStateOf(0) }
             LiquidSegments(listOf(0 to "Day", 1 to "Week", 2 to "Month"), filter, { filter = it }, Modifier.fillMaxWidth())
         }
         "select" -> {
-            var size by remember { mutableStateOf("Medium") }
+            var size by rememberSaveable { mutableStateOf("Medium") }
             FilmRow("Size") { LiquidSelect(size, listOf("Small", "Medium", "Large"), { size = it }, { it }) }
         }
         "material" -> {
-            var checked by remember { mutableStateOf(false) }
+            var checked by rememberSaveable { mutableStateOf(false) }
             LiquidPane(Modifier.fillMaxWidth()) {
                 Column(Modifier.fillMaxWidth().padding(20.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
                     Row(Modifier.fillMaxWidth(), Arrangement.SpaceBetween, Alignment.CenterVertically) {
@@ -218,7 +216,7 @@ private fun FilmSetting(id: String) {
 
 @Composable
 private fun FilmNavigation(id: String) {
-    var selected by remember { mutableIntStateOf(0) }
+    var selected by rememberSaveable { mutableIntStateOf(0) }
     when (id) {
         "dock" -> {
             val tabs = remember {
@@ -241,7 +239,7 @@ private fun FilmNavigation(id: String) {
             Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
                 LiquidSegments(tabs, selected, { selected = it }, Modifier.fillMaxWidth())
                 LiquidTabHost(selected, Modifier.fillMaxWidth().height(112.dp), prepare = listOf(1)) { page, active ->
-                    var playing by remember { mutableStateOf(false) }
+                    var playing by rememberSaveable { mutableStateOf(false) }
                     LiquidPane(Modifier.fillMaxSize()) {
                         Row(
                             Modifier.fillMaxWidth().padding(horizontal = 24.dp),
@@ -279,7 +277,7 @@ private fun TrackList(modifier: Modifier, padding: PaddingValues) {
         "Low tide", "Montara", "Cloud cover", "Waterline", "Harbor lights", "Sundown",
         "Afterglow", "Offshore", "Moonrise", "First light", "Cove", "Fog on the bridge",
     )
-    var playing by remember { mutableIntStateOf(-1) }
+    var playing by rememberSaveable { mutableIntStateOf(-1) }
     LiquidListPage(modifier, contentPadding = padding) {
         items(tracks.size, key = { it }) { index ->
             val active = index == playing
@@ -300,8 +298,8 @@ private fun TrackList(modifier: Modifier, padding: PaddingValues) {
 
 @Composable
 private fun FilmPresentation(id: String) {
-    var open by remember { mutableStateOf(false) }
-    var saved by remember { mutableStateOf(false) }
+    var open by rememberSaveable { mutableStateOf(false) }
+    var saved by rememberSaveable { mutableStateOf(false) }
     val dismiss = { open = false }
     if (id == "alert") {
         LiquidButton(if (saved) "Saved" else "Save draft", { open = true }, Modifier.width(200.dp))
@@ -328,8 +326,8 @@ private fun FilmPresentation(id: String) {
 
 @Composable
 private fun FilmMenu(id: String) {
-    var expanded by remember { mutableStateOf(false) }
-    var selected by remember { mutableIntStateOf(if (id == "menu-item") -1 else 0) }
+    var expanded by rememberSaveable { mutableStateOf(false) }
+    var selected by rememberSaveable { mutableIntStateOf(if (id == "menu-item") -1 else 0) }
     val choices = when (id) {
         "menu-item" -> listOf("Pin to top", "Add to favorites")
         "menu-separator" -> listOf("All tracks", "Favorites", "Clear filter")
@@ -353,90 +351,5 @@ private fun FilmMenu(id: String) {
                 backdrop = layer, checked = if (clear) null else selected == index,
             )
         }
-    }
-}
-
-/** Real taps and drags in normalized full-window coordinates on the portrait capture device. */
-internal fun controlsFilmGesture(
-    id: String,
-    tap: (Float, Float) -> Unit,
-    swipe: (Float, Float, Float, Float, Long) -> Unit,
-) {
-    fun twice(x: Float, y: Float = .5f, pause: Long = 750L) {
-        tap(x, y)
-        SystemClock.sleep(pause)
-        tap(x, y)
-    }
-    when (id) {
-        "app", "theme", "switch" -> twice(.82f)
-        "host", "wallpaper", "wallpaper-layer", "portable" -> twice(.5f, pause = 1000L)
-        "pane", "icon", "icon-button", "badge" -> twice(.5f)
-        "button" -> tap(.5f, .5f)
-        "slider", "adaptive-slider", "volume-slider" -> {
-            val y = when (id) {
-                "slider" -> .512f
-                "adaptive-slider" -> .49f
-                else -> .5f
-            }
-            swipe(if (id == "adaptive-slider") .5f else .35f, y, .80f, y, 660L)
-            SystemClock.sleep(300)
-            swipe(.80f, y, .22f, y, 740L)
-        }
-        "stepper" -> {
-            twice(.84f, pause = 330L)
-            SystemClock.sleep(420)
-            tap(.71f, .5f)
-        }
-        "segments" -> {
-            tap(.8f, .5f)
-            SystemClock.sleep(690)
-            swipe(.8f, .5f, .20f, .5f, 710L)
-        }
-        "material" -> {
-            tap(.82f, .463f)
-            SystemClock.sleep(740)
-            tap(.5f, .535f)
-        }
-        "select" -> {
-            tap(.78f, .50f)
-            SystemClock.sleep(840)
-            tap(.72f, .61f)
-        }
-        "dock" -> {
-            tap(.80f, .5f)
-            SystemClock.sleep(580)
-            tap(.20f, .5f)
-            SystemClock.sleep(430)
-            swipe(.20f, .5f, .80f, .5f, 580L)
-        }
-        "toolbar" -> twice(.855f)
-        "tab-host" -> {
-            tap(.82f, .528f)
-            SystemClock.sleep(360)
-            tap(.73f, .428f)
-            SystemClock.sleep(640)
-            tap(.26f, .428f)
-        }
-        "scaffold", "list" -> {
-            swipe(.53f, .64f, .53f, .36f, 480L)
-            SystemClock.sleep(450)
-            swipe(.53f, .39f, .53f, .66f, 570L)
-        }
-        "alert" -> {
-            tap(.5f, .5f)
-            SystemClock.sleep(950)
-            tap(.655f, .55f)
-        }
-        "sheet" -> {
-            tap(.5f, .5f)
-            SystemClock.sleep(900)
-            swipe(.5f, .525f, .5f, .86f, 510L)
-        }
-        "menu", "menu-item", "menu-separator" -> {
-            tap(.5f, .5f)
-            SystemClock.sleep(880)
-            tap(.5f, .56f)
-        }
-        else -> error("Unknown control gesture $id")
     }
 }

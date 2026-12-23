@@ -21,8 +21,9 @@ FPS = 30
 FRAMES = 4 * FPS
 # Keep the entire bottom sheet, including Cancel. Exclude rows 0–151 and
 # both 8-pixel gutters before any resizing, frame sampling or encoding.
-SOURCE_FILTER = "crop=704:1408:8:152,setpts=PTS-STARTPTS,fps=30:start_time=0:round=near"
-WIDTH, HEIGHT = 432, 864
+WIDTH, HEIGHT = 704, 1408
+SOURCE_FILTER = f"crop={WIDTH}:{HEIGHT}:8:152,setpts=PTS-STARTPTS,fps=30:start_time=0:round=near"
+MAX_CLIP_BYTES = 1_950_000
 NAME = re.compile(r"[a-z][a-z0-9]*(?:-[a-z0-9]+)*")
 
 
@@ -100,13 +101,21 @@ def encode(path: Path, dest: Path):
     filters = (
         f"{SOURCE_FILTER},trim=start_frame={skip},setpts=PTS-STARTPTS,"
         f"tpad=start_mode=clone:start={lead}:stop_mode=clone:stop={FRAMES},"
-        f"trim=end_frame={FRAMES},scale={WIDTH}:{HEIGHT}:flags=lanczos,setsar=1"
+        f"trim=end_frame={FRAMES},setsar=1"
     )
-    command(
-        *decoder(path), "-vf", filters, "-c:v", "libx264", "-threads", "2",
-        "-pix_fmt", "yuv420p", "-preset", "medium", "-crf", "18",
-        "-movflags", "+faststart", "-n", dest,
-    )
+    # Retain the reviewed crop at its native resolution. For detailed scenes,
+    # adjust compression alone so every frame still fits the static site.
+    for quality in (15, 17, 19, 21):
+        command(
+            *decoder(path), "-vf", filters, "-c:v", "libx264", "-threads", "2",
+            "-pix_fmt", "yuv420p", "-preset", "medium", "-crf", str(quality),
+            "-movflags", "+faststart", "-n", dest,
+        )
+        if dest.stat().st_size < MAX_CLIP_BYTES:
+            break
+        dest.unlink()
+    else:
+        raise ValueError("Clip exceeds the static site size budget")
     streams = probe(dest)
     expected = dict(codec_type="video", codec_name="h264", pix_fmt="yuv420p",
                     width=WIDTH, height=HEIGHT, avg_frame_rate=f"{FPS}/1", nb_frames=str(FRAMES))

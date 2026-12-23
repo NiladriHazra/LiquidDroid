@@ -19,6 +19,8 @@ dependencyResolutionManagement {
 }
 rootProject.name = "LiquidDroid"
 include(":liquid", ":compose", ":gallery", ":portable")
+include(":preview")
+project(":preview").projectDir = file("gallery/preview")
 for (module in listOf("compose", "liquid", "portable")) {
     project(":$module").projectDir = file("library/$module")
 }

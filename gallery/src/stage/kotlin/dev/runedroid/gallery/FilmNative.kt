@@ -1,10 +1,10 @@
 package dev.runedroid.gallery
 
-import android.os.SystemClock
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
@@ -54,15 +54,15 @@ internal fun FilmNative(id: String) = key(id) {
             }
         }
     }
-    var volume by remember { mutableFloatStateOf(.25f) }
-    var enabled by remember { mutableStateOf(true) }
+    var volume by rememberSaveable { mutableFloatStateOf(.25f) }
+    var enabled by rememberSaveable { mutableStateOf(true) }
     var name by remember { mutableStateOf("Morning on the coast") }
-    var places by remember { mutableStateOf(stops) }
-    var current by remember { mutableIntStateOf(0) }
+    var places by rememberSaveable { mutableStateOf(stops) }
+    var current by rememberSaveable { mutableIntStateOf(0) }
     var refreshing by remember { mutableStateOf(false) }
-    var updated by remember { mutableStateOf(false) }
+    var updated by rememberSaveable { mutableStateOf(false) }
     var query by remember { mutableStateOf("") }
-    var saved by remember { mutableStateOf(emptySet<String>()) }
+    var saved by rememberSaveable { mutableStateOf(emptySet<String>()) }
     LaunchedEffect(refreshing) {
         if (refreshing) {
             delay(680)
@@ -163,45 +163,4 @@ internal fun FilmNative(id: String) = key(id) {
         }
     }
     LiquidDroid(scene, Modifier.fillMaxSize(), onFirstFrame = { ready = true })
-}
-
-/** Fractions of the edge-to-edge 1080 × 2340 capture viewport. No IME or clipboard actions. */
-internal fun nativeFilmGesture(
-    id: String,
-    tap: (Float, Float) -> Unit,
-    swipe: (Float, Float, Float, Float, Long) -> Unit,
-) {
-    when (id) {
-        "native" -> {
-            swipe(.32f, .42f, .76f, .42f, 720)
-            SystemClock.sleep(310)
-            tap(.82f, .49f)
-        }
-        "editor" -> tap(.17f, .28f) // Select All
-        "swipe" -> swipe(.77f, .24f, .46f, .24f, 550)
-        "reorder" -> swipe(.86f, .245f, .86f, .385f, 880)
-        "refresh" -> swipe(.48f, .39f, .48f, .78f, 570)
-        "message" -> tap(.24f, .20f)
-        "page-control" -> {
-            tap(.375f, .39f)
-            SystemClock.sleep(500)
-            tap(.49f, .39f)
-            SystemClock.sleep(500)
-            tap(.26f, .39f)
-        }
-        "popover" -> {
-            tap(.50f, .20f)
-            SystemClock.sleep(1280)
-            tap(.50f, .62f)
-        }
-        "search" -> tap(.17f, .195f)
-        "unavailable" -> tap(.50f, .29f)
-        "actions" -> {
-            tap(.48f, .20f)
-            SystemClock.sleep(950)
-            tap(.50f, .883f)
-        }
-        "progress" -> Unit // Driven by the frame clock after first presentation.
-        else -> error("Unknown native gesture $id")
-    }
 }

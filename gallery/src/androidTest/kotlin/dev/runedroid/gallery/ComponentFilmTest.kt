@@ -5,31 +5,16 @@ import android.os.SystemClock
 import android.util.Log
 import android.view.InputDevice
 import android.view.MotionEvent
-import androidx.compose.foundation.Image
-import androidx.compose.foundation.layout.*
 import androidx.compose.runtime.*
-import androidx.compose.ui.Alignment
-import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.ImageBitmap
-import androidx.compose.ui.layout.ContentScale
-import androidx.compose.ui.res.imageResource
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.test.core.app.ActivityScenario
 import android.view.WindowInsets
-import androidx.compose.ui.unit.dp
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
-import dev.liquiddroid.compose.GlassSettings
-import dev.liquiddroid.compose.LiquidDroidApp
-import dev.liquiddroid.compose.LiquidGlassHost
-import dev.liquiddroid.liquid.GlassAppearance
 import org.junit.Test
 import org.junit.runner.RunWith
-
-private val pickers = setOf("calendar","month-year","date","time","date-time","timer","countdown","wheel","color-well","color")
-private val scenes = setOf("native","editor","swipe","reorder","progress","refresh","message","page-control","popover","search","actions","unavailable")
 
 /**
  * Opt-in only. Record isolated controls with no personal data on an authorized test device.
@@ -46,7 +31,7 @@ class ComponentFilmTest {
         val ids = args.getString("liquidFilms")?.split(",") ?: return
         val batch = checkNotNull(args.getString("liquidBatch"))
         check(batch.matches(Regex("[a-z0-9]{4,20}")))
-        check(ids.all { it.matches(Regex("[a-z-]{1,32}")) })
+        check(ids.all { it in componentIds })
         val context = instrumentation.targetContext
         val metrics = context.resources.displayMetrics
         check(metrics.widthPixels == 1080 && metrics.heightPixels in 2090..2340)
@@ -66,27 +51,7 @@ class ComponentFilmTest {
                 activity.enableEdgeToEdge()
                 activity.window.insetsController?.hide(WindowInsets.Type.systemBars())
                 activity.setContent {
-                    key(selected) {
-                        when (selected) {
-                            "" -> Unit
-                            in scenes -> FilmNative(selected)
-                            else -> LiquidDroidApp(GlassSettings(GlassAppearance.Light, haptics = false)) {
-                                LiquidGlassHost(Modifier.fillMaxSize(), backdrop = {
-                                    Image(
-                                        ImageBitmap.imageResource(R.drawable.lagoon), null, Modifier.fillMaxSize(),
-                                        contentScale = ContentScale.Crop,
-                                    )
-                                }) {
-                                    if (selected in pickers) {
-                                        Box(
-                                            Modifier.fillMaxSize().padding(horizontal = 18.dp),
-                                            contentAlignment = Alignment.Center,
-                                        ) { FilmPickers(selected) }
-                                    } else FilmControls(selected)
-                                }
-                            }
-                        }
-                    }
+                    if (selected.isNotEmpty()) ComponentStage(selected, R.drawable.lagoon)
                 }
             }
             fun swipe(x0: Float, y0: Float, x1: Float, y1: Float, duration: Long) {
@@ -114,7 +79,7 @@ class ComponentFilmTest {
             }
             fun tap(x: Float, y: Float) = swipe(x, y, x, y, 78L)
             for (id in ids) {
-                if (selected in scenes && id in scenes) {
+                if (selected in nativeIds && id in nativeIds) {
                     // Let AndroidView release the previous exclusive Rune surface.
                     scenario.onActivity { selected = "" }
                     instrumentation.waitForIdleSync()
@@ -132,8 +97,8 @@ class ComponentFilmTest {
                 ParcelFileDescriptor.AutoCloseInputStream(capture).bufferedReader().use { status ->
                     SystemClock.sleep(740)
                     when (id) {
-                        in scenes -> nativeFilmGesture(id, ::tap, ::swipe)
-                        in pickers -> pickerFilmGesture(id, ::tap, ::swipe)
+                        in nativeIds -> nativeFilmGesture(id, ::tap, ::swipe)
+                        in pickerIds -> pickerFilmGesture(id, ::tap, ::swipe)
                         else -> controlsFilmGesture(id, ::tap, ::swipe)
                     }
                     // Wake screenrecord on static final states. Some encoders only

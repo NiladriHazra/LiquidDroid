@@ -1,0 +1,43 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta name="color-scheme" content="light dark">
+  <title>LiquidDroid · Local Android preview</title>
+  <link rel="stylesheet" href="/viewer.css">
+  <script type="module" src="/viewer.mjs"></script>
+</head>
+<body>
+  <header>
+    <strong>LiquidDroid</strong>
+    <span>Android preview</span>
+    <button id="frame" type="button" aria-pressed="true">Phone frame</button>
+    <output id="state" aria-live="polite">Connecting</output>
+  </header>
+  <main>
+    <aside>
+      <label for="search">Components</label>
+      <input id="search" type="search" autocomplete="off" placeholder="Find a component">
+      <nav aria-label="Components"></nav>
+    </aside>
+    <section aria-labelledby="title">
+      <div class="selector">
+        <button id="previous" aria-label="Previous component">‹</button>
+        <select id="pick" aria-label="Select component"></select>
+        <button id="next" aria-label="Next component">›</button>
+      </div>
+      <div class="stage">
+        <div class="device">
+          <canvas hidden width="1" height="1" aria-label="Android app. Click or drag to interact."></canvas>
+        </div>
+        <p id="notice">Waiting for the preview app…</p>
+      </div>
+      <div class="legend">
+        <h1 id="title">Local preview</h1>
+        <p id="hint">Open the private address printed by the viewer.</p>
+      </div>
+    </section>
+  </main>
+</body>
+</html>

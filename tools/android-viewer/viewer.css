@@ -1,0 +1,76 @@
+* { box-sizing: border-box }
+:root {
+  font: 15px/1.4 system-ui, sans-serif;
+  --paper: #fff;
+  --ink: #16171c;
+  --hint: #666970;
+  --soft: #f1f2f5;
+  --line: #dfe1e7;
+  --blue: #0064d8;
+  --tint: #e7f1ff;
+}
+@media (prefers-color-scheme: dark) {
+  :root { --paper: #191a1e; --ink: #f8f8fa; --hint: #b3b5ba; --soft: #101114; --line: #33343a; --blue: #87c2ff; --tint: #233650 }
+}
+body { margin: 0; height: 100dvh; color: var(--ink); background: var(--paper); display: grid; grid-template-rows: auto minmax(0,1fr) }
+header { display: flex; align-items: center; gap: 16px; padding: 16px 24px; border-bottom: 1px solid var(--line) }
+header strong { font-size: 20px; letter-spacing: -.05em }
+header span, output, p { color: var(--hint) }
+output { margin-left: auto; font-size: 14px }
+output::before { content: ""; display: inline-block; width: 8px; height: 8px; border-radius: 50%; background: currentColor; margin-right: 7px }
+output[data-live]::before { background: #19b75b }
+main { min-height: 0; display: grid; grid-template-columns: 260px minmax(0,1fr) }
+aside { display: flex; flex-direction: column; min-height: 0; padding: 20px 12px 0; gap: 12px; border-right: 1px solid var(--line) }
+label { padding: 0 10px; font-size: 19px; font-weight: 600; letter-spacing: -.03em }
+nav { overflow-y: auto; padding-bottom: 16px }
+input, select, button { font: inherit; color: inherit; min-height: 42px; padding: 8px 12px; background: var(--paper); border-radius: 12px; border: 0 }
+input { background: var(--soft); margin-inline: 6px }
+button, select { cursor: pointer }
+button:focus-visible, select:focus-visible, input:focus-visible { outline: 2px solid var(--blue); outline-offset: -2px }
+nav button { width: 100%; display: block; text-align: left }
+nav button:hover { background: var(--soft) }
+nav button[aria-current=true] { color: var(--blue); background: var(--tint); font-weight: 600 }
+section { min-height: 0; display: grid; grid-template-rows: minmax(0,1fr) auto; gap: 16px; padding: 20px; background: var(--soft); text-align: center }
+.selector { display: none }
+#frame { font-size: 14px; background: var(--soft); padding: 6px 12px; min-height: 33px; border-radius: 22px }
+#frame[aria-pressed=true] { background: var(--ink); color: var(--paper) }
+.stage { min-height: 0; min-width: 0; display: grid; place-items: center; position: relative; container-type: size }
+.device {
+  --shape: .462;
+  position:relative;
+  width:min(calc((100cqh - 19px)*var(--shape)),calc(100cqw - 19px));
+  aspect-ratio:var(--shape);
+  border-radius:14% / calc(14% * var(--shape));
+  box-shadow:0 0 0 5px #0b0b0c,0 0 0 6px #949494,0 0 0 7px #343433,0 21px 28px -12px #15254752;
+  isolation:isolate;
+  overflow:hidden;
+}
+.device.landscape { border-radius:5% / 10% }
+.device:not(.bare,.landscape)::after { content:"";pointer-events:none;position:absolute;top:1.5%;left:48%;width:4%;aspect-ratio:1;border-radius:50%;background:radial-gradient(circle,#142346,#030306 50%) }
+.device.bare { border-radius:0; box-shadow:none; width:min(calc(100cqh*var(--shape)),100cqw) }
+.device:has(canvas[hidden]) {display:none}
+canvas { width: 100%; height: 100%; position: absolute; inset: 0; object-fit: contain; touch-action: none; user-select: none; cursor: pointer }
+.legend {position:relative}
+[hidden] { display: none !important }
+h1 { font-size: 19px; letter-spacing: -.035em; margin: 0 }
+p { margin: 4px auto; max-width: 46ch }
+@media (max-width: 700px) {
+  aside, header span, h1 { display: none }
+  header { padding: 10px 16px }
+  main { grid-template-columns: minmax(0,1fr) }
+  section { grid-template-rows: auto minmax(0,1fr) auto; padding: 10px 12px; gap: 10px }
+  .selector { display: flex; justify-content: center; gap: 8px }
+  select { min-width: 0; flex: 1; font-weight: 600; text-align: center }
+  .selector button { width: 44px; font-size: 24px; padding-block: 2px }
+  p { font-size: 14px }
+}
+@media (max-height: 480px) {
+  header, .legend { display: none }
+  body { grid-template-rows: minmax(0,1fr) }
+}
+@media (max-width: 510px) {
+  header { gap: 8px; padding: 9px 12px }
+  header strong { font-size: 17px }
+  #frame { font-size: 12px; min-height: 36px; padding-inline: 8px }
+  output { font-size: 11px; max-width: 104px; text-align: right }
+}
