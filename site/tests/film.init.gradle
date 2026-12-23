@@ -1,0 +1,10 @@
+// Run the opt-in recording harness in a separate application, away from the installed gallery.
+gradle.beforeProject { project ->
+    if (project.path == ':gallery') {
+        project.pluginManager.withPlugin('com.android.application') {
+            project.androidComponents.finalizeDsl { extension ->
+                extension.buildTypes.getByName('debug').applicationIdSuffix = '.uitest'
+            }
+        }
+    }
+}

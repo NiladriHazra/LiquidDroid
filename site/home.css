@@ -1,0 +1,74 @@
+.deck {
+  position:absolute;
+  inset:6px 22px 2px;
+  display:flex;
+  flex-direction:column;
+  gap:18px;
+  --glass-bg:linear-gradient(133deg,#ffffff7a,#ffffff34),#e4f1ff48;
+  --glass-edge:inset 0 1.5px 1.5px #fffe,inset 0 -1px 1px #ffffffa6,inset 1px 0 2px #fff7,inset -1px 0 2px #fff7,0 5px 16px -5px #0f324747;
+  --glass-text:#101820;--chip:#fff9;--blue:#005bd1;
+}
+[data-theme=dark] .deck{--glass-bg:#14192488;--glass-text:#fff;--chip:#0004;--blue:#b4dbff}
+.deck-nav{display:flex;align-items:center;justify-content:center;gap:10px;flex:none;z-index:2}
+.deck-search {display:grid;place-items:center;height:60px;width:60px;border-radius:100%;flex:none}
+.deck-nav .ld-dock{max-width:365px}
+.deck-main {display:grid;place-items:center;flex:1 1 0;min-height:0;position:relative;grid-template:100% / 100%}
+.deck-grid{height:100%;width:100%;display:grid;grid-template-columns:1fr 48%;grid-template-rows:1fr auto;gap:15px;align-items:start;padding-block:8px 6px}
+.weather {text-align:left;color:white;text-shadow:0 1px 10px #203b693b;margin-left:8px;margin-top:5px}
+.weather button {display:flex;align-items:start;flex-direction:column;font-size:21px;letter-spacing:-.035em;line-height:1.15;text-shadow:inherit;color:white}
+.weather button span,.weather button i{display:flex;gap:4px;align-items:center;font-weight:560;font-style:normal}
+.weather button i{font-size:17px}
+.weather b{font-size:86px;line-height:1.04;letter-spacing:-.06em;font-weight:330;white-space:nowrap}
+.weather i svg{fill:#ffd34d;color:#ffd34d}
+.player{border-radius:29px;padding:16px 17px 7px;margin-top:3px;min-width:0}
+.album-row{display:flex;gap:11px;align-items:center}
+.album{width:52px;height:52px;border-radius:11px;box-shadow:0 2px 6px #0002;object-fit:cover;background:#d35431}
+.track{display:flex;flex-direction:column;min-width:0;gap:3px;letter-spacing:-.03em}
+.track b,.track small{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.track b{font-size:16px;font-weight:610}
+.track small{font-size:13px;opacity:.73;font-weight:450}
+.player button{transition:transform .2s;color:inherit;display:grid;place-content:center}
+.player button:active{transform:scale(.81)}
+.player [data-act=like] {margin-left:auto;height:32px;width:28px;flex:none}
+.player [data-act=like][aria-pressed=true] svg{fill:#ed2953;color:#ed2953}
+.timeline{background:#2a29332a;border-radius:5px;height:4px;margin-block:16px 3px;position:relative}
+.timeline::before {content:"";display:block;width:var(--p);height:100%;background:var(--glass-text);border-radius:6px;opacity:.79}
+.playing .timeline::before {transition:width .96s linear}
+.transport{display:flex;justify-content:space-evenly;align-items:center}
+.transport button{width:45px;height:43px}
+.mix{display:grid;grid-template-columns:1fr 1fr;grid-column:1/-1;align-self:end;gap:16px;margin:0}
+.mix>.ld-glass {padding:6px;border-radius:40px}
+.mix .ld-volume{height:45px;background:#1e36432e}
+.mix .ld-volume svg{color:#12242dbc}
+.spatial{display:flex;align-items:center;padding:6px 13px 6px 17px!important;height:100%;gap:10px}
+.spatial b{font-size:16px;letter-spacing:-.03em;font-weight:555}
+.spatial .ld-switch{margin-left:auto}
+.deck-settings {width:min(325px,100%);display:flex;flex-direction:column;padding:20px 22px;border-radius:28px;gap:17px;font-size:16px;letter-spacing:-.025em}
+.deck-settings strong{font-size:24px;letter-spacing:-.05em}
+.deck-settings div,.deck-settings a {display:flex;align-items:center;justify-content:space-between;gap:10px}
+.deck-settings a {font-weight:600;color:var(--blue);padding-top:13px;border-top:1px solid #80808038}
+.deck-main[data-slide="1"] .picker-demo,.deck-main[data-slide="2"] .picker-demo {position:absolute;inset:0}
+@container screen (max-width:510px) {
+  .deck {inset:6px 5px 2px}
+  .deck-grid{grid-template-columns:1fr 56%;gap:12px}
+  .mix{gap:12px}
+  .spatial{gap:7px;padding-inline:12px!important}
+  .spatial b{font-size:14px}
+}
+@container screen (max-width:350px) {
+  .deck {inset:4px 3px 2px;gap:12px}
+  .deck-grid{display:flex;flex-direction:column;justify-content:space-between;gap:12px}
+  .weather {margin:0 6px}
+  .weather button {font-size:17px}
+  .weather button i {font-size:14px}
+  .weather b{font-size:58px}
+  .mix{grid-template-columns:1fr;gap:8px;width:100%}
+  .mix .ld-volume,.mix .spatial{height:38px}
+  .mix .spatial{height:50px}
+  .mix .spatial b{font-size:15px}
+  .player{width:100%;padding:12px 14px 4px;margin-top:auto}
+  .player .timeline{margin-block:11px 1px}
+  .deck-search {display:none}
+  .deck-nav .ld-dock{width:100%}
+  .deck-settings {padding:18px;font-size:15px}
+}
