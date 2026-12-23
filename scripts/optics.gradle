@@ -165,6 +165,9 @@ allprojects { p ->
             main.java.directories.clear()
             main.kotlin.directories.clear()
             main.jniLibs.srcDir(libs.get().asFile)
+            // rustc already strips this library. A second pass by AGP reorders
+            // ELF section names in the AAR only. Keep the exact app binary.
+            android.packaging.jniLibs.keepDebugSymbols.add('**/libliquiddroid_optics.so')
         } as Action)
         components.onVariants(components.selector().all(), { variant ->
             String variantName = variant.name
