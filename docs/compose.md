@@ -257,6 +257,35 @@ fun ListeningModes(selected: Int, choose: (Int) -> Unit) {
 }
 ```
 
+### Connect a dock to existing routes
+
+Put [`LiquidDock`](../library/compose/src/main/kotlin/dev/liquiddroid/compose/LiquidDock.kt) in the scaffold’s `bottomBar`. Pass the current top-level destination as `selected`. Reuse the same route keys when restoring state or opening a deep link.
+
+```kotlin
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
+import dev.liquiddroid.compose.LiquidDock
+import dev.liquiddroid.compose.LiquidDockItem
+import dev.liquiddroid.compose.LiquidDockSymbol
+
+@Composable
+fun MusicDock(selected: String, navigate: (String) -> Unit, openSearch: () -> Unit) {
+    val tabs = remember {
+        listOf(
+            LiquidDockItem("home", "Home", LiquidDockSymbol.House),
+            LiquidDockItem("saved", "Saved", LiquidDockSymbol.Star),
+            LiquidDockItem("audio", "Audio", LiquidDockSymbol.Waveform),
+            LiquidDockItem("settings", "Settings", LiquidDockSymbol.Gearshape),
+        )
+    }
+    LiquidDock(items = tabs, selectedKey = selected, onSelected = navigate, onSearch = openSearch)
+}
+```
+
+Search opens independently and leaves the selected tab in place. Use `onReselect` to scroll the current page to the top. The dock already handles navigation bar insets. Pass `windowInsets = WindowInsets(0)` if the parent applies them.
+
+For a screen that owns its tab content directly, [`LiquidTabHost`](../library/compose/src/main/kotlin/dev/liquiddroid/compose/LiquidTabHost.kt) retains visited tabs. Its content receives the tab key and an `active` flag. Use the flag to pause playback and disable Back handlers on hidden tabs. Only list inexpensive, side-effect-free pages in `prepare`.
+
 ## Choose a control
 
 | Need | API and state |
@@ -264,6 +293,7 @@ fun ListeningModes(selected: Int, choose: (Int) -> Unit) {
 | Press or hold | `LiquidButton`, `LiquidIconButton` and `LiquidPane`. A titled loading button keeps its name and reports progress. For a hold-only pane, supply just `onLongClick`. |
 | Adjust a value | `LiquidSwitch`, `LiquidStepper`, `LiquidSlider` or `LiquidAdaptiveSlider`. Use a positive step and an inclusive range. |
 | Choose a mode | `LiquidSegments` accepts stable keys paired with labels. The adaptive overload expands one segment into a slider. |
+| Navigate across tabs | [`LiquidDock`, `LiquidDockItem` and `LiquidTabHost`](#connect-a-dock-to-existing-routes). Bind selection to the app’s destination. |
 | Pick a value | `LiquidSelect`, `LiquidWheelPicker` and `GlassWheelColumn`. Write the requested selection to state when the callback fires. |
 | Schedule | `LiquidDatePicker`, `LiquidTimePicker`, `LiquidDateTimePicker` and `LiquidMonthYearPicker` take local date and time values. |
 | Mark dates | `LiquidCalendar` accepts inclusive bounds and optional `selectedDates`. Toggle the tapped day in your set, and use `decoration` to mark events. |

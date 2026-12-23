@@ -1144,7 +1144,10 @@ impl Node {
                     ),
                 ),
                 5 => controls.segments(k, options, w, index, select),
-                12 | 13 => stacked(g.progress(name, unit, *kind == 13)),
+                // The linear bar paints its own label. The circle only exposes
+                // its name to accessibility and still needs a visible title.
+                12 => g.progress(name, unit, false).w(w),
+                13 => stacked(g.progress(name, unit, true)),
                 14 => pair(g, w, name, g.activity()),
                 15 => g.list_row(k, w, name, &self.spec.initial, trigger),
                 16 => pair(
@@ -1302,6 +1305,41 @@ pub(super) fn poll(s: &mut Studio, dt: f64, tx: &mut Tx) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn linear_progress_uses_one_visible_label() {
+        fn compare(s: &Studio, _: &mut Cx<Studio>) -> El {
+            let g = Glass::default();
+            let node = Node::new(Spec {
+                id: 1,
+                kind: 12,
+                name: "Download".into(),
+                initial: "0.5".into(),
+                options: vec![],
+            })
+            .unwrap();
+            // A second caption pushes the following row down. Compare with
+            // Rune's labeled bar rather than hard-coding a font or row height.
+            let column = |bar: El, key: &'static str| {
+                col().w(280.).child(bar).child(el().key(key).size(1., 1.))
+            };
+            row()
+                .w(560.)
+                .child(column(g.progress("Download", 0.5, false).w(280.), "direct"))
+                .child(column(node.view(280., g, &s.motion, &s.swipe), "bridge"))
+        }
+        let mut ui = rune::Runtime::new(
+            Studio::default(),
+            compare,
+            (560., 160.),
+            rune::Env::new(false, 1.),
+        );
+        ui.frame(0.);
+        let direct = ui.find("direct").unwrap().1;
+        let bridge = ui.find("bridge").unwrap().1;
+        assert!(direct > 6.);
+        assert_eq!(bridge, direct);
+    }
 
     #[test]
     fn gallery_envelope_rejects_unknown_routes_and_invalid_flags() {

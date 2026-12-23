@@ -1,6 +1,8 @@
 # Use LiquidDroid in a mobile app
 
-LiquidDroid is an Android UI library. Add individual Compose controls to a screen you already have, or let the Rust and Rune renderer own a destination. The [gallery APK](https://github.com/NiladriHazra/LiquidDroid/releases/download/v0.2.0/RuneDroid-Gallery-arm64.apk) lets you try the controls. The [Android Studio starter ZIP](https://github.com/NiladriHazra/LiquidDroid/releases/download/v0.2.0/RuneDroid-Compose-arm64.zip) contains the library and a runnable Kotlin project.
+LiquidDroid is an Android UI library. Add individual Compose controls to a screen you already have, or let the Rust and Rune renderer own a destination. The [gallery APK](https://github.com/NiladriHazra/LiquidDroid/releases/download/v0.3.0/LiquidDroid-Gallery-arm64.apk) lets you try the controls. The [Android Studio starter ZIP](https://github.com/NiladriHazra/LiquidDroid/releases/download/v0.3.0/LiquidDroid-Compose-arm64.zip) contains the library and a runnable Kotlin project.
+
+Upgrading an existing 0.2 installation? Follow the [package and import migration](local-bundle.md#upgrade-from-02) before adding the new dependency.
 
 ## Apply it across an app
 
