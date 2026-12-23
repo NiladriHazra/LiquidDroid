@@ -1,6 +1,6 @@
 <h1 align="center">LiquidDroid</h1>
 
-<p align="center">Liquid Glass for Android, from a single Compose switch to a full screen rendered with Rune.</p>
+<p align="center">Liquid Glass for Android with Jetpack Compose, Rust and Rune.</p>
 
 <p align="center">
   <a href="https://liquiddroid.pages.dev/"><strong>Try 51 components</strong></a>
@@ -9,17 +9,17 @@
   &nbsp; · &nbsp;
   <a href="https://github.com/NiladriHazra/LiquidDroid/releases/download/v0.3.0/LiquidDroid-Compose-arm64.zip">Android Studio starter</a>
   &nbsp; · &nbsp;
-  <a href="https://github.com/NiladriHazra/LiquidDroid/releases/download/v0.3.0/LiquidDroid-Phones.mp4">Watch the 22s tour ↗</a>
+  <a href="https://github.com/NiladriHazra/LiquidDroid/releases/download/v0.3.0/LiquidDroid-App-Tour.mp4">Watch the app ↗</a>
 </p>
 
 <p align="center">
-  <a href="https://github.com/NiladriHazra/LiquidDroid/releases/download/v0.3.0/LiquidDroid-Phones.mp4">
+  <a href="https://github.com/NiladriHazra/LiquidDroid/releases/download/v0.3.0/LiquidDroid-App-Tour.mp4">
     <picture>
-      <source media="(prefers-reduced-motion: reduce)" srcset="docs/images/phones-still.png">
-      <img src="docs/images/phones.gif" width="100%" alt="Four Android recordings side by side. Select a calendar day, spin a date wheel, set the time and adjust a timer.">
+      <source media="(prefers-reduced-motion: reduce)" srcset="docs/images/app-tour-still.png">
+      <img src="docs/images/app-tour.gif" width="100%" alt="Four screens from the LiquidDroid app. Adjust glass over a photo, choose a color, spin the date wheels and start a timer.">
     </picture>
   </a>
-  <br><sub>Galaxy S24 FE recordings in illustrative phone frames · 24 controls in the full video</sub>
+  <br><sub>Android 15 gallery · Materials, Colors, Date &amp; Time and Timer in motion · <a href="https://github.com/NiladriHazra/LiquidDroid/releases/download/v0.3.0/LiquidDroid-Phones.mp4">24 individual controls ↗</a></sub>
 </p>
 
 ## Bring it to your app
@@ -28,11 +28,9 @@
 
 Open the starter in Android Studio with JDK 21 and SDK 37.1. Run on **arm64 Android 12+**. We recommend [Android 15+](docs/performance.md#scope-and-limitations) for live backdrops. For older apps, try the [Android 8+ backdrop](library/portable/README.md).
 
-[![How the volume slider works. The live backdrop moves independently, the glass bends light and the controls stay sharp.](docs/images/inside-glass.svg)](docs/compose.md#keep-scrolling-content-live)
-
 ## How fast is it?
 
-The dock’s first frame arrived **8.4 ms sooner** in 0.3.0, about one refresh at 120 Hz. Sustained smoothness varied with heat.
+The dock’s first frame arrived **8.4 ms sooner** in 0.3.0, about one refresh at 120 Hz. Sustained smoothness varied between runs.
 
 Galaxy S24 FE · Android 17 · 120 Hz · 45 taps per run · Adaptive color, reflections and HDR highlights on
 
