@@ -1,6 +1,19 @@
 # Work on LiquidDroid
 
-For a first integration use the [Android starter](local-bundle.md). For source work follow the [build instructions](../README.md#build-from-source). Keep the submodule at the revision recorded by this repository.
+For a first integration use the [Android starter](local-bundle.md). Keep the submodule at the revision recorded by this repository.
+
+## Build from source
+
+For library development, install JDK 21, Android SDK 37.1, NDK 27.1.12297006, CMake 3.22.1, Git, rustup and Python 3. Set `JAVA_HOME` and `ANDROID_HOME`.
+
+```sh
+git clone --recurse-submodules https://github.com/NiladriHazra/LiquidDroid.git
+cd LiquidDroid
+rustup target add aarch64-linux-android
+./scripts/liquiddroid :gallery:assembleDebug
+```
+
+The APK is at `gallery/build/outputs/apk/debug/gallery-debug.apk`. In an existing checkout, run `git submodule update --init --recursive` first.
 
 ## Source layout
 

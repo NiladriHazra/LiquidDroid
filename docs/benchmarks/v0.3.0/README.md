@@ -15,6 +15,19 @@ Each row covers three runs of 15 taps on one Samsung SM-S721B. Times are in mill
 
 Each run opened with four round trips between Browse and Settings. On the 12 **Browse → Settings** taps per build, the median first frame took 45.82 ms on 0.2.0 and 33.48 ms on cooled 0.3.0.
 
+### Presented frame rate
+
+For each group, divide the total count of presentation intervals by the sum of their durations in seconds. The 400 ms sampling window follows each scheduled input frame. We omit the first frame’s wait, time between taps and any time before that refresh. These rates describe short bursts of dock animation on one device.
+
+| Group | Intervals | Duration (s) | Presented frames/s |
+| --- | ---: | ---: | ---: |
+| 0.2.0 | 1,752 | 17.377 | 100.8 |
+| Candidate | 1,903 | 17.657 | 107.8 |
+| 0.3.0 after filming | 1,729 | 17.667 | 97.9 |
+| 0.3.0 after cooling | 1,853 | 17.725 | 104.5 |
+
+The candidate is included for reproducibility. It is a different build from the signed release. Both runs of the signed release belong in the comparison.
+
 ## Test conditions
 
 - Android 17 (API 37), 1080 × 2340 portrait, 120 Hz comparison target. Android can vary the refresh period.

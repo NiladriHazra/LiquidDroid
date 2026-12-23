@@ -10,7 +10,7 @@ For a **new app identity only**, use `python3 scripts/sign-gallery.py --init-key
 
 ## Build and verify
 
-Start with the [build prerequisites](../README.md#build-from-source). Increment `versionCode` for each update, and set the gallery version name to the release version. Use a clean checkout and the pinned submodule.
+Start with the [build prerequisites](development.md#build-from-source). Increment `versionCode` for each update, and set the gallery version name to the release version. Use a clean checkout and the pinned submodule.
 
 ```sh
 git submodule update --init --recursive

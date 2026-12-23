@@ -1,0 +1,93 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1100 368" width="1100" height="368" role="img" aria-labelledby="t d">
+  <title id="t">What moves through the glass?</title>
+  <desc id="d">Separated layers show a live backdrop, the glass that blurs and bends it and a crisp icon with a slider. The finished volume slider on the right combines these three layers.</desc>
+  <defs>
+    <linearGradient id="paper" x2="1" y2=".6">
+      <stop stop-color="#fafbfe"/><stop offset="1" stop-color="#edf2fa"/>
+    </linearGradient>
+    <linearGradient id="sky" x2=".86" y2=".86">
+      <stop stop-color="#143b8c"/><stop offset=".38" stop-color="#027fdc"/><stop offset=".62" stop-color="#61e3ee"/><stop offset=".9" stop-color="#9493f2"/><stop offset="1" stop-color="#5946cc"/>
+    </linearGradient>
+    <linearGradient id="ribbon" x1="0" y1=".5" x2="1" y2=".3">
+      <stop stop-color="#222585"/><stop offset=".45" stop-color="#4548e3"/><stop offset="1" stop-color="#6faff4"/>
+    </linearGradient>
+    <linearGradient id="pearl" x2=".2" y2="1">
+      <stop stop-color="#fff" stop-opacity=".77"/><stop offset=".54" stop-color="#f6ffff" stop-opacity=".18"/><stop offset=".94" stop-color="#bcd8ff" stop-opacity=".44"/><stop offset="1" stop-color="#fff" stop-opacity=".72"/>
+    </linearGradient>
+    <linearGradient id="edge" x2=".74" y2="1">
+      <stop stop-color="white"/><stop offset=".26" stop-color="white" stop-opacity=".4"/><stop offset=".67" stop-color="#c5d7ff" stop-opacity=".1"/><stop offset="1" stop-color="white"/>
+    </linearGradient>
+    <pattern id="dots" width="16" height="16" patternUnits="userSpaceOnUse">
+      <circle cx="2" cy="2" r="1" fill="#8898b5" opacity=".18"/>
+    </pattern>
+    <clipPath id="tile"><rect width="330" height="180" rx="35"/></clipPath>
+    <clipPath id="track"><rect x="33" y="57" width="264" height="66" rx="33"/></clipPath>
+    <filter id="lift" x="-40%" y="-70%" width="180%" height="260%">
+      <feDropShadow dx="0" dy="13" stdDeviation="13" flood-color="#253864" flood-opacity=".24"/>
+    </filter>
+    <filter id="soft" x="-30%" y="-80%" width="160%" height="260%"><feGaussianBlur stdDeviation="13"/></filter>
+    <g id="wave">
+      <rect width="330" height="180" fill="url(#sky)"/>
+      <path d="M-25 180 Q75 174 145 76 T351 0" fill="none" stroke="url(#ribbon)" stroke-width="114"/>
+      <path d="M-25 175 Q64 155 146 62 T359 -19" fill="none" stroke="#b6f4ff" stroke-width="2.7" opacity=".7"/>
+      <path d="M20 194 C135 203 100 155 184 99 S258 84 359 1 Q237 25 165 96 T20 194" fill="#888afc"/>
+      <path d="M105 193 Q205 64 327 99 T381 142 L385 210Z" fill="#55f3dd"/>
+      <path d="M150 226 Q220 65 372 121 L386 223Z" fill="#076fc0"/>
+    </g>
+    <g id="base" clip-path="url(#tile)"><use href="#wave"/></g>
+    <g id="volume">
+      <path d="M59 85H66L74 78Q76 77 76 80V100Q76 103 74 102L66 95H59Q57 95 57 93V87Q57 85 59 85" fill="#303f5b"/>
+      <path d="M81 85Q85 90 81 95M85 81Q93 90 85 99" fill="none" stroke="#303f5b" stroke-width="2.5" stroke-linecap="round"/>
+    </g>
+    <g id="control">
+      <g clip-path="url(#track)">
+        <rect x="33" y="57" width="264" height="66" fill="#1d4691" opacity=".18"/>
+        <rect x="33" y="57" width="146" height="66" fill="#fff" opacity=".93"/>
+      </g>
+      <rect x="33" y="57" width="264" height="66" rx="33" fill="none" stroke="url(#edge)" stroke-width="2"/>
+      <use href="#volume"/>
+    </g>
+  </defs>
+  <rect width="1100" height="368" fill="url(#paper)" rx="30"/>
+  <rect x="2" y="2" width="1096" height="364" fill="url(#dots)" rx="29"/>
+  <g stroke="#93ade2" stroke-width="2" stroke-dasharray="3 6">
+    <path d="M278 90V253M533 47V209M599 141V289M353 184V346"/>
+  </g>
+  <g transform="matrix(.84 -.16 .51 .55 255 248)" filter="url(#lift)">
+    <use href="#base"/>
+  </g>
+  <g transform="matrix(.84 -.16 .51 .55 255 168)" filter="url(#lift)">
+    <rect width="330" height="180" rx="35" fill="#a7d6fa" opacity=".65"/>
+    <g clip-path="url(#tile)" opacity=".52" filter="url(#soft)"><use href="#wave"/></g>
+    <rect width="330" height="180" rx="35" stroke="#aacdf6" stroke-width="2" fill="url(#pearl)"/>
+    <rect x="4" y="4" width="322" height="172" rx="31" stroke="url(#edge)" stroke-width="3" fill="none"/>
+  </g>
+  <g transform="matrix(.84 -.16 .51 .55 255 84)" filter="url(#lift)">
+    <rect width="330" height="180" rx="35" fill="#fff" fill-opacity=".52" stroke="#ccd8ef" stroke-width="2"/>
+    <use href="#control"/>
+  </g>
+  <g fill="#233251" font-family="-apple-system,BlinkMacSystemFont,Arial,sans-serif" font-weight="600" font-size="25" letter-spacing="-.9">
+    <text x="37" y="80">Controls</text>
+    <text x="37" y="180">Glass</text>
+    <text x="37" y="282">Your content</text>
+  </g>
+  <g fill="#53657f" font-family="-apple-system,BlinkMacSystemFont,Arial,sans-serif" font-size="19" letter-spacing="-.3">
+    <text x="37" y="107">Labels stay sharp</text>
+    <text x="37" y="207">Bends the light</text>
+    <text x="37" y="309">Keeps moving</text>
+  </g>
+  <g fill="none" stroke="#3676ef" stroke-linecap="round" stroke-linejoin="round" stroke-width="3.4">
+    <path d="M157 76Q233 61 271 95M251 93L272 96L267 77"/>
+    <path d="M129 175Q187 149 253 190M234 191L255 191L246 174"/>
+    <path d="M205 280Q229 291 266 273M249 270L268 272L259 290"/>
+    <path d="M627 173C662 188 678 153 663 150C643 147 650 196 718 177M698 163L720 177L705 194"/>
+  </g>
+  <g transform="translate(744 89)" filter="url(#lift)">
+    <use href="#base"/>
+    <g clip-path="url(#track)">
+      <g filter="url(#soft)" transform="translate(-26 -18) scale(1.19)"><use href="#wave"/></g>
+      <rect x="33" y="57" width="264" height="66" fill="url(#pearl)"/>
+    </g>
+    <use href="#control"/>
+  </g>
+</svg>
