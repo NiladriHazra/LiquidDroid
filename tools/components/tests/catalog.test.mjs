@@ -2,12 +2,17 @@ import { strict as assert } from 'node:assert'
 import { readFileSync, readdirSync } from 'node:fs'
 import { test } from 'node:test'
 import { components } from '../catalog.mjs'
+import { showcase } from '../../android-viewer/showcase.mjs'
 
-const root = new URL('../../', import.meta.url)
+const root = new URL('../../../', import.meta.url)
 const read = file => readFileSync(new URL(file, root), 'utf8')
 const src = module => `library/${module}/src/main/kotlin/dev/liquiddroid/${module}`
 const symbols = new Set(components.flatMap(page => page.symbols))
 const ids = new Set(components.map(page => page.id))
+
+test('the Android viewer and examples expose the same component IDs exactly once', () => {
+  assert.deepEqual(showcase.map(item => item.id).sort(), [...ids].sort())
+})
 
 function kotlinFiles(directory) {
   return readdirSync(new URL(directory, root), { withFileTypes: true }).flatMap(entry => {

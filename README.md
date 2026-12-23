@@ -3,7 +3,7 @@
 <p align="center">Liquid Glass for Android with Jetpack Compose, Rust and Rune.</p>
 
 <p align="center">
-  <a href="https://liquiddroid.pages.dev/"><strong>Try 51 components</strong></a>
+  <a href="https://liquiddroid-landing.klipeo-scheduling.workers.dev/#/components"><strong>Try 51 components</strong></a>
   &nbsp; · &nbsp;
   <a href="https://github.com/NiladriHazra/LiquidDroid/releases/download/v0.3.0/LiquidDroid-Gallery-arm64.apk">Gallery APK</a>
   &nbsp; · &nbsp;
@@ -11,17 +11,17 @@
   &nbsp; · &nbsp;
   <a href="https://github.com/NiladriHazra/LiquidDroid/releases/download/v0.3.0/LiquidDroid-Compose-arm64.zip">Android Studio starter</a>
   &nbsp; · &nbsp;
-  <a href="https://github.com/NiladriHazra/LiquidDroid/releases/download/v0.3.0/LiquidDroid-App-Tour.mp4">Watch the app ↗</a>
+  <a href="https://liquiddroid-landing.klipeo-scheduling.workers.dev/#/tour">All 8 screens ↗</a>
 </p>
 
 <p align="center">
-  <a href="https://github.com/NiladriHazra/LiquidDroid/releases/download/v0.3.0/LiquidDroid-App-Tour.mp4">
+  <a href="https://liquiddroid-landing.klipeo-scheduling.workers.dev/#/tour">
     <picture>
       <source media="(prefers-reduced-motion: reduce)" srcset="docs/images/app-tour-still.png">
       <img src="docs/images/app-tour.gif" width="100%" alt="Four screens from the LiquidDroid app. Adjust glass over a photo, choose a color, spin the date wheels and start a timer.">
     </picture>
   </a>
-  <br><sub>Android 15 gallery (v0.2) · Materials, Colors, Date &amp; Time and Timer · <a href="https://github.com/NiladriHazra/LiquidDroid/releases/download/v0.3.0/LiquidDroid-Phones.mp4">24 individual controls ↗</a></sub>
+  <br><sub>Android 15 gallery (v0.2) · <a href="https://github.com/NiladriHazra/LiquidDroid/releases/download/v0.3.0/LiquidDroid-App-Tour.mp4">Full-resolution video</a> · <a href="https://github.com/NiladriHazra/LiquidDroid/releases/download/v0.3.0/LiquidDroid-Phones.mp4">24 individual controls ↗</a></sub>
 </p>
 
 ## Bring it to your app

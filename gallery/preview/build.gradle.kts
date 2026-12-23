@@ -60,6 +60,12 @@ androidComponents.onVariants { variant ->
     variant.sources.res?.addGeneratedSourceDirectory(art, PreviewArt::destination)
 }
 
+// PreviewLinksTest checks the same component links the Android viewer opens.
+tasks.withType<Test>().configureEach {
+    inputs.file(rootProject.file("tools/android-viewer/showcase.mjs"))
+        .withPathSensitivity(PathSensitivity.RELATIVE)
+}
+
 dependencies {
     implementation(project(":compose"))
     implementation(project(":portable"))

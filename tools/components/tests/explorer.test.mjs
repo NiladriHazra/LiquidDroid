@@ -49,7 +49,7 @@ test('agent prompts carry the exact example, imports and correct platform requir
 function librarySymbols() {
   const names = new Map()
   for (const module of ['compose', 'liquid', 'portable']) {
-    const dir = new URL('../../library/' + module + '/src/main/kotlin/dev/liquiddroid/' + module + '/', import.meta.url)
+    const dir = new URL('../../../library/' + module + '/src/main/kotlin/dev/liquiddroid/' + module + '/', import.meta.url)
     for (const file of readdirSync(dir).filter(name => name.endsWith('.kt'))) {
       const kotlin = readFileSync(new URL(file, dir), 'utf8')
       const topLevel = /^public\s+(?:(?:sealed|enum|data|inline)\s+)*(?:fun|class|typealias|interface)\s+(?:<[^>\n]+>\s+)?(?:Modifier\.)?(\w+)/gm

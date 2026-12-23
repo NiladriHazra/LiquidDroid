@@ -1,0 +1,11 @@
+gradle.beforeProject { project ->
+    if (project.path == ':gallery') {
+        def samples = project.file(System.getenv('LIQUID_COMPONENT_EXAMPLES') ?: 'build/component-tests/absent')
+        if (!samples.isDirectory() || !samples.canonicalFile.toPath().startsWith(project.file('build/component-tests').canonicalFile.toPath())) {
+            throw new GradleException('Generate the code with tools/components/tests/compile-examples.mjs and export LIQUID_COMPONENT_EXAMPLES.')
+        }
+        project.tasks.matching { it.name == 'compileDebugAndroidTestKotlin' }.configureEach { task ->
+            task.source(project.fileTree(samples) { include 'Example_*.kt' })
+        }
+    }
+}

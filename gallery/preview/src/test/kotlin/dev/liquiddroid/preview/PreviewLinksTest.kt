@@ -14,12 +14,13 @@ class PreviewLinksTest {
     private val prefix = "liquiddroid-preview://component/"
 
     @Test fun everyPublishedComponentHasOneWorkingLink() {
-        val clips = requireNotNull(File("../../site/clips").listFiles())
-            .filter { it.extension == "mp4" }.map { it.nameWithoutExtension }.toSet()
-        assertEquals(51, clips.size)
+        val showcase = File("../../tools/android-viewer/showcase.mjs").readText()
+        val viewerIds = Regex("^\\s*\\w+\\('([a-z0-9-]+)'", RegexOption.MULTILINE)
+            .findAll(showcase).map { it.groupValues[1] }.toList()
+        assertEquals(51, viewerIds.size)
         assertEquals(components.size, componentIds.size)
-        assertEquals(clips, componentIds)
-        for (id in clips) assertEquals(id, componentFromLink(prefix + id))
+        assertEquals(componentIds.sorted(), viewerIds.sorted())
+        for (id in viewerIds) assertEquals(id, componentFromLink(prefix + id))
         assertEquals(12, nativeIds.size)
         assertEquals(10, pickerIds.size)
         assertTrue(nativeIds.intersect(pickerIds).isEmpty())

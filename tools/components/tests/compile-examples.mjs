@@ -4,7 +4,7 @@ import { fileURLToPath } from 'node:url'
 import { components } from '../catalog.mjs'
 import { snippet } from '../explorer.mjs'
 
-const base = fileURLToPath(new URL('../../gallery/build/site-tests/', import.meta.url))
+const base = fileURLToPath(new URL('../../../gallery/build/component-tests/', import.meta.url))
 mkdirSync(base, {recursive:true})
 const output = mkdtempSync(base+'examples-')
 const names = new Set()
@@ -16,7 +16,7 @@ for (const item of components) {
   names.add(id)
   const name = 'Example_' + id.replaceAll('-', '_')
   const body = code.split('\n').map(line => line && '    ' + line).join('\n')
-  const source = `// Generated from site/catalog.mjs  #${id}
+  const source = `// Generated from tools/components/catalog.mjs  #${id}
 @file:Suppress("unused")
 
 package dev.runedroid.gallery.catalog
