@@ -1,8 +1,8 @@
-package dev.runedroid.benchmark
+package dev.liquiddroid.benchmark
 
 import android.os.Debug
-import dev.runedroid.benchmark.baseline.mixer as baseline
-import dev.runedroid.benchmark.current.mixer as current
+import dev.liquiddroid.benchmark.baseline.mixer as baseline
+import dev.liquiddroid.benchmark.current.mixer as current
 
 private const val SAMPLES = 257
 private const val BATCH = SAMPLES * 8

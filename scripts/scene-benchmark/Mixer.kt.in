@@ -1,4 +1,4 @@
-package dev.runedroid.liquid
+package dev.liquiddroid.liquid
 
 import kotlin.math.roundToInt
 

@@ -18,7 +18,7 @@ esac
 "${CXX:-c++}" -std=c++17 -O3 -fPIC -fno-math-errno -ffp-contract=off -fvisibility=hidden \
     "$linker" -I"$JAVA_HOME/include" -I"$JAVA_HOME/include/$jni" \
     "$source_dir/liquid_menu_sdf.cpp" -o "$LIQUID_TEST_PATH/libglasmio_liquid_menu_sdf.$extension"
-./scripts/runedroid --no-daemon -I scripts/host-library.gradle \
+./scripts/liquiddroid --no-daemon -I scripts/host-library.gradle \
     :liquid:testDebugUnitTest :compose:testDebugUnitTest \
     :compose-source:glasmio-core:testDebugUnitTest :compose-source:glasmio-glass:testDebugUnitTest \
     :compose-source:glasmio-scaffold:testDebugUnitTest :compose-source:glasmio-ui:testDebugUnitTest "$@"

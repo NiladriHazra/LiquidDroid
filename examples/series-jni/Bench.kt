@@ -1,4 +1,4 @@
-package dev.runedroid.series
+package dev.liquiddroid.series
 
 import kotlin.math.sin
 import kotlin.system.measureNanoTime

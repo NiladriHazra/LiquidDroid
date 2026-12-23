@@ -9,7 +9,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
@@ -21,9 +21,9 @@ import androidx.compose.ui.graphics.drawscope.withTransform
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
-import dev.runedroid.compose.GlassRecipe
-import dev.runedroid.compose.LiquidGlassHost
-import dev.runedroid.compose.LiquidPane
+import dev.liquiddroid.compose.GlassRecipe
+import dev.liquiddroid.compose.LiquidGlassHost
+import dev.liquiddroid.compose.LiquidPane
 import dev.runedroid.gallery.PreviewWallpaper
 import io.github.neoruaa.glasmio.core.IosTypography
 import io.github.neoruaa.glasmio.core.LocalGlassColors
@@ -42,7 +42,7 @@ internal fun ExampleArtwork(example: Example) {
         else -> palette.accent
     }
     Box(
-        Modifier.fillMaxWidth().height(92.dp).clipToBounds().clearAndSetSemantics {}
+        Modifier.fillMaxWidth().height(92.dp).clip(RoundedCornerShape(20.dp)).clearAndSetSemantics {}
             .background(tint.copy(alpha = if (palette.isDark) .18f else .10f)),
         contentAlignment = Alignment.Center,
     ) {

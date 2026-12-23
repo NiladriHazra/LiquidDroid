@@ -18,7 +18,7 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.unit.dp
-import dev.runedroid.compose.LiquidIconButton
+import dev.liquiddroid.compose.LiquidIconButton
 import dev.runedroid.gallery.components.Destinations
 import dev.runedroid.gallery.components.Example
 import io.github.neoruaa.glasmio.core.IosCardGroupSpacing
@@ -194,7 +194,7 @@ private fun BrowserSidebar(
     val (primary, visible) = remember(query, tabs) { sidebarMatches(query, tabs) }
     Column(Modifier.fillMaxSize().safeDrawingPadding().padding(horizontal = 10.dp)) {
         GlassSidebarToolbar(
-            leading = { Text("RuneDroid", style = IosTypography.headline, modifier = Modifier.padding(start = 12.dp)) },
+            leading = { Text("LiquidDroid", style = IosTypography.headline, modifier = Modifier.padding(start = 12.dp)) },
             trailing = {
                 LiquidIconButton(onClick = close, modifier = Modifier.semantics { contentDescription = "Hide sidebar" }) {
                     GlassSidebarToggleIcon()

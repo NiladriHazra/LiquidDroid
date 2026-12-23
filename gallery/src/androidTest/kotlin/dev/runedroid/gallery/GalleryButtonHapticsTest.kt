@@ -16,8 +16,8 @@ import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.test.ext.junit.runners.AndroidJUnit4
-import dev.runedroid.compose.GlassSettings
-import dev.runedroid.compose.LiquidGlassHost
+import dev.liquiddroid.compose.GlassSettings
+import dev.liquiddroid.compose.LiquidGlassHost
 import dev.runedroid.gallery.components.IndicatorExamples
 import org.junit.Assert.assertEquals
 import org.junit.Rule

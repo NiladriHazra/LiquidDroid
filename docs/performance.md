@@ -16,9 +16,9 @@ For API 31, keep the [earlier compatibility findings](#scope-and-limitations) in
 
 The remaining sections describe the earlier release, including its original recording and test counts.
 
-[Version 0.1.0](https://github.com/NiladriHazra/RuneDroid-Liquid-Glass/releases/tag/v0.1.0) · [Results and SHA-256](benchmarks/v0.1.0/summary.json) · [Frame intervals](benchmarks/v0.1.0/frame-intervals.csv) · [Touch data](benchmarks/v0.1.0/touch.csv)
+[Version 0.1.0](https://github.com/NiladriHazra/LiquidDroid/releases/tag/v0.1.0) · [Results and SHA-256](benchmarks/v0.1.0/summary.json) · [Frame intervals](benchmarks/v0.1.0/frame-intervals.csv) · [Touch data](benchmarks/v0.1.0/touch.csv)
 
-The tests used Android 15 and Android 12 arm64 emulators on one Mac, one RuneDroid device at a time, at 720 × 1560, 300 dpi and 60 Hz. The gallery APK was signed and minified. Android 12 compatibility checks are listed separately below. Other workloads were active on the host. Emulator scheduling affects long frames and touch timing. These results do not establish sustained FPS on physical phones.
+The tests used Android 15 and Android 12 arm64 emulators on one Mac, one LiquidDroid device at a time, at 720 × 1560, 300 dpi and 60 Hz. The gallery APK was signed and minified. Android 12 compatibility checks are listed separately below. Other workloads were active on the host. Emulator scheduling affects long frames and touch timing. These results do not establish sustained FPS on physical phones.
 
 ## Frame delivery
 
@@ -43,11 +43,11 @@ The gallery’s optional **Show FPS** switch counts app frames per half second. 
 | Android 15 | 40.505 | 18.29 | 2.215× | 7267.6 | 4829.1 | 33.6% |
 | Android 12 | 39.747 | 16.072 | 2.473× | 7263.6 | 4880.9 | 32.8% |
 
-The optimized path encodes a nine-control Kotlin mixer. The [probe](../scripts/scene-benchmark/README.md) compares the [earlier encoder](https://github.com/NiladriHazra/RuneDroid-Liquid-Glass/commit/41bae3da343f20c67c8a7d63aaddd65bfd468441) with the release after verifying identical output at 257 slider positions. Each emulator ran five trials with six measured blocks in baseline, current, current, baseline order. Each version encoded 123,360 scenes on each emulator. Time is median thread CPU per update. Bytes are ART allocation per update. The ratio divides earlier CPU time by current CPU time.
+The optimized path encodes a nine-control Kotlin mixer. The [probe](../scripts/scene-benchmark/README.md) compares the [earlier encoder](https://github.com/NiladriHazra/LiquidDroid/commit/41bae3da343f20c67c8a7d63aaddd65bfd468441) with the release after verifying identical output at 257 slider positions. Each emulator ran five trials with six measured blocks in baseline, current, current, baseline order. Each version encoded 123,360 scenes on each emulator. Time is median thread CPU per update. Bytes are ART allocation per update. The ratio divides earlier CPU time by current CPU time.
 
 This measures scene creation in Kotlin. GPU rendering, Android display composition and end-to-end touch latency are outside the timer. The measurements do not support a 100× application speed claim.
 
-Recalculate the encoder table and check the timing summaries. The verifier uses Python 3.9+ and Pillow. Pass `--apk path/to/RuneDroid-Gallery-arm64.apk` to verify the measured file too.
+Recalculate the encoder table and check the timing summaries. The verifier uses Python 3.9+ and Pillow. Pass `--apk path/to/LiquidDroid-Gallery-arm64.apk` to verify the measured file too.
 
 ```sh
 python3 scripts/scene-benchmark/summarize.py docs/benchmarks/v0.1.0/api-35/trial-*.csv

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Preview a RuneDroid installation, or apply it with --apply. Run from the extracted ZIP."""
+"""Preview a LiquidDroid installation, or apply it with --apply. Run from the extracted ZIP."""
 from __future__ import annotations
 
 import argparse
@@ -18,9 +18,9 @@ sys.dont_write_bytecode = True
 from adopt_controls import CONTROLS, _tokens, migrate, share_theme
 
 BUNDLE = Path(__file__).resolve().parent
-VENDOR = Path("vendor/runedroid")
-REPO = 'apply(from = "vendor/runedroid/runedroid.settings.gradle")'
-DEPENDENCY = "implementation(runedroid.compose)"
+VENDOR = Path("vendor/liquiddroid")
+REPO = 'apply(from = "vendor/liquiddroid/liquiddroid.settings.gradle")'
+DEPENDENCY = "implementation(liquiddroid.compose)"
 
 
 class Edit(NamedTuple):
@@ -44,9 +44,9 @@ def inside(root: Path, name: str | Path) -> Path:
 
 
 def package_files(bundle: Path, project: Path) -> dict[Path, bytes]:
-    inventory = json.loads(inside(bundle, "runedroid-files.json").read_bytes())
-    if not isinstance(inventory, dict) or not {"runedroid.settings.gradle", "coordinate.txt", "LICENSE"} <= inventory.keys():
-        raise ValueError("Incomplete package inventory. Extract a fresh RuneDroid ZIP.")
+    inventory = json.loads(inside(bundle, "liquiddroid-files.json").read_bytes())
+    if not isinstance(inventory, dict) or not {"liquiddroid.settings.gradle", "coordinate.txt", "LICENSE"} <= inventory.keys():
+        raise ValueError("Incomplete package inventory. Extract a fresh LiquidDroid ZIP.")
     source, dest = inside(bundle, VENDOR), inside(project, VENDOR)
     files = {}
     for name, digest in inventory.items():
@@ -72,20 +72,35 @@ def gradle_edit(path: Path, settings: bool) -> Edit | None:
     text = data.decode("utf-8")
     # Ignore instructions in comments, but keep string arguments for the Gradle settings path.
     code = " ".join(text[t.start:t.end] for t in _tokens(text))
+    # Both standalone AARs carry dev.rune.RuneView, which Compose also supplies.
+    # Match the released filename anywhere in a relative or absolute path.
+    if re.search(r'["/\\](?:RuneDroid|LiquidDroid)-Liquid-arm64\.aar"', code, re.IGNORECASE):
+        raise ValueError(f"Standalone Rune AAR in {path}. Replace it before adding the Compose bundle.")
+
+    def custom_install(name: str) -> bool:
+        return bool(
+            f"dev.{name}:compose:" in code or f"dev.{name}:liquid:" in code or
+            re.search(rf'\bproject \( "(?::[\w.-]+)*:{name}:(?:compose|liquid)"', code) or
+            re.search(rf"\b(?:implementation|api) \( (?:libs|projects) \. {name} \. (?:compose|liquid)\b", code)
+        )
+
+    if ('create ( "runedroid" )' in code or "runedroid.settings.gradle" in code or custom_install("runedroid") or
+            re.search(r"\b(?:implementation|api) \( runedroid \. (?:compose|liquid)\b", code)):
+        raise ValueError(f"Existing RuneDroid installation in {path}. Migrate it before adding LiquidDroid.")
     if settings:
-        if 'apply ( from = "vendor/runedroid/runedroid.settings.gradle" )' in code:
+        if 'apply ( from = "vendor/liquiddroid/liquiddroid.settings.gradle" )' in code:
             return None
-        if '"runedroid"' in code or 'runedroid.settings.gradle' in code:
-            raise ValueError(f"Check the existing runedroid version catalog or settings script in {path}")
+        if 'create ( "liquiddroid" )' in code or 'liquiddroid.settings.gradle' in code:
+            raise ValueError(f"Check the existing liquiddroid version catalog or settings script in {path}")
         addition = REPO
     else:
         minimums = re.findall(r"\bminSdk(?:Version)?\s*(?:=|\()\s*(\d+)", code)
         if any(int(n) < 31 for n in minimums):
-            raise ValueError(f"RuneDroid requires Android 12 (minSdk 31). Review {path} first.")
-        if re.search(r"\b(?:implementation|api) \( runedroid \. compose \)", code):
+            raise ValueError(f"LiquidDroid requires Android 12 (minSdk 31). Review {path} first.")
+        if custom_install("liquiddroid") or re.search(r"\b(?:implementation|api) \( liquiddroid \. liquid\b", code):
+            raise ValueError(f"Existing LiquidDroid dependency in {path}. Use one installation method.")
+        if re.search(r"\b(?:implementation|api) \( liquiddroid \. compose \)", code):
             return None
-        if "dev.runedroid:compose:" in code:
-            raise ValueError(f"Existing RuneDroid dependency in {path}. Use one installation method.")
         addition = "dependencies {\n    " + DEPENDENCY + "\n}"
     newline = "\r\n" if "\r\n" in text else "\n"
     append = ("\n" if text.endswith("\n") else "\n\n") + addition + "\n"
@@ -131,7 +146,7 @@ def apply(project: Path, files: dict[Path, bytes], edits: list[Edit]) -> None:
     written = []
     installed = False
     created_parent = False
-    with tempfile.TemporaryDirectory(prefix=".runedroid-", dir=project) as workspace:
+    with tempfile.TemporaryDirectory(prefix=".liquiddroid-", dir=project) as workspace:
         staged = Path(workspace) / "package"
         for name, data in files.items():
             path = staged / name
@@ -183,7 +198,7 @@ def run(args: argparse.Namespace, bundle: Path) -> None:
         raise ValueError("Specify each module once.")
     if project == bundle or bundle in project.parents:
         raise ValueError("Use --project to select your own Android project outside the extracted example.")
-    packaged = (bundle / "runedroid-files.json").is_file()
+    packaged = (bundle / "liquiddroid-files.json").is_file()
     if not packaged and (not args.ios or args.apply):
         raise ValueError("Extract the Compose ZIP and run its adopt.py, or pass --bundle EXTRACTED_FOLDER.")
     files = package_files(bundle, project) if packaged else {}
@@ -266,7 +281,7 @@ def run(args: argparse.Namespace, bundle: Path) -> None:
     apply(project, files, edits)
     print("Installed. Review your diff and build the selected modules.")
     if not hosts:
-        print("Optional: wrap your navigation graph with RuneDroidApp { ... } inside your theme.")
+        print("Optional: wrap your navigation graph with LiquidDroidApp { ... } inside your theme.")
 
 
 def main(argv: list[str] | None = None, bundle: Path = BUNDLE) -> int:
@@ -290,7 +305,7 @@ def main(argv: list[str] | None = None, bundle: Path = BUNDLE) -> int:
     try:
         run(args, (args.bundle or bundle).resolve())
     except (OSError, ValueError) as error:
-        print(f"RuneDroid stopped: {error}", file=sys.stderr)
+        print(f"LiquidDroid stopped: {error}", file=sys.stderr)
         return 1
     return 0
 

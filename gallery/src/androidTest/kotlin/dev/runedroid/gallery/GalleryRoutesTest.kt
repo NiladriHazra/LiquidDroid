@@ -8,6 +8,20 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class GalleryRoutesTest {
+    @Test fun aDirectoryResultPushesEvenWhenTheSamePageHasADockButton() {
+        val directory = GalleryRoutes()
+        for (page in resultRoots) {
+            val result = directory.follow(Page.Catalog, page)
+            assertEquals(listOf(Page.Catalog, page), result.path)
+            assertEquals(directory, result.back())
+            assertFalse(changesTab(Page.Catalog, Page.Catalog, page))
+            assertFalse(changesTab(Page.Search, Page.Search, page))
+            assertEquals(listOf(page), result.select(page).path)
+        }
+        val settings = directory.follow(Page.Catalog, Page.Settings)
+        assertEquals(settings, settings.follow(Page.Settings, Page.About).back())
+    }
+
     @Test fun pickerLinksReturnToTheEntryPoint() {
         val root = GalleryRoutes()
         val overview = root.follow(Page.Catalog, Page.Pickers)

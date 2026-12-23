@@ -881,7 +881,7 @@ fn view(s: &Studio, cx: &mut Cx<Studio>) -> El {
     g.dark = s.appearance.unwrap_or_else(|| bridge::system_dark(cx));
     g.text_scale = cx.system_text_scale();
     g.reduced_motion |= cx.system_reduced_motion();
-    g.reduced_transparency |= cx.system_reduced_transparency() || cx.system_increased_contrast();
+    g.reduced_transparency |= crate::material::system_reduced(cx);
     cx.reduced_motion(g.reduced_motion);
     cx.press_on_return();
     let (width, height) = cx.window_size();
@@ -1206,12 +1206,7 @@ pub fn launch() {
         ],
         setup: Some(|s, wake| s.lagoon.setup(wake)),
         poll: Some(Studio::poll),
-        ..AppSpec::new(
-            "RuneDroid Liquid Glass",
-            (390., 844.),
-            Studio::default,
-            view,
-        )
+        ..AppSpec::new("LiquidDroid", (390., 844.), Studio::default, view)
     };
     let recommendation = std::rc::Rc::new(std::cell::Cell::new(Quality::Balanced));
     let initial_quality = recommendation.clone();

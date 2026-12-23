@@ -7,7 +7,7 @@ from typing import NamedTuple
 
 
 MATERIAL = "androidx.compose.material3"
-TARGET = "dev.runedroid.compose.material3"
+TARGET = "dev.liquiddroid.compose.material3"
 BUTTONS = frozenset({
     "Button", "FilledTonalButton", "ElevatedButton", "OutlinedButton", "TextButton",
     "IconButton", "FilledIconButton", "OutlinedIconButton", "FilledTonalIconButton",
@@ -275,7 +275,7 @@ def migrate(source: str, only: set[str] | None = None, *,
         same_target = all(target == names[name][0][0] for _, alias, target, _, _ in sites if alias == name)
         if same_target and not hidden and uses <= accepted:
             kept.add(name)
-            edits[root] = "dev.runedroid"
+            edits[root] = "dev.liquiddroid"
 
     for start, name, control, qualified, reason in sites:
         if name not in kept and start in labels.get(name, ()):
@@ -287,7 +287,7 @@ def migrate(source: str, only: set[str] | None = None, *,
             diagnostics.append(f"L{line}: skipped {name} ({reason})")
             continue
         if qualified or name not in kept:
-            edits[start] = "dev.runedroid" if qualified else f"{TARGET}.{control}"
+            edits[start] = "dev.liquiddroid" if qualified else f"{TARGET}.{control}"
             if qualified and name != control:
                 edits[start + 6] = control
         diagnostics.append(f"L{line}: adapted {name}")
@@ -301,7 +301,7 @@ def migrate(source: str, only: set[str] | None = None, *,
 
 def share_theme(source: str) -> tuple[str, list[str]]:
     """Use one shared surface at conventional activity roots, without moving the app theme."""
-    if "setContent" not in source or "RuneDroidApp" in source or "LiquidGlassTheme" in source:
+    if "setContent" not in source or "LiquidDroidApp" in source or "LiquidGlassTheme" in source:
         return source, []
     try:
         tokens = list(_tokens(source))
@@ -320,7 +320,7 @@ def share_theme(source: str) -> tuple[str, list[str]]:
            for i, word in enumerate(words)):
         return source, []
     edits, messages = [], []
-    wrapper = "dev.runedroid.compose.RuneDroidApp"
+    wrapper = "dev.liquiddroid.compose.LiquidDroidApp"
     for i in range(1, len(words) - 2):
         if words[i:i + 2] != ["setContent", "{"] or words[i - 1] in {".", "fun"}:
             continue

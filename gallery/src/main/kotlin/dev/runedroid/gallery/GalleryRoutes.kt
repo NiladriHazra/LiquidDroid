@@ -2,6 +2,8 @@ package dev.runedroid.gallery
 
 import java.io.Serializable
 
+internal val resultRoots = setOf(Page.Settings, Page.Glass, Page.Controls)
+
 /** Search has its own history. Closing it reveals the exact tab and detail that launched it. */
 internal data class GalleryRoutes(
     val tab: Page = Page.Catalog,
@@ -47,6 +49,11 @@ internal data class GalleryRoutes(
         // A retained page can finish a press after the user has already navigated away.
         if (source != path.last() || source == target) return this
         if (search.isNotEmpty()) return copy(search = search + target)
+        // Opening a directory result is a push, even if the destination also has
+        // its own tab. Back must return to the query and its exact scroll offset.
+        if (tab == Page.Catalog && (target in resultRoots || source in resultRoots)) {
+            return copy(catalog = catalog + target)
+        }
         return open(target)
     }
 
@@ -78,7 +85,13 @@ private fun tabOf(page: Page): Page = when (page) {
     else -> Page.Catalog
 }
 
-/** One decision controls both the navigation header and the actual moving page. */
+/** Both the header and the content use the stack that owns the selected result. */
+internal fun changesTab(owner: Page, from: Page, to: Page): Boolean = when {
+    owner == Page.Search -> false
+    owner == Page.Catalog && (from in resultRoots || to in resultRoots) -> false
+    else -> changesTab(from, to)
+}
+
 internal fun changesTab(from: Page, to: Page): Boolean {
     if (from == to) return false
     if (tabOf(from) != tabOf(to)) return true

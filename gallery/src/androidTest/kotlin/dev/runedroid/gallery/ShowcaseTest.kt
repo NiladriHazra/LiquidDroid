@@ -6,7 +6,9 @@ import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import dev.runedroid.gallery.components.Example
-import dev.runedroid.liquid.GalleryExample
+import dev.runedroid.gallery.components.directoryColumns
+import dev.runedroid.gallery.components.directoryGroups
+import dev.liquiddroid.liquid.GalleryExample
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Rule
@@ -60,9 +62,15 @@ class ShowcaseTest {
             example.open({ error("Native example routed to a tab") }, { assertEquals(example, it) })
         }
         assertEquals(emptyList<Example>(), Example.matching("toggle", titlesOnly = true))
+        val browse = directoryGroups.flatMap { it.examples }
+        assertEquals(Example.entries.toSet(), browse.toSet())
+        assertEquals(Example.entries.size, browse.size)
+        assertTrue(label("Pickers").fetchSemanticsNode().boundsInRoot.bottom <
+            label("Live demos").fetchSemanticsNode().boundsInRoot.top)
         label("Rune gallery").assertIsDisplayed()
         label("Kotlin mixer").assertIsDisplayed()
-        val field = visible(hasSetTextAction())
+        val field = visible(hasSetTextAction() and hasAnyAncestor(hasTestTag("Component directory")))
+        field.tap()
         field.performTextInput("no such example")
         label("No results").assertIsDisplayed()
         field.performTextReplacement("toggle")
@@ -99,7 +107,7 @@ class ShowcaseTest {
         icon("Back").tap()
         label("Photo session").assertIsDisplayed()
         icon("Back").tap()
-        label(Page.Pickers.detail).assertIsDisplayed()
+        visible(hasText(Page.Pickers.label) and hasAnyAncestor(hasTestTag("Component directory"))).assertIsDisplayed()
     }
 
     @Test fun sidebarRetainsPrimaryAndSecondaryKeywordMatchesExactlyOnce() {
@@ -152,10 +160,18 @@ class ShowcaseTest {
     }
 
     private fun openExample(title: String) {
-        label("Rune gallery")
-        visible(hasTestTag("Component directory"))
-            .performScrollToNode(hasText(title))
-        label(title).tap()
+        val directory = hasTestTag("Component directory")
+        val list = visible(directory and hasScrollToIndexAction())
+        // Scroll by the grid's actual lazy key. Walking a full viewport at a time can
+        // skip a short row between sections. Each heading starts a new set of rows.
+        val columns = ui.runOnUiThread {
+            val config = ui.activity.resources.configuration
+            directoryColumns(config.screenWidthDp, config.fontScale)
+        }
+        val row = directoryGroups.flatMap { it.examples.chunked(columns) }
+            .single { entries -> entries.any { it.title == title } }
+        list.performScrollToKey(row.first())
+        visible(hasText(title) and hasAnyAncestor(directory)).assertIsDisplayed().tap()
     }
 
     private fun windowGeometry(): String = ui.runOnUiThread {
@@ -226,7 +242,11 @@ class ShowcaseTest {
     @Test fun messageActionsFollowTheSelectedBubbleAndSurviveRecreation() {
         openExample("Messages")
         label("I saved a seat by the window.").performTouchInput { longClick() }
-        label("Pin").tap()
+        // The text enters the popup while the menu is still scaling from the bubble.
+        // Touch the enabled action row once the window and spring are settled.
+        label("Pin").assertIsDisplayed()
+        ui.waitForIdle()
+        visible(hasClickAction() and isEnabled() and hasAnyDescendant(hasText("Pin"))).tap()
         label("Pinned").assertIsDisplayed()
         icon("New message").performTextInput("See you there.")
         icon("Add to preview").tap()

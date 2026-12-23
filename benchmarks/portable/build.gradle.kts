@@ -19,16 +19,16 @@ abstract class GenerateReference : DefaultTask() {
         check(source.startsWith("package dev.runedroid.portable\n"))
         destination.get().file("Reference.kt").asFile.apply {
             parentFile.mkdirs()
-            writeText(source.replaceFirst("package dev.runedroid.portable", "package dev.runedroid.reference"))
+            writeText(source.replaceFirst("package dev.runedroid.portable", "package dev.liquiddroid.reference"))
         }
     }
 }
 
 android {
-    namespace = "dev.runedroid.bench"
+    namespace = "dev.liquiddroid.bench"
     compileSdk = 37
     defaultConfig {
-        applicationId = "dev.runedroid.bench"
+        applicationId = "dev.liquiddroid.bench"
         minSdk = 31
         targetSdk = 37
         versionCode = 1

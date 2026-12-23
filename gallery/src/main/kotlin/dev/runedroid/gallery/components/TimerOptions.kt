@@ -33,12 +33,12 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.unit.dp
-import dev.runedroid.compose.LiquidSelect
+import dev.liquiddroid.compose.LiquidSelect
 import io.github.neoruaa.glasmio.core.IosTypography
 import io.github.neoruaa.glasmio.core.LocalGlassColors
 import io.github.neoruaa.glasmio.icons.SfIcon
 import io.github.neoruaa.glasmio.ui.GlasmioGroupedList as GlassGroupedList
-import dev.runedroid.compose.LiquidIconButton
+import dev.liquiddroid.compose.LiquidIconButton
 import io.github.neoruaa.glasmio.ui.GlasmioListRow as GlassListRow
 import io.github.neoruaa.glasmio.ui.GlasmioTextField as GlassTextField
 import java.text.NumberFormat

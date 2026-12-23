@@ -15,7 +15,7 @@ ROOT = Path(__file__).resolve().parents[1]
 PRIVATE = ROOT / ".signing"
 IDENTITY = PRIVATE / "gallery"
 UNSIGNED = ROOT / "gallery/build/outputs/apk/release/gallery-release-unsigned.apk"
-APK = ROOT / "build/deliverables/RuneDroid-Gallery-arm64.apk"
+APK = ROOT / "build/deliverables/LiquidDroid-Gallery-arm64.apk"
 
 
 def run(phase, *command):
@@ -64,7 +64,7 @@ def initialize(keytool):
                 password.write(secrets.token_hex(32) + "\n")
             run("Key generation", keytool, "-genkeypair", *key_args(folder),
                 "-keyalg", "RSA", "-keysize", "4096", "-validity", "14610",
-                "-dname", "CN=RuneDroid Gallery", "-noprompt")
+                "-dname", "CN=LiquidDroid Gallery", "-noprompt")
             digest = fingerprint(keytool, folder)
             folder.rename(IDENTITY)
             return digest

@@ -161,12 +161,12 @@ def plan(ios: list[dict], android: list[dict], mapping: dict, only=None):
             row["reason"] = "conflicting identifiers, labels or bindings"
         elif row["ios"].get("role"):
             row["reason"] = "review explicit button role"
-        elif target.get("library") == "runedroid":
+        elif target.get("library") == "liquiddroid":
             if (destination and destination != target["component"]) or (
                     not destination and row["ios"].get("style") and family(target) in {"action", "toggle"}):
-                row["reason"] = "existing RuneDroid style differs"
+                row["reason"] = "existing LiquidDroid style differs"
             else:
-                row.update(status="existing", reason="already uses RuneDroid")
+                row.update(status="existing", reason="already uses LiquidDroid")
         elif only and target["component"] not in only:
             row.update(status="excluded", reason="outside --only selection")
         elif target.get("library") != "material3" or destination not in CONTROLS:

@@ -16,7 +16,7 @@ SOURCE = ROOT / "dependencies/compose"
 GROUP = "io.github.neoruaa.glasmio"
 LIBRARIES = ["glasmio-" + s for s in ("core", "icons", "glass", "ui", "preference", "scaffold")]
 ARTIFACTS = ["liquid", "compose", *LIBRARIES]
-NATIVE = {"liquid": "librunedroid_glass.so", "glasmio-glass": "libglasmio_liquid_menu_sdf.so"}
+NATIVE = {"liquid": "libliquiddroid_glass.so", "glasmio-glass": "libglasmio_liquid_menu_sdf.so"}
 
 
 def git(directory, *args):
@@ -28,7 +28,7 @@ def verify_aar(path, name):
         if name in NATIVE:
             aar.getinfo("jni/arm64-v8a/" + NATIVE[name])
         if name == "glasmio-glass":
-            aar.getinfo("jni/arm64-v8a/librunedroid_optics.so")
+            aar.getinfo("jni/arm64-v8a/libliquiddroid_optics.so")
         with ZipFile(io.BytesIO(aar.read("classes.jar"))) as classes:
             if name in LIBRARIES:
                 for notice in ("LICENSE", "THIRD_PARTY_NOTICES.md", "licenses/Apache-2.0.txt"):
@@ -41,7 +41,7 @@ def verify_aar(path, name):
 
 
 def add_module(bundle, name, versions):
-    group = GROUP if name in LIBRARIES else "dev.runedroid"
+    group = GROUP if name in LIBRARIES else "dev.liquiddroid"
     version = versions[group]
     build = (SOURCE if name in LIBRARIES else ROOT) / name / "build"
     release = build / "publications/release"
@@ -83,10 +83,10 @@ def main():
     # Version the host-selected icon set along with the source pin. A new
     # local version also avoids stale Gradle caches during working tree edits.
     stamp = strftime("%Y%m%d%H%M%S", gmtime())
-    version = f"0.2.0-local.{stamp}"
-    source_version = f"{properties['VERSION_NAME']}-rd.{pin[:12]}.{stamp}"
-    versions = {"dev.runedroid": version, GROUP: source_version}
-    command = ["./scripts/runedroid", "--no-daemon", "-I", "scripts/export-compose.gradle",
+    version = f"0.3.0-local.{stamp}"
+    source_version = f"{properties['VERSION_NAME']}-ld.{pin[:12]}.{stamp}"
+    versions = {"dev.liquiddroid": version, GROUP: source_version}
+    command = ["./scripts/liquiddroid", "--no-daemon", "-I", "scripts/export-compose.gradle",
                *sys.argv[1:], f"-PruneExportVersion={version}", f"-PVERSION_NAME={source_version}"]
     for name in ARTIFACTS:
         project = (":compose-source:" if name in LIBRARIES else ":") + name
@@ -97,9 +97,9 @@ def main():
         for task in ("bundleReleaseAar", "generatePomFileForReleasePublication", "generateMetadataFileForReleasePublication"):
             command.append(f"{project}:{task}")
     subprocess.run(command, cwd=ROOT, check=True)
-    target = ROOT / "build/deliverables/RuneDroid-Compose-arm64.zip"
+    target = ROOT / "build/deliverables/LiquidDroid-Compose-arm64.zip"
     target.parent.mkdir(parents=True, exist_ok=True)
-    coordinate = f"dev.runedroid:compose:{version}"
+    coordinate = f"dev.liquiddroid:compose:{version}"
     with tempfile.TemporaryDirectory(dir=target.parent) as temp:
         archive = Path(temp) / target.name
         with ZipFile(archive, "w", compression=ZIP_DEFLATED, compresslevel=1) as bundle:

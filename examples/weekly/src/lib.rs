@@ -287,7 +287,7 @@ pub fn launch() {
             }),
         ],
         ..AppSpec::new(
-            "RuneDroid Liquid Glass",
+            "LiquidDroid",
             (390.0, 760.0),
             || Panel {
                 metric: 0,

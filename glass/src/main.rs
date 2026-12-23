@@ -1,3 +1,3 @@
 fn main() {
-    runedroid_glass::gallery::launch();
+    liquiddroid_glass::gallery::launch();
 }

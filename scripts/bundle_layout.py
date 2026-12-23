@@ -5,8 +5,8 @@ from pathlib import Path
 from zipfile import ZipFile
 
 ROOT = Path(__file__).resolve().parents[1]
-VENDOR = "vendor/runedroid/"
-INVENTORY = "runedroid-files.json"
+VENDOR = "vendor/liquiddroid/"
+INVENTORY = "liquiddroid-files.json"
 
 
 def inventory(bundle: ZipFile) -> bytes:
@@ -23,13 +23,13 @@ def starter_files() -> dict[str, Path]:
     )}
     for name in (
         "build.gradle.kts", "settings.gradle.kts", "gradle.properties",
-        "src/main/AndroidManifest.xml", "src/main/kotlin/dev/runedroid/starter/MainActivity.kt",
+        "src/main/AndroidManifest.xml", "src/main/kotlin/dev/liquiddroid/starter/MainActivity.kt",
     ):
         files[name] = starter / name
     files["README.md"] = ROOT / "docs/local-bundle.md"
     files["AGENTS.md"] = ROOT / "docs/agent-starter.md"
     for name in (
-        ".agents/skills/runedroid-port/SKILL.md", "docs/swiftui-controls.md",
+        ".agents/skills/liquiddroid-port/SKILL.md", "docs/swiftui-controls.md",
         "examples/paired/README.md", "examples/paired/ios/SettingsView.swift",
         "examples/paired/android/SettingsScreen.kt", "examples/paired/reviewed/ReviewedCalendar.kt",
     ):
@@ -41,7 +41,7 @@ def starter_files() -> dict[str, Path]:
                  "drawable/prism_mono.xml", "drawable/prism_background.xml"):
         resource = "src/main/res/" + icon
         files[resource] = ROOT / "gallery" / resource
-    files[VENDOR + "runedroid.settings.gradle"] = ROOT / "scripts/runedroid.settings.gradle"
+    files[VENDOR + "liquiddroid.settings.gradle"] = ROOT / "scripts/liquiddroid.settings.gradle"
     files[VENDOR + "LICENSE"] = ROOT / "LICENSE"
     for notice in sorted((ROOT / "docs/licenses").glob("*.txt")):
         files[VENDOR + "licenses/" + notice.name] = notice

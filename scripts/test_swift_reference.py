@@ -93,13 +93,13 @@ struct AccountView: View {
         self.assertEqual([r["screen"] for r in rows], ["ProfileView"] * 11 + ["Reports", "ProfileView"])
 
     def test_comments_literals_and_interpolation_do_not_leak_source(self):
-        rows = self.rows(r'''// Button("Ghost") {} // runedroid-id: skip
+        rows = self.rows(r'''// Button("Ghost") {} // liquiddroid-id: skip
         /* TextField("fake", text: $secret)
            /* Button("fake") */ Toggle("fake", isOn: $fake) */
         let a = #"DatePicker("ghost", selection: $date)"#
         let b = """
            Button("ghost") {}
-           // runedroid-id: wrong
+           // liquiddroid-id: wrong
         """
         let c = "ignored \(call("Button()", /* ) */ flag))"
         Button("Hello \(user.name)") { post("private") }
@@ -119,16 +119,16 @@ struct AccountView: View {
             self.assertNotIn(text, str(rows))
 
     def test_marker_scopes_and_literal_identifiers(self):
-        rows = self.rows('''// runedroid-id: before
+        rows = self.rows('''// liquiddroid-id: before
         Button("First") {}
-        Toggle("Second", isOn: $active) // runedroid-id: settings.second
+        Toggle("Second", isOn: $active) // liquiddroid-id: settings.second
         Button(action: save) { Image(systemName: "heart") }
             .accessibilityLabel(Text("Favorite"))
-            .accessibilityIdentifier("winner") // runedroid-id: ignored
-        Menu { Button("Nested") {} } label: { Text("Menu") } // runedroid-id: menu-key
-        Button("Left") {}; Button("Right") {} // runedroid-id: right
+            .accessibilityIdentifier("winner") // liquiddroid-id: ignored
+        Menu { Button("Nested") {} } label: { Text("Menu") } // liquiddroid-id: menu-key
+        Button("Left") {}; Button("Right") {} // liquiddroid-id: right
         DatePicker("Time", selection: $time)
-            .datePickerStyle(WheelDatePickerStyle()) // runedroid-id: time
+            .datePickerStyle(WheelDatePickerStyle()) // liquiddroid-id: time
         ''')
         self.assertEqual([row["id"] for row in rows],
                          ["before", "settings.second", "winner", "menu-key", None, None, "right", "time"])

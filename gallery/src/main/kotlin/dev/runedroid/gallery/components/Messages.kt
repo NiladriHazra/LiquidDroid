@@ -19,9 +19,9 @@ import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import dev.runedroid.compose.LiquidButton
-import dev.runedroid.compose.LiquidAlert
-import dev.runedroid.compose.LiquidIconButton
+import dev.liquiddroid.compose.LiquidButton
+import dev.liquiddroid.compose.LiquidAlert
+import dev.liquiddroid.compose.LiquidIconButton
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalHapticFeedback
 import dev.runedroid.gallery.LocalPageVisible

@@ -18,5 +18,5 @@ dependencyResolutionManagement {
     }
 }
 
-apply(from = "vendor/runedroid/runedroid.settings.gradle")
-rootProject.name = "RuneDroidStarter"
+apply(from = "vendor/liquiddroid/liquiddroid.settings.gradle")
+rootProject.name = "LiquidDroidStarter"

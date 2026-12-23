@@ -1,4 +1,4 @@
-// Translucent blue glass satin ribbon on cool ice — RuneDroid gallery backdrop.
+// Translucent blue glass satin ribbon on cool ice — LiquidDroid gallery backdrop.
 fn pal(a: vec3f, b: vec3f, c: vec3f, t1: f32, t2: f32) -> vec3f { return mix(mix(a, b, t1), c, t2); }
 fn fold(bg: vec3f, d: f32, g: f32, body: vec3f, deep: vec3f, rim_c: vec3f, a: f32, dk: f32, calm: f32) -> vec3f {
     let aa = max(fwidth(d), 0.0012);

@@ -4,7 +4,7 @@ plugins {
 }
 
 android {
-    namespace = "dev.runedroid.liquid"
+    namespace = "dev.liquiddroid.liquid"
     compileSdk { version = release(37) { minorApiLevel = 1 } }
     defaultConfig {
         minSdk = 31

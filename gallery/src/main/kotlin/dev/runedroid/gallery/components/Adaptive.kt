@@ -17,13 +17,13 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
-import dev.runedroid.compose.GlassRecipe
-import dev.runedroid.compose.LiquidPane
+import dev.liquiddroid.compose.GlassRecipe
+import dev.liquiddroid.compose.LiquidPane
 import io.github.neoruaa.glasmio.core.IosPageHorizontalPadding
 import io.github.neoruaa.glasmio.glass.render.LocalGlassAdaptiveLuminanceRange
 import io.github.neoruaa.glasmio.core.LocalGlassAppearance
 import io.github.neoruaa.glasmio.core.swipeBackExcluded
-import dev.runedroid.compose.LiquidWallpaperLayer
+import dev.liquiddroid.compose.LiquidWallpaperLayer
 import kotlin.math.roundToInt
 
 @Composable

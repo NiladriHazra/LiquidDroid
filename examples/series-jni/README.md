@@ -1,6 +1,6 @@
-# RuneDroid Liquid Glass · dense time series
+# LiquidDroid · dense time series
 
-`dev.runedroid.series.TelemetryDecimator` selects original samples for a chart.
+`dev.liquiddroid.series.TelemetryDecimator` selects original samples for a chart.
 Supply a time-sorted snapshot of the visible series. Compute once on a worker when
 the snapshot or viewport changes and retain the result for subsequent draws.
 
@@ -52,7 +52,7 @@ Run the script after cleaning and before packaging. Other ABIs use Kotlin.
 When shrinking, retain the JNI name with this consumer rule:
 
 ```pro
--keep class dev.runedroid.series.NativeSeries { native <methods>; }
+-keep class dev.liquiddroid.series.NativeSeries { native <methods>; }
 ```
 
 ## Standalone checks
@@ -64,13 +64,13 @@ mkdir -p examples/series-jni/build
 rustc --edition 2021 --test examples/series-jni/src/lib.rs -o examples/series-jni/build/series-test
 examples/series-jni/build/series-test
 examples/series-jni/build.sh host
-kotlinc liquid/src/main/kotlin/dev/runedroid/series/TelemetryDecimator.kt \
+kotlinc liquid/src/main/kotlin/dev/liquiddroid/series/TelemetryDecimator.kt \
   examples/series-jni/Bench.kt -include-runtime -d examples/series-jni/build/bench.jar
 java -Djava.library.path=examples/series-jni/build -jar examples/series-jni/build/bench.jar
 ```
 
 The JUnit 4 suite also exercises the host JNI implementation when present.
-Use `-Xcheck:jni -Djava.library.path=examples/series-jni/build -Drunedroid.requireNative=true`
+Use `-Xcheck:jni -Djava.library.path=examples/series-jni/build -Dliquiddroid.requireNative=true`
 on the test JVM to prevent fallback from concealing a missing plugin.
 
 ## Host measurements

@@ -13,7 +13,7 @@ import org.gradle.api.tasks.PathSensitivity
 import org.gradle.api.tasks.TaskAction
 
 @CacheableTask
-abstract class PrepareRuneDroidColors extends DefaultTask {
+abstract class PrepareLiquidDroidColors extends DefaultTask {
     @InputDirectory @PathSensitive(PathSensitivity.RELATIVE)
     abstract DirectoryProperty getOriginal()
 
@@ -33,7 +33,7 @@ abstract class PrepareRuneDroidColors extends DefaultTask {
     private static String patch(String source) {
         // Retain the source package, attribution, comments, close button and accessibility labels.
         source = replaceOnce(source, 'package io.github.neoruaa.glasmio.ui',
-            '''// Modified by RuneDroid for the opacity track, quick palette and selection feedback.
+            '''// Modified by LiquidDroid for the opacity track, quick palette and selection feedback.
 package io.github.neoruaa.glasmio.ui
 
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
@@ -104,7 +104,7 @@ import androidx.compose.ui.platform.LocalHapticFeedback''')
     val rowContentAlpha = LocalOptionRowContentAlpha.current''')
         String anchor = '    val isLifted by remember(animation) { derivedStateOf { animation.pressProgress > 0.0001f } }'
         return replaceOnce(src, anchor, anchor + '''
-    // RuneDroid modification. Refraction can change at pointer-up while the spring is
+    // LiquidDroid modification. Refraction can change at pointer-up while the spring is
     // still lifting the knob. Swap its optical layer only after this gesture settles.
     var restingLens by remember { mutableStateOf(requestedAppearance.liquidGlassEnabled) }
     val appearance = if (isLifted && restingLens != requestedAppearance.liquidGlassEnabled) {
@@ -120,7 +120,7 @@ import androidx.compose.ui.platform.LocalHapticFeedback''')
         String src = checked(root, 'IosMenus.kt',
             'c71bbb35ff4ec380e9d65ab6c5e0ebfd67839a53c46b806e9aca2da8c9b7c507')
         src = replaceOnce(src, '    val trailingIconInset = LocalOptionTrailingIconInset.current',
-            '''    // Modified by RuneDroid. Signal a successful open. The choice owns its own tick.
+            '''    // Modified by LiquidDroid. Signal a successful open. The choice owns its own tick.
     val openFeedback = androidx.compose.ui.platform.LocalHapticFeedback.current
     val trailingIconInset = LocalOptionTrailingIconInset.current''')
         return replaceOnce(src, 'onExpandedChange = { if (enabled || !it) expanded = it },',
@@ -138,7 +138,7 @@ import androidx.compose.ui.platform.LocalHapticFeedback''')
         String src = checked(root, 'GlasmioPickerView.kt',
             '56da17ebaaa148025f9cc1b41b9b0a410262dfe9a3d503973661e5ce181de0b5')
         src = replaceOnce(src, 'val radius = projectedRowCount / 3f',
-            '''// RuneDroid modification. Preserve the snap axis and tighten outer row spacing.
+            '''// LiquidDroid modification. Preserve the snap axis and tighten outer row spacing.
                         val radius = projectedRowCount / 3.22f''')
         return replaceOnce(src, 'val emphasis = 1f - 0.553f *',
             'val emphasis = 1f - 0.646f *')
@@ -153,9 +153,20 @@ import androidx.compose.ui.platform.LocalHapticFeedback''')
         String enabled = selected + ' && appearance.usesRefraction && isRuntimeShaderSupported()'
         src = replaceOnce(src, """        if ($enabled) {
             NavigationIndicatorLensWarmup(isDark = $dark)
-        }""", """        // Modified by RuneDroid. Keep completed shader warmup across optics toggles.
+        }""", """        // Modified by LiquidDroid. Keep completed shader warmup across optics toggles.
         NavigationIndicatorLensWarmup(isDark = $dark, enabled = $enabled)""")
         if (sidebar) return src
+        // The vector icon path uses a fixed 28 dp box. A missing optional glyph
+        // typeface does not imply long labels or wider artwork.
+        src = replaceOnce(src, 'if (items.size !in 4..5 || symbolTypeface == null) return@remember false',
+            '''// Modified by LiquidDroid. Measure vector tabs as well as font-backed tabs.
+        if (items.size !in 4..5) return@remember false''')
+        src = replaceOnce(src,
+            'val symbolPaint = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply {',
+            'val symbolPaint = if (symbolTypeface == null) null else android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply {')
+        src = replaceOnce(src, 'maxOf(titleWidth, symbolPaint.measureText(glyph)) <= maximumIntrinsicWidth',
+            '''val iconWidth = symbolPaint?.measureText(glyph) ?: with(density) { CompactBottomControlIconSize.toPx() }
+            maxOf(titleWidth, iconWidth) <= maximumIntrinsicWidth''')
         return replaceOnce(src, '''internal fun NavigationIndicatorLensWarmup(isDark: Boolean) {
     var warmed by remember { mutableStateOf(false) }
     if (warmed) return
@@ -163,6 +174,21 @@ import androidx.compose.ui.platform.LocalHapticFeedback''')
     var warmed by remember(isDark) { mutableStateOf(false) }
     if (!enabled || warmed) return
     LaunchedEffect(isDark)''')
+    }
+
+    private static String navigationTravel(File root) {
+        String src = checked(root, 'NavigationTabMotion.kt',
+            '9417996d5f32be699d8a5c0f3c2173eb28f5b8660f077c4af783ff9714336317')
+        return replaceOnce(src, 'advance((now - previousFrame) / 1_000_000_000f / scale)',
+            '''// Modified by LiquidDroid. A slow page draw must not consume most
+                    // of a long tab transfer in a single frame. Retain the oscillator
+                    // and its velocity on reversal. Leave direct tracking, segments,
+                    // adjacent taps and accessibility duration scaling alone.
+                    val elapsed = (now - previousFrame) / 1_000_000_000f
+                    val crossing = !tracking && !isTopBar && sharedPositionAnimation == null &&
+                        abs(targetCenter - center.value) > width.value * .85f
+                    val step = if (crossing) elapsed.coerceAtMost(1f / 60f) else elapsed
+                    advance(step / scale)''')
     }
 
     @TaskAction void generate() {
@@ -178,7 +204,7 @@ import androidx.compose.ui.platform.LocalHapticFeedback''')
             filesService.sync { spec -> spec.from(root); spec.into(output) }
             String tracked = replaceOnce(new String(originalTokens, 'UTF-8'),
                 'val LocalGlassAppearance = staticCompositionLocalOf',
-                '''// Modified by RuneDroid. Invalidate appearance readers only, including retained pages.
+                '''// Modified by LiquidDroid. Invalidate appearance readers only, including retained pages.
 val LocalGlassAppearance = compositionLocalOf''')
             new File(output, tokens).setText(tracked, 'UTF-8')
             return
@@ -199,6 +225,7 @@ val LocalGlassAppearance = compositionLocalOf''')
         new File(dir, 'IosMenus.kt').setText(choiceMenu(root), 'UTF-8')
         new File(dir, 'GlasmioPickerView.kt').setText(wheels(root), 'UTF-8')
         new File(dir, 'GlassBottomBar.kt').setText(navigation(root, false), 'UTF-8')
+        new File(dir, 'NavigationTabMotion.kt').setText(navigationTravel(root), 'UTF-8')
         new File(dir, 'GlasmioTabBar.kt').setText(navigation(root, true), 'UTF-8')
     }
 }
@@ -222,8 +249,8 @@ allprojects { p ->
             main.kotlin.directories.clear()
         } as Action)
         components.onVariants(components.selector().all(), { variant ->
-            String name = 'prepareRuneDroidColors' + variant.name.capitalize()
-            def generator = p.tasks.register(name, PrepareRuneDroidColors) { task ->
+            String name = 'prepareLiquidDroidColors' + variant.name.capitalize()
+            def generator = p.tasks.register(name, PrepareLiquidDroidColors) { task ->
                 task.original.set(p.layout.projectDirectory.dir('src/main/java'))
             }
             variant.sources.kotlin.addGeneratedSourceDirectory(generator,

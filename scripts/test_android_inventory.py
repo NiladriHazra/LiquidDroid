@@ -58,11 +58,11 @@ import androidx.compose.runtime.Composable as UI
         self.assertEqual(source.index("androidx /*"), second["start"])
         self.assertEqual("Run", second["label"])
         migrated, _ = migrate(source)
-        self.assertEqual(["runedroid", "runedroid"], [r["library"] for r in self.scan(migrated)])
+        self.assertEqual(["liquiddroid", "liquiddroid"], [r["library"] for r in self.scan(migrated)])
 
     def test_rune_controls_and_material_adapters(self):
-        source = '''import dev.runedroid.compose.*
-import dev.runedroid.compose.material3.Button as Accent
+        source = '''import dev.liquiddroid.compose.*
+import dev.liquiddroid.compose.material3.Button as Accent
 @androidx.compose.runtime.Composable
 private fun ColumnScope.EditScreen() {
     LiquidButton("Publish", onClick = ::publish, style = ButtonStyle.Prominent)
@@ -72,11 +72,11 @@ private fun ColumnScope.EditScreen() {
     LiquidIconButton(symbol = symbol, contentDescription = "Back", onClick = ::close)
     LiquidAlert(visible = visible, title = "Confirm", buttons = buttons, onDismissRequest = ::close)
     Accent(::open) { Text("Open") }
-    dev.runedroid.compose.material3.Slider(value = mixer.balance, onValueChange = ::adjust)
+    dev.liquiddroid.compose.material3.Slider(value = mixer.balance, onValueChange = ::adjust)
 }'''
         records = self.scan(source)
         self.assertEqual(8, len(records))
-        self.assertEqual({"runedroid"}, {row["library"] for row in records})
+        self.assertEqual({"liquiddroid"}, {row["library"] for row in records})
         self.assertEqual({"EditScreen"}, {row["screen"] for row in records})
         self.assertEqual([None, "sync", "current", "date", None, "visible", None, "balance"],
                          [r["binding"] for r in records])
@@ -87,11 +87,11 @@ private fun ColumnScope.EditScreen() {
     def test_fields_icons_menu_labels_and_comment_ids(self):
         source = '''import androidx.compose.material3.*
 @Composable fun Editor() {
-    // runedroid-id: form.title
+    // liquiddroid-id: form.title
     OutlinedTextField(value = state.title, onValueChange = ::setTitle, label = { Text("Title") })
     IconButton(onClick = ::remove) {
         Icon(vector, "Delete")
-    } // runedroid-id: remove
+    } // liquiddroid-id: remove
     DropdownMenu(open, ::close) {
         DropdownMenuItem(text = { Text("""Paste""") }, onClick = ::paste)
     }
@@ -99,8 +99,8 @@ private fun ColumnScope.EditScreen() {
         checked = allowed && ui.sync,
         modifier = Modifier.semantics { contentDescription = "Sync" },
         onCheckedChange = ::sync
-    ) // runedroid-id: form.sync
-    Slider(volume, ::volume, Modifier.testTag("level")) // runedroid-id: ignored
+    ) // liquiddroid-id: form.sync
+    Slider(volume, ::volume, Modifier.testTag("level")) // liquiddroid-id: ignored
 }'''
         records = self.scan(source)
         self.assertEqual(["form.title", "remove", None, None, "form.sync", "level"], [r["id"] for r in records])
@@ -112,7 +112,7 @@ private fun ColumnScope.EditScreen() {
 /* Button("No") /* Switch() */ */
 @Composable fun Payment() {
     // Button({}) { Text("Skip me") }
-    val test = """Slider(0f, {}) // runedroid-id: hidden"""
+    val test = """Slider(0f, {}) // liquiddroid-id: hidden"""
     val literal = "${format("Button", "Switch")}"
     Button({ Text("Don't leak") }) { Text("Pay $amount") }
     TextField(value = "private", onValueChange = ::save, label = { Text("Amount") })
@@ -149,7 +149,7 @@ import sample.design.Button
         self.assertIsNone(row["label"])
 
     def test_positional_rune_buttons_and_compose_containers(self):
-        rows = self.scan('''import dev.runedroid.compose.*
+        rows = self.scan('''import dev.liquiddroid.compose.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.navigation.compose.NavHost
 @Composable fun ItemScreen() {
@@ -179,7 +179,7 @@ import androidx.navigation.compose.NavHost
         result, _ = migrate(source, targets={change["start"]: "Button"}, outcomes=outcomes)
         self.assertEqual("adapted", outcomes[change["start"]])
         self.assertNotIn(keep["start"], outcomes)
-        self.assertEqual(["material3", "runedroid"], [r["library"] for r in self.scan(result)])
+        self.assertEqual(["material3", "liquiddroid"], [r["library"] for r in self.scan(result)])
 
     def test_walk_only_real_production_files_in_selected_modules(self):
         with TemporaryDirectory() as base:

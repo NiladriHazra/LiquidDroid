@@ -729,9 +729,7 @@ impl Scene {
                 _ => Quality::Balanced,
             },
             reduced_motion: f & 16 != 0 || cx.system_reduced_motion(),
-            reduced_transparency: f & 32 != 0
-                || cx.system_reduced_transparency()
-                || cx.system_increased_contrast(),
+            reduced_transparency: f & 32 != 0 || crate::material::system_reduced(cx),
             rtl: f & 64 != 0,
             text_scale: cx.system_text_scale(),
         }

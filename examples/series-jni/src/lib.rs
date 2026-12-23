@@ -1,4 +1,4 @@
-//! Ordered min/max envelope for RuneDroid Liquid Glass. No allocation in the Rust core.
+//! Ordered min/max envelope for LiquidDroid. No allocation in the Rust core.
 
 #[derive(Debug, PartialEq)]
 pub enum Error {
@@ -98,7 +98,7 @@ pub fn decimate(
 /// The C bridge must supply aligned, non-overlapping allocations of `len` elements.
 /// The first two are initialized and immutable. The last is initialized and writable.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn runedroid_decimate(
+pub unsafe extern "C" fn liquiddroid_decimate(
     times: *const i64,
     values: *const f64,
     len: i32,

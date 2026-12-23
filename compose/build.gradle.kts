@@ -4,7 +4,7 @@ plugins {
 }
 
 android {
-    namespace = "dev.runedroid.compose"
+    namespace = "dev.liquiddroid.compose"
     compileSdk { version = release(37) { minorApiLevel = 1 } }
     defaultConfig { minSdk = 31 }
     buildFeatures { compose = true }

@@ -86,7 +86,7 @@ class MigrationTests(unittest.TestCase):
 ) outer@ {
     androidx.compose.material3.IconButton({}) { return@outer }
 }"""
-        self.check(call, call.replace("androidx", "dev.runedroid"))
+        self.check(call, call.replace("androidx", "dev.liquiddroid"))
 
     def test_strings_characters_and_nested_comments_remain_byte_identical(self):
         source = f"import {MATERIAL}.*\n" + '''// Button(go) {}

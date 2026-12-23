@@ -9,7 +9,7 @@ case "${3:-}" in
     "") ;;
     *) echo "Unknown flag $3" >&2; exit 1 ;;
 esac
-package=dev.runedroid.bench
+package=dev.liquiddroid.bench
 test ! -e "$output" || { echo "Refusing to overwrite $output" >&2; exit 1; }
 device() { adb -s "$serial" "$@"; }
 device shell am start --user 0 -S -W -n "$package/.BenchActivity" --ez compare "$paired" | grep "Status: ok" >/dev/null

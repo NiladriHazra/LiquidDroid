@@ -14,14 +14,14 @@ Start with the [build prerequisites](../README.md#build-from-source). Increment 
 
 ```sh
 git submodule update --init --recursive
-./scripts/runedroid --no-daemon :gallery:assembleRelease :liquid:assembleRelease
+./scripts/liquiddroid --no-daemon :gallery:assembleRelease :liquid:assembleRelease
 python3 scripts/export-compose.py
 python3 scripts/sign-gallery.py
-cp liquid/build/outputs/aar/liquid-release.aar build/deliverables/RuneDroid-Liquid-arm64.aar
+cp liquid/build/outputs/aar/liquid-release.aar build/deliverables/LiquidDroid-Liquid-arm64.aar
 python3 scripts/check-android.py \
-  --apk build/deliverables/RuneDroid-Gallery-arm64.apk \
-  --aar build/deliverables/RuneDroid-Liquid-arm64.aar \
-  --bundle build/deliverables/RuneDroid-Compose-arm64.zip
+  --apk build/deliverables/LiquidDroid-Gallery-arm64.apk \
+  --aar build/deliverables/LiquidDroid-Liquid-arm64.aar \
+  --bundle build/deliverables/LiquidDroid-Compose-arm64.zip
 ```
 
 The signing script aligns a temporary copy, signs it and verifies that the resulting certificate belongs to the local identity before replacing the deliverable. Compare its SHA-256 fingerprint against the previous release before uploading.
@@ -32,16 +32,16 @@ Extract the starter ZIP into a fresh directory and run `./gradlew assembleDebug 
 
 ## Distribute
 
-Run `python3 -B scripts/verify-adoption.py --output build/adoption-check` in the RuneDroid checkout. Choose a fresh output directory. This checks the preview, adapts an independent Material 3 project, confirms that a custom button stays intact and a second pass makes no edits, then builds and lints both apps.
+Run `python3 -B scripts/verify-adoption.py --output build/adoption-check` in the LiquidDroid checkout. Choose a fresh output directory. This checks the preview, adapts an independent Material 3 project, confirms that a custom button stays intact and a second pass makes no edits, then builds and lints both apps.
 
-After changing the pinned source transforms, a Kotlin cache from a previous source set can report duplicate symbols. Recompile the affected variant with `./scripts/runedroid :compose-source:glasmio-ui:compileReleaseKotlin --rerun` before repeating the export. Do the same for the debug task if affected.
+After changing the pinned source transforms, a Kotlin cache from a previous source set can report duplicate symbols. Recompile the affected variant with `./scripts/liquiddroid :compose-source:glasmio-ui:compileReleaseKotlin --rerun` before repeating the export. Do the same for the debug task if affected.
 
 Publish only the verified signed APK, the [local Maven bundle](local-bundle.md), the standalone AAR, documented evidence and checksums. Keep the third-party notices intact. The license for the library source does not replace the terms for bundled assets. Retain the matching R8 mapping privately for interpreting crash reports.
 
 ```sh
 cd build/deliverables
-shasum -a 256 RuneDroid-Gallery-arm64.apk RuneDroid-Liquid-arm64.aar \
-  RuneDroid-Compose-arm64.zip RuneDroid-Gallery.mp4 RuneDroid-Verification-v0.2.0.zip > SHA256SUMS
+shasum -a 256 LiquidDroid-Gallery-arm64.apk LiquidDroid-Liquid-arm64.aar \
+  LiquidDroid-Compose-arm64.zip LiquidDroid-Gallery.mp4 LiquidDroid-Verification-v0.3.0.zip > SHA256SUMS
 shasum -a 256 -c SHA256SUMS
 ```
 

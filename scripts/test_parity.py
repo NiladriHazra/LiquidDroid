@@ -62,7 +62,7 @@ class ParityTests(unittest.TestCase):
             mapping={"ids": {"profile.send": "submit"}})
         self.assertEqual(report["summary"], {"ready": 1, "android_only": 1})
         migrated = edits[self.screen][0]
-        self.assertIn(untouched + '; dev.runedroid.compose.material3.OutlinedButton(onClick = submit', migrated)
+        self.assertIn(untouched + '; dev.liquiddroid.compose.material3.OutlinedButton(onClick = submit', migrated)
 
     def test_ambiguous_same_line_candidates_are_manual(self):
         report, edits = self.pair(
@@ -109,7 +109,7 @@ class ParityTests(unittest.TestCase):
         call = 'SaveButton(onClick = { if (busy) return@SaveButton else save() }) { Text("Save") }'
         _, edits = self.pair('Button("Save", action: save)', call, imports="Button as SaveButton")
         migrated = edits[self.screen][0]
-        self.assertIn('import dev.runedroid.compose.material3.Button as SaveButton', migrated)
+        self.assertIn('import dev.liquiddroid.compose.material3.Button as SaveButton', migrated)
         self.assertIn(call, migrated)
         report, edits = self.pair('Button("Save", action: save).buttonStyle(.glass)', call,
                                   imports="Button as SaveButton")

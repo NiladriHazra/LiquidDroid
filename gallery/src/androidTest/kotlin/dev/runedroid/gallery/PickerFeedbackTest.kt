@@ -19,11 +19,11 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performSemanticsAction
 import androidx.test.ext.junit.runners.AndroidJUnit4
-import dev.runedroid.compose.GlassSettings
-import dev.runedroid.compose.LiquidCalendar
-import dev.runedroid.compose.LiquidColorPicker
-import dev.runedroid.compose.LiquidGlassHost
-import dev.runedroid.compose.LiquidSelect
+import dev.liquiddroid.compose.GlassSettings
+import dev.liquiddroid.compose.LiquidCalendar
+import dev.liquiddroid.compose.LiquidColorPicker
+import dev.liquiddroid.compose.LiquidGlassHost
+import dev.liquiddroid.compose.LiquidSelect
 import java.time.LocalDate
 import java.time.YearMonth
 import java.util.Locale

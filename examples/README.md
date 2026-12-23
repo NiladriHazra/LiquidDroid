@@ -1,6 +1,6 @@
 # Examples
 
-[Download the Android Studio starter](https://github.com/NiladriHazra/RuneDroid-Liquid-Glass/releases/download/v0.2.0/RuneDroid-Compose-arm64.zip) and open the extracted folder. Use JDK 21, Android SDK 37.1 and an Android 12 or newer arm64 phone or emulator. The ZIP includes the Gradle wrapper, lagoon photo and prebuilt libraries. The `android/` directory here supplies the source files used to assemble it.
+[Download the Android Studio starter](https://github.com/NiladriHazra/LiquidDroid/releases/download/v0.3.0/LiquidDroid-Compose-arm64.zip) and open the extracted folder. Use JDK 21, Android SDK 37.1 and an Android 12 or newer arm64 phone or emulator. The ZIP includes the Gradle wrapper, lagoon photo and prebuilt libraries. The `android/` directory here supplies the source files used to assemble it.
 
 ## Match an iOS screen
 
@@ -16,7 +16,7 @@ The visit is a local preview. It never creates a system calendar event or schedu
 
 | Goal | Start here |
 | --- | --- |
-| Read the complete Kotlin example | [Starter activity](android/src/main/kotlin/dev/runedroid/starter/MainActivity.kt) |
+| Read the complete Kotlin example | [Starter activity](android/src/main/kotlin/dev/liquiddroid/starter/MainActivity.kt) |
 | Add a control to an existing app | [Installation and copyable prompts](../docs/integration.md) |
 | Pick a date, color or duration | [Session editor](../docs/compose.md#pick-dates-colors-and-durations) |
 | Embed the native Buttons example | [Hosted Rune destination](../docs/integration.md#embed-a-rune-example) |

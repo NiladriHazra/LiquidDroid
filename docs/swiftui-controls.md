@@ -1,4 +1,4 @@
-# Map SwiftUI controls to RuneDroid on Android
+# Map SwiftUI controls to LiquidDroid on Android
 
 Use this guide when the SwiftUI and Android apps implement the same feature. Read SwiftUI for intent, grouping, state transitions and visual priority. Keep the Android app’s existing event handlers, navigation, data model, permissions and persistence. Treat a missing Android screen as a separate implementation task.
 
@@ -7,10 +7,10 @@ Use this guide when the SwiftUI and Android apps implement the same feature. Rea
 1. Find the SwiftUI screen, its presented destinations and the owner of each binding. Check enabled, loading, error, destructive and empty states.
 2. Find the corresponding Android route and trace each event to its existing callback. Match stable identifiers first, then verify the screen and action. Repeated labels such as “Done” are weak evidence.
 3. Record the Swift file and line, Kotlin file and line, ID, existing callback, intended control and any uncertainty. Leave ambiguous matches for review. Never guess the target of a payment, delete, permission request or account change.
-4. Preview the [installer](https://github.com/NiladriHazra/RuneDroid-Liquid-Glass/blob/v0.2.0/docs/local-bundle.md) from the Android project root. Set `RD` to the extracted RuneDroid bundle.
+4. Preview the [installer](https://github.com/NiladriHazra/LiquidDroid/blob/v0.2.0/docs/local-bundle.md) from the Android project root. Set `LD` to the extracted LiquidDroid bundle.
 
 ```sh
-python3 "$RD/adopt.py" --ios ../iOS --project . --module app --report ../private-plan.json
+python3 "$LD/adopt.py" --ios ../iOS --project . --module app --report ../private-plan.json
 ```
 
 Review `ready` entries against the screen’s business logic. Resolve `review` entries manually. Preserve `existing` and Android-only controls unless the task calls for changing them. A supplied ID must match uniquely. Without one, inspect the proposed screen, label and binding match. Use `--mapping` for verified differences in existing screen names or IDs.
@@ -18,7 +18,7 @@ Review `ready` entries against the screen’s business logic. Resolve `review` e
 Apply from the extracted bundle after review. The command rereads the source, so rerun the preview if either app changed. The report path must be new. Omit it on the apply run.
 
 ```sh
-python3 "$RD/adopt.py" --ios ../iOS --project . --module app --apply
+python3 "$LD/adopt.py" --ios ../iOS --project . --module app --apply
 git diff
 ```
 
@@ -42,7 +42,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
-import dev.runedroid.compose.material3.Button as GlassButton
+import dev.liquiddroid.compose.material3.Button as GlassButton
 
 @Composable
 fun AccountSave(
@@ -65,7 +65,7 @@ Identifiers are test hooks. Supply a user-facing accessibility label separately.
 
 ## Automatic migration boundary
 
-The installer can adapt **11 Material 3 names** from `androidx.compose.material3` to `dev.runedroid.compose.material3`. It edits recognized Kotlin call sites. A SwiftUI match alone cannot establish that a Kotlin overload is compatible.
+The installer can adapt **11 Material 3 names** from `androidx.compose.material3` to `dev.liquiddroid.compose.material3`. It edits recognized Kotlin call sites. A SwiftUI match alone cannot establish that a Kotlin overload is compatible.
 
 | Material 3 names | Supported call shape |
 | --- | --- |
@@ -76,21 +76,21 @@ The installer can adapt **11 Material 3 names** from `androidx.compose.material3
 
 With `--ios`, only SwiftUI `Button`, `Toggle` and `Slider` matches can produce adapter edits. Automatic button style keeps the Android variant. For a text button, `.glassProminent` or `.borderedProminent` suggests `Button`, `.glass` suggests `FilledTonalButton` and `.bordered` suggests `OutlinedButton`. For icon buttons these map to `FilledIconButton`, `IconButton` and `OutlinedIconButton` respectively. Review other styles manually.
 
-Keep custom colors, shapes, elevation, borders, content padding, interaction sources, slider state overloads, custom tracks and thumbs on their original implementation until reviewed. The scanner can skip ambiguous callbacks, shadowed names and conflicting imports. Check aliases and labeled returns. Never replace a whole import when that would change unsupported calls in the same file. The [button](https://github.com/NiladriHazra/RuneDroid-Liquid-Glass/blob/v0.2.0/compose/src/main/kotlin/dev/runedroid/compose/material3/Buttons.kt) and [value control](https://github.com/NiladriHazra/RuneDroid-Liquid-Glass/blob/v0.2.0/compose/src/main/kotlin/dev/runedroid/compose/material3/Controls.kt) adapters define the exact signatures.
+Keep custom colors, shapes, elevation, borders, content padding, interaction sources, slider state overloads, custom tracks and thumbs on their original implementation until reviewed. The scanner can skip ambiguous callbacks, shadowed names and conflicting imports. Check aliases and labeled returns. Never replace a whole import when that would change unsupported calls in the same file. The [button](https://github.com/NiladriHazra/LiquidDroid/blob/v0.2.0/compose/src/main/kotlin/dev/runedroid/compose/material3/Buttons.kt) and [value control](https://github.com/NiladriHazra/LiquidDroid/blob/v0.2.0/compose/src/main/kotlin/dev/runedroid/compose/material3/Controls.kt) adapters define the exact signatures.
 
 ## Establish the glass source
 
-Use `RuneDroidApp` once inside the existing Material theme around the Android navigation graph. Check whether setup already inserted it. It preserves the Material theme by default and supplies a uniform fallback surface. For a visible image, scrolling layer or canvas behind a control, put that content in `LiquidGlassHost(backdrop = { … })` and put the control in the foreground. Draw the source once. Keep foreground text out of the sampled layer. A separate Android `SurfaceView` cannot be sampled by this Compose host.
+Use `LiquidDroidApp` once inside the existing Material theme around the Android navigation graph. Check whether setup already inserted it. It preserves the Material theme by default and supplies a uniform fallback surface. For a visible image, scrolling layer or canvas behind a control, put that content in `LiquidGlassHost(backdrop = { … })` and put the control in the foreground. Draw the source once. Keep foreground text out of the sampled layer. A separate Android `SurfaceView` cannot be sampled by this Compose host.
 
-Use `LiquidGlassHost(background = color)` for a uniform surface, or `LiquidWallpaperHost(image = bitmap)` for an `ImageBitmap`. See the [Compose guide](https://github.com/NiladriHazra/RuneDroid-Liquid-Glass/blob/v0.2.0/docs/compose.md) for complete host examples. Use the app’s own artwork, icons and fonts or assets it has permission to distribute.
+Use `LiquidGlassHost(background = color)` for a uniform surface, or `LiquidWallpaperHost(image = bitmap)` for an `ImageBitmap`. See the [Compose guide](https://github.com/NiladriHazra/LiquidDroid/blob/v0.2.0/docs/compose.md) for complete host examples. Use the app’s own artwork, icons and fonts or assets it has permission to distribute.
 
 ## Manual component map
 
-The names below are public APIs in `dev.runedroid.compose` unless a package is specified. Choose by behavior. Keep the Android implementation when it has requirements the mapped control cannot express.
+The names below are public APIs in `dev.liquiddroid.compose` unless a package is specified. Choose by behavior. Keep the Android implementation when it has requirements the mapped control cannot express.
 
 | SwiftUI intent | Android implementation and checks |
 | --- | --- |
-| `Button`, prominent, destructive or busy action | `LiquidButton(title, onClick, style = …, enabled = …, loading = …)` or its `RowScope` content overload. `ButtonStyle` comes from `dev.runedroid.liquid`. Preserve confirmation and retry logic. |
+| `Button`, prominent, destructive or busy action | `LiquidButton(title, onClick, style = …, enabled = …, loading = …)` or its `RowScope` content overload. `ButtonStyle` comes from `dev.liquiddroid.liquid`. Preserve confirmation and retry logic. |
 | `Label`, symbol-only action, badge | `LiquidIcon`, `LiquidIconButton(symbol, contentDescription, onClick = …)`, `LiquidBadgedIcon`. Use a verified `GlassSymbol` such as `Back`, `More` or `Check`, or `GlassSymbol.Vector` for the app’s vector. Verify mirroring in RTL. |
 | `Toggle` | `LiquidSwitch(checked, onCheckedChange, enabled = …)`. If a whole Android row owns the toggle, the Material-compatible `Switch` accepts `onCheckedChange = null`. Keep a single state-changing handler and a single accessible toggle. |
 | `Slider`, volume, discrete slider | `LiquidSlider(value, onValueChange, valueRange = …, onValueChangeFinished = …)`, `LiquidVolumeSlider` or `LiquidAdaptiveSlider`. Keep continuous preview separate from commit. The Material-compatible `Slider.steps` counts interior stops. Swift’s `step` is a distance. A 0–10 range in increments of 2 has four interior stops. |
@@ -107,7 +107,7 @@ The names below are public APIs in `dev.runedroid.compose` unless a package is s
 
 ### An anchored menu
 
-Import `LiquidMenu`, `LiquidMenuItem`, `LiquidIconButton` and `GlassSymbol` from `dev.runedroid.compose`. Use this inside a composable with the screen’s `expanded` state, `setExpanded` callback and existing `onRename` action. `moreLabel` and `renameLabel` are localized strings.
+Import `LiquidMenu`, `LiquidMenuItem`, `LiquidIconButton` and `GlassSymbol` from `dev.liquiddroid.compose`. Use this inside a composable with the screen’s `expanded` state, `setExpanded` callback and existing `onRename` action. `moreLabel` and `renameLabel` are localized strings.
 
 ```kotlin
 LiquidMenu(
@@ -135,7 +135,7 @@ LiquidMenu(
 
 ## Dates, durations and colors
 
-| SwiftUI intent | RuneDroid input and callback | What the Android owner decides |
+| SwiftUI intent | LiquidDroid input and callback | What the Android owner decides |
 | --- | --- | --- |
 | Day-only `DatePicker` | `LiquidDatePicker(date, onDateChange)` with `java.time.LocalDate` | Use inclusive `minimumDate` and `maximumDate`. `GlassDatePickerStyle.Inline` displays a calendar. `Compact`, `Automatic` and `Wheels` are also available. |
 | Time-only or combined `DatePicker` | `LiquidTimePicker(time, onTimeChange)` with `LocalTime` or `LiquidDateTimePicker(dateTime, onDateTimeChange)` with `LocalDateTime` | Use the app’s zone when converting an instant. Define daylight-saving behavior at the persistence boundary. Follow the device 12/24-hour preference unless the feature overrides it. `minuteInterval` must divide 60 and be between 1 and 30. |
@@ -149,8 +149,8 @@ LiquidMenu(
 - Let controls handle their own gestures and haptics. Avoid a second clickable wrapper or pulse. Check drag cancellation, disabled controls, nested scrolling, and a vertical swipe that starts on a slider. Respect `GlassSettings(haptics = false)` and `reducedTransparency`. Honor the app’s motion preferences when adding transitions.
 - Verify TalkBack names, roles, values and focus order. Test large text, RTL, light and dark themes, rotation, process recreation, system Back and keyboard dismissal. Keep useful touch targets even when the visual is compact.
 - Compare the same data, locale, state and gesture on both platforms. Record mismatches in layout, transitions, accessibility and input. A matching ID establishes a test target. It cannot prove pixel or timing parity.
-- Compile the affected module and run its existing focused tests. Report each adapted call, each manual screen and anything unverified. The current bundle targets Android 12+ and arm64-v8a. Check the [installation requirements](https://github.com/NiladriHazra/RuneDroid-Liquid-Glass/blob/v0.2.0/docs/local-bundle.md) before changing an app’s device support.
+- Compile the affected module and run its existing focused tests. Report each adapted call, each manual screen and anything unverified. The current bundle targets Android 12+ and arm64-v8a. Check the [installation requirements](https://github.com/NiladriHazra/LiquidDroid/blob/v0.2.0/docs/local-bundle.md) before changing an app’s device support.
 
 ## Optional native Rune surface
 
-For an isolated Rust-rendered scene, use `dev.runedroid.liquid.liquidScene` and `RuneDroid(scene, modifier)`. The scene builder has `button`, `toggle`, `slider`, `segments`, `picker`, `calendar`, `actionMenu`, `actionSheet` and `navigationBar`. Assign stable positive integer IDs and map them to app actions. Keep one active Rune surface per process. A Compose test tag on its host identifies the surface, so verify individual native controls through their own accessibility semantics and interaction tests. See the [native setup](https://github.com/NiladriHazra/RuneDroid-Liquid-Glass/blob/v0.2.0/docs/native.md) and [Rune API map](https://github.com/NiladriHazra/RuneDroid-Liquid-Glass/blob/v0.2.0/docs/components.md).
+For an isolated Rust-rendered scene, use `dev.liquiddroid.liquid.liquidScene` and `LiquidDroid(scene, modifier)`. The scene builder has `button`, `toggle`, `slider`, `segments`, `picker`, `calendar`, `actionMenu`, `actionSheet` and `navigationBar`. Assign stable positive integer IDs and map them to app actions. Keep one active Rune surface per process. A Compose test tag on its host identifies the surface, so verify individual native controls through their own accessibility semantics and interaction tests. See the [native setup](https://github.com/NiladriHazra/LiquidDroid/blob/v0.2.0/docs/native.md) and [Rune API map](https://github.com/NiladriHazra/LiquidDroid/blob/v0.2.0/docs/components.md).

@@ -14,7 +14,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.platform.LocalHapticFeedback
-import dev.runedroid.compose.rememberLiquidTouchFeedback
+import dev.liquiddroid.compose.rememberLiquidTouchFeedback
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
@@ -28,21 +28,21 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import dev.runedroid.gallery.components.Example
-import dev.runedroid.liquid.ButtonStyle
-import dev.runedroid.liquid.GalleryExample
-import dev.runedroid.liquid.GlassAppearance
-import dev.runedroid.liquid.GlassBackdrop
-import dev.runedroid.liquid.GlassIcon
-import dev.runedroid.liquid.GlassQuality
-import dev.runedroid.liquid.MenuEntry
-import dev.runedroid.liquid.ReorderItem
-import dev.runedroid.liquid.RuneDroid
-import dev.runedroid.liquid.SliderStyle
-import dev.runedroid.liquid.SwipeAction
-import dev.runedroid.liquid.Tab
-import dev.runedroid.liquid.TextRole
-import dev.runedroid.liquid.ToolbarAction
-import dev.runedroid.liquid.liquidScene
+import dev.liquiddroid.liquid.ButtonStyle
+import dev.liquiddroid.liquid.GalleryExample
+import dev.liquiddroid.liquid.GlassAppearance
+import dev.liquiddroid.liquid.GlassBackdrop
+import dev.liquiddroid.liquid.GlassIcon
+import dev.liquiddroid.liquid.GlassQuality
+import dev.liquiddroid.liquid.MenuEntry
+import dev.liquiddroid.liquid.ReorderItem
+import dev.liquiddroid.liquid.LiquidDroid
+import dev.liquiddroid.liquid.SliderStyle
+import dev.liquiddroid.liquid.SwipeAction
+import dev.liquiddroid.liquid.Tab
+import dev.liquiddroid.liquid.TextRole
+import dev.liquiddroid.liquid.ToolbarAction
+import dev.liquiddroid.liquid.liquidScene
 import java.io.ByteArrayOutputStream
 import java.io.IOException
 import kotlin.math.roundToInt
@@ -274,5 +274,5 @@ internal fun Mixer(presented: () -> Unit, error: (String) -> Unit, appearance: G
         }
         navigationBar(13, tabs, tab) { tab = it }
     }
-    RuneDroid(scene.withBackdrop(backdrop), Modifier.fillMaxSize(), presented, error)
+    LiquidDroid(scene.withBackdrop(backdrop), Modifier.fillMaxSize(), presented, error)
 }

@@ -21,7 +21,7 @@ To compare fine highlights, choose **Appearance → Full**, go back and select *
 
 ## Open a specific example in Kotlin
 
-Use [galleryScene](../liquid/src/main/kotlin/dev/runedroid/liquid/GalleryScene.kt) for a demo screen. For app-specific data, build your own [Kotlin scene](native.md). Let Android handle system Back and connect the on-screen Back button to the same navigation action.
+Use [galleryScene](../liquid/src/main/kotlin/dev/liquiddroid/liquid/GalleryScene.kt) for a demo screen. For app-specific data, build your own [Kotlin scene](native.md). Let Android handle system Back and connect the on-screen Back button to the same navigation action.
 
 ```kotlin
 @Composable
@@ -29,7 +29,7 @@ fun InspectGlass(close: () -> Unit) {
     val currentClose by rememberUpdatedState(close)
     BackHandler { currentClose() }
     val scene = remember { galleryScene(GalleryExample.GlassStudy) { currentClose() } }
-    RuneDroid(scene, Modifier.fillMaxSize())
+    LiquidDroid(scene, Modifier.fillMaxSize())
 }
 ```
 
@@ -41,7 +41,7 @@ Use `SurfaceStyle.RegularSmall` for compact controls and `RegularMedium` for flo
 
 In the Rune gallery, select Large to see both large recipes over the same image. Select Medium to compare the shallower edge. All earlier material values keep their wire numbers. Use a matching AAR when sending the new style from Kotlin.
 
-The Kotlin column lists functions on [SceneBuilder](../liquid/src/main/kotlin/dev/runedroid/liquid/LiquidScene.kt). The Rust column lists public entry points in the linked modules. The Rust API also supports arbitrary child views and custom layout.
+The Kotlin column lists functions on [SceneBuilder](../liquid/src/main/kotlin/dev/liquiddroid/liquid/LiquidScene.kt). The Rust column lists public entry points in the linked modules. The Rust API also supports arbitrary child views and custom layout.
 
 | Task | Kotlin | Rust |
 | --- | --- | --- |

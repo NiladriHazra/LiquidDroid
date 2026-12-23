@@ -27,12 +27,12 @@ import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.unit.dp
-import dev.runedroid.compose.GlassTrack
-import dev.runedroid.compose.LiquidAdaptiveSlider
-import dev.runedroid.compose.LiquidSegments
-import dev.runedroid.compose.LiquidSlider
-import dev.runedroid.compose.LiquidStepper
-import dev.runedroid.compose.LiquidSwitch
+import dev.liquiddroid.compose.GlassTrack
+import dev.liquiddroid.compose.LiquidAdaptiveSlider
+import dev.liquiddroid.compose.LiquidSegments
+import dev.liquiddroid.compose.LiquidSlider
+import dev.liquiddroid.compose.LiquidStepper
+import dev.liquiddroid.compose.LiquidSwitch
 import dev.runedroid.gallery.LocalPageVisible
 import io.github.neoruaa.glasmio.core.IosTypography
 import io.github.neoruaa.glasmio.core.LocalGlassColors
@@ -42,7 +42,7 @@ import io.github.neoruaa.glasmio.ui.GlasmioListRow as GlassListRow
 import io.github.neoruaa.glasmio.ui.GlasmioPageControl as GlassPageControl
 import io.github.neoruaa.glasmio.ui.GlasmioProgressView as GlassProgressView
 import io.github.neoruaa.glasmio.ui.GlasmioTextField as GlassTextField
-import dev.runedroid.compose.LiquidVolumeSlider
+import dev.liquiddroid.compose.LiquidVolumeSlider
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import kotlin.math.roundToInt

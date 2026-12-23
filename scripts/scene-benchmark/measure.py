@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Compare two compatible RuneDroid scene encoders on Android, without installing an app."""
+"""Compare two compatible LiquidDroid scene encoders on Android, without installing an app."""
 
 import argparse
 import csv
@@ -11,7 +11,7 @@ from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parents[1]
-LIB = Path("liquid/src/main/kotlin/dev/runedroid/liquid")
+LIB = Path("liquid/src/main/kotlin/dev/liquiddroid/liquid")
 BUILD = HERE / "build"
 DEFAULT_BASE = "41bae3da343f20c67c8a7d63aaddd65bfd468441"
 
@@ -22,22 +22,29 @@ def git(*args):
 
 def prepare(base):
     commit = git("rev-parse", "--verify", "--end-of-options", base + "^{commit}").strip()
-    baseline = set(git("ls-tree", "-r", "--name-only", commit, "--", str(LIB)).splitlines())
+    # The default benchmark predates the package rename.
+    legacy = Path("liquid/src/main/kotlin/dev/runedroid/liquid")
+    baseline = set(git("ls-tree", "-r", "--name-only", commit, "--", str(LIB), str(legacy)).splitlines())
+    baseline_lib = LIB if str(LIB / "LiquidScene.kt") in baseline else legacy
+    if str(baseline_lib / "LiquidScene.kt") not in baseline:
+        raise ValueError(f"No scene encoder in {commit}")
     for label in ("baseline", "current"):
         out = BUILD / "inputs" / label
         out.mkdir(parents=True, exist_ok=True)
         sources = {"Mixer.kt": (HERE / "Mixer.kt.in").read_text()}
         for name in ("LiquidScene.kt", "MenuEntry.kt", "ScenePacket.kt"):
-            path = LIB / name
+            path = (baseline_lib if label == "baseline" else LIB) / name
             if label == "baseline" and str(path) in baseline:
-                sources[name] = git("show", f"{commit}:{path}")
+                sources[name] = git("show", f"{commit}:{path}").replace(
+                    "package dev.runedroid.liquid", "package dev.liquiddroid.liquid", 1
+                )
             elif label == "current" and (ROOT / path).is_file():
                 sources[name] = (ROOT / path).read_text()
             else:
                 (out / name).unlink(missing_ok=True)
         for name, source in sources.items():
             (out / name).write_text(source.replace(
-                "package dev.runedroid.liquid", f"package dev.runedroid.benchmark.{label}", 1
+                "package dev.liquiddroid.liquid", f"package dev.liquiddroid.benchmark.{label}", 1
             ))
     subprocess.run([
         "./gradlew", "--max-workers=1", "--no-daemon", "-I", str(HERE / "include.gradle"),
@@ -51,11 +58,11 @@ def benchmark(serial):
         return subprocess.check_output(["adb", "-s", serial, *args], text=True, timeout=120)
 
     apk, = (BUILD / "outputs/apk/release").glob("*.apk")
-    remote = f"/data/local/tmp/runedroid-scene-{uuid.uuid4().hex}.apk"
+    remote = f"/data/local/tmp/liquiddroid-scene-{uuid.uuid4().hex}.apk"
     adb("push", str(apk), remote)
     try:
         adb("shell", "chmod", "444", remote)
-        data = adb("shell", f"CLASSPATH={remote}", "app_process", "/", "dev.runedroid.benchmark.SceneBenchKt")
+        data = adb("shell", f"CLASSPATH={remote}", "app_process", "/", "dev.liquiddroid.benchmark.SceneBenchKt")
     finally:
         adb("shell", "rm", "-f", remote)
     rows = list(csv.DictReader(data.splitlines()))

@@ -2,10 +2,10 @@
 #include <stdint.h>
 #include <stdlib.h>
 
-extern int32_t runedroid_decimate(const int64_t *, const double *, int32_t, int32_t, int32_t *);
+extern int32_t liquiddroid_decimate(const int64_t *, const double *, int32_t, int32_t, int32_t *);
 
 JNIEXPORT jintArray JNICALL
-Java_dev_runedroid_series_NativeSeries_selectIndices(
+Java_dev_liquiddroid_series_NativeSeries_selectIndices(
     JNIEnv *env, jclass cls, jlongArray times, jdoubleArray values, jint columns
 ) {
     (void)cls;
@@ -24,7 +24,7 @@ Java_dev_runedroid_series_NativeSeries_selectIndices(
     if ((*env)->ExceptionCheck(env)) goto done;
     (*env)->GetDoubleArrayRegion(env, values, 0, n, vs);
     if ((*env)->ExceptionCheck(env)) goto done;
-    jint used = runedroid_decimate((const int64_t *)ts, vs, n, columns, out);
+    jint used = liquiddroid_decimate((const int64_t *)ts, vs, n, columns, out);
     if (used <= 0 || used > n) goto done;
     result = (*env)->NewIntArray(env, used);
     if (result) (*env)->SetIntArrayRegion(env, result, 0, used, out);

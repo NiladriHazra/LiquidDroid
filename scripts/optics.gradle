@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-// Opt-in included-build overlay. Invoke from RuneDroid with ./gradlew -I scripts/optics.gradle ...
+// Opt-in included-build overlay. Invoke from LiquidDroid with ./gradlew -I scripts/optics.gradle ...
 import java.security.MessageDigest
 import javax.inject.Inject
 import kotlin.jvm.functions.Function1
@@ -15,7 +15,7 @@ import org.gradle.api.tasks.PathSensitivity
 import org.gradle.api.tasks.TaskAction
 
 @CacheableTask
-abstract class PrepareRuneDroidOptics extends DefaultTask {
+abstract class PrepareLiquidDroidOptics extends DefaultTask {
     @InputDirectory @PathSensitive(PathSensitivity.RELATIVE)
     abstract DirectoryProperty getOriginal()
 
@@ -44,13 +44,13 @@ abstract class PrepareRuneDroidOptics extends DefaultTask {
     private static String patch(String src) {
         // Keep all source headers and the original weighted sRGB reduction and generation guards.
         src = edit(src, 'package io.github.neoruaa.glasmio.glass.render',
-            '// Modified by RuneDroid to coalesce concurrent adaptive probes on Android.\n' +
+            '// Modified by LiquidDroid to coalesce concurrent adaptive probes on Android.\n' +
             'package io.github.neoruaa.glasmio.glass.render')
         src = edit(src, 'import kotlinx.coroutines.Dispatchers\n', '')
         src = edit(src, 'import kotlinx.coroutines.withContext\n', '')
         src = edit(src, '    private var luminanceCapturing = false',
             '    private var luminanceCapturing = false\n' +
-            '    private var pendingProbe: RuneDroidPendingProbe? = null')
+            '    private var pendingProbe: LiquidDroidPendingProbe? = null')
         src = edit(src, '        luminanceGeneration++',
             '        pendingProbe = null\n        luminanceGeneration++', 3)
 
@@ -60,7 +60,7 @@ abstract class PrepareRuneDroidOptics extends DefaultTask {
         recordLayer(this@DrawBackdropNode, probe, IntSize(16, 16)) {''',
             '''        val sourcePadding = padding
         if (luminanceJob != null) {
-            val next = pendingProbe ?: RuneDroidPendingProbe().also { pendingProbe = it }
+            val next = pendingProbe ?: LiquidDroidPendingProbe().also { pendingProbe = it }
             next.offer(luminanceRevision, source, width, height, Offset(-sourcePadding, -sourcePadding))
             return
         }
@@ -69,7 +69,7 @@ abstract class PrepareRuneDroidOptics extends DefaultTask {
             scale(16f / width, 16f / height, Offset.Zero) {
                 translate(translation.x * 0.5f, translation.y * 0.5f) {''',
             '''        if (luminanceJob != null) {
-            val next = pendingProbe ?: RuneDroidPendingProbe().also { pendingProbe = it }
+            val next = pendingProbe ?: LiquidDroidPendingProbe().also { pendingProbe = it }
             next.offer(luminanceRevision, sharedBase, width, height, translation * 0.5f, sharedBaseSize)
             return
         }
@@ -95,7 +95,7 @@ abstract class PrepareRuneDroidOptics extends DefaultTask {
         if (first < 0 || last < first) throw new GradleException('Missing raw luminance readback section')
         return edit(src, src.substring(first, last + lastLine.length()),
             '''                val pixels = luminancePixels ?: IntArray(16 * 16).also { luminancePixels = it }
-                RuneDroidProbeReadback.read(requireGraphicsContext(), probe, pixels) { started ->
+                LiquidDroidProbeReadback.read(requireGraphicsContext(), probe, pixels) { started ->
                     lastLuminanceStartNanos = started
                 }''')
     }
@@ -133,7 +133,7 @@ allprojects { p ->
     File dependency = p.rootDir.canonicalFile
     File root = dependency.parentFile.parentFile
     if (new File(root, 'dependencies/compose').canonicalFile != dependency) return
-    File helperFile = new File(root, 'scripts/optics/RuneDroidProbeReadback.kt')
+    File helperFile = new File(root, 'scripts/optics/LiquidDroidProbeReadback.kt')
     if (!helperFile.isFile()) throw new GradleException("Optics helper missing at " + helperFile)
 
     def git = { List<String> args ->
@@ -149,8 +149,8 @@ allprojects { p ->
     p.pluginManager.withPlugin('com.android.library') {
         def components = p.extensions.getByName('androidComponents')
         File rust = new File(helperFile.parentFile, 'native')
-        def libs = p.layout.buildDirectory.dir('generated/runedroid/jniLibs')
-        def nativeBuild = p.tasks.register('buildRuneDroidReadback', Exec) { task ->
+        def libs = p.layout.buildDirectory.dir('generated/liquiddroid/jniLibs')
+        def nativeBuild = p.tasks.register('buildLiquidDroidReadback', Exec) { task ->
             task.workingDir(root)
             task.inputs.files(new File(rust, 'build.sh'), new File(rust, 'jni.c'),
                 new File(rust, 'readback.rs'), new File(root, 'rust-toolchain.toml'))
@@ -168,12 +168,12 @@ allprojects { p ->
         } as Action)
         components.onVariants(components.selector().all(), { variant ->
             String variantName = variant.name
-            def generator = p.tasks.register("prepareRuneDroidOptics" + variantName.capitalize(),
-                    PrepareRuneDroidOptics) { task ->
+            def generator = p.tasks.register("prepareLiquidDroidOptics" + variantName.capitalize(),
+                    PrepareLiquidDroidOptics) { task ->
                 task.original.set(p.layout.projectDirectory.dir('src/main/java'))
                 task.helper.fileValue(helperFile)
-                task.asyncHelper.fileValue(new File(helperFile.parentFile, 'RuneDroidAsyncReadback.kt'))
-                task.nativeHelper.fileValue(new File(rust, 'RuneDroidNativeReadback.kt'))
+                task.asyncHelper.fileValue(new File(helperFile.parentFile, 'LiquidDroidAsyncReadback.kt'))
+                task.nativeHelper.fileValue(new File(rust, 'LiquidDroidNativeReadback.kt'))
             }
             // AGP supplies a separate output under build/generated and wires compile dependencies.
             variant.sources.kotlin.addGeneratedSourceDirectory(generator,

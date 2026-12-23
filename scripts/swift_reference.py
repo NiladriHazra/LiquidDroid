@@ -40,7 +40,7 @@ _TITLE_CLOSURES = {
     "DatePicker", "Slider", "Stepper", "ProgressView", "Gauge", "MultiDatePicker",
 }
 _SKIP = {"pods", "build", "deriveddata"}
-_MARK = re.compile(r"\s*runedroid-id:\s*([A-Za-z0-9][\w.:-]*)\s*$")
+_MARK = re.compile(r"\s*(?:liquiddroid|runedroid)-id:\s*([A-Za-z0-9][\w.:-]*)\s*$")
 _LEXEME = re.compile(r'\s+|//[^\n]*|/\*|\#*(?:"""|")|\x60[^\x60\n]+\x60|\$?[^\W\d]\w*|\d+|.', re.S)
 _COMMENT = re.compile(r"/\*|\*/")
 _SCALAR = re.compile(r"\{([0-9a-fA-F]{1,8})\}")

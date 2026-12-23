@@ -3,7 +3,7 @@ plugins {
     id("org.jetbrains.kotlin.plugin.compose") version "2.4.21"
 }
 android {
-    namespace = "dev.runedroid.starter"
+    namespace = "dev.liquiddroid.starter"
     compileSdk { version = release(37) { minorApiLevel = 1 } }
     defaultConfig {
         minSdk = 31
@@ -19,6 +19,6 @@ android {
     }
 }
 dependencies {
-    implementation(runedroid.compose)
+    implementation(liquiddroid.compose)
     implementation("androidx.activity:activity-compose:1.13.0")
 }

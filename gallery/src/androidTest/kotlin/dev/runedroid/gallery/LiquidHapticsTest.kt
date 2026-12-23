@@ -20,8 +20,8 @@ import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.unit.dp
 import androidx.test.ext.junit.runners.AndroidJUnit4
-import dev.runedroid.compose.*
-import dev.runedroid.liquid.LocalRuneHapticsEnabled
+import dev.liquiddroid.compose.*
+import dev.liquiddroid.liquid.LocalRuneHapticsEnabled
 import java.time.LocalDate
 import java.time.format.DateTimeFormatter
 import java.time.format.FormatStyle

@@ -1,7 +1,7 @@
 package dev.runedroid.gallery.components
 
 import dev.runedroid.gallery.Page
-import dev.runedroid.liquid.GalleryExample
+import dev.liquiddroid.liquid.GalleryExample
 
 /** One index for Browse, search, the tablet sidebar and the two renderer shortcuts. */
 internal enum class Example(
@@ -35,7 +35,7 @@ internal enum class Example(
         "Glass study", "Compare lenses on a photo", GalleryExample.GlassStudy),
     Settings(Page.Settings, "theme transparency diffusion dark mode light mode refraction hdr fps frame rate performance haptic feedback vibration"),
     About(Page.About, "liquiddroid information build version github repository source code license licence apache notices"),
-    // Keep the main directory's familiar order, then expose each focused picker.
+    // Each focused picker is also a direct Search and sidebar destination.
     Color(Page.Color, "color picker colour picker colour well hue saturation opacity hex rgb eyedropper"),
     Date(Page.Date, "datepicker calendar day month year"),
     Time(Page.Time, "timepicker clock compact wheel am pm"),
@@ -78,3 +78,16 @@ internal enum class Example(
         }
     }
 }
+
+/** Browse is grouped by use. Query ranking and the tablet sidebar stay independent. */
+internal data class DirectoryGroup(val heading: String?, val examples: List<Example>)
+
+internal val directoryGroups = listOf(
+    DirectoryGroup(null, listOf(Example.Materials, Example.Controls, Example.Pickers, Example.Color)),
+    DirectoryGroup("Live demos", listOf(Example.Rune, Example.Mixer)),
+    DirectoryGroup("Date and time", listOf(Example.Calendar, Example.Timer, Example.Date, Example.Time, Example.DateTime, Example.MonthYear, Example.Countdown, Example.Wheels)),
+    DirectoryGroup("Navigation and actions", listOf(Example.Navigation, Example.Presentations, Example.Buttons, Example.Indicators, Example.Morphing, Example.Magnifier)),
+    DirectoryGroup("Lists and text", listOf(Example.Lists, Example.Messages, Example.Type, Example.Editing)),
+    DirectoryGroup("Glass effects", listOf(Example.Adaptive, Example.Study)),
+    DirectoryGroup("Library", listOf(Example.Settings, Example.About)),
+)

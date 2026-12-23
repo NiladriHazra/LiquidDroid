@@ -7,6 +7,7 @@ import androidx.compose.animation.AnimatedContentTransitionScope
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.background
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
@@ -20,6 +21,7 @@ import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.layer.drawLayer
 import androidx.core.view.WindowCompat
@@ -39,11 +41,11 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.navigation3.runtime.NavEntry
 import androidx.navigation3.scene.Scene
-import dev.runedroid.compose.LiquidGlassTheme
-import dev.runedroid.compose.LiquidTabHost
-import dev.runedroid.compose.LiquidWallpaperLayer
+import dev.liquiddroid.compose.LiquidGlassTheme
+import dev.liquiddroid.compose.LiquidTabHost
+import dev.liquiddroid.compose.LiquidWallpaperLayer
 import dev.runedroid.gallery.components.*
-import dev.runedroid.liquid.GlassAppearance
+import dev.liquiddroid.liquid.GlassAppearance
 import io.github.neoruaa.glasmio.core.IosCardGroupSpacing
 import io.github.neoruaa.glasmio.core.IosPageHorizontalPadding
 import io.github.neoruaa.glasmio.core.IosTypography
@@ -224,10 +226,6 @@ private fun rememberPageScroll(): PageScroll {
     return remember(list, title, edge) { PageScroll(list, title, edge) }
 }
 
-// A root reached through Search is a detail in that stack. It must not share its
-// lazy list or saveable state with the copy already mounted behind the dock.
-private val resultRoots = setOf(Page.Settings, Page.Glass, Page.Controls)
-
 @Composable
 private fun rememberPageScrolls(keys: Collection<Page>): Map<Page, PageScroll> {
     val states = keys.map { page -> key(page) { rememberPageScroll() } }
@@ -316,8 +314,8 @@ private fun GalleryNavigation(
     val motion = remember {
         GlassNavHeaderMotion(detailStack.last()) { from, to, pop ->
             when {
-                selectedRoot.value != Page.Search &&
-                    changesTab(from.pageFor(selectedRoot.value), to.pageFor(selectedRoot.value)) -> GlassNavigationOperation.Tab
+                changesTab(selectedRoot.value, from.pageFor(selectedRoot.value), to.pageFor(selectedRoot.value)) ->
+                    GlassNavigationOperation.Tab
                 pop -> GlassNavigationOperation.Pop
                 else -> GlassNavigationOperation.Push
             }
@@ -397,6 +395,20 @@ private fun GalleryNavigation(
                                             content(page, if (page == Page.Color) colorVisit else 0, follow)
                                         }
                                     }
+                                    if (page == Page.Catalog && !large) {
+                                        // Soften the hard thumbnail edges only where the pill
+                                        // travels. The artwork still moves beneath the glass.
+                                        val background = LocalGlassColors.current.groupedBackground
+                                        val edge = remember(background) {
+                                            Brush.verticalGradient(
+                                                0f to background.copy(alpha = 0f),
+                                                .48f to background.copy(alpha = .63f),
+                                                1f to background.copy(alpha = .88f),
+                                            )
+                                        }
+                                        Spacer(Modifier.align(Alignment.BottomCenter).fillMaxWidth()
+                                            .height(bottomPadding + 18.dp).background(edge))
+                                    }
                                     GlassPageTitle(page)
                                 }
                             }
@@ -434,15 +446,11 @@ private fun GalleryNavigation(
                     val compact = LocalDensity.current.fontScale > 1.2f ||
                         LocalConfiguration.current.screenWidthDp < 350
                     GlassBackdropProvider(bar) {
-                        // Give the touch response a frame of its own. The page can
-                        // start drawing on the very next vsync. A newer selection
-                        // cancels this effect, including a quick return to the source.
+                        // Commit after the dock has applied its pressed state. An
+                        // extra frame wait here delays a warm page on fast displays.
                         val pending = requested.value
                         LaunchedEffect(pending) {
-                            if (pending != null) {
-                                withFrameNanos { }
-                                if (requested.value == pending) navigate(routes.select(pending))
-                            }
+                            if (pending != null && requested.value == pending) navigate(routes.select(pending))
                         }
                         val selected = pending ?: dockSelection
                         val items = when {
@@ -515,7 +523,8 @@ private fun rememberDockHeader(detail: GlassNavHeaderMotion, selected: Page): Gl
     }
 }
 
-private fun AnimatedContentTransitionScope<Scene<Page>>.switchingTabs(tab: Page) = tab != Page.Search && changesTab(
+private fun AnimatedContentTransitionScope<Scene<Page>>.switchingTabs(tab: Page) = changesTab(
+    tab,
     initialState.entries.last().contentKey.pageFor(tab),
     targetState.entries.last().contentKey.pageFor(tab),
 )

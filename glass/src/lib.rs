@@ -1,4 +1,4 @@
-//! RuneDroid controls render in a single Rune scene.
+//! LiquidDroid controls render in a single Rune scene.
 mod actions;
 pub mod controls;
 mod feedback;

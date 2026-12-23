@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Measure steady presentation during motion on installed RuneDroid Gallery, up to 120Hz."""
+"""Measure steady presentation during motion on installed LiquidDroid Gallery, up to 120Hz."""
 import argparse
 import json
 import re

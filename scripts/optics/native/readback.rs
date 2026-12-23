@@ -136,7 +136,7 @@ mod android {
     /// ART supplies valid JNI references for this call. The caller must hold the buffer
     /// lease exclusively, keep it open, and have waited for its producer fence.
     #[unsafe(no_mangle)]
-    pub unsafe extern "system" fn Java_io_github_neoruaa_glasmio_glass_render_RuneDroidNativeReadback_readNative(
+    pub unsafe extern "system" fn Java_io_github_neoruaa_glasmio_glass_render_LiquidDroidNativeReadback_readNative(
         env: Handle,
         _receiver: Handle,
         source: Handle,

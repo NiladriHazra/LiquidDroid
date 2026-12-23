@@ -4,7 +4,7 @@ plugins {
 }
 
 android {
-    namespace = "dev.runedroid.portable"
+    namespace = "dev.liquiddroid.portable"
     compileSdk = 37
     defaultConfig { minSdk = 26 }
     buildFeatures { compose = true }

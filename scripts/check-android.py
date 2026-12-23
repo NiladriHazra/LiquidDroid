@@ -8,13 +8,27 @@ import os
 from pathlib import Path
 import re
 import subprocess
-from zipfile import ZipFile
+from zipfile import BadZipFile, ZipFile
 
 from bundle_layout import INVENTORY, VENDOR, inventory, starter_files
 
 ROOT = Path(__file__).resolve().parents[1]
 SOURCE_GROUP = "io.github.neoruaa.glasmio"
 COMPONENTS = ("core", "glass", "ui", "icons", "preference", "scaffold")
+RENDERER = "libliquiddroid_glass.so"
+OPTICS = "libliquiddroid_optics.so"
+FIELD = "libglasmio_liquid_menu_sdf.so"
+EXPORTS = {
+    RENDERER: {"JNI_OnLoad"} | {
+        "Java_dev_liquiddroid_liquid_NativeScene_" + method
+        for method in ("submit", "events", "appearance", "drawnFrames")
+    },
+    OPTICS: {"Java_io_github_neoruaa_glasmio_glass_render_LiquidDroidNativeReadback_readNative"},
+    FIELD: {
+        "Java_io_github_neoruaa_glasmio_glass_LiquidMenuNativeField_" + method
+        for method in ("buildNative", "buildContactNative", "buildNavigationPathNative", "packNative", "releaseNative")
+    },
+}
 
 
 def check(ok, message):
@@ -26,6 +40,42 @@ def unique_entries(archive):
     entries = archive.namelist()
     check(len(entries) == len(set(entries)), "Duplicate archive entry")
     return set(entries)
+
+
+def ndk_bin():
+    sdk = Path(os.environ["ANDROID_HOME"])
+    ndk = Path(os.environ.get("ANDROID_NDK_HOME", sdk / "ndk" / "27.1.12297006"))
+    return next((ndk / "toolchains/llvm/prebuilt").glob("*/bin/llvm-readelf")).parent
+
+
+def check_libraries(archive, directory, required):
+    entries = unique_entries(archive)
+    for name in required:
+        path = f"{directory}/arm64-v8a/{name}"
+        check(path in entries and archive.getinfo(path).file_size > 0, f"Missing native library {path}")
+    for path in entries:
+        if path.startswith(directory + "/") and Path(path).name.startswith("librunedroid_") and path.endswith(".so"):
+            raise SystemExit(f"Stale native library {path}")
+
+
+def strip_field(data):
+    # AGP can strip the C++ AAR while retaining the APK's debug symbols.
+    return subprocess.check_output([ndk_bin() / "llvm-strip", "--strip-unneeded", "-o", "-", "-"], input=data)
+
+
+def verify_glass(aar_bytes, apk):
+    try:
+        with ZipFile(io.BytesIO(aar_bytes)) as glass, ZipFile(apk) as demo:
+            check_libraries(glass, "jni", (OPTICS, FIELD))
+            check_libraries(demo, "lib", (OPTICS, FIELD))
+            for name in (OPTICS, FIELD):
+                source = glass.read("jni/arm64-v8a/" + name)
+                shipped = demo.read("lib/arm64-v8a/" + name)
+                if name == FIELD and source != shipped:
+                    source, shipped = strip_field(source), strip_field(shipped)
+                check(source == shipped, f"Glass AAR and gallery differ for {name}")
+    except (BadZipFile, subprocess.CalledProcessError) as exc:
+        raise SystemExit(f"Invalid native glass artifact: {exc}") from exc
 
 
 def source_revision():
@@ -58,7 +108,7 @@ def verify_module(repo, group, module, versions):
         check(item["sha256"] == digest and item.get("size", size) == size,
               f"AAR digest or size mismatch for {module}")
         for dep in variant.get("dependencies", []):
-            if dep["group"] in ("dev.runedroid", SOURCE_GROUP):
+            if dep["group"] in ("dev.liquiddroid", SOURCE_GROUP):
                 target = (dep["group"], dep["module"])
                 requirement = dep["version"]
                 required = requirement.get("strictly", requirement.get("requires"))
@@ -67,7 +117,7 @@ def verify_module(repo, group, module, versions):
     check(usages == {"java-api", "java-runtime"}, f"Missing API or runtime variant for {module}")
 
 
-def verify_bundle(bundle, aar):
+def verify_bundle(bundle, aar, apk):
     """Check the standalone starter and its vendored Maven repository together."""
     with ZipFile(bundle) as repo:
         entries = unique_entries(repo)
@@ -83,15 +133,15 @@ def verify_bundle(bundle, aar):
         check(repo.read(pin_path).decode().strip() == pin,
               "Bundle Compose source does not match the checkout")
         coordinate = repo.read(coordinate_path).decode().strip().split(":")
-        check(len(coordinate) == 3 and coordinate[:2] == ["dev.runedroid", "compose"],
+        check(len(coordinate) == 3 and coordinate[:2] == ["dev.liquiddroid", "compose"],
               "Unexpected Compose coordinate")
         version = coordinate[2]
         check(re.fullmatch(r"[\w.+-]+-local\.\d{14}", version), "Unexpected local export version")
         properties = (ROOT / "dependencies/compose/gradle.properties").read_text()
         match = re.search(r"^VERSION_NAME=(\S+)$", properties, re.MULTILINE)
         check(match, "Missing Compose source version")
-        source_version = f"{match[1]}-rd.{pin[:12]}.{version.rsplit('.', 1)[1]}"
-        versions = {("dev.runedroid", name): version for name in ("compose", "liquid")}
+        source_version = f"{match[1]}-ld.{pin[:12]}.{version.rsplit('.', 1)[1]}"
+        versions = {("dev.liquiddroid", name): version for name in ("compose", "liquid")}
         versions.update({(SOURCE_GROUP, "glasmio-" + name): source_version for name in COMPONENTS})
         expected = set(starter) | {coordinate_path, pin_path, INVENTORY}
         for (group, module), revision in versions.items():
@@ -106,27 +156,28 @@ def verify_bundle(bundle, aar):
                 verify_module(repo, group, module, versions)
             except (KeyError, ValueError, TypeError, AttributeError) as exc:
                 raise SystemExit(f"Invalid Gradle module metadata for {module}: {exc}") from exc
-        path = module_path("dev.runedroid", "liquid", version) + ".aar"
+        path = module_path("dev.liquiddroid", "liquid", version) + ".aar"
         check(repo.read(path) == aar.read_bytes(), "Bundle and standalone Rune AAR differ")
         check(repo.read(INVENTORY) == inventory(repo), "Invalid installer inventory")
-        print("Verified starter files, eight modules and their source pin. Compose bundle and standalone Rune AAR agree")
+        glass = module_path(SOURCE_GROUP, "glasmio-glass", source_version) + ".aar"
+        verify_glass(repo.read(glass), apk)
+        print("Verified starter files, eight modules, source pin, standalone Rune AAR and gallery native glass")
 
 
 def verify(aar, apk):
     sdk = Path(os.environ["ANDROID_HOME"])
     tools = sdk / "build-tools" / "37.0.0"
-    ndk = Path(os.environ.get("ANDROID_NDK_HOME", sdk / "ndk" / "27.1.12297006"))
-    readelf = next((ndk / "toolchains/llvm/prebuilt").glob("*/bin/llvm-readelf"))
-    library = "arm64-v8a/librunedroid_glass.so"
+    readelf = ndk_bin() / "llvm-readelf"
+    library = "arm64-v8a/" + RENDERER
     licenses = Path(__file__).resolve().parents[1] / "docs" / "licenses"
     with ZipFile(aar) as archive, ZipFile(apk) as demo:
-        unique_entries(archive)
-        unique_entries(demo)
+        check_libraries(archive, "jni", (RENDERER,))
+        check_libraries(demo, "lib", EXPORTS)
         libs = [name for name in demo.namelist() if name.startswith("lib/") and name.endswith(".so")]
         check(libs and all(name.startswith("lib/arm64-v8a/") for name in libs), f"Unexpected APK libraries {libs}")
         check(archive.read("jni/" + library) == demo.read("lib/" + library), "AAR and demo native libraries differ")
         rules = archive.read("proguard.txt").decode()
-        for cls in ("dev.rune.**", "dev.runedroid.liquid.NativeScene", "dev.runedroid.series.NativeSeries"):
+        for cls in ("dev.rune.**", "dev.liquiddroid.liquid.NativeScene", "dev.liquiddroid.series.NativeSeries"):
             check(f"-keep class {cls} " in rules, f"Missing consumer keep rule for {cls}")
         with ZipFile(io.BytesIO(archive.read("classes.jar"))) as classes:
             for notice in sorted(licenses.glob("*.txt")):
@@ -137,7 +188,6 @@ def verify(aar, apk):
             for notice in ("LICENSE", "THIRD_PARTY_NOTICES.md", "licenses/Apache-2.0.txt"):
                 path = f"META-INF/glasmio/glasmio-{component}/{notice}"
                 check(demo.read(path) == (source / notice).read_bytes(), f"Missing or outdated notice {path}")
-        check("lib/arm64-v8a/libglasmio_liquid_menu_sdf.so" in libs, "Missing native menu contour library")
         import tempfile
         with tempfile.TemporaryDirectory() as out:
             for entry in libs:
@@ -146,15 +196,12 @@ def verify(aar, apk):
                 output = subprocess.check_output([readelf,"-lW",path], text=True)
                 segments = [int(line.split()[-1], 16) for line in output.splitlines() if line.lstrip().startswith("LOAD ")]
                 check(segments and min(segments) >= 16384, f"{entry} has insufficient ELF alignment")
-                if entry == "lib/" + library:
+                if path.name in EXPORTS:
                     symbols = subprocess.check_output([readelf,"--dyn-syms","--wide",path], text=True)
-                    for symbol in [
-                        "JNI_OnLoad", "Java_dev_runedroid_liquid_NativeScene_submit",
-                        "Java_dev_runedroid_liquid_NativeScene_events",
-                        "Java_dev_runedroid_liquid_NativeScene_appearance",
-                        "Java_dev_runedroid_liquid_NativeScene_drawnFrames",
-                    ]:
-                        check(symbol in symbols, f"Missing {symbol}")
+                    defined = {parts[7] for row in symbols.splitlines()
+                               if len(parts := row.split()) >= 8 and parts[6] != "UND"}
+                    missing = EXPORTS[path.name] - defined
+                    check(not missing, f"Missing native exports in {path.name}: {sorted(missing)}")
                 print(f"{path.name} passed ELF checks ({len(segments)} segments)")
     subprocess.run([tools / "zipalign", "-c", "-P", "16", "4", apk], check=True)
     subprocess.run([tools / "apksigner", "verify", apk], check=True)
@@ -168,4 +215,4 @@ if __name__ == "__main__":
     args = parser.parse_args()
     verify(args.aar, args.apk)
     if args.bundle:
-        verify_bundle(args.bundle, args.aar)
+        verify_bundle(args.bundle, args.aar, args.apk)

@@ -4,16 +4,16 @@ This opt-in app exercises two rounded glass surfaces over a shared background. I
 
 ## Compare a change on one phone
 
-Use a checkout with [the e49c081 reference](https://github.com/NiladriHazra/RuneDroid-Liquid-Glass/commit/e49c08116a207fd2f99b20e5d5bff2d86d8a83ae) available in local Git history. The benchmark task reads that exact version of `RuneBackdrop.kt` into the build directory under a separate package. This keeps the compiler, Compose version, Android build, signing identity and input sequence the same for the two renderers. If the working renderer matches the reference, the comparison measures natural variation.
+Use a checkout with [the e49c081 reference](https://github.com/NiladriHazra/LiquidDroid/commit/e49c08116a207fd2f99b20e5d5bff2d86d8a83ae) available in local Git history. The benchmark task reads that exact version of `RuneBackdrop.kt` into the build directory under a separate package. This keeps the compiler, Compose version, Android build, signing identity and input sequence the same for the two renderers. If the working renderer matches the reference, the comparison measures natural variation.
 
-Select an unlocked test phone with no existing `dev.runedroid.bench` installation. Keep the app visible and leave the phone untouched during capture. The commands below run from the project root and require Python 3 and ADB on the path.
+Select an unlocked test phone with no existing `dev.liquiddroid.bench` installation. Keep the app visible and leave the phone untouched during capture. The commands below run from the project root and require Python 3 and ADB on the path.
 
 ```sh
-./scripts/runedroid -PportableBench :portableBench:assembleRelease
+./scripts/liquiddroid -PportableBench :portableBench:assembleRelease
 mkdir -p .research
 adb -s "$SERIAL" install --user 0 benchmarks/portable/build/outputs/apk/release/portableBench-release.apk
 benchmarks/portable/capture.sh "$SERIAL" .research/paired.log --compare
-adb -s "$SERIAL" uninstall --user 0 dev.runedroid.bench
+adb -s "$SERIAL" uninstall --user 0 dev.liquiddroid.bench
 python3 -B benchmarks/portable/paired.py .research/paired.log
 ```
 
@@ -46,10 +46,10 @@ python3 -B -m unittest discover -s benchmarks/portable
 
 ## Reproduce on an isolated test device
 
-Start in the RuneDroid checkout. Run the following for each version, preserving the resulting APKs separately. For the historical tint comparison, use the benchmark and Gradle files from `e49c081` in a scratch checkout with the portable source from `5b81349`, then repeat with the portable source from `e49c081`. The release variant uses a local debug signing key so the APK stays separate from distributed artifacts.
+Start in the LiquidDroid checkout. Run the following for each version, preserving the resulting APKs separately. For the historical tint comparison, use the benchmark and Gradle files from `e49c081` in a scratch checkout with the portable source from `5b81349`, then repeat with the portable source from `e49c081`. The release variant uses a local debug signing key so the APK stays separate from distributed artifacts.
 
 ```sh
-./scripts/runedroid -PportableBench :portableBench:assembleRelease
+./scripts/liquiddroid -PportableBench :portableBench:assembleRelease
 cp benchmarks/portable/build/outputs/apk/release/portableBench-release.apk "$OUT"
 ```
 
@@ -62,7 +62,7 @@ benchmarks/portable/capture.sh "$SERIAL" .research/logs/bench-baseline1.log
 adb -s "$SERIAL" install -r --user 0 "$TINT_APK"
 benchmarks/portable/capture.sh "$SERIAL" .research/logs/bench-tint1.log
 python3 -B benchmarks/portable/summarize.py .research/result.csv --logs .research/logs
-adb -s "$SERIAL" uninstall --user 0 dev.runedroid.bench
+adb -s "$SERIAL" uninstall --user 0 dev.liquiddroid.bench
 ```
 
 The summarizer stores one row per workload per run. It reports medians of per-run percentiles and sums frame counts, late frames and missing reports. Run it directly on a saved CSV to recompute a summary.

@@ -29,10 +29,10 @@ import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
-import dev.runedroid.compose.GlassDatePickerStyle
-import dev.runedroid.compose.LiquidColorPicker
-import dev.runedroid.compose.LiquidDatePicker
-import dev.runedroid.compose.LiquidTimePicker
+import dev.liquiddroid.compose.GlassDatePickerStyle
+import dev.liquiddroid.compose.LiquidColorPicker
+import dev.liquiddroid.compose.LiquidDatePicker
+import dev.liquiddroid.compose.LiquidTimePicker
 import dev.runedroid.gallery.LocalPageVisible
 import dev.runedroid.gallery.rememberGalleryPhoto
 import io.github.neoruaa.glasmio.ui.GlasmioColorWell as GlassColorWell

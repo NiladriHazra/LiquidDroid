@@ -13,7 +13,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.test.ext.junit.runners.AndroidJUnit4
-import dev.runedroid.compose.LiquidTabHost
+import dev.liquiddroid.compose.LiquidTabHost
 import org.junit.Assert.assertEquals
 import org.junit.Rule
 import org.junit.Test

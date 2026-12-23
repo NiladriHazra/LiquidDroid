@@ -6,8 +6,8 @@ export CARGO_BUILD_JOBS="${CARGO_BUILD_JOBS:-1}"
 export CARGO_TARGET_DIR="${CARGO_TARGET_DIR:-$PWD/glass/target}"
 out=${1:-build/gallery-checks}
 mkdir -p "$out"
-cargo build --locked --manifest-path glass/Cargo.toml --bin runedroid-glass
-gallery="$CARGO_TARGET_DIR/debug/runedroid-glass"
+cargo build --locked --manifest-path glass/Cargo.toml --bin liquiddroid-glass
+gallery="$CARGO_TARGET_DIR/debug/liquiddroid-glass"
 for scene in light dark photo photo-dark glacier coast grid grid-frost grid-solid controls lists pickers \
     layers menu catalog loupe reading merging separated tuning mixer places library \
     sheet sheet-large alert alert-light rtl opaque full frosted actions action-menu submenu \

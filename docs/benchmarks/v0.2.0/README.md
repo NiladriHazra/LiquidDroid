@@ -1,6 +1,6 @@
 # Android preview 0.2.0 verification
 
-[Signed gallery](https://github.com/NiladriHazra/RuneDroid-Liquid-Glass/releases/download/v0.2.0/RuneDroid-Gallery-arm64.apk) · [Installer example](../../../examples/paired) · [Presentation data](comparison.md) · [Test inventory](verification.json)
+[Signed gallery](https://github.com/NiladriHazra/LiquidDroid/releases/download/v0.2.0/RuneDroid-Gallery-arm64.apk) · [Installer example](../../../examples/paired) · [Presentation data](comparison.md) · [Test inventory](verification.json)
 
 ## What ran on the release APK
 
@@ -49,7 +49,7 @@ The effects alternate click and heavy click on this phone. Event counts cannot t
 - Android 15 passed 54 instrumentation tests on the debug builds. They cover accepted taps, opt-out, long press, drag cancellation, menu selection, calendar navigation, picker changes, repeated refraction changes, accessibility and state. The signed gallery passed 29 screen checks. An initial test tapped behind the dock on the shorter viewport. The corrected test scrolls the button into view and verifies the sheet.
 - The SwiftUI example type-checked against the iOS 27.2 simulator SDK with an iOS 26 minimum. The Android migration adapted 11 Material calls and kept the customized twelfth. The paired run matched four controls, left one calendar for review and then recognized all five with no more edits. All twelve Android-only controls stayed intact during the paired pass.
 - Both Android consumers built and passed lint with zero errors. Two warnings on the starter and three on the fixture cover arm64-only packaging, the v26 icon folder and a newer dependency suggestion. The separate gallery lint report has nine warnings and zero errors.
-- The test app verified separate Save and Preview callbacks, a disabled action, switch state and a date retained after changing months. The starter completed two trips through the native screen, preserving theme state. The [74-second recording](https://github.com/NiladriHazra/RuneDroid-Liquid-Glass/releases/download/v0.2.0/RuneDroid-Gallery.mp4) contains eight real-time Android emulator captures. It illustrates interactions and cannot measure display speed.
+- The test app verified separate Save and Preview callbacks, a disabled action, switch state and a date retained after changing months. The starter completed two trips through the native screen, preserving theme state. The [74-second recording](https://github.com/NiladriHazra/LiquidDroid/releases/download/v0.2.0/RuneDroid-Gallery.mp4) contains eight real-time Android emulator captures. It illustrates interactions and cannot measure display speed.
 - The [Android 12 limitations](../../performance.md#scope-and-limitations) still apply. No new Android 12 hardware check or full iOS pixel-equivalence claim is made.
 
 ## Recompute the numbers

@@ -20,7 +20,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.core.view.descendants
 import androidx.test.ext.junit.runners.AndroidJUnit4
-import dev.runedroid.liquid.*
+import dev.liquiddroid.liquid.*
 import org.junit.Assert.*
 import org.junit.Assume.assumeTrue
 import org.junit.Rule
@@ -36,18 +36,24 @@ class NativeContactTest {
     @get:Rule val ui = createAndroidComposeRule<ComponentActivity>()
     private val handler = Handler(Looper.getMainLooper())
 
-    @Test fun liftedThumbReadsAndBendsTheLiveRailBeforeAnyMovement() {
+    @Test fun liftedThumbReadsAndBendsTheLiveRailBeforeAnyMovement() = checkThumbs(false)
+    @Test fun reducedTransparencyKeepsRaisedThumbsOpaque() = checkThumbs(true)
+
+    private fun checkThumbs(opaque: Boolean) {
         val config = ui.activity.resources.configuration
         assumeTrue("Requires motion and room for both controls", ValueAnimator.areAnimatorsEnabled() &&
             config.screenWidthDp >= 320 && config.screenHeightDp >= 480 && config.fontScale < 1.4f)
         val presented = CountDownLatch(1)
         var commits = 0
-        val scene = liquidScene("Mixer", appearance = GlassAppearance.Light, quality = GlassQuality.Balanced) {
+        val scene = liquidScene(
+            "Mixer", appearance = GlassAppearance.Light, quality = GlassQuality.Balanced,
+            reduceTransparency = opaque,
+        ) {
             toggle(1, "Spatial audio", true) { commits++ }
             slider(2, "Volume", .5f) { commits++ }
         }
         ui.runOnUiThread { ui.activity.enableEdgeToEdge() }
-        ui.setContent { RuneDroid(scene, Modifier.fillMaxSize(), onFirstFrame = { presented.countDown() }) }
+        ui.setContent { LiquidDroid(scene, Modifier.fillMaxSize(), onFirstFrame = { presented.countDown() }) }
         ui.waitForIdle()
         assertTrue("No Rune frame", presented.await(15, TimeUnit.SECONDS))
         val view = ui.runOnUiThread {
@@ -80,9 +86,24 @@ class NativeContactTest {
         val rtl = view.layoutDirection == View.LAYOUT_DIRECTION_RTL
         fun hold(x: Int, y: Int, sample: () -> Unit) {
             val start = SystemClock.uptimeMillis()
+            // The short MotionEvent factory creates TOOL_TYPE_UNKNOWN. The native
+            // input bridge receives the tool type independently of the source.
+            val pointer = MotionEvent.PointerProperties().apply {
+                id = 0
+                toolType = MotionEvent.TOOL_TYPE_FINGER
+            }
+            val location = MotionEvent.PointerCoords().apply {
+                this.x = x.toFloat()
+                this.y = y.toFloat()
+                pressure = 1f
+                size = .08f
+            }
+            val initialFrame = LiquidView.drawnFrameCount()
             fun send(action: Int) = ui.runOnUiThread {
-                val event = MotionEvent.obtain(start, SystemClock.uptimeMillis(), action, x.toFloat(), y.toFloat(), 0)
-                event.source = InputDevice.SOURCE_TOUCHSCREEN
+                val event = MotionEvent.obtain(
+                    start, SystemClock.uptimeMillis(), action, 1, arrayOf(pointer), arrayOf(location),
+                    0, 0, 1f, 1f, 0, 0, InputDevice.SOURCE_TOUCHSCREEN, 0,
+                )
                 try { assertTrue(view.dispatchTouchEvent(event)) } finally { event.recycle() }
             }
             send(MotionEvent.ACTION_DOWN)
@@ -91,7 +112,13 @@ class NativeContactTest {
                 // track for the first ~750 ms, then silently starts working.
                 SystemClock.sleep(450)
                 read()
+                Log.i("RuneParity", "hold ($x,$y) green=$green blue=$blue frames=${LiquidView.drawnFrameCount() - initialFrame}")
                 sample()
+            } catch (failure: AssertionError) {
+                view.context.cacheDir.resolve("failed-contact.png").outputStream().use {
+                    bitmap.compress(Bitmap.CompressFormat.PNG, 100, it)
+                }
+                throw failure
             } finally {
                 send(MotionEvent.ACTION_CANCEL)
             }
@@ -108,6 +135,10 @@ class NativeContactTest {
                 Color.green(pixel) - Color.red(pixel) > 60
             }
             Log.i("RuneParity", "switch #${Integer.toHexString(color)} band=$rows/${green.height()}")
+            if (opaque) {
+                assertTrue("Switch leaked green with reduced transparency", rows == 0 && Color.red(color) > 246)
+                return@hold
+            }
             assertTrue("Unrefracted switch rail", rows.toDouble() / green.height() in 0.65..0.93)
             assertTrue("Missing green lift", Color.green(color) >= 205 && Color.red(color) in 55..95)
         }
@@ -115,6 +146,10 @@ class NativeContactTest {
         hold(vx, blue.centerY()) {
             val color = bitmap.getPixel(vx, blue.centerY())
             Log.i("RuneParity", "slider #${Integer.toHexString(color)}")
+            if (opaque) {
+                assertTrue("Slider leaked blue with reduced transparency", Color.red(color) > 246)
+                return@hold
+            }
             assertTrue("Missing blue lift", Color.red(color) in 9..55 && Color.green(color) in 144..177 &&
                 Color.blue(color) > 240)
         }

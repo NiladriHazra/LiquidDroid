@@ -18,7 +18,7 @@ case "${1:-arm64-v8a}" in
         mkdir -p "$out"
         "${rust[@]}"
         cc "${flags[@]}" -I"$JAVA_HOME/include" -I"$JAVA_HOME/include/$platform" \
-            -shared "$src/bridge.c" "$tmp/core.a" -lpthread -ldl -lm -o "$out/librunedroid_series.$ext"
+            -shared "$src/bridge.c" "$tmp/core.a" -lpthread -ldl -lm -o "$out/libliquiddroid_series.$ext"
         ;;
     arm64-v8a)
         : "${ANDROID_NDK_HOME:?Set ANDROID_NDK_HOME to an installed NDK}"
@@ -29,7 +29,7 @@ case "${1:-arm64-v8a}" in
         "${rust[@]}" --target aarch64-linux-android
         "$cc" "${flags[@]}" -shared "$src/bridge.c" "$tmp/core.a" \
             -Wl,--strip-all,--exclude-libs,ALL,-z,max-page-size=16384,--gc-sections,-z,defs \
-            -llog -ldl -lm -o "$out/arm64-v8a/librunedroid_series.so"
+            -llog -ldl -lm -o "$out/arm64-v8a/libliquiddroid_series.so"
         ;;
     *) echo "Usage: $0 [arm64-v8a|host] [output-directory]" >&2; exit 2 ;;
 esac

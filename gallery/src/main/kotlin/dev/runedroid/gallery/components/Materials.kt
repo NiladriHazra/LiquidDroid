@@ -12,17 +12,17 @@ import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
-import dev.runedroid.compose.GlassButtonSize
-import dev.runedroid.compose.GlassRecipe
-import dev.runedroid.compose.LiquidButton
-import dev.runedroid.compose.LiquidIconButton
-import dev.runedroid.compose.LiquidMenu
-import dev.runedroid.compose.LiquidMenuItem
-import dev.runedroid.compose.LiquidMenuSeparator
-import dev.runedroid.compose.LiquidPane
-import dev.runedroid.compose.LiquidSwitch
+import dev.liquiddroid.compose.GlassButtonSize
+import dev.liquiddroid.compose.GlassRecipe
+import dev.liquiddroid.compose.LiquidButton
+import dev.liquiddroid.compose.LiquidIconButton
+import dev.liquiddroid.compose.LiquidMenu
+import dev.liquiddroid.compose.LiquidMenuItem
+import dev.liquiddroid.compose.LiquidMenuSeparator
+import dev.liquiddroid.compose.LiquidPane
+import dev.liquiddroid.compose.LiquidSwitch
 import dev.runedroid.gallery.Page
-import dev.runedroid.liquid.ButtonStyle
+import dev.liquiddroid.liquid.ButtonStyle
 import io.github.neoruaa.glasmio.core.IosTypography
 import io.github.neoruaa.glasmio.core.LocalGlassColors
 import io.github.neoruaa.glasmio.glass.GlasmioToolbarActionGroup as GlassToolbarActionGroup

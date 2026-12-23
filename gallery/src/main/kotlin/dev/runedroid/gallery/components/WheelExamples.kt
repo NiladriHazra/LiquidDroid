@@ -20,10 +20,10 @@ import androidx.compose.ui.platform.LocalLocale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.dp
-import dev.runedroid.compose.GlassWheelColumn
-import dev.runedroid.compose.LiquidCountdownPicker
-import dev.runedroid.compose.LiquidSelect
-import dev.runedroid.compose.LiquidWheelPicker
+import dev.liquiddroid.compose.GlassWheelColumn
+import dev.liquiddroid.compose.LiquidCountdownPicker
+import dev.liquiddroid.compose.LiquidSelect
+import dev.liquiddroid.compose.LiquidWheelPicker
 import io.github.neoruaa.glasmio.ui.GlasmioGroupedList as GlassGroupedList
 import io.github.neoruaa.glasmio.ui.GlasmioListRow as GlassListRow
 import java.time.Duration

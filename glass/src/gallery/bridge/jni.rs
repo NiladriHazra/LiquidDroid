@@ -5,7 +5,7 @@ use rune_core::android_ffi::{JNI_FALSE, JNI_TRUE, JNIEnv, jboolean, jbyteArray, 
 use std::ptr;
 
 #[unsafe(no_mangle)]
-extern "system" fn Java_dev_runedroid_liquid_NativeScene_drawnFrames(
+extern "system" fn Java_dev_liquiddroid_liquid_NativeScene_drawnFrames(
     _: *mut JNIEnv,
     _: jobject,
 ) -> i64 {
@@ -15,7 +15,7 @@ extern "system" fn Java_dev_runedroid_liquid_NativeScene_drawnFrames(
 // A window chrome override can change Rune's effective color scheme.
 // Keep the actual Android setting independent from photo contrast.
 #[unsafe(no_mangle)]
-extern "system" fn Java_dev_runedroid_liquid_NativeScene_appearance(
+extern "system" fn Java_dev_liquiddroid_liquid_NativeScene_appearance(
     _: *mut JNIEnv,
     _: jobject,
     dark: jboolean,
@@ -27,7 +27,7 @@ extern "system" fn Java_dev_runedroid_liquid_NativeScene_appearance(
 // SAFETY: called by ART as NativeScene.submit(ByteArray?, Boolean, ByteArray?). All JNI array accesses
 // are bounded by the length returned for the same local reference.
 #[unsafe(no_mangle)]
-unsafe extern "system" fn Java_dev_runedroid_liquid_NativeScene_submit(
+unsafe extern "system" fn Java_dev_liquiddroid_liquid_NativeScene_submit(
     env: *mut JNIEnv,
     _: jobject,
     packet: jbyteArray,
@@ -86,7 +86,7 @@ unsafe extern "system" fn Java_dev_runedroid_liquid_NativeScene_submit(
 // SAFETY: called by ART as NativeScene.events(). Native storage stays borrowed
 // until SetByteArrayRegion copies the entire batch to the new Java byte array.
 #[unsafe(no_mangle)]
-unsafe extern "system" fn Java_dev_runedroid_liquid_NativeScene_events(
+unsafe extern "system" fn Java_dev_liquiddroid_liquid_NativeScene_events(
     env: *mut JNIEnv,
     _: jobject,
 ) -> jbyteArray {

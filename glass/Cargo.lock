@@ -62,6 +62,15 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "65cd87c9a6d60536580b316ad985726104730a5151c99845f2490428ef91240a"
 
 [[package]]
+name = "liquiddroid-glass"
+version = "0.3.0"
+dependencies = [
+ "rune",
+ "rune-core",
+ "rune-kit",
+]
+
+[[package]]
 name = "pin-project-lite"
 version = "0.2.19"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -813,15 +822,6 @@ version = "0.1.0"
 source = "git+https://github.com/anomalyco/rune?rev=0d3b016b85bc78ebecd6634d0bed019a9b364b83#0d3b016b85bc78ebecd6634d0bed019a9b364b83"
 dependencies = [
  "libc",
-]
-
-[[package]]
-name = "runedroid-glass"
-version = "0.2.0"
-dependencies = [
- "rune",
- "rune-core",
- "rune-kit",
 ]
 
 [[package]]

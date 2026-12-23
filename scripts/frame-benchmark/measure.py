@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Measure presented frames during real gestures on the installed RuneDroid gallery."""
+"""Measure presented frames during real gestures on the installed LiquidDroid gallery."""
 import argparse
 import io
 import json

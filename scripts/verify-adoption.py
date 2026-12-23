@@ -10,7 +10,7 @@ import sys
 import zipfile
 
 ROOT = Path(__file__).resolve().parents[1]
-BUNDLE = ROOT / "build/deliverables/RuneDroid-Compose-arm64.zip"
+BUNDLE = ROOT / "build/deliverables/LiquidDroid-Compose-arm64.zip"
 
 
 def snapshot(root):
@@ -28,16 +28,16 @@ def fixture(starter, project):
         shutil.copy2(starter / name, project / name)
     settings = (starter / "settings.gradle.kts").read_text().split("apply(from")[0]
     (project / "settings.gradle.kts").write_text(settings + 'rootProject.name = "Consumer"\ninclude(":app")\n')
-    gradle = (starter / "build.gradle.kts").read_text().replace("dev.runedroid.starter", "dev.runedroid.consumer")
+    gradle = (starter / "build.gradle.kts").read_text().replace("dev.liquiddroid.starter", "dev.liquiddroid.consumer")
     (project / "app/build.gradle.kts").write_text(gradle.replace(
-        "    implementation(runedroid.compose)",
+        "    implementation(liquiddroid.compose)",
         '    implementation(platform("androidx.compose:compose-bom:2026.09.00"))\n'
         '    implementation("androidx.compose.material3:material3:1.4.0")'))
     manifest = (starter / "src/main/AndroidManifest.xml").read_text()
-    (src / "AndroidManifest.xml").write_text(manifest.replace("RuneDroid Starter", "Consumer Example"))
+    (src / "AndroidManifest.xml").write_text(manifest.replace("LiquidDroid Starter", "Consumer Example"))
     for folder in ("mipmap-anydpi-v26", "drawable"):
         shutil.copytree(starter / "src/main/res" / folder, src / "res" / folder)
-    screen = src / "kotlin/dev/runedroid/consumer/MainActivity.kt"
+    screen = src / "kotlin/dev/liquiddroid/consumer/MainActivity.kt"
     screen.parent.mkdir(parents=True)
     shutil.copy2(ROOT / "scripts/fixtures/MaterialActivity.kt", screen)
     return screen
@@ -76,8 +76,8 @@ def main():
     migrated = screen.read_text()
     assert "Button(onClick = save, colors = ButtonDefaults.buttonColors())" in migrated
     assert "onCheckedChange = { enabled = it }" in migrated
-    assert "dev.runedroid.compose.material3.FilledTonalButton as QuietButton" in migrated
-    assert "dev.runedroid.compose.RuneDroidApp" in migrated
+    assert "dev.liquiddroid.compose.material3.FilledTonalButton as QuietButton" in migrated
+    assert "dev.liquiddroid.compose.LiquidDroidApp" in migrated
     installed = snapshot(project)
     assert "No edits needed" in install("--apply")
     assert installed == snapshot(project)

@@ -1,24 +1,24 @@
 # Compose guide
 
-[Download the Android starter](https://github.com/NiladriHazra/RuneDroid-Liquid-Glass/releases/download/v0.2.0/RuneDroid-Compose-arm64.zip) · [Install in an existing app](integration.md) · [Find a control](#choose-a-control) · [Browse the examples](#examples)
+[Download the Android starter](https://github.com/NiladriHazra/LiquidDroid/releases/download/v0.3.0/LiquidDroid-Compose-arm64.zip) · [Install in an existing app](integration.md) · [Find a control](#choose-a-control) · [Browse the examples](#examples)
 
-RuneDroid supplies Kotlin composables for Android 12 and later. You own the state and callbacks. The release includes the renderer for `arm64-v8a` devices. Open the [starter activity](../examples/android/src/main/kotlin/dev/runedroid/starter/MainActivity.kt) to see a complete screen, a planning sheet and a Rune destination in one file.
+LiquidDroid supplies Kotlin composables for Android 12 and later. You own the state and callbacks. The release includes the renderer for `arm64-v8a` devices. Open the [starter activity](../examples/android/src/main/kotlin/dev/liquiddroid/starter/MainActivity.kt) to see a complete screen, a planning sheet and a Rune destination in one file.
 
 ## Setup
 
-To adopt several screens at once, [preview the installer](local-bundle.md#adopt-controls-across-an-app). It can adapt common Material 3 calls in the modules you choose. For a single button, import `dev.runedroid.compose.material3.Button as GlassButton` and change just that call. Both paths can share an app host.
+To adopt several screens at once, [preview the installer](local-bundle.md#adopt-controls-across-an-app). It can adapt common Material 3 calls in the modules you choose. For a single button, import `dev.liquiddroid.compose.material3.Button as GlassButton` and change just that call. Both paths can share an app host.
 
 ```kotlin
 AppTheme {
-    RuneDroidApp(settings = GlassSettings(adaptiveColor = true)) {
+    LiquidDroidApp(settings = GlassSettings(adaptiveColor = true)) {
         AppNavHost()
     }
 }
 ```
 
-The host preserves Material styles by default. `GlassSettings(haptics = false)` mutes RuneDroid feedback. For stronger taps, declare `android.permission.VIBRATE` in the app manifest and set `strongHaptics = true` on `RuneDroidApp`. The app still respects device feedback settings. A plain host uses your theme’s surface. Add a local `LiquidGlassHost` where the controls should refract a real image, list or canvas.
+The host preserves Material styles by default. `GlassSettings(haptics = false)` mutes LiquidDroid feedback. For stronger taps, declare `android.permission.VIBRATE` in the app manifest and set `strongHaptics = true` on `LiquidDroidApp`. The app still respects device feedback settings. A plain host uses your theme’s surface. Add a local `LiquidGlassHost` where the controls should refract a real image, list or canvas.
 
-For an existing app, copy the [bundled libraries](local-bundle.md#add-it-to-an-existing-compose-app) and add `implementation(runedroid.compose)`. Inside this repository, initialize the pinned source dependency with `git submodule update --init --recursive` and use `implementation(project(":compose"))`. The build uses JDK 21 and compile SDK 37.1. Keep the source dependency at the revision recorded by Git so the UI and graphics modules match.
+For an existing app, copy the [bundled libraries](local-bundle.md#add-it-to-an-existing-compose-app) and add `implementation(liquiddroid.compose)`. Inside this repository, initialize the pinned source dependency with `git submodule update --init --recursive` and use `implementation(project(":compose"))`. The build uses JDK 21 and compile SDK 37.1. Keep the source dependency at the revision recorded by Git so the UI and graphics modules match.
 
 ## Add an icon button
 
@@ -26,8 +26,8 @@ This example works inside a plain Compose screen. It uses a uniform theme surfac
 
 ```kotlin
 import androidx.compose.runtime.Composable
-import dev.runedroid.compose.GlassSymbol
-import dev.runedroid.compose.LiquidIconButton
+import dev.liquiddroid.compose.GlassSymbol
+import dev.liquiddroid.compose.LiquidIconButton
 
 @Composable
 fun PlaybackButton(playing: Boolean, onPlayingChange: (Boolean) -> Unit) {
@@ -67,7 +67,7 @@ import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
-import dev.runedroid.compose.*
+import dev.liquiddroid.compose.*
 
 @Composable
 fun PhotoOptions(photo: ImageBitmap) {
@@ -108,9 +108,9 @@ This is a normal permission. The reusable library leaves the choice to your app.
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.platform.LocalHapticFeedback
-import dev.runedroid.compose.GlassSettings
-import dev.runedroid.compose.LiquidGlassTheme
-import dev.runedroid.compose.rememberLiquidTouchFeedback
+import dev.liquiddroid.compose.GlassSettings
+import dev.liquiddroid.compose.LiquidGlassTheme
+import dev.liquiddroid.compose.rememberLiquidTouchFeedback
 
 @Composable
 fun AppGlass(enabled: Boolean, strong: Boolean, content: @Composable () -> Unit) {
@@ -138,9 +138,9 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
-import dev.runedroid.compose.LiquidButton
-import dev.runedroid.compose.LiquidGlassHost
-import dev.runedroid.liquid.ButtonStyle
+import dev.liquiddroid.compose.LiquidButton
+import dev.liquiddroid.compose.LiquidGlassHost
+import dev.liquiddroid.liquid.ButtonStyle
 
 @Composable
 fun Player(
@@ -178,7 +178,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.unit.dp
-import dev.runedroid.compose.*
+import dev.liquiddroid.compose.*
 import java.time.Duration
 import java.time.LocalDate
 
@@ -235,7 +235,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
-import dev.runedroid.compose.*
+import dev.liquiddroid.compose.*
 
 @Composable
 fun ListeningModes(selected: Int, choose: (Int) -> Unit) {
@@ -274,7 +274,7 @@ fun ListeningModes(selected: Int, choose: (Int) -> Unit) {
 
 A hold-only pane exposes the action to TalkBack and keyboard users through Menu or Shift+F10. Give adaptive controls a bounded width in a horizontal list. Wheels default to 320 dp and can fill a wider parent with `Modifier.fillMaxWidth()`.
 
-For a short sheet, use `fitContent = true` as in the [starter](../examples/android/src/main/kotlin/dev/runedroid/starter/MainActivity.kt#L134-L170). For a medium detent, pass `rememberLiquidSheetState(skipPartiallyExpanded = false, mediumHeight = 360.dp)` as the sheet state. A custom header exposes `LocalLiquidSheetContentPadding` for the scrolling body.
+For a short sheet, use `fitContent = true` as in the [starter](../examples/android/src/main/kotlin/dev/liquiddroid/starter/MainActivity.kt#L134-L170). For a medium detent, pass `rememberLiquidSheetState(skipPartiallyExpanded = false, mediumHeight = 360.dp)` as the sheet state. A custom header exposes `LocalLiquidSheetContentPadding` for the scrolling body.
 
 ## Examples
 

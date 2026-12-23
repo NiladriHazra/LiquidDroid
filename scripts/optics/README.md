@@ -1,6 +1,6 @@
 # Adaptive glass on Android
 
-Run `./scripts/runedroid :gallery:assembleDebug` from the repository root. The [component tests](../verify-components.sh) and [Android Studio export](../export-compose.py) use the same configuration. Apps using the exported ZIP need no source scripts, Rust toolchain or NDK.
+Run `./scripts/liquiddroid :gallery:assembleDebug` from the repository root. The [component tests](../verify-components.sh) and [Android Studio export](../export-compose.py) use the same configuration. Apps using the exported ZIP need no source scripts, Rust toolchain or NDK.
 
 ## What changes during a frame
 
@@ -18,8 +18,8 @@ The two Gradle init scripts copy the pinned sources into variant build directori
 
 Refraction updates invalidate readers of the glass appearance token. Unrelated app content can skip that update. Idle switches record the last lens mode after composition without subscribing to the state they write. The navigation indicator keeps its shader warmup across toggles while using the same palette.
 
-Use `./gradlew` directly without either init script for an unmodified dependency. Compare the same APK variant and device with identical settings using the [phone measurement guide](../frame-benchmark/README.md). The stock dependency will still contain this project's Kotlin and Rust components. Comparing two RuneDroid releases measures the entire app.
+Use `./gradlew` directly without either init script for an unmodified dependency. Compare the same APK variant and device with identical settings using the [phone measurement guide](../frame-benchmark/README.md). The stock dependency will still contain this project's Kotlin and Rust components. Comparing two LiquidDroid releases measures the entire app.
 
-For GPU diagnostics record Perfetto with the app trace category enabled. Look for `RuneDroid.probes.async.submit`, `RuneDroid.probes.async.fenceAndPixels` and `RuneDroid.probes.map`. The fallback emits `RuneDroid.probes.single`, `RuneDroid.probes.batch` and `RuneDroid.probes.readPixels`. A mapping attempt alone does not establish a successful native read.
+For GPU diagnostics record Perfetto with the app trace category enabled. Look for `LiquidDroid.probes.async.submit`, `LiquidDroid.probes.async.fenceAndPixels` and `LiquidDroid.probes.map`. The fallback emits `LiquidDroid.probes.single`, `LiquidDroid.probes.batch` and `LiquidDroid.probes.readPixels`. A mapping attempt alone does not establish a successful native read.
 
 Drag a pane across a light/dark boundary in both directions, stop abruptly, then change the wallpaper. Check the settled label and tint. Rapidly toggle refraction and check for lost taps, stale glass and changes to other switches. Use the original settings again before the next timed run.

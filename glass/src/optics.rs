@@ -8,7 +8,7 @@ use rune::{
 };
 
 const RECORD: usize = 112;
-const LABEL: Option<&str> = Some("RuneDroid glass");
+const LABEL: Option<&str> = Some("LiquidDroid glass");
 
 // The storage buffer is read-only in WGSL. Keep its exact bytes until the
 // buffer is replaced, swapping scratch space instead of copying each update.

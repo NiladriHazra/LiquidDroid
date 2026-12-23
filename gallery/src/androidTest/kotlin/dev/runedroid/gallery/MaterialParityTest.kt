@@ -21,9 +21,9 @@ import androidx.compose.ui.unit.dp
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import com.kyant.capsule.ContinuousRoundedRectangle
-import dev.runedroid.compose.*
-import dev.runedroid.liquid.ButtonStyle
-import dev.runedroid.liquid.GlassAppearance
+import dev.liquiddroid.compose.*
+import dev.liquiddroid.liquid.ButtonStyle
+import dev.liquiddroid.liquid.GlassAppearance
 import io.github.neoruaa.glasmio.core.GlasmioTheme as GlassTheme
 import io.github.neoruaa.glasmio.core.GlassAppearance as SourceAppearance
 import io.github.neoruaa.glasmio.core.IosTypography
@@ -46,7 +46,7 @@ import kotlin.time.TimeSource
 /**
  * The two branches share the same device, source photo, typography, sizes and
  * density. Capture only the test window so a clock tick cannot change the score.
- * The direct branch bypasses every RuneDroid Compose entry point.
+ * The direct branch bypasses every LiquidDroid Compose entry point.
  */
 @RunWith(AndroidJUnit4::class)
 class MaterialParityTest {
@@ -64,6 +64,49 @@ class MaterialParityTest {
     @Test fun light() = compare(false, false)
     @Test fun dark() = compare(true, false)
     @Test fun opaque() = compare(false, true)
+
+    @Test fun contactAndScrubbingFollowTheSourceAtTheSameFrame() {
+        ui.setContent { Fixture(false, false) }
+        for (name in listOf("switch", "slider", "regular", "primary")) {
+            // Remount the source for each gesture. Neither branch inherits a drag
+            // velocity, a running indicator spring or a pressed interaction.
+            ui.runOnIdle { direct = true; amount = .52f }
+            val reference = sampleGesture(name)
+            ui.runOnIdle { direct = false; amount = .52f }
+            sampleGesture(name).forEachIndexed { index, frame ->
+                checkMatch("$name ${if (index == 0) 64 else 176}ms", reference[index], frame)
+            }
+        }
+        ui.runOnIdle {
+            assertEquals(0, presses)
+            assertEquals(false, enabled)
+        }
+    }
+
+    private fun sampleGesture(name: String): List<IntArray> {
+        val node = ui.onNodeWithTag(name)
+        val resting = frame()
+        ui.mainClock.autoAdvance = false
+        try {
+            node.performTouchInput { down(center) }
+            val lifting = frame(64)
+            if (name == "slider") {
+                node.performTouchInput {
+                    moveTo(percentOffset(.65f, .5f), 32)
+                    moveTo(percentOffset(.80f, .5f), 32)
+                }
+            }
+            val holding = frame(112)
+            if (name == "slider") assertTrue("Thumb failed to follow drag", amount > .70f)
+            val painted = holding.indices.count { distance(resting[it], holding[it]) > 18 }
+            assertTrue("$name failed to respond", painted > 40)
+            return listOf(lifting, holding)
+        } finally {
+            node.performTouchInput { cancel() }
+            ui.mainClock.autoAdvance = true
+            ui.waitForIdle()
+        }
+    }
 
     @Test fun aBackdropInheritsThemeAndFontUnlessOverridden() {
         val dark = GlassSettings(GlassAppearance.Dark, reducedTransparency = true)

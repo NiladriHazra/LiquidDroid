@@ -10,11 +10,11 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.dp
-import dev.runedroid.compose.GlassSymbol
-import dev.runedroid.compose.LiquidButton
-import dev.runedroid.compose.LiquidIcon
-import dev.runedroid.compose.LiquidIconButton
-import dev.runedroid.liquid.ButtonStyle
+import dev.liquiddroid.compose.GlassSymbol
+import dev.liquiddroid.compose.LiquidButton
+import dev.liquiddroid.compose.LiquidIcon
+import dev.liquiddroid.compose.LiquidIconButton
+import dev.liquiddroid.liquid.ButtonStyle
 
 /** Exercise regular, prominent and disabled states on the actual fade transport. */
 @Composable

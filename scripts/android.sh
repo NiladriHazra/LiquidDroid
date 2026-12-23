@@ -23,7 +23,35 @@ host=$(cargo metadata --format-version=1 --manifest-path glass/Cargo.toml --filt
 print(pathlib.Path(p["manifest_path"]).parent / "android/src/main/java/dev/rune")')
 out=liquid/build/rune
 mkdir -p "$out/jni/arm64-v8a" "$out/kotlin/dev/rune"
+# This generated ABI directory has a single producer. Remove stale outputs
+# when the Rust crate name changes without requiring a project-wide clean.
+rm -f "$out/jni/arm64-v8a/"*.so
 rm -f "$out/kotlin/dev/rune/"*.kt
 cp "$host/"*.kt "$out/kotlin/dev/rune/"
-"${toolchains[0]}/llvm-strip" --strip-unneeded -o "$out/jni/arm64-v8a/librunedroid_glass.so" \
-    "$CARGO_TARGET_DIR/$target/$profile/librunedroid_glass.so"
+# Adapt only the generated host. Rune also gates its blur pass on this preference.
+# Changing the glass material alone would leave the source texture unfiltered.
+python3 - "$out/kotlin/dev/rune/RuneView.kt" <<'PY'
+from pathlib import Path
+import sys
+
+path = Path(sys.argv[1])
+text = path.read_text()
+start = "    private fun syncSystemAppearance(blurEnabledOverride: Boolean? = null) {"
+value = "val blur = blurEnabledOverride ?: readCrossWindowBlurEnabled()"
+if text.count(start) != 1 or text.count(value) != 1:
+    raise SystemExit("Review the pinned Android host's transparency callback before building")
+hook = """    // LiquidDroid modification. A single-surface host supplies its own
+    // transparency policy. Standalone views keep the window manager default.
+    internal var inAppReducedTransparency: Boolean? = null
+        set(value) {
+            if (field == value) return
+            field = value
+            syncSystemAppearance()
+        }
+
+"""
+path.write_text(text.replace(start, hook + start).replace(value,
+    "val blur = inAppReducedTransparency?.not() ?: blurEnabledOverride ?: readCrossWindowBlurEnabled()"))
+PY
+"${toolchains[0]}/llvm-strip" --strip-unneeded -o "$out/jni/arm64-v8a/libliquiddroid_glass.so" \
+    "$CARGO_TARGET_DIR/$target/$profile/libliquiddroid_glass.so"

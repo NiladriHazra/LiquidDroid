@@ -89,13 +89,16 @@ impl Default for Glass {
     }
 }
 
+pub(crate) fn system_reduced<S: 'static>(cx: &rune::Cx<S>) -> bool {
+    cx.system_increased_contrast() || cx.system_reduced_transparency()
+}
+
 impl Glass {
     pub fn from_system<S: 'static>(cx: &rune::Cx<S>) -> Self {
         Self {
             dark: cx.system_dark(),
             reduced_motion: cx.system_reduced_motion(),
-            reduced_transparency: cx.system_reduced_transparency()
-                || cx.system_increased_contrast(),
+            reduced_transparency: system_reduced(cx),
             text_scale: cx.system_text_scale(),
             ..Default::default()
         }

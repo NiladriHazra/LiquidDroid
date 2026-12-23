@@ -20,14 +20,14 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.zIndex
 import androidx.compose.ui.unit.dp
-import dev.runedroid.compose.LiquidButton
-import dev.runedroid.compose.LiquidGlassHost
-import dev.runedroid.compose.LiquidGlassTheme
+import dev.liquiddroid.compose.LiquidButton
+import dev.liquiddroid.compose.LiquidGlassHost
+import dev.liquiddroid.compose.LiquidGlassTheme
 import dev.runedroid.gallery.components.Example
-import dev.runedroid.liquid.GalleryPicker
-import dev.runedroid.liquid.LiquidView
-import dev.runedroid.liquid.RuneDroid
-import dev.runedroid.liquid.galleryScene
+import dev.liquiddroid.liquid.GalleryPicker
+import dev.liquiddroid.liquid.LiquidView
+import dev.liquiddroid.liquid.LiquidDroid
+import dev.liquiddroid.liquid.galleryScene
 import io.github.neoruaa.glasmio.core.LocalGlassColors
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -169,7 +169,7 @@ private fun NativeExample(
                         onPicker = { request(it) },
                     ) { dismiss() }
                 }
-                RuneDroid(scene, Modifier.fillMaxSize(), onPresented, error)
+                LiquidDroid(scene, Modifier.fillMaxSize(), onPresented, error)
             }
         }
     }

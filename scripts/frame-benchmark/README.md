@@ -29,7 +29,7 @@ Use the same protocol, page order, settings, screen size, target Hz and pair cou
 
 ```sh
 python3 scripts/frame-benchmark/compare.py --before build/old --after build/new \
-  --apk build/deliverables/RuneDroid-Gallery-arm64.apk
+  --apk build/deliverables/LiquidDroid-Gallery-arm64.apk
 ```
 
 ## Rapid refraction changes on the test phone

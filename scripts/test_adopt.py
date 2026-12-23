@@ -20,12 +20,12 @@ class InstallerTest(unittest.TestCase):
         self.vendor = self.root / adopt.VENDOR
         payload = self.bundle / adopt.VENDOR
         inventory = {}
-        for item in ("LICENSE", "coordinate.txt", "runedroid.settings.gradle", "maven/sample.aar"):
+        for item in ("LICENSE", "coordinate.txt", "liquiddroid.settings.gradle", "maven/sample.aar"):
             target = payload / item
             target.parent.mkdir(parents=True, exist_ok=True)
             target.write_text(item)
             inventory[item] = hashlib.sha256(target.read_bytes()).hexdigest()
-        (self.bundle / "runedroid-files.json").write_text(json.dumps(inventory))
+        (self.bundle / "liquiddroid-files.json").write_text(json.dumps(inventory))
         self.path = "app/src/main/kotlin/Screen.kt"
         self.screen = self.root / self.path
         self.screen.parent.mkdir(parents=True)
@@ -38,7 +38,7 @@ class InstallerTest(unittest.TestCase):
             b"}\r\n"
         )
         self.module = self.root / "app/build.gradle.kts"
-        self.module.write_bytes(b"android { defaultConfig { minSdk = 31 } }\r\n// implementation(runedroid.compose)\r\n")
+        self.module.write_bytes(b"android { defaultConfig { minSdk = 31 } }\r\n// implementation(liquiddroid.compose)\r\n")
         self.settings = self.root / "settings.gradle.kts"
         self.settings.write_text("// " + adopt.REPO + '\ninclude(":app")')
         self.original = self.snapshot()
@@ -53,6 +53,45 @@ class InstallerTest(unittest.TestCase):
         self.assertEqual(code, expected, output.getvalue())
         return output.getvalue()
 
+    def test_previous_installation_requires_migration(self):
+        for path, code in (
+            (self.settings, 'apply(from = "vendor/runedroid/runedroid.settings.gradle")'),
+            (self.module, 'implementation(runedroid.compose)'),
+            (self.module, 'api("dev.runedroid:liquid:0.2.0")'),
+            (self.module, 'implementation(libs.runedroid.compose)'),
+            (self.module, 'api(project(":runedroid:liquid"))'),
+            (self.module, 'implementation(projects.runedroid.liquid)'),
+        ):
+            with self.subTest(source=code):
+                path.write_text(code)
+                with self.assertRaisesRegex(ValueError, "Existing RuneDroid installation"):
+                    adopt.gradle_edit(path, path == self.settings)
+                self.assertEqual(path.read_text(), code)
+
+    def test_standalone_or_mixed_install_stops_before_any_write(self):
+        for declaration, reason in (
+            ('implementation(files("libs/RuneDroid-Liquid-arm64.aar"))', "Standalone Rune AAR"),
+            ('api(files("""../shared/LiquidDroid-Liquid-arm64.aar"""))', "Standalone Rune AAR"),
+            ('implementation(files("LiquidDroid-Liquid-arm64.aar"))', "Standalone Rune AAR"),
+            (r'api(files("..\\libs\\RuneDroid-Liquid-arm64.aar"))', "Standalone Rune AAR"),
+            ('implementation("dev.liquiddroid:liquid:0.3.0")', "Existing LiquidDroid dependency"),
+            ('api(libs.liquiddroid.compose)', "Existing LiquidDroid dependency"),
+        ):
+            with self.subTest(declaration=declaration):
+                self.module.write_text(f"dependencies {{ implementation(liquiddroid.compose)\n {declaration} }}")
+                before = self.snapshot()
+                self.assertIn(reason, self.invoke("--apply", expected=1))
+                self.assertEqual(before, self.snapshot())
+
+    def test_project_names_comments_and_unrelated_files_are_allowed(self):
+        self.settings.write_text('rootProject.name = "runedroid"\ninclude(":app")\n')
+        self.module.write_text(
+            '// implementation(files("libs/RuneDroid-Liquid-arm64.aar"))\n'
+            'dependencies { implementation(files("libs/MyLiquidDroid-Liquid-arm64.aar")) }\n'
+        )
+        self.invoke("--apply")
+        self.assertIn("implementation(liquiddroid.compose)", self.module.read_text())
+
     def test_preview_then_apply_twice(self):
         preview = self.invoke()
         self.assertIn("Preview only", preview)
@@ -60,11 +99,11 @@ class InstallerTest(unittest.TestCase):
         self.assertIn("skipped Button", preview)
         self.assertEqual(self.original, self.snapshot())
         self.invoke("--apply")
-        self.assertIn("dev.runedroid.compose.material3.Switch", self.screen.read_text())
+        self.assertIn("dev.liquiddroid.compose.material3.Switch", self.screen.read_text())
         self.assertIn("Button(colors = special", self.screen.read_text())
         self.assertTrue((self.vendor / "maven/sample.aar").is_file())
         self.assertTrue(self.settings.read_text().endswith("\n" + adopt.REPO + "\n"))
-        self.assertIn(b"dependencies {\r\n    implementation(runedroid.compose)", self.module.read_bytes())
+        self.assertIn(b"dependencies {\r\n    implementation(liquiddroid.compose)", self.module.read_bytes())
         self.assertNotIn(b"\n", self.screen.read_bytes().replace(b"\r\n", b""))
         installed = self.snapshot()
         self.assertIn("No edits needed", self.invoke("--apply"))
@@ -74,8 +113,8 @@ class InstallerTest(unittest.TestCase):
         other = self.screen.with_name("Other.kt")
         other.write_bytes(self.screen.read_bytes())
         self.invoke("--file", self.path, "--only", "Switch", "--apply")
-        self.assertIn("dev.runedroid.compose.material3.Switch", self.screen.read_text())
-        self.assertNotIn("dev.runedroid.compose.material3.Button", self.screen.read_text())
+        self.assertIn("dev.liquiddroid.compose.material3.Switch", self.screen.read_text())
+        self.assertNotIn("dev.liquiddroid.compose.material3.Button", self.screen.read_text())
         self.assertEqual(other.read_bytes(), self.original[self.screen])
 
     def test_automatic_activity_host_across_files_and_existing_theme(self):
@@ -92,9 +131,9 @@ class InstallerTest(unittest.TestCase):
         self.assertIn("1 app hosts", self.invoke())
         self.assertEqual(original, activity.read_bytes())
         self.invoke("--apply")
-        self.assertIn(b"        dev.runedroid.compose.RuneDroidApp {\r\n            AppNavHost()", activity.read_bytes())
+        self.assertIn(b"        dev.liquiddroid.compose.LiquidDroidApp {\r\n            AppNavHost()", activity.read_bytes())
         self.assertIn("No edits needed", self.invoke("--apply"))
-        self.assertEqual(1, activity.read_text().count("RuneDroidApp"))
+        self.assertEqual(1, activity.read_text().count("LiquidDroidApp"))
 
     def test_limited_migration_never_changes_root(self):
         activity = self.screen.with_name("Main.kt")
@@ -149,7 +188,7 @@ class InstallerTest(unittest.TestCase):
         self.assertEqual(before, self.snapshot())
         self.invoke(*options, "--apply")
         self.assertIn(adopt.DEPENDENCY, self.module.read_text())
-        self.assertIn(b"dev.runedroid.compose.material3.FilledTonalButton(", self.screen.read_bytes())
+        self.assertIn(b"dev.liquiddroid.compose.material3.FilledTonalButton(", self.screen.read_bytes())
         self.assertIn(b"\r\n    Switch(checked", self.screen.read_bytes())
         self.assertEqual(gradle.read_bytes(), before[gradle])
         after = self.snapshot()
@@ -192,7 +231,7 @@ class InstallerTest(unittest.TestCase):
         self.module.write_text("android { defaultConfig { minSdk = 31 } productFlavors { create(\"demo\") { minSdk = 28 } } }")
         self.assertIn("minSdk 31", self.invoke("--apply", expected=1))
         self.module.write_bytes(self.original[self.module])
-        self.settings.write_text('versionCatalogs { create("runedroid") { } }')
+        self.settings.write_text('versionCatalogs { create("liquiddroid") { } }')
         self.invoke("--apply", expected=1)
         self.assertFalse(self.vendor.exists())
 

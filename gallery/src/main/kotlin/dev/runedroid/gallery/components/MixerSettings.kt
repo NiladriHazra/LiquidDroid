@@ -27,17 +27,17 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
-import dev.runedroid.compose.GlassButtonSize
-import dev.runedroid.compose.GlassSliderStyle
-import dev.runedroid.compose.GlassTrack
-import dev.runedroid.compose.LiquidButton
+import dev.liquiddroid.compose.GlassButtonSize
+import dev.liquiddroid.compose.GlassSliderStyle
+import dev.liquiddroid.compose.GlassTrack
+import dev.liquiddroid.compose.LiquidButton
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalHapticFeedback
-import dev.runedroid.compose.LiquidSegments
-import dev.runedroid.compose.LiquidSlider
-import dev.runedroid.compose.LiquidSwitch
+import dev.liquiddroid.compose.LiquidSegments
+import dev.liquiddroid.compose.LiquidSlider
+import dev.liquiddroid.compose.LiquidSwitch
 import dev.runedroid.gallery.LocalPageVisible
-import dev.runedroid.liquid.ButtonStyle
+import dev.liquiddroid.liquid.ButtonStyle
 import io.github.neoruaa.glasmio.core.LocalGlassColors
 import io.github.neoruaa.glasmio.icons.R.drawable.glasmio_adaptive_audio as adaptiveAudioIcon
 import io.github.neoruaa.glasmio.icons.R.drawable.glasmio_listening_anc as noiseCancellationIcon

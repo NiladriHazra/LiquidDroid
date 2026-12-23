@@ -1,10 +1,10 @@
 [package]
-name = "runedroid-glass"
-version = "0.2.0"
+name = "liquiddroid-glass"
+version = "0.3.0"
 edition = "2024"
 license = "Apache-2.0"
 description = "Liquid surfaces and touch controls for Rune on Android"
-repository = "https://github.com/NiladriHazra/RuneDroid-Liquid-Glass"
+repository = "https://github.com/NiladriHazra/LiquidDroid"
 publish = false
 
 [lib]

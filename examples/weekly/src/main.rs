@@ -1,3 +1,3 @@
 fn main() {
-    runedroid_pulse::launch();
+    liquiddroid_pulse::launch();
 }

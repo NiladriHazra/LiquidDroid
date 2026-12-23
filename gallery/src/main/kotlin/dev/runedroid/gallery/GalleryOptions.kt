@@ -6,8 +6,8 @@ import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
-import dev.runedroid.compose.GlassSettings
-import dev.runedroid.liquid.GlassAppearance
+import dev.liquiddroid.compose.GlassSettings
+import dev.liquiddroid.liquid.GlassAppearance
 import io.github.neoruaa.glasmio.core.normalizeGlassDiffusion
 
 @Immutable

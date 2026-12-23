@@ -16,9 +16,18 @@ spec.loader.exec_module(checker)
 
 PIN = "abc12345" * 5
 VERSION = "0.1.0-local.20261221000000"
-SOURCE = f"0.1.7-rd.{PIN[:12]}.20261221000000"
-VENDOR = "vendor/runedroid/"
-HELPER = VENDOR + "runedroid.settings.gradle"
+SOURCE = f"0.1.7-ld.{PIN[:12]}.20261221000000"
+VENDOR = "vendor/liquiddroid/"
+HELPER = VENDOR + "liquiddroid.settings.gradle"
+NATIVE = {"libliquiddroid_optics.so": b"optics", "libglasmio_liquid_menu_sdf.so": b"field"}
+
+
+def native_archive(folder, files):
+    data = BytesIO()
+    with ZipFile(data, "w") as z:
+        for name, content in files.items():
+            z.writestr(f"{folder}/arm64-v8a/{name}", content)
+    return data.getvalue()
 
 
 class BundleTest(unittest.TestCase):
@@ -31,21 +40,23 @@ class BundleTest(unittest.TestCase):
         (source / "gradle.properties").write_text("VERSION_NAME=0.1.7\n")
         self.aar = root / "standalone.aar"
         self.aar.write_bytes(b"liquid")
+        self.apk = root / "gallery.apk"
+        self.apk.write_bytes(native_archive("lib", NATIVE))
         self.starter = {"settings.gradle.kts": root / "settings.gradle.kts",
-                        HELPER: root / "runedroid.settings.gradle"}
-        self.files = {VENDOR + "coordinate.txt": "dev.runedroid:compose:" + VERSION,
+                        HELPER: root / "liquiddroid.settings.gradle"}
+        self.files = {VENDOR + "coordinate.txt": "dev.liquiddroid:compose:" + VERSION,
                       VENDOR + "compose-source-revision.txt": PIN}
         for name, path in self.starter.items():
             path.write_text("// " + name + "\n")
             self.files[name] = path.read_bytes()
         modules = ["compose", "liquid"] + ["glasmio-" + c for c in checker.COMPONENTS]
         for name in modules:
-            group, version = ("dev.runedroid", VERSION)
+            group, version = ("dev.liquiddroid", VERSION)
             if name.startswith("glasmio-"):
                 group, version = checker.SOURCE_GROUP, SOURCE
             base = f"{name}-{version}"
             path = f"{VENDOR}maven/{group.replace('.', '/')}/{name}/{version}/{base}"
-            data = name.encode()
+            data = native_archive("jni", NATIVE) if name == "glasmio-glass" else name.encode()
             artifact = dict(name=base + ".aar", url=base + ".aar", size=len(data),
                             sha256=hashlib.sha256(data).hexdigest())
             self.files[path + ".aar"] = data
@@ -72,10 +83,39 @@ class BundleTest(unittest.TestCase):
         with patch.object(checker, "ROOT", self.aar.parent), \
                 patch.object(checker, "source_revision", return_value=PIN), \
                 patch.object(checker, "starter_files", return_value=self.starter):
-            checker.verify_bundle(data, self.aar)
+            checker.verify_bundle(data, self.aar, self.apk)
 
     def test_complete_export(self):
         self.verify()
+
+    def test_rejects_missing_native_libraries_on_either_side(self):
+        for name in NATIVE:
+            partial = {k: v for k, v in NATIVE.items() if k != name}
+            with self.subTest(apk=name), self.assertRaisesRegex(SystemExit, "Missing native library lib/"):
+                self.apk.write_bytes(native_archive("lib", partial))
+                self.verify()
+            self.apk.write_bytes(native_archive("lib", NATIVE))
+            with self.subTest(aar=name), self.assertRaisesRegex(SystemExit, "Missing native library jni/"):
+                checker.verify_glass(native_archive("jni", partial), self.apk)
+
+    def test_stale_library_alongside_renamed_one(self):
+        self.apk.write_bytes(native_archive("lib", {**NATIVE, "librunedroid_optics.so": b"old"}))
+        with self.assertRaisesRegex(SystemExit, "Stale native library"):
+            self.verify()
+
+    def test_optics_must_match_without_stripping(self):
+        self.apk.write_bytes(native_archive("lib", {**NATIVE, checker.OPTICS: b"old"}))
+        with patch.object(checker, "strip_field") as strip, self.assertRaisesRegex(SystemExit, checker.OPTICS):
+            self.verify()
+        strip.assert_not_called()
+
+    def test_field_ignores_only_debug_stripping(self):
+        with patch.object(checker, "strip_field", side_effect=lambda data: data.removesuffix(b":debug")):
+            self.apk.write_bytes(native_archive("lib", {**NATIVE, checker.FIELD: b"field:debug"}))
+            self.verify()
+            self.apk.write_bytes(native_archive("lib", {**NATIVE, checker.FIELD: b"changed:debug"}))
+            with self.assertRaisesRegex(SystemExit, checker.FIELD):
+                self.verify()
 
     def test_stale_installer_inventory(self):
         self.files[checker.INVENTORY] = "{}"

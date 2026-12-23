@@ -3,7 +3,6 @@ package dev.runedroid.gallery.components
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
-import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -23,6 +22,7 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.unit.dp
@@ -35,7 +35,12 @@ import io.github.neoruaa.glasmio.scaffold.GlasmioContentUnavailableView as Glass
 import io.github.neoruaa.glasmio.ui.GlasmioSearchBar as GlassSearchBar
 import io.github.neoruaa.glasmio.ui.GlasmioGroupedList as GlassGroupedList
 import io.github.neoruaa.glasmio.ui.GlasmioListRow as GlassListRow
-import io.github.neoruaa.glasmio.ui.glasmioGroupedListClip as glassGroupedListClip
+
+internal fun directoryColumns(screenWidthDp: Int, fontScale: Float): Int = when {
+    screenWidthDp < 350 || fontScale > 1.2f -> 1
+    screenWidthDp >= 600 -> 3
+    else -> 2
+}
 
 /** Share the outer list's scroll, collapse and restoration behavior with the other tabs. */
 @Composable
@@ -48,16 +53,16 @@ internal fun catalogRows(
     var query by rememberSaveable(stateSaver = TextFieldValue.Saver) { mutableStateOf(TextFieldValue()) }
     var editing by remember { mutableStateOf(false) }
     val focus = LocalFocusManager.current
-    val visible = LocalPageVisible.current
     val text = query.text
-    val screen = LocalConfiguration.current.screenWidthDp
-    val columns = when {
-        screen < 350 || LocalDensity.current.fontScale > 1.2f -> 1
-        screen >= 600 -> 3
-        else -> 2
-    }
+    // Empty, unfocused search has no Back action or editor to dismiss. Leave the
+    // catalog's lazy item provider out of tab changes while it is idle.
+    val visible = (editing || text.isNotEmpty()) && LocalPageVisible.current
+    val columns = directoryColumns(LocalConfiguration.current.screenWidthDp, LocalDensity.current.fontScale)
     val results = remember(text) { Example.matching(text) }
-    val rows = remember(results, columns) { results.chunked(columns) }
+    val groups = remember(results, columns, text.isBlank()) {
+        val sections = if (text.isBlank()) directoryGroups else listOf(DirectoryGroup(null, results))
+        sections.map { it.heading to it.examples.chunked(columns) }
+    }
     fun finish(clear: Boolean) {
         focus.clearFocus()
         editing = false
@@ -118,13 +123,22 @@ internal fun catalogRows(
                     }
                 }
             }
-        } else rows.forEach { row ->
-            item(key = row.first(), contentType = "examples") {
-                Row(width, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                    for (entry in row) key(entry) {
-                        ExampleTile(entry, Modifier.weight(1f), columns > 1) { open(entry) }
+        } else groups.forEach { (section, rows) ->
+            if (section != null) {
+                item(key = "group-$section", contentType = "heading") {
+                    Text(section, style = IosTypography.title2, color = LocalGlassColors.current.content,
+                        modifier = width.padding(top = 10.dp).semantics { heading() })
+                }
+            }
+            rows.forEach { row ->
+                item(key = row.first(), contentType = "examples") {
+                    Row(width, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                        for (entry in row) key(entry) {
+                            val describe = text.isNotBlank() || entry == Example.Rune || entry == Example.Mixer
+                            ExampleTile(entry, Modifier.weight(1f), describe) { open(entry) }
+                        }
+                        if (row.size < columns) Spacer(Modifier.weight((columns - row.size).toFloat()))
                     }
-                    if (row.size < columns) Spacer(Modifier.weight((columns - row.size).toFloat()))
                 }
             }
         }
@@ -132,7 +146,7 @@ internal fun catalogRows(
 }
 
 @Composable
-private fun ExampleTile(example: Example, modifier: Modifier, alignCaptions: Boolean, onClick: () -> Unit) {
+private fun ExampleTile(example: Example, modifier: Modifier, showDetail: Boolean, onClick: () -> Unit) {
     val colors = LocalGlassColors.current
     val interactions = remember { MutableInteractionSource() }
     val pressed by interactions.collectIsPressedAsState()
@@ -144,18 +158,16 @@ private fun ExampleTile(example: Example, modifier: Modifier, alignCaptions: Boo
     )
     Column(
         modifier.graphicsLayer { scaleX = scale.value; scaleY = scale.value }
-            .glassGroupedListClip().background(colors.elevatedBackground)
-            .then(if (focused) Modifier.border(2.dp, colors.accent, RoundedCornerShape(26.dp)) else Modifier)
+            .then(if (focused) Modifier.border(2.dp, colors.accent, RoundedCornerShape(20.dp)) else Modifier)
             .clickable(interactionSource = interactions, indication = null, role = Role.Button, onClick = onClick),
     ) {
         ExampleArtwork(example)
         Column(
-            Modifier.padding(horizontal = 13.dp, vertical = 10.dp),
-            verticalArrangement = Arrangement.spacedBy(3.dp),
+            Modifier.padding(start = 4.dp, end = 4.dp, top = 6.dp, bottom = 2.dp),
+            verticalArrangement = Arrangement.spacedBy(2.dp),
         ) {
             Text(example.title, style = IosTypography.headline, color = colors.content)
-            Text(example.detail, style = IosTypography.footnote, color = colors.secondaryContent,
-                minLines = if (alignCaptions) 2 else 1)
+            if (showDetail) Text(example.detail, style = IosTypography.footnote, color = colors.secondaryContent)
         }
     }
 }

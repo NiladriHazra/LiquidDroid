@@ -1,4 +1,4 @@
-# Work on RuneDroid
+# Work on LiquidDroid
 
 For a first integration use the [Android starter](local-bundle.md). For source work follow the [build instructions](../README.md#build-from-source). Keep the submodule at the revision recorded by this repository.
 
@@ -24,7 +24,7 @@ From the repository root, run the checks that cover the files you changed.
 
 ```sh
 cargo test --locked --manifest-path glass/Cargo.toml --lib
-./scripts/runedroid :portable:testDebugUnitTest :portable:assembleRelease :portable:lintRelease
+./scripts/liquiddroid :portable:testDebugUnitTest :portable:assembleRelease :portable:lintRelease
 bash scripts/verify-components.sh
 python3 -B scripts/test_android_bundle.py
 python3 -B scripts/test_pixel_diff.py
@@ -35,7 +35,7 @@ python3 -B scripts/verify-benchmarks.py docs/benchmarks/v0.1.0
 python3 -B scripts/frame-benchmark/check_release.py
 ```
 
-The host component tests need JDK 21 and a C++17 compiler. On macOS with Python 3 and Pillow, `bash scripts/render-gallery.sh` renders the gallery, checks the edges of the refracted image, holds the controls and verifies that the released scene settles. Run the interactive Rust view with `cargo run --locked --manifest-path glass/Cargo.toml --bin runedroid-glass`.
+The host component tests need JDK 21 and a C++17 compiler. On macOS with Python 3 and Pillow, `bash scripts/render-gallery.sh` renders the gallery, checks the edges of the refracted image, holds the controls and verifies that the released scene settles. Run the interactive Rust view with `cargo run --locked --manifest-path glass/Cargo.toml --bin liquiddroid-glass`.
 
 Use [Android instrumentation](compose.md#check-the-rendering) for the full app. To walk an installed gallery on a dedicated test device, set `ANDROID_SERIAL` to that device and run
 
@@ -47,4 +47,4 @@ python3 scripts/device-smoke.py --serial "$ANDROID_SERIAL" --browse --output bui
 
 ## Licenses
 
-The original RuneDroid source is available under [Apache 2.0](../LICENSE). Retain the [bundled notices](licenses), the source dependency’s [license](https://github.com/NEORUAA/Glasmio/blob/53cd0dd45f6cd39244bfd060a06a675632c2bcb1/LICENSE) and [third-party asset terms](https://github.com/NEORUAA/Glasmio/blob/53cd0dd45f6cd39244bfd060a06a675632c2bcb1/THIRD_PARTY_NOTICES.md). The library license covers its own source. Check the separate terms before redistributing any included fonts, symbols or artwork. The starter retains the notices under `vendor/runedroid/`.
+The original LiquidDroid source is available under [Apache 2.0](../LICENSE). Retain the [bundled notices](licenses), the source dependency’s [license](https://github.com/NEORUAA/Glasmio/blob/53cd0dd45f6cd39244bfd060a06a675632c2bcb1/LICENSE) and [third-party asset terms](https://github.com/NEORUAA/Glasmio/blob/53cd0dd45f6cd39244bfd060a06a675632c2bcb1/THIRD_PARTY_NOTICES.md). The library license covers its own source. Check the separate terms before redistributing any included fonts, symbols or artwork. The starter retains the notices under `vendor/liquiddroid/`.

@@ -21,7 +21,7 @@ import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.remember
 import androidx.lifecycle.DefaultLifecycleObserver
 import androidx.lifecycle.LifecycleOwner
-import dev.runedroid.liquid.LiquidView
+import dev.liquiddroid.liquid.LiquidView
 import java.util.concurrent.atomic.AtomicLong
 import kotlin.math.roundToInt
 
@@ -88,7 +88,7 @@ private class FrameRateMeter(
     private fun observeWindow() {
         val counter = AtomicLong()
         appFrames = counter
-        val thread = worker ?: HandlerThread("RuneDroid frames").apply { start() }.also { worker = it }
+        val thread = worker ?: HandlerThread("LiquidDroid frames").apply { start() }.also { worker = it }
         val metrics = Window.OnFrameMetricsAvailableListener { _, _, missedReports ->
             // Dropped reports still represent rendered frames.
             counter.addAndGet(1L + missedReports)

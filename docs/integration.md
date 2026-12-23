@@ -1,12 +1,12 @@
-# Use RuneDroid in a mobile app
+# Use LiquidDroid in a mobile app
 
-RuneDroid is an Android UI library. Add individual Compose controls to a screen you already have, or let the Rust and Rune renderer own a destination. The [gallery APK](https://github.com/NiladriHazra/RuneDroid-Liquid-Glass/releases/download/v0.2.0/RuneDroid-Gallery-arm64.apk) lets you try the controls. The [Android Studio starter ZIP](https://github.com/NiladriHazra/RuneDroid-Liquid-Glass/releases/download/v0.2.0/RuneDroid-Compose-arm64.zip) contains the library and a runnable Kotlin project.
+LiquidDroid is an Android UI library. Add individual Compose controls to a screen you already have, or let the Rust and Rune renderer own a destination. The [gallery APK](https://github.com/NiladriHazra/LiquidDroid/releases/download/v0.2.0/RuneDroid-Gallery-arm64.apk) lets you try the controls. The [Android Studio starter ZIP](https://github.com/NiladriHazra/LiquidDroid/releases/download/v0.2.0/RuneDroid-Compose-arm64.zip) contains the library and a runnable Kotlin project.
 
 ## Apply it across an app
 
-For a Kotlin DSL project, start with the [installer and one-screen examples](local-bundle.md#adopt-controls-across-an-app). The installer previews which buttons, switches and sliders it can adapt. It can also add a shared `RuneDroidApp` inside a conventional activity theme. Custom screens keep their existing behavior until you choose a replacement.
+For a Kotlin DSL project, start with the [installer and one-screen examples](local-bundle.md#adopt-controls-across-an-app). The installer previews which buttons, switches and sliders it can adapt. It can also add a shared `LiquidDroidApp` inside a conventional activity theme. Custom screens keep their existing behavior until you choose a replacement.
 
-Have a SwiftUI reference app? Follow the [paired screen walkthrough](../examples/paired/README.md). Your agent can start with the [migration workflow](../.agents/skills/runedroid-port/SKILL.md) and [SwiftUI control map](swiftui-controls.md). The source comparison stays local.
+Have a SwiftUI reference app? Follow the [paired screen walkthrough](../examples/paired/README.md). Your agent can start with the [migration workflow](../.agents/skills/liquiddroid-port/SKILL.md) and [SwiftUI control map](swiftui-controls.md). The source comparison stays local.
 
 Use `--module` to select shared design-system modules. Use `--only` or `--file` to limit the first change. Add `--setup-only` if you only want the library. The manual steps below give the same dependency setup.
 
@@ -14,19 +14,19 @@ Use `--module` to select shared design-system modules. Use `--only` or `--file` 
 
 Use Compose, Android 12 or newer, compile SDK 37.1 or higher and an `arm64-v8a` device. The ZIP includes the native libraries, so you can use either renderer from Kotlin without a Rust toolchain.
 
-1. Extract the starter. Copy its `vendor/runedroid/` folder, including notices, beside your app’s `settings.gradle.kts`.
+1. Extract the starter. Copy its `vendor/liquiddroid/` folder, including notices, beside your app’s `settings.gradle.kts`.
 2. Add the settings script below after the existing plugin and repository blocks.
 3. Add the dependency to the app module and sync Gradle. Keep the usual Google and Maven Central repositories.
 
 ```kotlin
 // settings.gradle.kts
-apply(from = "vendor/runedroid/runedroid.settings.gradle")
+apply(from = "vendor/liquiddroid/liquiddroid.settings.gradle")
 ```
 
 ```kotlin
 // app/build.gradle.kts
 dependencies {
-    implementation(runedroid.compose)
+    implementation(liquiddroid.compose)
 }
 ```
 
@@ -34,8 +34,8 @@ Paste this function into a Kotlin file and call `FavoriteAction` from a screen t
 
 ```kotlin
 import androidx.compose.runtime.Composable
-import dev.runedroid.compose.GlassSymbol
-import dev.runedroid.compose.LiquidIconButton
+import dev.liquiddroid.compose.GlassSymbol
+import dev.liquiddroid.compose.LiquidIconButton
 
 @Composable
 fun FavoriteAction(favorite: Boolean, onChange: (Boolean) -> Unit) {
@@ -56,8 +56,8 @@ Use your app’s localized strings and existing state owner in production. See [
 | Put a button over a scrolling screen | [Live Compose backdrop](compose.md#keep-scrolling-content-live) |
 | Draw over a single photo and control haptics | [Wallpaper host](compose.md#put-controls-on-a-photo) |
 | Edit date, time, color or a timer | [Session editor](compose.md#pick-dates-colors-and-durations) |
-| Present the controls in a sheet | [Starter visit planner](../examples/android/src/main/kotlin/dev/runedroid/starter/MainActivity.kt#L134-L170) |
-| Give Rune a full destination | [Kotlin scene and shared night mode](../examples/android/src/main/kotlin/dev/runedroid/starter/MainActivity.kt#L55-L77) |
+| Present the controls in a sheet | [Starter visit planner](../examples/android/src/main/kotlin/dev/liquiddroid/starter/MainActivity.kt#L134-L170) |
+| Give Rune a full destination | [Kotlin scene and shared night mode](../examples/android/src/main/kotlin/dev/liquiddroid/starter/MainActivity.kt#L55-L77) |
 | Keep an existing Fragment | [ComposeView binding](#add-one-control-to-an-xml-fragment) |
 
 **Try the starter.** Open the extracted folder in Android Studio using JDK 21 and run the app. Tap the sliders at the top right, select a date, time and marker color, then tap the checkmark. Tap the resulting date chip to edit the plan. The color picker’s eyedropper samples the lagoon photo.
@@ -76,9 +76,9 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Modifier
-import dev.runedroid.liquid.GalleryExample
-import dev.runedroid.liquid.RuneDroid
-import dev.runedroid.liquid.galleryScene
+import dev.liquiddroid.liquid.GalleryExample
+import dev.liquiddroid.liquid.LiquidDroid
+import dev.liquiddroid.liquid.galleryScene
 
 @Composable
 fun ButtonStudy(onExit: () -> Unit) {
@@ -87,13 +87,13 @@ fun ButtonStudy(onExit: () -> Unit) {
     val scene = remember {
         galleryScene(GalleryExample.Buttons) { exit() }
     }
-    RuneDroid(scene, Modifier.fillMaxSize())
+    LiquidDroid(scene, Modifier.fillMaxSize())
 }
 ```
 
-For the full native gallery, pass `GalleryExample.Materials`. The optional `onPicker` callback lets your Android navigation open Compose pickers from that gallery. Your app then owns those routes and their Back behavior. See [the gallery scene API](../liquid/src/main/kotlin/dev/runedroid/liquid/GalleryScene.kt).
+For the full native gallery, pass `GalleryExample.Materials`. The optional `onPicker` callback lets your Android navigation open Compose pickers from that gallery. Your app then owns those routes and their Back behavior. See [the gallery scene API](../liquid/src/main/kotlin/dev/liquiddroid/liquid/GalleryScene.kt).
 
-For your own screen, use [`liquidScene`](components.md#api-map) with stable positive control IDs, rebuild it when its input state changes and keep one `RuneDroid` host. Rune samples its own scene. Compose glass can sample the content drawn inside its own backdrop.
+For your own screen, use [`liquidScene`](components.md#api-map) with stable positive control IDs, rebuild it when its input state changes and keep one `LiquidDroid` host. Rune samples its own scene. Compose glass can sample the content drawn inside its own backdrop.
 
 ## Give a coding assistant one change at a time
 
@@ -117,7 +117,7 @@ After setup, paste a prompt and substitute the name of your screen or state owne
 
 **Try a Rune screen**
 
-> Add a settings destination using liquidScene and RuneDroid. Give the Night mode toggle and Return button distinct, stable positive IDs. Read the same setting as the previous screen. Rebuild the scene when that setting changes. Keep the app’s existing navigation. Verify that Return and Android Back both preserve the setting.
+> Add a settings destination using liquidScene and LiquidDroid. Give the Night mode toggle and Return button distinct, stable positive IDs. Read the same setting as the previous screen. Rebuild the scene when that setting changes. Keep the app’s existing navigation. Verify that Return and Android Back both preserve the setting.
 
 ## Add one control to an XML fragment
 
@@ -141,8 +141,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.ComposeView
 import androidx.compose.ui.platform.ViewCompositionStrategy
-import dev.runedroid.compose.LiquidButton
-import dev.runedroid.compose.LiquidGlassHost
+import dev.liquiddroid.compose.LiquidButton
+import dev.liquiddroid.compose.LiquidGlassHost
 
 private fun ComposeView.bindSave(label: String, onSave: () -> Unit) {
     setViewCompositionStrategy(ViewCompositionStrategy.DisposeOnViewTreeLifecycleDestroyed)
@@ -169,4 +169,4 @@ The starter exercises the two Kotlin paths above. Test this XML adaptation in yo
 
 ## Other mobile stacks
 
-React Native and Flutter would each need a custom Android bridge for a native view, its lifecycle and events. This release has no React Native or Flutter binding. It also has no iOS binary or Swift package. For a shared app, keep the existing platform controls elsewhere and evaluate RuneDroid on one Android screen first.
+React Native and Flutter would each need a custom Android bridge for a native view, its lifecycle and events. This release has no React Native or Flutter binding. It also has no iOS binary or Swift package. For a shared app, keep the existing platform controls elsewhere and evaluate LiquidDroid on one Android screen first.

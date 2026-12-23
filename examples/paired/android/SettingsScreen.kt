@@ -1,4 +1,4 @@
-package dev.runedroid.consumer
+package dev.liquiddroid.consumer
 
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column

@@ -17,7 +17,7 @@ dependencyResolutionManagement {
         mavenCentral()
     }
 }
-rootProject.name = "RuneDroid"
+rootProject.name = "LiquidDroid"
 include(":liquid", ":compose", ":gallery", ":portable")
 if (providers.gradleProperty("portableBench").isPresent) {
     include(":portableBench")

@@ -3,9 +3,9 @@ import org.gradle.api.artifacts.ExternalModuleDependency
 import org.gradle.api.publish.maven.MavenPublication
 
 allprojects { p ->
-    if (p.rootProject.name == 'RuneDroid' && p.path in [':compose', ':liquid']) {
+    if (p.rootProject.name == 'LiquidDroid' && p.path in [':compose', ':liquid']) {
         p.pluginManager.withPlugin('com.android.library') {
-            p.group = 'dev.runedroid'
+            p.group = 'dev.liquiddroid'
             p.version = p.providers.gradleProperty('runeExportVersion').get()
             p.pluginManager.apply('maven-publish')
             p.extensions.getByName('android').publishing.singleVariant('release')

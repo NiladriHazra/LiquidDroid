@@ -14,7 +14,7 @@ else:
     from adopt_controls import CONTROLS, MANUAL, MATERIAL, TARGET, _imports, _pairs, _tokens
 
 
-RUNE = "dev.runedroid.compose"
+RUNE = "dev.liquiddroid.compose"
 OTHER_COMPOSE = {"LazyColumn", "LazyRow", "BasicTextField", "NavHost"}
 MATERIAL_NAMES = CONTROLS | MANUAL | frozenset("""
     TextField OutlinedTextField SecureTextField OutlinedSecureTextField Checkbox TriStateCheckbox
@@ -49,7 +49,7 @@ STATE_FIRST = {"DatePicker", "DateRangePicker", "TimePicker", "TimeInput", "Drop
                "LiquidCalendar", "LiquidColorWell", "LiquidAlert", "LiquidStepper"}
 CAPTIONS = ("title", "label", "text", "contentDescription", "caption", "headlineContent",
             "placeholder", "supportingText", "content")
-ID_COMMENT = re.compile(r"//[ \t]*runedroid-id:[ \t]*([\w][\w.:/-]*)[ \t]*$")
+ID_COMMENT = re.compile(r"//[ \t]*(?:liquiddroid|runedroid)-id:[ \t]*([\w][\w.:/-]*)[ \t]*$")
 IDENTIFIER = re.compile(r"[^\W\d]\w*$")
 
 
@@ -72,7 +72,7 @@ def _resolve(package, name):
     if package == MATERIAL and name in MATERIAL_NAMES:
         return "material3"
     if (package == TARGET and name in CONTROLS) or (package == RUNE and name in RUNE_NAMES):
-        return "runedroid"
+        return "liquiddroid"
     return None
 
 
@@ -274,7 +274,7 @@ def _markers(source, tokens, calls, line):
     for i, token in enumerate(tokens):
         after = tokens[i + 1].start if i + 1 < len(tokens) else len(source)
         gap = source[token.end:after]
-        if "runedroid-id:" not in gap:
+        if "liquiddroid-id:" not in gap and "runedroid-id:" not in gap:
             continue
         lines = gap.splitlines()
         for offset, text in enumerate(lines):

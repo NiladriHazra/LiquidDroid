@@ -26,12 +26,13 @@ import androidx.compose.ui.unit.dp
 import androidx.core.view.descendants
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.filters.SdkSuppress
+import androidx.test.platform.app.InstrumentationRegistry
 import com.kyant.capsule.ContinuousRoundedRectangle
-import dev.runedroid.compose.GlassRecipe
-import dev.runedroid.compose.GlassSettings
-import dev.runedroid.compose.LiquidGlassHost
-import dev.runedroid.compose.LiquidPane
-import dev.runedroid.liquid.*
+import dev.liquiddroid.compose.GlassRecipe
+import dev.liquiddroid.compose.GlassSettings
+import dev.liquiddroid.compose.LiquidGlassHost
+import dev.liquiddroid.compose.LiquidPane
+import dev.liquiddroid.liquid.*
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Assume.assumeTrue
@@ -68,8 +69,10 @@ class NativeBackdropTest {
                     .widthIn(max = 550.dp).fillMaxWidth(),
                 verticalArrangement = Arrangement.spacedBy(14.dp),
             ) {
-                // Leading 67 pt, title line 42.5 pt and 16 pt to the first panel.
-                Spacer(Modifier.height(111.5.dp))
+                // The title's 34 pt font uses a 1.25 line height. Adjacent rows
+                // have a 14 pt gap, without extra spacing before the first row.
+                val scale = androidx.compose.ui.platform.LocalConfiguration.current.fontScale
+                Spacer(Modifier.height((69f + 42.5f * (1f + .55f * (scale - 1f))).dp))
                 for (recipe in listOf(GlassRecipe.RegularLarge, GlassRecipe.Clear)) {
                     LiquidPane(
                         Modifier.fillMaxWidth().height(144.dp).testTag(recipe.name),
@@ -84,9 +87,9 @@ class NativeBackdropTest {
         val config = ui.activity.resources.configuration
         // Compare the same composition. A folded layout or a larger font
         // moves the title and may put one pane offscreen.
-        assumeTrue("Phone portrait, at least 320 × 640 dp at normal text scale",
+        assumeTrue("Phone portrait, at least 320 × 640 dp at single-line title sizes",
             config.screenWidthDp >= 320 && config.screenHeightDp >= 640 &&
-            config.screenWidthDp <= config.screenHeightDp && abs(config.fontScale - 1f) < .01f)
+            config.screenWidthDp <= config.screenHeightDp && config.fontScale in .85f..1.15f)
         val photo = ui.activity.resources.openRawResource(R.drawable.lagoon).use { GlassBackdrop.jpeg(it.readBytes()) }
         val scene = liquidScene("Materials", quality = GlassQuality.Full, appearance = tone) {
             surface(1, "Regular", SurfaceStyle.RegularLarge) {}
@@ -96,7 +99,7 @@ class NativeBackdropTest {
         var native by mutableStateOf(false)
         val presented = CountDownLatch(1)
         ui.setContent {
-            if (native) RuneDroid(scene, Modifier.fillMaxSize(), onFirstFrame = { presented.countDown() })
+            if (native) LiquidDroid(scene, Modifier.fillMaxSize(), onFirstFrame = { presented.countDown() })
             else Reference(tone)
         }
         ui.waitForIdle()
@@ -125,6 +128,7 @@ class NativeBackdropTest {
             latch.await(2, TimeUnit.SECONDS) && status == PixelCopy.SUCCESS &&
                 (1..7).map { x -> delta(reference, actual, view.width*x/8, sampleRow) }.average() < 24.0
         }
+        val issues = mutableListOf<String>()
         for ((recipe, b) in bounds) {
             // Leave text and rounded corners out. Test edges separately so a
             // blurred rectangle can't hide a missing lens in the mean.
@@ -144,9 +148,19 @@ class NativeBackdropTest {
             }
             val core = sums[0] / (3.0 * counts[0])
             val edge = sums[1] / (3.0 * counts[1])
-            Log.i("RuneParity", "native $tone $recipe core=$core edge=$edge")
-            assertTrue("$tone $recipe center $core edge $edge", core < 9.0 && edge < 14.0)
+            Log.i("RuneParity", "native $tone $recipe core=$core edge=$edge bounds=$b")
+            if (core >= 9.0 || edge >= 14.0) issues.add("$tone $recipe center $core edge $edge")
         }
+        if (issues.isNotEmpty() || InstrumentationRegistry.getArguments().getString("captureGlass") == "true") {
+            // Only the render targets for this fixture, without the system bars or notifications.
+            val dir = ui.activity.cacheDir
+            for ((name, bitmap) in listOf("source" to reference, "native" to actual)) {
+                dir.resolve("panes-$tone-$name.png").outputStream().use {
+                    bitmap.compress(Bitmap.CompressFormat.PNG, 100, it)
+                }
+            }
+        }
+        assertTrue(issues.joinToString(), issues.isEmpty())
     }
 
     private fun delta(reference: Bitmap, actual: Bitmap, x: Int, y: Int): Int {
