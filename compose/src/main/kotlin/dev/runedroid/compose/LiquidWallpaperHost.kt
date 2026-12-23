@@ -10,7 +10,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.layout.ContentScale
-import io.github.neoruaa.glasmio.glass.GlasmioBackdropProvider
+import io.github.neoruaa.glasmio.glass.GlasmioBackdropProvider as GlassBackdropProvider
 import io.github.neoruaa.glasmio.glass.render.backdrops.LayerBackdrop
 import io.github.neoruaa.glasmio.glass.render.backdrops.layerBackdrop
 import io.github.neoruaa.glasmio.glass.render.backdrops.rememberStaticLayerBackdrop
@@ -49,7 +49,7 @@ public fun LiquidWallpaperLayer(
     overlay: @Composable BoxScope.(LayerBackdrop) -> Unit,
 ) {
     val source = rememberStaticLayerBackdrop()
-    GlasmioBackdropProvider(source) {
+    GlassBackdropProvider(source) {
         Box(modifier) {
             Box(
                 Modifier.fillMaxSize().layerBackdrop(source, reuseContent = true).trackBackdropPosition(source),

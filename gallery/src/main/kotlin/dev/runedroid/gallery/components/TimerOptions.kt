@@ -22,7 +22,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
-import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalLocale
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalHapticFeedback
@@ -37,10 +37,10 @@ import dev.runedroid.compose.LiquidSelect
 import io.github.neoruaa.glasmio.core.IosTypography
 import io.github.neoruaa.glasmio.core.LocalGlassColors
 import io.github.neoruaa.glasmio.icons.SfIcon
-import io.github.neoruaa.glasmio.ui.GlasmioGroupedList
+import io.github.neoruaa.glasmio.ui.GlasmioGroupedList as GlassGroupedList
 import dev.runedroid.compose.LiquidIconButton
-import io.github.neoruaa.glasmio.ui.GlasmioListRow
-import io.github.neoruaa.glasmio.ui.GlasmioTextField
+import io.github.neoruaa.glasmio.ui.GlasmioListRow as GlassListRow
+import io.github.neoruaa.glasmio.ui.GlasmioTextField as GlassTextField
 import java.text.NumberFormat
 
 internal data class RecentTimer(val seconds: Long, val label: String, val feedback: Boolean)
@@ -58,8 +58,8 @@ internal fun rememberTimerHistory() = rememberSaveable(stateSaver = recentSaver)
 @Composable
 internal fun TimerFields(label: String, setLabel: (String) -> Unit, feedback: Boolean, setFeedback: (Boolean) -> Unit) {
     val focus = LocalFocusManager.current
-    GlasmioGroupedList {
-        GlasmioTextField(
+    GlassGroupedList {
+        GlassTextField(
             value = label, onValueChange = { if (it.length <= 80) setLabel(it) }, placeholder = "Label",
             modifier = Modifier.semantics { contentDescription = "Timer label" },
             keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
@@ -79,7 +79,7 @@ private val presetMinutes = listOf(1, 2, 3, 4, 5, 10, 15, 20, 30, 45, 60)
 @Composable
 internal fun TimerShortcuts(recents: List<RecentTimer>, onPreset: (Long) -> Unit, onRecent: (RecentTimer) -> Unit) {
     val colors = LocalGlassColors.current
-    val locale = LocalConfiguration.current.locales[0]
+    val locale = LocalLocale.current.platformLocale
     val numbers = remember(locale) { NumberFormat.getIntegerInstance(locale) }
     val duration = remember(locale) { MeasureFormat.getInstance(locale, MeasureFormat.FormatWidth.WIDE) }
     val short = remember(locale) {
@@ -92,13 +92,14 @@ internal fun TimerShortcuts(recents: List<RecentTimer>, onPreset: (Long) -> Unit
         val diameter = ((maxWidth - 36.dp) / 4).coerceIn(68.dp * scale, 88.dp * scale)
         LazyRow(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
             items(presetMinutes, key = { it }) { minutes ->
-                val spoken = duration.format(Measure(minutes, MeasureUnit.MINUTE))
+                val spoken = remember(locale, minutes) { duration.format(Measure(minutes, MeasureUnit.MINUTE)) }
+                val digits = remember(locale, minutes) { numbers.format(minutes) }
                 LiquidIconButton(
                     onClick = { onPreset(minutes * 60L) }, size = diameter,
                     modifier = Modifier.semantics { contentDescription = "Start $spoken" },
                 ) {
                     Column(Modifier.clearAndSetSemantics { }, horizontalAlignment = Alignment.CenterHorizontally) {
-                        Text(numbers.format(minutes), style = IosTypography.title2, color = colors.content)
+                        Text(digits, style = IosTypography.title2, color = colors.content)
                         Text(
                             short, style = IosTypography.footnote, maxLines = 1,
                             color = if (colors.isDark) Color(0xFFFF9F0A) else Color(0xFF9C4600),
@@ -111,9 +112,9 @@ internal fun TimerShortcuts(recents: List<RecentTimer>, onPreset: (Long) -> Unit
     if (recents.isNotEmpty()) {
         val feedback = LocalHapticFeedback.current
         TimerHeading("Recents")
-        GlasmioGroupedList {
+        GlassGroupedList {
             recents.forEachIndexed { index, timer ->
-                GlasmioListRow(
+                GlassListRow(
                     titleContent = {
                         Text(
                             timerDigits(timer.seconds), style = IosTypography.title1,

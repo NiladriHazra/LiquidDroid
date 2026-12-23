@@ -35,14 +35,14 @@ import io.github.neoruaa.glasmio.core.IosTypography
 import io.github.neoruaa.glasmio.core.LocalGlassColors
 import dev.runedroid.liquid.ButtonStyle
 import io.github.neoruaa.glasmio.icons.SfIcon
-import io.github.neoruaa.glasmio.scaffold.rememberGlasmioHeaderScrollEdge
+import io.github.neoruaa.glasmio.scaffold.rememberGlasmioHeaderScrollEdge as rememberGlassHeaderScrollEdge
 import dev.runedroid.compose.LiquidButton
-import io.github.neoruaa.glasmio.ui.GlasmioButtonSize
-import io.github.neoruaa.glasmio.ui.GlasmioGroupedList
-import io.github.neoruaa.glasmio.ui.GlasmioSheetCardList
-import io.github.neoruaa.glasmio.ui.GlasmioSheetToolbarButton
-import io.github.neoruaa.glasmio.ui.GlasmioSheetTopToolbar
-import io.github.neoruaa.glasmio.ui.GlasmioTextField
+import io.github.neoruaa.glasmio.ui.GlasmioButtonSize as SourceButtonSize
+import io.github.neoruaa.glasmio.ui.GlasmioGroupedList as GlassGroupedList
+import io.github.neoruaa.glasmio.ui.GlasmioSheetCardList as GlassSheetCardList
+import io.github.neoruaa.glasmio.ui.GlasmioSheetToolbarButton as GlassSheetToolbarButton
+import io.github.neoruaa.glasmio.ui.GlasmioSheetTopToolbar as GlassSheetTopToolbar
+import io.github.neoruaa.glasmio.ui.GlasmioTextField as GlassTextField
 
 private val formats = listOf("WAV", "AIFF", "FLAC")
 private val depths = listOf("16-bit", "24-bit")
@@ -75,13 +75,13 @@ internal fun RecordingQualitySheet(
         visible = visible, sheetState = state, title = "Recording quality",
         onDismissRequest = dismiss,
         topBar = { EditingToolbar("Recording quality", dismiss) },
-        topBarBlurProgress = rememberGlasmioHeaderScrollEdge(list),
+        topBarBlurProgress = rememberGlassHeaderScrollEdge(list),
     ) {
         // Keep drafts inside the presented window. Closing without Done discards
         // edits, while saveable state retains them through a configuration change.
         var draft by rememberSaveable(stateSaver = RecordingQuality.Saver) { mutableStateOf(quality) }
         val insets = LocalLiquidSheetContentPadding.current
-        GlasmioSheetCardList(
+        GlassSheetCardList(
             modifier = Modifier.fillMaxWidth().weight(1f), state = list,
             contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = insets.calculateTopPadding() + 8.dp),
         ) {
@@ -132,8 +132,8 @@ internal fun SessionNoteSheet(visible: Boolean, note: String, dismiss: () -> Uni
                 .verticalScroll(rememberScrollState()).padding(horizontal = 16.dp, vertical = 12.dp),
             verticalArrangement = Arrangement.spacedBy(16.dp),
         ) {
-            GlasmioGroupedList {
-                GlasmioTextField(
+            GlassGroupedList {
+                GlassTextField(
                     value = draft, onValueChange = { draft = it }, placeholder = "Add a note",
                     modifier = Modifier.semantics { contentDescription = "Session note" },
                     keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
@@ -151,8 +151,8 @@ internal fun SessionNoteSheet(visible: Boolean, note: String, dismiss: () -> Uni
 @Composable
 private fun EditingToolbar(title: String, dismiss: () -> Unit) {
     val feedback = LocalHapticFeedback.current
-    GlasmioSheetTopToolbar(title = title, actions = {
-        GlasmioSheetToolbarButton(onClick = {
+    GlassSheetTopToolbar(title = title, actions = {
+        GlassSheetToolbarButton(onClick = {
             dismiss()
             feedback.performHapticFeedback(HapticFeedbackType.SegmentTick)
         }) { SfIcon("xmark", "Cancel") }
@@ -163,6 +163,6 @@ private fun EditingToolbar(title: String, dismiss: () -> Unit) {
 private fun SaveButton(modifier: Modifier = Modifier, onClick: () -> Unit) {
     LiquidButton(
         onClick = onClick, modifier = modifier.fillMaxWidth(),
-        size = GlasmioButtonSize.Large, style = ButtonStyle.Prominent,
+        size = SourceButtonSize.Large, style = ButtonStyle.Prominent,
     ) { Text("Done") }
 }

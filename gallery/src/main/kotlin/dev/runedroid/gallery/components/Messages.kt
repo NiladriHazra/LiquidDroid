@@ -28,26 +28,26 @@ import dev.runedroid.gallery.LocalPageVisible
 import io.github.neoruaa.glasmio.core.IosTypography
 import io.github.neoruaa.glasmio.core.LocalGlassColors
 import io.github.neoruaa.glasmio.icons.SfIcon
-import io.github.neoruaa.glasmio.ui.GlasmioAlertButtonRole
-import io.github.neoruaa.glasmio.ui.GlasmioAlertButtonSpec
-import io.github.neoruaa.glasmio.ui.GlasmioAlertFieldGroup
-import io.github.neoruaa.glasmio.ui.GlasmioAlertTextField
-import io.github.neoruaa.glasmio.ui.GlasmioCascadingMenuItem
-import io.github.neoruaa.glasmio.ui.GlasmioEditableText
-import io.github.neoruaa.glasmio.ui.GlasmioGroupedList
-import io.github.neoruaa.glasmio.ui.GlasmioMessageBubble
-import io.github.neoruaa.glasmio.ui.GlasmioMessageContextMenu
-import io.github.neoruaa.glasmio.ui.GlasmioMessageReaction
-import io.github.neoruaa.glasmio.ui.GlasmioMessageReactionArtwork
+import io.github.neoruaa.glasmio.ui.GlasmioAlertButtonRole as GlassAlertButtonRole
+import io.github.neoruaa.glasmio.ui.GlasmioAlertButtonSpec as GlassAlertButtonSpec
+import io.github.neoruaa.glasmio.ui.GlasmioAlertFieldGroup as GlassAlertFieldGroup
+import io.github.neoruaa.glasmio.ui.GlasmioAlertTextField as GlassAlertTextField
+import io.github.neoruaa.glasmio.ui.GlasmioCascadingMenuItem as GlassCascadingMenuItem
+import io.github.neoruaa.glasmio.ui.GlasmioEditableText as GlassEditableText
+import io.github.neoruaa.glasmio.ui.GlasmioGroupedList as GlassGroupedList
+import io.github.neoruaa.glasmio.ui.GlasmioMessageBubble as GlassMessageBubble
+import io.github.neoruaa.glasmio.ui.GlasmioMessageContextMenu as GlassMessageContextMenu
+import io.github.neoruaa.glasmio.ui.GlasmioMessageReaction as GlassMessageReaction
+import io.github.neoruaa.glasmio.ui.GlasmioMessageReactionArtwork as GlassMessageReactionArtwork
 import io.github.neoruaa.glasmio.ui.MessageBubbleDefaults
 
 private val reactions = listOf(
-    GlasmioMessageReaction("heart", "Love", "❤️", GlasmioMessageReactionArtwork.Heart),
-    GlasmioMessageReaction("yes", "Like", "👍", GlasmioMessageReactionArtwork.ThumbsUp),
-    GlasmioMessageReaction("no", "Dislike", "👎", GlasmioMessageReactionArtwork.ThumbsDown),
-    GlasmioMessageReaction("funny", "Laugh", "😄", GlasmioMessageReactionArtwork.Laugh),
-    GlasmioMessageReaction("wow", "Emphasize", "‼️", GlasmioMessageReactionArtwork.Exclamation),
-    GlasmioMessageReaction("ask", "Question", "❓", GlasmioMessageReactionArtwork.Question),
+    GlassMessageReaction("heart", "Love", "❤️", GlassMessageReactionArtwork.Heart),
+    GlassMessageReaction("yes", "Like", "👍", GlassMessageReactionArtwork.ThumbsUp),
+    GlassMessageReaction("no", "Dislike", "👎", GlassMessageReactionArtwork.ThumbsDown),
+    GlassMessageReaction("funny", "Laugh", "😄", GlassMessageReactionArtwork.Laugh),
+    GlassMessageReaction("wow", "Emphasize", "‼️", GlassMessageReactionArtwork.Exclamation),
+    GlassMessageReaction("ask", "Question", "❓", GlassMessageReactionArtwork.Question),
 )
 
 @Immutable
@@ -133,8 +133,8 @@ internal fun conversationRows(list: LazyListState): LazyListScope.() -> Unit {
         visible = target != null && visible, title = mode.label, onDismissRequest = dismiss,
         message = preview.takeUnless { mode == MessageAction.Edit },
         buttons = listOf(
-            GlasmioAlertButtonSpec("Cancel", dismiss, GlasmioAlertButtonRole.Cancel),
-            GlasmioAlertButtonSpec(mode.button, {
+            GlassAlertButtonSpec("Cancel", dismiss, GlassAlertButtonRole.Cancel),
+            GlassAlertButtonSpec(mode.button, {
                 if (target != null) {
                     when (mode) {
                         MessageAction.Reply -> send(result, target.text)
@@ -146,8 +146,8 @@ internal fun conversationRows(list: LazyListState): LazyListScope.() -> Unit {
             }, enabled = enabled),
         ),
     ) {
-        GlasmioAlertFieldGroup {
-            GlasmioAlertTextField(
+        GlassAlertFieldGroup {
+            GlassAlertTextField(
                 value = draft, onValueChange = { draft = it },
                 placeholder = if (mode == MessageAction.React) "One emoji" else "Message",
                 singleLine = mode == MessageAction.React, maxLines = if (mode == MessageAction.React) 1 else 4,
@@ -201,12 +201,12 @@ internal fun conversationRows(list: LazyListState): LazyListScope.() -> Unit {
 private fun MessageComposer(send: (String) -> Unit) {
     var composer by rememberSaveable(stateSaver = TextFieldValue.Saver) { mutableStateOf(TextFieldValue()) }
     val colors = LocalGlassColors.current
-    GlasmioGroupedList(Modifier.widthIn(max = 560.dp).padding(top = 12.dp)) {
+    GlassGroupedList(Modifier.widthIn(max = 560.dp).padding(top = 12.dp)) {
         Row(
             Modifier.fillMaxWidth().padding(start = 16.dp, end = 4.dp, top = 4.dp, bottom = 4.dp),
             verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
-            GlasmioEditableText(
+            GlassEditableText(
                 value = composer, onValueChange = { composer = it }, singleLine = false, maxLines = 4,
                 textStyle = IosTypography.body.copy(color = colors.content),
                 modifier = Modifier.weight(1f).heightIn(min = 48.dp).semantics { contentDescription = "New message" },
@@ -243,28 +243,28 @@ private fun ColumnScope.ConversationBubble(
     val feedback = LocalHapticFeedback.current
     val side = if (message.outgoing) Alignment.End else Alignment.Start
     val options = if (message.custom.isEmpty()) reactions
-        else reactions + GlasmioMessageReaction("custom", message.custom, message.custom)
+        else reactions + GlassMessageReaction("custom", message.custom, message.custom)
     fun prompt(action: MessageAction) {
         edit(action)
         feedback.performHapticFeedback(HapticFeedbackType.VirtualKey)
     }
     val actions = buildList {
-        add(GlasmioCascadingMenuItem("Reply", "arrowshape.turn.up.left", onClick = { prompt(MessageAction.Reply) }))
+        add(GlassCascadingMenuItem("Reply", "arrowshape.turn.up.left", onClick = { prompt(MessageAction.Reply) }))
         if (message.outgoing) {
-            add(GlasmioCascadingMenuItem("Edit", "pencil", onClick = { prompt(MessageAction.Edit) }))
+            add(GlassCascadingMenuItem("Edit", "pencil", onClick = { prompt(MessageAction.Edit) }))
         }
-        add(GlasmioCascadingMenuItem("Copy", "document.on.clipboard", onClick = {
+        add(GlassCascadingMenuItem("Copy", "document.on.clipboard", onClick = {
             clipboard.setText(AnnotatedString(message.text))
             feedback.performHapticFeedback(HapticFeedbackType.Confirm)
         }))
-        add(GlasmioCascadingMenuItem(
+        add(GlassCascadingMenuItem(
             if (message.pinned) "Unpin" else "Pin", if (message.pinned) "pin.slash" else "pin",
             onClick = {
                 update(message.copy(pinned = !message.pinned))
                 feedback.performHapticFeedback(HapticFeedbackType.SegmentTick)
             },
         ))
-        add(GlasmioCascadingMenuItem("Delete", "trash", destructive = true, separatorBefore = true, onClick = {
+        add(GlassCascadingMenuItem("Delete", "trash", destructive = true, separatorBefore = true, onClick = {
             delete()
             feedback.performHapticFeedback(HapticFeedbackType.Confirm)
         }))
@@ -273,7 +273,7 @@ private fun ColumnScope.ConversationBubble(
         Modifier.align(side).fillMaxWidth(.8f), horizontalAlignment = side,
         verticalArrangement = Arrangement.spacedBy(3.dp),
     ) {
-        GlasmioMessageContextMenu(
+        GlassMessageContextMenu(
             outgoing = message.outgoing, expanded = open, onExpandedChange = onOpenChange, actions = actions,
             shape = MessageBubbleDefaults.shape(message.outgoing, tail),
             reactions = options, selectedReaction = message.reaction.ifEmpty { null },
@@ -283,7 +283,7 @@ private fun ColumnScope.ConversationBubble(
         },
             onMoreReactions = { prompt(MessageAction.React) },
         ) {
-            GlasmioMessageBubble(outgoing = message.outgoing, showTail = tail) {
+            GlassMessageBubble(outgoing = message.outgoing, showTail = tail) {
                 if (message.quote.isNotEmpty()) {
                     Text("“${message.quote}”", style = IosTypography.caption, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }

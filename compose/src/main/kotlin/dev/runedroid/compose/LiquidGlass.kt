@@ -31,19 +31,19 @@ import com.kyant.capsule.ContinuousRoundedRectangle
 import dev.runedroid.liquid.ButtonStyle
 import dev.runedroid.liquid.GlassAppearance
 import dev.runedroid.liquid.LocalRuneHapticsEnabled
-import io.github.neoruaa.glasmio.core.GlasmioTheme
+import io.github.neoruaa.glasmio.core.GlasmioTheme as GlassTheme
 import io.github.neoruaa.glasmio.core.GlassAppearance as MaterialAppearance
-import io.github.neoruaa.glasmio.core.glasmioTypography
-import io.github.neoruaa.glasmio.glass.GlasmioBackdropHost
+import io.github.neoruaa.glasmio.core.glasmioTypography as glassTypography
+import io.github.neoruaa.glasmio.glass.GlasmioBackdropHost as GlassBackdropHost
 import io.github.neoruaa.glasmio.glass.GlassEmphasis
 import io.github.neoruaa.glasmio.glass.GlassSurface
 import io.github.neoruaa.glasmio.glass.NavigationGlassMaterial
-import io.github.neoruaa.glasmio.ui.GlasmioButton
-import io.github.neoruaa.glasmio.ui.GlasmioButtonSize
-import io.github.neoruaa.glasmio.ui.GlasmioSlider
-import io.github.neoruaa.glasmio.ui.GlasmioSliderStyle
-import io.github.neoruaa.glasmio.ui.GlasmioSliderTrackConfiguration
-import io.github.neoruaa.glasmio.ui.GlasmioSwitch
+import io.github.neoruaa.glasmio.ui.GlasmioButton as GlassButton
+import io.github.neoruaa.glasmio.ui.GlasmioButtonSize as SourceButtonSize
+import io.github.neoruaa.glasmio.ui.GlasmioSlider as GlassSlider
+import io.github.neoruaa.glasmio.ui.GlasmioSliderStyle as SourceSliderStyle
+import io.github.neoruaa.glasmio.ui.GlasmioSliderTrackConfiguration as GlassSliderTrackConfiguration
+import io.github.neoruaa.glasmio.ui.GlasmioSwitch as GlassSwitch
 
 /** The same appearance choice can follow a screen between Compose and Rune. */
 @Immutable
@@ -96,10 +96,10 @@ public fun LiquidGlassTheme(
         LocalHapticFeedback provides feedback,
         LocalRuneHapticsEnabled provides (LocalRuneHapticsEnabled.current && settings.haptics),
     ) {
-        GlasmioTheme(
+        GlassTheme(
             isDark = settings.dark(isSystemInDarkTheme()),
             appearance = remember(settings) { settings.material() },
-            typography = remember(font) { glasmioTypography(font) },
+            typography = remember(font) { glassTypography(font) },
             content = { ProvideLiquidIcons(content) },
         )
     }
@@ -120,7 +120,7 @@ public fun LiquidGlassHost(
     content: @Composable BoxScope.() -> Unit,
 ) {
     LiquidGlassTheme(settings, font) {
-        GlasmioBackdropHost(
+        GlassBackdropHost(
             sampledContentClipped = true,
             modifier = modifier,
             sampledContent = { backdrop() },
@@ -139,14 +139,14 @@ public fun LiquidGlassHost(
     content: @Composable BoxScope.() -> Unit,
 ) {
     LiquidGlassTheme(settings, font) {
-        GlasmioBackdropHost(sampledColor = background, modifier = modifier) { content() }
+        GlassBackdropHost(sampledColor = background, modifier = modifier) { content() }
     }
 }
 
 public typealias GlassRecipe = NavigationGlassMaterial
-public typealias GlassButtonSize = GlasmioButtonSize
-public typealias GlassTrack = GlasmioSliderTrackConfiguration
-public typealias GlassSliderStyle = GlasmioSliderStyle
+public typealias GlassButtonSize = SourceButtonSize
+public typealias GlassTrack = GlassSliderTrackConfiguration
+public typealias GlassSliderStyle = SourceSliderStyle
 
 /**
  * Tappable panes use the material's own gesture handling. A pane with only
@@ -213,7 +213,7 @@ public fun LiquidButton(
     destructive: Boolean = style == ButtonStyle.Destructive,
     content: @Composable RowScope.() -> Unit,
 ) {
-    GlasmioButton(
+    GlassButton(
         onClick = feedbackClick(enabled && !loading, onClick),
         modifier = modifier,
         size = size,
@@ -258,7 +258,7 @@ public fun LiquidSwitch(
     val request = selectionFeedback(
         checked, enabled, if (checked) HapticFeedbackType.ToggleOn else HapticFeedbackType.ToggleOff,
     )
-    GlasmioSwitch(checked, { next ->
+    GlassSwitch(checked, { next ->
         request(next)
         onCheckedChange(next)
     }, modifier, enabled)
@@ -279,7 +279,7 @@ public fun LiquidSlider(
     onDragStateChange: ((Boolean) -> Unit)? = null,
     onValueChangeFinished: (() -> Unit)? = null,
 ) {
-    GlasmioSlider(
+    GlassSlider(
         value = value,
         onValueChange = levelFeedback(value, enabled, onValueChange, range = valueRange, track = track),
         modifier = modifier,

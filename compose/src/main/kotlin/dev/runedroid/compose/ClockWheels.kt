@@ -19,7 +19,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import io.github.neoruaa.glasmio.core.GlasmioTheme
+import io.github.neoruaa.glasmio.core.GlasmioTheme as GlassTheme
 import java.text.NumberFormat
 import java.time.LocalDate
 import java.time.LocalDateTime
@@ -97,32 +97,48 @@ private class ClockLabels(locale: Locale) {
     val minute = generator.getAppendItemName(DateTimePatternGenerator.MINUTE)
     val period = generator.getAppendItemName(DateTimePatternGenerator.DAYPERIOD)
     val day = generator.getAppendItemName(DateTimePatternGenerator.DAY)
-    val periodFirst = DateFormat.getBestDateTimePattern(locale, "hm").trimStart().startsWith('a')
-    val periodNames = DateTimeFormatter.ofPattern("a", locale).let { formatter ->
+    val periodFirst by lazy(LazyThreadSafetyMode.NONE) {
+        DateFormat.getBestDateTimePattern(locale, "hm").trimStart().startsWith('a')
+    }
+    val periodNames by lazy(LazyThreadSafetyMode.NONE) {
+        val formatter = DateTimeFormatter.ofPattern("a", locale)
         listOf(LocalTime.MIDNIGHT, LocalTime.NOON).map { time ->
             val name = formatter.format(time)
             if (locale.language == "en") name.replace(".", "").uppercase(locale) else name
         }
     }
-    val dayFormat: DateTimeFormatter = DateTimeFormatter.ofPattern(
-        DateFormat.getBestDateTimePattern(locale, "MMMEd"), locale,
-    ).withDecimalStyle(DecimalStyle.of(locale))
-    val today: String = RelativeDateTimeFormatter.getInstance(locale)
-        .format(RelativeDateTimeFormatter.Direction.THIS, RelativeDateTimeFormatter.AbsoluteUnit.DAY)
-        .replaceFirstChar { if (it.isLowerCase()) it.titlecase(locale) else it.toString() }
+    val dayFormat: DateTimeFormatter by lazy(LazyThreadSafetyMode.NONE) {
+        DateTimeFormatter.ofPattern(DateFormat.getBestDateTimePattern(locale, "MMMEd"), locale)
+            .withDecimalStyle(DecimalStyle.of(locale))
+    }
+    val today: String by lazy(LazyThreadSafetyMode.NONE) {
+        RelativeDateTimeFormatter.getInstance(locale)
+            .format(RelativeDateTimeFormatter.Direction.THIS, RelativeDateTimeFormatter.AbsoluteUnit.DAY)
+            .replaceFirstChar { if (it.isLowerCase()) it.titlecase(locale) else it.toString() }
+    }
 }
 
-// Only format visible rows. A default 201-year range must never materialize thousands of labels.
-private class DateRows(
+// Keep a small window of labels across settling, reversing and accessibility reads.
+// The holder is an identity key for remember(). Comparing two AbstractLists on a
+// locale change can otherwise format every day of a 201-year span on the UI thread.
+internal class ClockDateRows(
     val first: LocalDate,
     last: LocalDate,
-    private val labels: ClockLabels,
-    private val today: LocalDate,
-) : AbstractList<String>() {
-    override val size = (last.toEpochDay() - first.toEpochDay() + 1).coerceAtMost(Int.MAX_VALUE.toLong()).toInt()
-    override fun get(index: Int): String {
-        val day = first.plusDays(index.toLong())
-        return if (day == today) labels.today else labels.dayFormat.format(day)
+    format: (LocalDate) -> String,
+) {
+    private class Entry(val index: Int, val label: String)
+
+    val labels: List<String> = object : AbstractList<String>() {
+        private val cache = arrayOfNulls<Entry>(32)
+        override val size = (last.toEpochDay() - first.toEpochDay() + 1).coerceIn(0L, Int.MAX_VALUE.toLong()).toInt()
+        override fun get(index: Int): String {
+            if (index !in indices) throw IndexOutOfBoundsException("Date row $index outside $indices")
+            val slot = index % cache.size
+            cache[slot]?.let { if (it.index == index) return it.label }
+            val label = format(first.plusDays(index.toLong()))
+            cache[slot] = Entry(index, label)
+            return label
+        }
     }
 }
 
@@ -139,11 +155,11 @@ private fun clockColumns(
     day: DaySteps,
     labels: ClockLabels,
     is24Hour: Boolean,
-    dates: DateRows?,
+    dates: ClockDateRows?,
 ): List<ClockColumn> = buildList {
     if (dates != null) {
         val row = (day.date.toEpochDay() - dates.first.toEpochDay()).toInt()
-        add(ClockColumn(ClockField.Date, GlassWheelColumn(dates, row, labels.day, if (is24Hour) 181f else 142f)) { v, i ->
+        add(ClockColumn(ClockField.Date, GlassWheelColumn(dates.labels, row, labels.day, if (is24Hour) 181f else 142f)) { v, i ->
             dates.first.plusDays(i.toLong()).atTime(v.toLocalTime())
         })
     }
@@ -202,16 +218,23 @@ internal fun ClockWheels(
         val first = minOf(span.start.toEpochDay(), epoch).coerceAtLeast(epoch - 1_000_000_000L)
         val last = maxOf(span.endInclusive.toEpochDay(), epoch).coerceAtMost(epoch + 1_000_000_000L)
         val today = LocalDate.now()
-        remember(first, last, labels, today) { DateRows(LocalDate.ofEpochDay(first), LocalDate.ofEpochDay(last), labels, today) }
+        remember(first, last, labels, today) {
+            ClockDateRows(LocalDate.ofEpochDay(first), LocalDate.ofEpochDay(last)) { date ->
+                if (date == today) labels.today else labels.dayFormat.format(date)
+            }
+        }
     } else null
-    val columns = remember(selected, day, labels, is24Hour, dates) { clockColumns(selected, day, labels, is24Hour, dates) }
+    val (columns, components) = remember(selected, day, labels, is24Hour, dates) {
+        val columns = clockColumns(selected, day, labels, is24Hour, dates)
+        columns to columns.map { it.component }
+    }
     val pending = remember(selected) { mutableStateOf(selected) }
     if (pending.value != selected) SideEffect { pending.value = selected }
-    val style = wheelNumberStyle().copy(color = GlasmioTheme.colors.content)
+    val style = wheelNumberStyle().copy(color = GlassTheme.colors.content)
     val size = remember { TextAutoSize.StepBased(minFontSize = 13.sp, maxFontSize = 23.sp, stepSize = 1.sp) }
     Box(modifier, contentAlignment = Alignment.Center) {
         PickerWheelFrame(
-            components = columns.map { it.component },
+            components = components,
             onSelect = { column, row ->
                 val next = bounds.select(columns[column].apply(pending.value, row))
                 pending.value = next

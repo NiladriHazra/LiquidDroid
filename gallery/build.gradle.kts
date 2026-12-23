@@ -30,10 +30,13 @@ android {
         minSdk = 31
         targetSdk = 37
         ndk { abiFilters += "arm64-v8a" }
-        versionCode = 4
-        versionName = "0.2.0"
+        versionCode = 5
+        versionName = "0.3.0"
     }
-    buildFeatures { compose = true }
+    buildFeatures {
+        compose = true
+        buildConfig = true
+    }
     buildTypes {
         getByName("release") {
             isMinifyEnabled = true

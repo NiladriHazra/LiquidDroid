@@ -1,5 +1,8 @@
 package dev.runedroid.gallery
 
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.platform.LocalHapticFeedback
+
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListScope
@@ -22,8 +25,28 @@ import io.github.neoruaa.glasmio.core.IosCardGroupSpacing
 import io.github.neoruaa.glasmio.core.IosTypography
 import io.github.neoruaa.glasmio.glass.render.backdrops.LayerBackdrop
 import io.github.neoruaa.glasmio.icons.SfSymbol
-import io.github.neoruaa.glasmio.scaffold.*
-import io.github.neoruaa.glasmio.ui.*
+import io.github.neoruaa.glasmio.scaffold.GlasmioAdaptiveNavigationScaffold as GlassAdaptiveNavigationScaffold
+import io.github.neoruaa.glasmio.scaffold.GlasmioAdaptiveNavigationState as GlassAdaptiveNavigationState
+import io.github.neoruaa.glasmio.scaffold.GlasmioContentUnavailableConfiguration as GlassContentUnavailableConfiguration
+import io.github.neoruaa.glasmio.scaffold.GlasmioContentUnavailableView as GlassContentUnavailableView
+import io.github.neoruaa.glasmio.scaffold.GlasmioFloatingSearch as GlassFloatingSearch
+import io.github.neoruaa.glasmio.scaffold.GlasmioHeaderAction as GlassHeaderAction
+import io.github.neoruaa.glasmio.scaffold.GlasmioNavigationBackMenu as GlassNavigationBackMenu
+import io.github.neoruaa.glasmio.scaffold.GlasmioNavigationLayout as GlassNavigationLayout
+import io.github.neoruaa.glasmio.scaffold.glasmioHorizontalContentPadding as glassHorizontalContentPadding
+import io.github.neoruaa.glasmio.scaffold.glasmioHorizontalEdgeToEdge as glassHorizontalEdgeToEdge
+import io.github.neoruaa.glasmio.scaffold.rememberGlasmioAdaptiveNavigationState as rememberGlassAdaptiveNavigationState
+import io.github.neoruaa.glasmio.scaffold.rememberGlasmioFlingBehavior as rememberGlassFlingBehavior
+import io.github.neoruaa.glasmio.scaffold.rememberGlasmioSearchTransition as rememberGlassSearchTransition
+import io.github.neoruaa.glasmio.ui.GlasmioCardTitle as GlassCardTitle
+import io.github.neoruaa.glasmio.ui.GlasmioSearchScopeBar as GlassSearchScopeBar
+import io.github.neoruaa.glasmio.ui.GlasmioSearchToken as GlassSearchToken
+import io.github.neoruaa.glasmio.ui.GlasmioSidebarRow as GlassSidebarRow
+import io.github.neoruaa.glasmio.ui.GlasmioSidebarSearchField as GlassSidebarSearchField
+import io.github.neoruaa.glasmio.ui.GlasmioSidebarSectionHeader as GlassSidebarSectionHeader
+import io.github.neoruaa.glasmio.ui.GlasmioSidebarToggleIcon as GlassSidebarToggleIcon
+import io.github.neoruaa.glasmio.ui.GlasmioSidebarToolbar as GlassSidebarToolbar
+import io.github.neoruaa.glasmio.ui.GlasmioTabItem as GlassTabItem
 
 /** Search has its own overlay. The previous tab and its navigation depth remain intact. */
 @Composable
@@ -32,8 +55,8 @@ internal fun GalleryBrowser(
     page: Page,
     path: List<Page>,
     source: LayerBackdrop,
-    tabs: List<GlasmioTabItem<Page>>,
-    layout: GlasmioNavigationLayout,
+    tabs: List<GlassTabItem<Page>>,
+    layout: GlassNavigationLayout,
     open: (Page) -> Unit,
     select: (Page) -> Unit,
     back: () -> Unit,
@@ -41,14 +64,15 @@ internal fun GalleryBrowser(
     openResult: (Page) -> Unit,
     backTo: (List<Page>) -> Unit,
     content: @Composable (
-        GlasmioAdaptiveNavigationState, State<Float>, (Rect) -> Unit, (Page) -> GlasmioHeaderAction,
+        GlassAdaptiveNavigationState, State<Float>, (Rect) -> Unit, (Page) -> GlassHeaderAction,
     ) -> Unit,
 ) {
     var input by rememberSaveable(stateSaver = TextFieldValue.Saver) { mutableStateOf(TextFieldValue()) }
     var titlesOnly by rememberSaveable { mutableStateOf(false) }
     var origin by remember(layout) { mutableStateOf<Rect?>(null) }
-    val transition = rememberGlasmioSearchTransition(active)
-    val panel = rememberGlasmioAdaptiveNavigationState()
+    val feedback = LocalHapticFeedback.current
+    val transition = rememberGlassSearchTransition(active)
+    val panel = rememberGlassAdaptiveNavigationState()
     // Keep the selection and list outside the fading results layer. The floating
     // toolbar clears its editor on disposal, even while drilling into a result.
     val resultList = rememberLazyListState()
@@ -59,29 +83,37 @@ internal fun GalleryBrowser(
         if (value.text != input.text) resultList.requestScrollToItem(0)
         input = value
     }
-    GlasmioAdaptiveNavigationScaffold(
+    GlassAdaptiveNavigationScaffold(
         state = panel, layout = layout, contentBackdrop = source,
         sidebar = {
-            if (layout == GlasmioNavigationLayout.TopTabs) {
+            if (layout == GlassNavigationLayout.TopTabs) {
                 BrowserSidebar(tabs, page, { panel.sidebarExpanded = false }, select, open, openRune)
             }
         },
     ) {
-        GlasmioFloatingSearch(
+        GlassFloatingSearch(
             active = active, query = input, onQueryChange = ::edit, autoFocus = showKeyboard,
             onSearch = { query ->
                 Example.submitted(query, Example.matching(query, titlesOnly))?.open(openResult, openRune)
             },
-            onDismiss = back, placeholder = "Search components", cancelLabel = "Cancel",
+            onDismiss = {
+                if (editorActive) {
+                    feedback.performHapticFeedback(HapticFeedbackType.VirtualKey)
+                    back()
+                }
+            }, placeholder = "Search components", cancelLabel = "Cancel",
             backdrop = source, sourceBoundsInWindow = origin, transition = transition,
             results = { padding ->
                 Results(input.text, padding, resultList, openResult, openRune, titlesOnly) {
-                    if (titlesOnly != it) resultList.requestScrollToItem(0)
-                    titlesOnly = it
+                    if (titlesOnly != it) {
+                        feedback.performHapticFeedback(HapticFeedbackType.SegmentTick)
+                        resultList.requestScrollToItem(0)
+                        titlesOnly = it
+                    }
                 }
             },
         ) {
-            GlasmioNavigationBackMenu(
+            GlassNavigationBackMenu(
                 backStack = path, pageTitle = { it.label }, backdrop = source,
                 onBackStackChange = backTo,
             ) { action ->
@@ -97,7 +129,7 @@ internal fun LazyListScope.searchLanding(open: (Page) -> Unit, openRune: (Exampl
     for ((letter, entries) in searchSections) {
         item(key = "group-$letter") {
             Column(Modifier.widthIn(max = 560.dp).fillMaxWidth()) {
-                GlasmioCardTitle(letter)
+                GlassCardTitle(letter)
                 Destinations(entries, open, openRune)
             }
         }
@@ -113,23 +145,23 @@ private fun Results(
     val matches = remember(query, titlesOnly) { Example.matching(query, titlesOnly) }
     LazyColumn(
         state = list,
-        modifier = Modifier.fillMaxSize().glasmioHorizontalEdgeToEdge().consumeWindowInsets(padding),
-        contentPadding = glasmioHorizontalContentPadding(padding),
-        flingBehavior = rememberGlasmioFlingBehavior(),
+        modifier = Modifier.fillMaxSize().glassHorizontalEdgeToEdge().consumeWindowInsets(padding),
+        contentPadding = glassHorizontalContentPadding(padding),
+        flingBehavior = rememberGlassFlingBehavior(),
         verticalArrangement = Arrangement.spacedBy(IosCardGroupSpacing),
     ) {
         item {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                GlasmioSearchScopeBar(
+                GlassSearchScopeBar(
                     items = listOf(false to "All", true to "Titles"), selected = titlesOnly,
                     onSelected = setTitlesOnly, modifier = Modifier.fillMaxWidth(),
                 )
-                if (titlesOnly) GlasmioSearchToken("Titles", { setTitlesOnly(false) })
+                if (titlesOnly) GlassSearchToken("Titles", { setTitlesOnly(false) })
             }
         }
         item {
-            if (matches.isEmpty()) GlasmioContentUnavailableView(
-                GlasmioContentUnavailableConfiguration.search("No results", "Try a control name, like slider."),
+            if (matches.isEmpty()) GlassContentUnavailableView(
+                GlassContentUnavailableConfiguration.search("No results", "Try a control name, like slider."),
                 modifier = Modifier.heightIn(min = 240.dp),
             ) else Destinations(matches, open, openRune)
         }
@@ -137,8 +169,8 @@ private fun Results(
 }
 
 internal fun sidebarMatches(
-    query: String, tabs: List<GlasmioTabItem<Page>>,
-): Pair<List<GlasmioTabItem<Page>>, List<Example>> {
+    query: String, tabs: List<GlassTabItem<Page>>,
+): Pair<List<GlassTabItem<Page>>, List<Example>> {
     val matches = Example.matching(query)
     val primary = tabs.filter { tab ->
         tab.label.contains(query.trim(), ignoreCase = true) || matches.any { it.page == tab.key }
@@ -148,7 +180,7 @@ internal fun sidebarMatches(
 
 @Composable
 private fun BrowserSidebar(
-    tabs: List<GlasmioTabItem<Page>>, page: Page, close: () -> Unit,
+    tabs: List<GlassTabItem<Page>>, page: Page, close: () -> Unit,
     choose: (Page) -> Unit, open: (Page) -> Unit,
     openRune: (Example) -> Unit,
 ) {
@@ -156,28 +188,28 @@ private fun BrowserSidebar(
     var expanded by rememberSaveable { mutableStateOf(true) }
     val (primary, visible) = remember(query, tabs) { sidebarMatches(query, tabs) }
     Column(Modifier.fillMaxSize().safeDrawingPadding().padding(horizontal = 10.dp)) {
-        GlasmioSidebarToolbar(
+        GlassSidebarToolbar(
             leading = { Text("RuneDroid", style = IosTypography.headline, modifier = Modifier.padding(start = 12.dp)) },
             trailing = {
                 LiquidIconButton(onClick = close, modifier = Modifier.semantics { contentDescription = "Hide sidebar" }) {
-                    GlasmioSidebarToggleIcon()
+                    GlassSidebarToggleIcon()
                 }
             },
         )
-        GlasmioSidebarSearchField(query, { query = it }, placeholder = "Filter components")
+        GlassSidebarSearchField(query, { query = it }, placeholder = "Filter components")
         LazyColumn(Modifier.weight(1f)) {
             items(primary, key = { it.key }) { item ->
-                GlasmioSidebarRow(item.label, item.symbol, selected = item.key == page, onClick = { choose(item.key) })
+                GlassSidebarRow(item.label, item.symbol, selected = item.key == page, onClick = { choose(item.key) })
             }
             if (primary.isEmpty() && visible.isEmpty()) item {
-                GlasmioContentUnavailableView(
-                    GlasmioContentUnavailableConfiguration.search("No results", "Try a control name, like slider."),
+                GlassContentUnavailableView(
+                    GlassContentUnavailableConfiguration.search("No results", "Try a control name, like slider."),
                     modifier = Modifier.heightIn(min = 220.dp),
                 )
             }
-            if (query.isBlank()) item { GlasmioSidebarSectionHeader("Components", expanded, { expanded = it }) }
+            if (query.isBlank()) item { GlassSidebarSectionHeader("Components", expanded, { expanded = it }) }
             if (expanded || query.isNotBlank()) items(visible, key = { it }) { entry ->
-                GlasmioSidebarRow(entry.title, SfSymbol.Layers, selected = page == entry.page, onClick = {
+                GlassSidebarRow(entry.title, SfSymbol.Layers, selected = page == entry.page, onClick = {
                     close()
                     entry.open(open, openRune)
                 })

@@ -9,10 +9,10 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
 import io.github.neoruaa.glasmio.core.LocalGlassColors
-import io.github.neoruaa.glasmio.glass.GlasmioBackdropProvider
+import io.github.neoruaa.glasmio.glass.GlasmioBackdropProvider as GlassBackdropProvider
 import io.github.neoruaa.glasmio.glass.LocalGlassBackdrop
-import io.github.neoruaa.glasmio.scaffold.GlasmioListPage
-import io.github.neoruaa.glasmio.scaffold.GlasmioScaffold
+import io.github.neoruaa.glasmio.scaffold.GlasmioListPage as GlassListPage
+import io.github.neoruaa.glasmio.scaffold.GlasmioScaffold as GlassScaffold
 
 /**
  * A page whose floating bars can sample the scrolling body. Pass the supplied
@@ -28,7 +28,7 @@ public fun LiquidScaffold(
     edgeBlur: Boolean = true,
     content: @Composable (PaddingValues) -> Unit,
 ) {
-    GlasmioScaffold(
+    GlassScaffold(
         modifier = modifier,
         topBar = { BarContent(edgeBlur, topBar) },
         bottomBar = { BarContent(edgeBlur, bottomBar) },
@@ -42,7 +42,7 @@ public fun LiquidScaffold(
 // Without a new capture, keep the enclosing host and its modal layer.
 @Composable
 private fun BarContent(edgeBlur: Boolean, content: @Composable () -> Unit) {
-    if (edgeBlur) GlasmioBackdropProvider(LocalGlassBackdrop.current, content)
+    if (edgeBlur) GlassBackdropProvider(LocalGlassBackdrop.current, content)
     else content()
 }
 
@@ -54,7 +54,7 @@ public fun LiquidListPage(
     state: LazyListState = rememberLazyListState(),
     content: LazyListScope.() -> Unit,
 ) {
-    GlasmioListPage(
+    GlassListPage(
         modifier = modifier,
         contentPadding = contentPadding,
         state = state,

@@ -3,6 +3,7 @@ package dev.runedroid.gallery.components
 import android.os.Build
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.material3.Text
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -27,16 +28,16 @@ import dev.runedroid.liquid.GlassAppearance
 import io.github.neoruaa.glasmio.core.IosTypography
 import io.github.neoruaa.glasmio.core.LocalGlassColors
 import io.github.neoruaa.glasmio.icons.SfIcon
-import io.github.neoruaa.glasmio.ui.GlasmioGroupedList
-import io.github.neoruaa.glasmio.ui.GlasmioListRow
-import io.github.neoruaa.glasmio.ui.GlasmioSliderTrackConfiguration
+import io.github.neoruaa.glasmio.ui.GlasmioGroupedList as GlassGroupedList
+import io.github.neoruaa.glasmio.ui.GlasmioListRow as GlassListRow
+import io.github.neoruaa.glasmio.ui.GlasmioSliderTrackConfiguration as GlassSliderTrackConfiguration
 import kotlin.math.roundToInt
 
 @Composable
 internal fun Destinations(pages: List<Example>, go: (Page) -> Unit, openRune: (Example) -> Unit) {
-    GlasmioGroupedList {
+    GlassGroupedList {
         pages.forEachIndexed { index, page ->
-            GlasmioListRow(
+            GlassListRow(
                 title = page.title,
                 subtitle = page.detail,
                 showTopSeparator = index != 0,
@@ -46,64 +47,91 @@ internal fun Destinations(pages: List<Example>, go: (Page) -> Unit, openRune: (E
     }
 }
 
-private val diffusionTrack = GlasmioSliderTrackConfiguration(
+private val diffusionTrack = GlassSliderTrackConfiguration(
     ticks = listOf(0f to "Clear", .5f to "Default", 1f to "Tinted").map { (position, title) ->
-        GlasmioSliderTrackConfiguration.Tick(position, title)
+        GlassSliderTrackConfiguration.Tick(position, title)
     },
     allowsTickValuesOnly = false,
 )
 
-@Composable
-internal fun SettingsExamples(
+private val appearanceItems = GlassAppearance.entries.map { it to it.name }
+
+private fun LazyListScope.settingsGroup(key: String, content: @Composable () -> Unit) {
+    item(key) {
+        Box(Modifier.widthIn(max = 560.dp).fillMaxWidth()) { content() }
+    }
+}
+
+internal fun LazyListScope.settingsRows(
     options: GalleryOptions,
     update: (GalleryOptions) -> Unit,
     openRune: (Example) -> Unit,
+    openAbout: () -> Unit,
 ) {
     val glass = options.glass
     fun change(next: GlassSettings) = update(options.copy(glass = next))
-    LiquidSegments(
-        items = GlassAppearance.entries.map { it to it.name },
-        selected = glass.appearance, onSelected = { change(glass.copy(appearance = it)) },
-        modifier = Modifier.fillMaxWidth(),
-    )
-    GlasmioGroupedList {
-        SettingSwitch("Reduce transparency", glass.reducedTransparency, false) {
-            change(glass.copy(reducedTransparency = it))
-        }
-        SettingSwitch("Adaptive color", glass.adaptiveColor) { change(glass.copy(adaptiveColor = it)) }
-        SettingSwitch("Show FPS", options.showFps) { update(options.copy(showFps = it)) }
-        if (Build.VERSION.SDK_INT >= 33) {
-            SettingSwitch("Refraction", glass.refraction) { change(glass.copy(refraction = it)) }
-            if (LocalView.current.display?.isHdr == true) {
-                SettingSwitch("HDR highlights", options.hdr) { update(options.copy(hdr = it)) }
+    settingsGroup("appearance") {
+        LiquidSegments(
+            items = appearanceItems,
+            selected = glass.appearance, onSelected = { change(glass.copy(appearance = it)) },
+            modifier = Modifier.fillMaxWidth(),
+        )
+    }
+    settingsGroup("effects") {
+        GlassGroupedList {
+            SettingSwitch("Reduce transparency", glass.reducedTransparency, false) {
+                change(glass.copy(reducedTransparency = it))
+            }
+            SettingSwitch("Adaptive color", glass.adaptiveColor) { change(glass.copy(adaptiveColor = it)) }
+            SettingSwitch("Show FPS", options.showFps) { update(options.copy(showFps = it)) }
+            if (Build.VERSION.SDK_INT >= 33) {
+                SettingSwitch("Refraction", glass.refraction) { change(glass.copy(refraction = it)) }
+                if (LocalView.current.display?.isHdr == true) {
+                    SettingSwitch("HDR highlights", options.hdr) { update(options.copy(hdr = it)) }
+                }
             }
         }
     }
-    val feedback = LocalHapticFeedback.current
-    GlasmioGroupedList {
-        SettingSwitch("Haptic feedback", glass.haptics, false) { change(glass.copy(haptics = it)) }
-        if (glass.haptics) {
-            SettingSwitch("Stronger taps", options.strongHaptics) { update(options.copy(strongHaptics = it)) }
-            GlasmioListRow(
-                title = "Test haptics", showDisclosure = false,
-                onClick = { feedback.performHapticFeedback(HapticFeedbackType.VirtualKey) },
+    settingsGroup("haptics") {
+        GlassGroupedList {
+            SettingSwitch("Haptic feedback", glass.haptics, false) { change(glass.copy(haptics = it)) }
+            if (glass.haptics) {
+                val feedback = LocalHapticFeedback.current
+                SettingSwitch("Stronger taps", options.strongHaptics) { update(options.copy(strongHaptics = it)) }
+                GlassListRow(
+                    title = "Test haptics", showDisclosure = false,
+                    onClick = { feedback.performHapticFeedback(HapticFeedbackType.VirtualKey) },
+                )
+            }
+        }
+    }
+    settingsGroup("navigation") {
+        val feedback = LocalHapticFeedback.current
+        GlassGroupedList {
+            SettingSwitch("Group search with tabs", options.joinedSearch, false) {
+                update(options.copy(joinedSearch = it))
+            }
+            SettingSwitch("Keep tabs expanded", options.fixedNavigation) { update(options.copy(fixedNavigation = it)) }
+            GlassListRow("Reset appearance", showDisclosure = false, onClick = {
+                if (options != GalleryOptions()) {
+                    update(GalleryOptions())
+                    feedback.performHapticFeedback(HapticFeedbackType.Confirm)
+                }
+            })
+        }
+    }
+    settingsGroup("about") {
+        GlassGroupedList {
+            GlassListRow(
+                Example.About.title, subtitle = Example.About.detail, systemName = "info.circle",
+                onClick = openAbout, showTopSeparator = false,
             )
         }
     }
-    Diffusion(glass) { change(glass.copy(diffusion = it)) }
-    GlasmioGroupedList {
-        SettingSwitch("Group search with tabs", options.joinedSearch, false) {
-            update(options.copy(joinedSearch = it))
-        }
-        SettingSwitch("Keep tabs expanded", options.fixedNavigation) { update(options.copy(fixedNavigation = it)) }
-        GlasmioListRow("Reset appearance", showDisclosure = false, onClick = {
-            if (options != GalleryOptions()) {
-                update(GalleryOptions())
-                feedback.performHapticFeedback(HapticFeedbackType.Confirm)
-            }
-        })
+    settingsGroup("diffusion") {
+        Diffusion(glass) { change(glass.copy(diffusion = it)) }
     }
-    Renderers(openRune)
+    settingsGroup("renderers") { Renderers(openRune) }
 }
 
 @Composable
@@ -113,7 +141,7 @@ private fun Diffusion(glass: GlassSettings, commit: (Float) -> Unit) {
     var preview by remember(glass.diffusion) { mutableFloatStateOf(glass.diffusion) }
     val enabled = !glass.reducedTransparency
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        GlasmioGroupedList {
+        GlassGroupedList {
             LiquidGlassHost(
                 modifier = Modifier.fillMaxWidth().height(108.dp),
                 settings = glass.copy(diffusion = preview),
@@ -122,7 +150,7 @@ private fun Diffusion(glass: GlassSettings, commit: (Float) -> Unit) {
                 LiquidButton("Default", { commit(.5f) }, Modifier.align(Alignment.Center).width(130.dp),
                     enabled = enabled, size = GlassButtonSize.Medium)
             }
-            GlasmioListRow("Diffusion", detail = "${(preview * 100).roundToInt()}%", showTopSeparator = false)
+            GlassListRow("Diffusion", detail = "${(preview * 100).roundToInt()}%", showTopSeparator = false)
             LiquidSlider(
                 value = preview, onValueChange = { preview = it }, track = diffusionTrack,
                 modifier = Modifier.padding(horizontal = 14.dp).fillMaxWidth().height(52.dp)
@@ -159,12 +187,12 @@ private fun Endpoint(name: String, label: String, enabled: Boolean, onClick: () 
 
 @Composable
 private fun Renderers(open: (Example) -> Unit) {
-    GlasmioGroupedList {
-        GlasmioListRow(
+    GlassGroupedList {
+        GlassListRow(
             Example.Rune.title, subtitle = Example.Rune.detail, systemName = "square.3.layers.3d",
             onClick = { open(Example.Rune) }, showTopSeparator = false,
         )
-        GlasmioListRow(
+        GlassListRow(
             Example.Mixer.title, subtitle = Example.Mixer.detail, systemName = "slider.horizontal.3",
             onClick = { open(Example.Mixer) },
         )

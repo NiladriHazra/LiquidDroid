@@ -15,10 +15,10 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import io.github.neoruaa.glasmio.glass.LocalGlassBackdrop
 import io.github.neoruaa.glasmio.glass.render.backdrops.rememberCanvasBackdrop
-import io.github.neoruaa.glasmio.icons.GlasmioIconProvider
-import io.github.neoruaa.glasmio.icons.LocalGlasmioIconResolver
-import io.github.neoruaa.glasmio.icons.LocalGlasmioIconTint
-import io.github.neoruaa.glasmio.icons.LocalGlasmioSymbolTypeface
+import io.github.neoruaa.glasmio.icons.GlasmioIconProvider as GlassIconProvider
+import io.github.neoruaa.glasmio.icons.LocalGlasmioIconResolver as LocalGlassIconResolver
+import io.github.neoruaa.glasmio.icons.LocalGlasmioIconTint as LocalGlassIconTint
+import io.github.neoruaa.glasmio.icons.LocalGlasmioSymbolTypeface as LocalGlassSymbolTypeface
 import io.github.neoruaa.glasmio.icons.SfIcon
 
 /** A scalable symbol from the installed catalog or an app's own Compose vector. */
@@ -65,10 +65,10 @@ public sealed interface GlassSymbol {
 /** Preserve an enclosing app's resolver, optional typeface and dynamic content tint. */
 @Composable
 internal fun ProvideLiquidIcons(content: @Composable () -> Unit) {
-    GlasmioIconProvider(
-        resolver = LocalGlasmioIconResolver.current,
-        symbolTypeface = LocalGlasmioSymbolTypeface.current,
-        defaultTint = LocalGlasmioIconTint.current,
+    GlassIconProvider(
+        resolver = LocalGlassIconResolver.current,
+        symbolTypeface = LocalGlassSymbolTypeface.current,
+        defaultTint = LocalGlassIconTint.current,
         content = content,
     )
 }
@@ -80,7 +80,7 @@ public fun LiquidIcon(
     contentDescription: String?,
     modifier: Modifier = Modifier,
     size: Dp = 24.dp,
-    tint: Color = LocalGlasmioIconTint.current(),
+    tint: Color = LocalGlassIconTint.current(),
 ) {
     require(size.value.isFinite() && size > 0.dp) { "Icon size must be finite and positive." }
     when (symbol) {

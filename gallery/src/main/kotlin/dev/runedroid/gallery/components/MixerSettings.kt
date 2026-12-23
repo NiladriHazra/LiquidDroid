@@ -39,10 +39,13 @@ import dev.runedroid.compose.LiquidSwitch
 import dev.runedroid.gallery.LocalPageVisible
 import dev.runedroid.liquid.ButtonStyle
 import io.github.neoruaa.glasmio.core.LocalGlassColors
-import io.github.neoruaa.glasmio.icons.R as ListeningIcons
+import io.github.neoruaa.glasmio.icons.R.drawable.glasmio_adaptive_audio as adaptiveAudioIcon
+import io.github.neoruaa.glasmio.icons.R.drawable.glasmio_listening_anc as noiseCancellationIcon
+import io.github.neoruaa.glasmio.icons.R.drawable.glasmio_listening_off as listeningOffIcon
+import io.github.neoruaa.glasmio.icons.R.drawable.glasmio_listening_transparency as transparencyIcon
 import io.github.neoruaa.glasmio.icons.SfIcon
-import io.github.neoruaa.glasmio.ui.GlasmioGroupedList
-import io.github.neoruaa.glasmio.ui.GlasmioListRow
+import io.github.neoruaa.glasmio.ui.GlasmioGroupedList as GlassGroupedList
+import io.github.neoruaa.glasmio.ui.GlasmioListRow as GlassListRow
 import kotlin.math.roundToInt
 import kotlinx.coroutines.delay
 
@@ -61,8 +64,8 @@ internal fun MixerSettings() {
     var enabled by rememberSaveable { mutableStateOf(true) }
     var tab by rememberSaveable { mutableIntStateOf(0) }
     val sectionsState = rememberSaveableStateHolder()
-    GlasmioGroupedList {
-        GlasmioListRow(
+    GlassGroupedList {
+        GlassListRow(
             title = "Mixer settings",
             subtitle = if (open) null else "Levels, listening modes and count-in",
             modifier = Modifier.semantics { stateDescription = if (open) "Expanded" else "Collapsed" },
@@ -74,7 +77,7 @@ internal fun MixerSettings() {
             trailing = { SfIcon(if (open) "chevron.up" else "chevron.down", null, size = 15.dp) },
         )
         if (open) {
-            GlasmioListRow("Enable controls", trailing = {
+            GlassListRow("Enable controls", trailing = {
                 LiquidSwitch(enabled, { enabled = it }, Modifier.semantics { contentDescription = "Enable controls" })
             })
         }
@@ -93,7 +96,7 @@ internal fun MixerSettings() {
 
 @Composable
 private fun Equalizer(enabled: Boolean) {
-    GlasmioGroupedList {
+    GlassGroupedList {
         Level("Gain", .68f, enabled, symbols = true, first = true)
         Level("Bass", .5f, enabled, track = steps)
         Level("Treble", .75f, enabled, track = steps, symbols = true)
@@ -108,7 +111,7 @@ private fun Level(
     symbols: Boolean = false, first: Boolean = false,
 ) {
     var value by rememberSaveable { mutableFloatStateOf(initial) }
-    GlasmioListRow(
+    GlassListRow(
         title = label,
         detail = "${(value * 100).roundToInt()}%",
         enabled = enabled,
@@ -139,7 +142,7 @@ private fun Speaker(loud: Boolean) {
 private fun Pan(enabled: Boolean) {
     var value by rememberSaveable { mutableFloatStateOf(0f) }
     val offset = (value * 100).roundToInt()
-    GlasmioListRow(
+    GlassListRow(
         title = "Pan",
         detail = when {
             offset < 0 -> "Left ${-offset}%"
@@ -195,10 +198,10 @@ private fun ListeningMode(enabled: Boolean) {
 @Composable
 private fun ListeningIcon(mode: Int) {
     val artwork = when (mode) {
-        0 -> ListeningIcons.drawable.glasmio_listening_off
-        1 -> ListeningIcons.drawable.glasmio_listening_transparency
-        2 -> ListeningIcons.drawable.glasmio_adaptive_audio
-        else -> ListeningIcons.drawable.glasmio_listening_anc
+        0 -> listeningOffIcon
+        1 -> transparencyIcon
+        2 -> adaptiveAudioIcon
+        else -> noiseCancellationIcon
     }
     val palette = LocalGlassColors.current
     // The crossed-out mode is two-tone. Invert both inks, preserving its alpha.
@@ -234,8 +237,8 @@ private fun CountIn(enabled: Boolean) {
         beat = 0
     }
     Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        GlasmioGroupedList {
-            GlasmioListRow("Beats", detail = if (running) "$beat of $beats" else "$beats", showTopSeparator = false)
+        GlassGroupedList {
+            GlassListRow("Beats", detail = if (running) "$beat of $beats" else "$beats", showTopSeparator = false)
         }
         Row(
             Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly,

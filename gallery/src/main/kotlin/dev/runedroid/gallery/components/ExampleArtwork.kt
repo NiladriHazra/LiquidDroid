@@ -59,6 +59,7 @@ internal fun ExampleArtwork(example: Example) {
                 }
             }
             Example.Settings -> SfIcon(SfSymbol.Gearshape, null, tint = tint, size = 44.dp)
+            Example.About -> SfIcon(SfSymbol.InfoCircle, null, tint = tint, size = 44.dp)
             else -> ControlArtwork(example, tint)
         }
     }

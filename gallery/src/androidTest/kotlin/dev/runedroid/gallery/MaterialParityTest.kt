@@ -24,17 +24,17 @@ import com.kyant.capsule.ContinuousRoundedRectangle
 import dev.runedroid.compose.*
 import dev.runedroid.liquid.ButtonStyle
 import dev.runedroid.liquid.GlassAppearance
-import io.github.neoruaa.glasmio.core.GlasmioTheme
+import io.github.neoruaa.glasmio.core.GlasmioTheme as GlassTheme
 import io.github.neoruaa.glasmio.core.GlassAppearance as SourceAppearance
 import io.github.neoruaa.glasmio.core.IosTypography
-import io.github.neoruaa.glasmio.glass.GlasmioBackdropHost
+import io.github.neoruaa.glasmio.glass.GlasmioBackdropHost as GlassBackdropHost
 import io.github.neoruaa.glasmio.glass.GlassEmphasis
 import io.github.neoruaa.glasmio.glass.GlassSurface
-import io.github.neoruaa.glasmio.ui.GlasmioButton
-import io.github.neoruaa.glasmio.ui.GlasmioSegmentedControl
-import io.github.neoruaa.glasmio.ui.GlasmioSlider
-import io.github.neoruaa.glasmio.ui.GlasmioStepper
-import io.github.neoruaa.glasmio.ui.GlasmioSwitch
+import io.github.neoruaa.glasmio.ui.GlasmioButton as GlassButton
+import io.github.neoruaa.glasmio.ui.GlasmioSegmentedControl as GlassSegmentedControl
+import io.github.neoruaa.glasmio.ui.GlasmioSlider as GlassSlider
+import io.github.neoruaa.glasmio.ui.GlasmioStepper as GlassStepper
+import io.github.neoruaa.glasmio.ui.GlasmioSwitch as GlassSwitch
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Rule
@@ -72,8 +72,8 @@ class MaterialParityTest {
         var font by mutableStateOf<FontFamily>(FontFamily.Monospace)
         val observed = mutableMapOf<String, Triple<Boolean, Boolean, FontFamily?>>()
         @Composable fun read(slot: String) {
-            val value = Triple(GlasmioTheme.colors.isDark, GlasmioTheme.appearance.reduceTransparency,
-                GlasmioTheme.typography.bodyLarge.fontFamily)
+            val value = Triple(GlassTheme.colors.isDark, GlassTheme.appearance.reduceTransparency,
+                GlassTheme.typography.bodyLarge.fontFamily)
             SideEffect { observed[slot] = value }
         }
         ui.setContent {
@@ -238,8 +238,8 @@ class MaterialParityTest {
     @Composable private fun Fixture(dark: Boolean, solid: Boolean) {
         val size = Modifier.fillMaxWidth().heightIn(max = 600.dp).fillMaxHeight().testTag("fixture")
         if (direct) {
-            GlasmioTheme(isDark = dark, appearance = SourceAppearance(reduceTransparency = solid)) {
-                GlasmioBackdropHost(
+            GlassTheme(isDark = dark, appearance = SourceAppearance(reduceTransparency = solid)) {
+                GlassBackdropHost(
                     sampledContentClipped = true, modifier = size,
                     sampledContent = { Photo() }, overlayContent = { Controls(true) },
                 )
@@ -267,8 +267,8 @@ class MaterialParityTest {
                 val track = Modifier.weight(1f).testTag("slider")
                 val toggle = Modifier.testTag("switch")
                 if (source) {
-                    GlasmioSlider(amount, { amount = it }, track)
-                    GlasmioSwitch(enabled, { enabled = it }, toggle)
+                    GlassSlider(amount, { amount = it }, track)
+                    GlassSwitch(enabled, { enabled = it }, toggle)
                 } else {
                     LiquidSlider(amount, { amount = it }, track)
                     LiquidSwitch(enabled, { enabled = it }, toggle)
@@ -277,8 +277,8 @@ class MaterialParityTest {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                 val strip = Modifier.weight(1f).testTag("segments")
                 if (source) {
-                    GlasmioSegmentedControl(modes, selected, { selected = it }, strip)
-                    GlasmioStepper(count, { count = it }, range = 1..3, increaseContentDescription = "Increase count")
+                    GlassSegmentedControl(modes, selected, { selected = it }, strip)
+                    GlassStepper(count, { count = it }, range = 1..3, increaseContentDescription = "Increase count")
                 } else {
                     LiquidSegments(modes, selected, { selected = it }, strip)
                     LiquidStepper(count, { count = it }, range = 1..3, increaseContentDescription = "Increase count")
@@ -288,7 +288,7 @@ class MaterialParityTest {
                 val primary = style == ButtonStyle.Prominent
                 val button = Modifier.fillMaxWidth().testTag(if (primary) "primary" else "regular")
                 val action = { presses += 1 }
-                if (source) GlasmioButton(
+                if (source) GlassButton(
                     onClick = action, modifier = button, size = GlassButtonSize.Large,
                     emphasis = if (primary) GlassEmphasis.Prominent else GlassEmphasis.Regular,
                 ) { Text(style.name) }

@@ -7,19 +7,23 @@ import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.IntState
+import androidx.compose.runtime.MutableIntState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.Saver
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.layout.ContentScale
-import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalLocale
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.semantics.heading
@@ -31,11 +35,11 @@ import dev.runedroid.compose.LiquidDatePicker
 import dev.runedroid.compose.LiquidTimePicker
 import dev.runedroid.gallery.LocalPageVisible
 import dev.runedroid.gallery.rememberGalleryPhoto
-import io.github.neoruaa.glasmio.ui.GlasmioColorWell
-import io.github.neoruaa.glasmio.ui.GlasmioGroupedList
-import io.github.neoruaa.glasmio.ui.GlasmioGroupedTableFooter
-import io.github.neoruaa.glasmio.ui.GlasmioListRow
-import io.github.neoruaa.glasmio.ui.GlasmioSectionTitle
+import io.github.neoruaa.glasmio.ui.GlasmioColorWell as GlassColorWell
+import io.github.neoruaa.glasmio.ui.GlasmioGroupedList as GlassGroupedList
+import io.github.neoruaa.glasmio.ui.GlasmioGroupedTableFooter as GlassGroupedTableFooter
+import io.github.neoruaa.glasmio.ui.GlasmioListRow as GlassListRow
+import io.github.neoruaa.glasmio.ui.GlasmioSectionTitle as GlassSectionTitle
 import java.text.NumberFormat
 import java.time.LocalDate
 import java.time.LocalDateTime
@@ -72,15 +76,14 @@ internal fun rememberAppointment() = rememberSaveable(stateSaver = appointmentSa
 private fun PhotoSession(focus: PickerFocus, colorVisit: Int, open: (PickerFocus) -> Unit) {
     val overview = focus == PickerFocus.Overview
     var start by rememberAppointment()
-    var argb by rememberSaveable { mutableIntStateOf(0xFFFF8A24.toInt()) }
+    val argb = rememberSaveable { mutableIntStateOf(0xFFFF8A24.toInt()) }
     // Give only the presentation state a new save key. A rotation reuses the same key.
     var expanded by key(colorVisit) { rememberSaveable { mutableStateOf(!overview) } }
     val source = rememberGalleryPhoto()
-    val color = Color(argb)
     val feedback = LocalHapticFeedback.current
 
-    GlasmioSectionTitle("Photo session", Modifier.semantics { heading() })
-    GlasmioGroupedList {
+    GlassSectionTitle("Photo session", Modifier.semantics { heading() })
+    GlassGroupedList {
         if (overview) {
             AppointmentFields(start) { start = it }
         } else if (source != null) {
@@ -89,11 +92,11 @@ private fun PhotoSession(focus: PickerFocus, colorVisit: Int, open: (PickerFocus
                 modifier = Modifier.fillMaxWidth().aspectRatio(2f), contentScale = ContentScale.Crop,
             )
         }
-        GlasmioListRow(
+        GlassListRow(
             title = "Event color", showTopSeparator = overview,
             trailing = {
-                GlasmioColorWell(
-                    color, contentDescription = "Change event color",
+                GlassColorWell(
+                    Color(argb.intValue), contentDescription = "Change event color",
                     onClick = {
                         if (!expanded) {
                             expanded = true
@@ -103,50 +106,65 @@ private fun PhotoSession(focus: PickerFocus, colorVisit: Int, open: (PickerFocus
                 )
             },
         )
-        if (!overview) {
-            val locale = LocalConfiguration.current.locales[0]
-            GlasmioListRow("Hex Color", detail = "#%06X".format(Locale.ROOT, argb and 0xFFFFFF))
-            GlasmioListRow("Opacity", detail = NumberFormat.getPercentInstance(locale).format(color.alpha))
-        }
+        if (!overview) EventColorDetails(argb)
     }
 
     if (overview) {
         PickerSection("Date & time")
-        GlasmioGroupedList {
-            GlasmioListRow("Date picker", showTopSeparator = false, onClick = { open(PickerFocus.Date) })
-            GlasmioListRow("Time picker", onClick = { open(PickerFocus.Time) })
-            GlasmioListRow("Date & Time", onClick = { open(PickerFocus.DateTime) })
-            GlasmioListRow("Month & Year", onClick = { open(PickerFocus.MonthYear) })
-            GlasmioListRow("Calendar", onClick = { open(PickerFocus.Calendar) })
+        GlassGroupedList {
+            GlassListRow("Date picker", showTopSeparator = false, onClick = { open(PickerFocus.Date) })
+            GlassListRow("Time picker", onClick = { open(PickerFocus.Time) })
+            GlassListRow("Date & Time", onClick = { open(PickerFocus.DateTime) })
+            GlassListRow("Month & Year", onClick = { open(PickerFocus.MonthYear) })
+            GlassListRow("Calendar", onClick = { open(PickerFocus.Calendar) })
         }
         PickerSection("Duration")
-        GlasmioGroupedList {
-            GlasmioListRow("Timer", showTopSeparator = false, onClick = { open(PickerFocus.Timer) })
-            GlasmioListRow("Countdown", onClick = { open(PickerFocus.Countdown) })
-            GlasmioListRow("Wheels", onClick = { open(PickerFocus.Wheels) })
+        GlassGroupedList {
+            GlassListRow("Timer", showTopSeparator = false, onClick = { open(PickerFocus.Timer) })
+            GlassListRow("Countdown", onClick = { open(PickerFocus.Countdown) })
+            GlassListRow("Wheels", onClick = { open(PickerFocus.Wheels) })
         }
         PickerSection("Color")
-        GlasmioGroupedList {
-            GlasmioListRow(
+        GlassGroupedList {
+            GlassListRow(
                 "Colors", subtitle = "Grid, spectrum, sliders and eyedropper",
                 showTopSeparator = false, onClick = { open(PickerFocus.Color) },
             )
         }
     } else {
-        GlasmioGroupedTableFooter("Tap the color well to edit the color or sample a point in the photo.")
+        GlassGroupedTableFooter("Tap the color well to edit the color or sample a point in the photo.")
     }
 
     // Keep the sheet mounted while its closing transition completes, outside the clipped list.
+    EventColorSheet(argb, expanded && LocalPageVisible.current, source) { expanded = false }
+}
+
+// Read color state only inside the changing rows and sheet. A spectrum drag
+// should not recompose the photo, navigation rows or appointment editors.
+@Composable
+private fun EventColorDetails(argb: IntState) {
+    val locale = LocalLocale.current.platformLocale
+    val percent = remember(locale) { NumberFormat.getPercentInstance(locale) }
+    val rgb = argb.intValue and 0xFFFFFF
+    val alpha = argb.intValue ushr 24
+    val hex = remember(rgb) { "#" + rgb.toString(16).padStart(6, '0').uppercase(Locale.ROOT) }
+    val opacity = remember(percent, alpha) { percent.format(alpha / 255.0) }
+    GlassListRow("Hex Color", detail = hex)
+    GlassListRow("Opacity", detail = opacity)
+}
+
+@Composable
+private fun EventColorSheet(argb: MutableIntState, visible: Boolean, source: ImageBitmap?, dismiss: () -> Unit) {
     LiquidColorPicker(
-        visible = expanded && LocalPageVisible.current,
-        color = color, onColorChange = { argb = it.toArgb() }, onDismiss = { expanded = false },
+        visible = visible,
+        color = Color(argb.intValue), onColorChange = { argb.intValue = it.toArgb() }, onDismiss = dismiss,
         title = "Colors", eyedropperSource = source,
     )
 }
 
 @Composable
 private fun PickerSection(title: String) {
-    GlasmioSectionTitle(title, Modifier.padding(top = 14.dp).semantics { heading() })
+    GlassSectionTitle(title, Modifier.padding(top = 14.dp).semantics { heading() })
 }
 
 @Composable
@@ -164,9 +182,9 @@ internal fun AppointmentFields(start: LocalDateTime, onChange: (LocalDateTime) -
 internal fun CompactPickerRow(label: String, first: Boolean = true, field: @Composable () -> Unit) {
     BoxWithConstraints(Modifier.fillMaxWidth()) {
         if (maxWidth < 290.dp * LocalDensity.current.fontScale) {
-            GlasmioListRow(label, showTopSeparator = !first, adjustment = { field() })
+            GlassListRow(label, showTopSeparator = !first, adjustment = { field() })
         } else {
-            GlasmioListRow(label, showTopSeparator = !first, trailing = field)
+            GlassListRow(label, showTopSeparator = !first, trailing = field)
         }
     }
 }

@@ -1,25 +1,52 @@
 package dev.runedroid.compose
 
-import androidx.compose.runtime.Composable
+import androidx.compose.animation.animateContentSize
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.LocalLocale
-import io.github.neoruaa.glasmio.ui.GlasmioDatePicker
-import io.github.neoruaa.glasmio.ui.GlasmioDatePickerMode
+import io.github.neoruaa.glasmio.ui.GlasmioDatePicker as GlassDatePicker
+import io.github.neoruaa.glasmio.ui.GlasmioDatePickerMode as GlassDatePickerMode
 import java.time.DayOfWeek
 import java.time.LocalDate
 import java.time.YearMonth
 import java.time.temporal.WeekFields
 import java.util.Locale
+
+internal class CalendarEdit(private val before: Set<LocalDate>, private val day: LocalDate) {
+    private val count = before.size
+    private val highlighted = day in before
+
+    fun changed(selected: Set<LocalDate>): Boolean =
+        selected.size != count || (day in selected) != highlighted || selected != before
+}
+
+// Keep the pending edit separate from the month grid. Clearing a tick should
+// never recompose every date. A state-backed mutable set can retain its identity.
+@Composable
+private fun CalendarFeedback(
+    pending: MutableState<CalendarEdit?>, selected: Set<LocalDate>?, enabled: Boolean,
+) {
+    val edit = pending.value ?: return
+    val feedback = LocalHapticFeedback.current
+    SideEffect {
+        pending.value = null
+        if (enabled && selected != null && edit.changed(selected)) {
+            feedback.performHapticFeedback(HapticFeedbackType.SegmentTick)
+        }
+    }
+}
 
 /**
  * Browse a month with inclusive day bounds. Pass [selectedDates] to display a caller-owned
@@ -53,20 +80,12 @@ public fun LiquidCalendar(
     var browsed by rememberSaveable(selectedMonth, firstMonth, lastMonth) { mutableStateOf(selectedMonth) }
     val month = (visibleMonth ?: browsed).coerceIn(firstMonth, lastMonth)
     var choosingMonth by rememberSaveable(enabled) { mutableStateOf(false) }
-    val feedback = LocalHapticFeedback.current
     val requestMonth = selectionFeedback(month, enabled)
     val requestDay = selectionFeedback(selected, enabled)
 
     // Ranges can change several highlights together. Tick once when the new set is committed.
-    var pending by remember { mutableStateOf<Set<LocalDate>?>(null) }
-    pending?.let { before ->
-        SideEffect {
-            pending = null
-            if (enabled && selectedDates != null && selectedDates != before) {
-                feedback.performHapticFeedback(HapticFeedbackType.SegmentTick)
-            }
-        }
-    }
+    val pending = remember { mutableStateOf<CalendarEdit?>(null) }
+    CalendarFeedback(pending, selectedDates, enabled)
     fun browse(next: YearMonth, fromWheel: Boolean = false) {
         if (!enabled || next == month || next !in firstMonth..lastMonth) return
         if (!fromWheel) requestMonth(next)
@@ -74,7 +93,7 @@ public fun LiquidCalendar(
         onVisibleMonthChange?.invoke(next)
     }
 
-    Column(modifier.fillMaxWidth()) {
+    Column(modifier.fillMaxWidth().animateContentSize(animationSpec = tween(220))) {
         CalendarHeader(
             month, firstMonth, lastMonth, locale, enabled, choosingMonth,
             onToggle = feedbackClick(enabled) { choosingMonth = !choosingMonth },
@@ -93,7 +112,7 @@ public fun LiquidCalendar(
                 month, first, last, locale, firstDayOfWeek, enabled,
                 selected, selectedDates, decoration, onBrowse = { browse(it) },
             ) { day ->
-                if (selectedDates == null) requestDay(day) else pending = selectedDates
+                if (selectedDates == null) requestDay(day) else pending.value = CalendarEdit(selectedDates, day)
                 onDateChange(day)
             }
         }
@@ -114,7 +133,7 @@ public fun LiquidMonthYearPicker(
     val request = selectionFeedback(month, enabled, HapticFeedbackType.SegmentFrequentTick)
     val wheel = modifier.wheelDetents(enabled)
     DeferWheelTick {
-        GlasmioDatePicker(
+        GlassDatePicker(
             date = month.atDay(1).atStartOfDay(),
             onDateChange = {
                 val next = YearMonth.from(it)
@@ -122,7 +141,7 @@ public fun LiquidMonthYearPicker(
                 onMonthChange(next)
             },
             modifier = wheel,
-            mode = GlasmioDatePickerMode.YearAndMonth,
+            mode = GlassDatePickerMode.YearAndMonth,
             minimumDate = minimumMonth?.atDay(1)?.atStartOfDay(),
             maximumDate = maximumMonth?.atDay(1)?.atStartOfDay(),
             locale = locale,

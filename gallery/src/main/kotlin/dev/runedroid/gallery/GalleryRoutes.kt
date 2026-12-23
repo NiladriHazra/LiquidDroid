@@ -7,6 +7,7 @@ internal data class GalleryRoutes(
     val tab: Page = Page.Catalog,
     private val catalog: List<Page> = listOf(Page.Catalog),
     private val study: Boolean = false,
+    private val about: Boolean = false,
     private val search: List<Page> = emptyList(),
 ) : Serializable {
     val path: List<Page>
@@ -14,6 +15,7 @@ internal data class GalleryRoutes(
             search.isNotEmpty() -> search
             tab == Page.Catalog -> catalog
             tab == Page.Glass && study -> listOf(Page.Glass, Page.Adaptive)
+            tab == Page.Settings && about -> listOf(Page.Settings, Page.About)
             else -> listOf(tab)
         }
 
@@ -36,6 +38,7 @@ internal data class GalleryRoutes(
             tab = owner,
             catalog = if (owner == Page.Catalog) branch else catalog,
             study = if (owner == Page.Glass) target == Page.Adaptive else study,
+            about = if (owner == Page.Settings) target == Page.About else about,
             search = emptyList(),
         )
     }
@@ -60,6 +63,7 @@ internal data class GalleryRoutes(
             search.isNotEmpty() -> copy(search = prefix)
             tab == Page.Catalog -> copy(catalog = prefix)
             tab == Page.Glass -> copy(study = false)
+            tab == Page.Settings -> copy(about = false)
             else -> this
         }
     }
@@ -69,7 +73,8 @@ private val Page.isPickerDetail: Boolean get() = picker != null && this != Page.
 
 private fun tabOf(page: Page): Page = when (page) {
     Page.Glass, Page.Adaptive -> Page.Glass
-    Page.Search, Page.Settings, Page.Controls -> page
+    Page.Settings, Page.About -> Page.Settings
+    Page.Search, Page.Controls -> page
     else -> Page.Catalog
 }
 

@@ -16,30 +16,30 @@ import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.unit.Dp
 import io.github.neoruaa.glasmio.glass.render.backdrops.LayerBackdrop
-import io.github.neoruaa.glasmio.ui.GlasmioAlertButtonLayout
-import io.github.neoruaa.glasmio.ui.GlasmioAlertButtonRole
-import io.github.neoruaa.glasmio.ui.GlasmioAlertButtonSpec
-import io.github.neoruaa.glasmio.ui.GlasmioAlertDialog
-import io.github.neoruaa.glasmio.ui.GlasmioBottomSheet
-import io.github.neoruaa.glasmio.ui.GlasmioMenu
-import io.github.neoruaa.glasmio.ui.GlasmioMenuItem
-import io.github.neoruaa.glasmio.ui.GlasmioMenuSeparator
-import io.github.neoruaa.glasmio.ui.GlasmioSheetState
-import io.github.neoruaa.glasmio.ui.GlasmioSheetValue
-import io.github.neoruaa.glasmio.ui.LocalGlasmioSheetContentPadding
-import io.github.neoruaa.glasmio.ui.rememberGlasmioSheetState
+import io.github.neoruaa.glasmio.ui.GlasmioAlertButtonLayout as GlassAlertButtonLayout
+import io.github.neoruaa.glasmio.ui.GlasmioAlertButtonRole as GlassAlertButtonRole
+import io.github.neoruaa.glasmio.ui.GlasmioAlertButtonSpec as GlassAlertButtonSpec
+import io.github.neoruaa.glasmio.ui.GlasmioAlertDialog as GlassAlertDialog
+import io.github.neoruaa.glasmio.ui.GlasmioBottomSheet as GlassBottomSheet
+import io.github.neoruaa.glasmio.ui.GlasmioMenu as GlassMenu
+import io.github.neoruaa.glasmio.ui.GlasmioMenuItem as GlassMenuItem
+import io.github.neoruaa.glasmio.ui.GlasmioMenuSeparator as GlassMenuSeparator
+import io.github.neoruaa.glasmio.ui.GlasmioSheetState as SourceSheetState
+import io.github.neoruaa.glasmio.ui.GlasmioSheetValue as SourceSheetValue
+import io.github.neoruaa.glasmio.ui.LocalGlasmioSheetContentPadding as LocalGlassSheetContentPadding
+import io.github.neoruaa.glasmio.ui.rememberGlasmioSheetState as rememberGlassSheetState
 
 // Each window inherits the host's modal backdrop. In a scaffold this can be
 // a detached capture of the whole page, separate from the nearest pane.
-public typealias GlassSheetState = GlasmioSheetState
-public typealias GlassSheetValue = GlasmioSheetValue
-public typealias GlassAlertButton = GlasmioAlertButtonSpec
-public typealias GlassAlertRole = GlasmioAlertButtonRole
-public typealias GlassAlertLayout = GlasmioAlertButtonLayout
+public typealias GlassSheetState = SourceSheetState
+public typealias GlassSheetValue = SourceSheetValue
+public typealias GlassAlertButton = GlassAlertButtonSpec
+public typealias GlassAlertRole = GlassAlertButtonRole
+public typealias GlassAlertLayout = GlassAlertButtonLayout
 public typealias GlassMenuLayer = LayerBackdrop
 
 /** Insets for scroll content and fixed footers when [LiquidSheet] has a top bar. */
-public val LocalLiquidSheetContentPadding: CompositionLocal<PaddingValues> = LocalGlasmioSheetContentPadding
+public val LocalLiquidSheetContentPadding: CompositionLocal<PaddingValues> = LocalGlassSheetContentPadding
 
 /** Set [skipPartiallyExpanded] to false to enable the medium detent and optional [mediumHeight]. */
 @Composable
@@ -51,7 +51,7 @@ public fun rememberLiquidSheetState(
     showsGrabber: Boolean = dragEnabled,
     expandFittedForKeyboard: Boolean = false,
     confirmValueChange: (GlassSheetValue) -> Boolean = { true },
-): GlassSheetState = rememberGlasmioSheetState(
+): GlassSheetState = rememberGlassSheetState(
     skipPartiallyExpanded = skipPartiallyExpanded,
     initialValue = initialValue,
     mediumHeight = mediumHeight,
@@ -101,7 +101,7 @@ public fun LiquidSheet(
             }
         }
     }
-    GlasmioBottomSheet(
+    GlassBottomSheet(
         visible = visible,
         onDismissRequest = {
             // The renderer invokes this only after an accepted user dismissal.
@@ -150,7 +150,7 @@ public fun LiquidAlert(
             })
         }
     }
-    GlasmioAlertDialog(
+    GlassAlertDialog(
         visible = visible,
         onDismissRequest = {
             onDismissRequest()
@@ -186,7 +186,7 @@ public fun LiquidMenu(
     val feedback = LocalHapticFeedback.current
     val menu = remember(feedback, expanded) { MenuFeedback(feedback) }
     CompositionLocalProvider(LocalHapticFeedback provides menu) {
-        GlasmioMenu(
+        GlassMenu(
             expanded = expanded,
             onExpandedChange = onExpandedChange,
             itemCount = itemCount,
@@ -215,7 +215,7 @@ public fun LiquidMenuItem(
     icon: (@Composable () -> Unit)? = null,
 ) {
     val feedback = LocalHapticFeedback.current
-    GlasmioMenuItem(
+    GlassMenuItem(
         title = title,
         onClick = {
             if (enabled) {
@@ -238,7 +238,7 @@ public fun LiquidMenuItem(
 
 @Composable
 public fun LiquidMenuSeparator(modifier: Modifier = Modifier) {
-    GlasmioMenuSeparator(modifier = modifier)
+    GlassMenuSeparator(modifier = modifier)
 }
 
 // Scrubbing a menu already ticks as the highlighted row changes. A long press also

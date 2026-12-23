@@ -3,13 +3,13 @@ package dev.runedroid.compose
 import androidx.compose.foundation.layout.RowScope
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
-import io.github.neoruaa.glasmio.ui.GlasmioBadgedBox
-import io.github.neoruaa.glasmio.ui.GlasmioBarButtonItemBadge
-import io.github.neoruaa.glasmio.ui.GlasmioTopBar
-import io.github.neoruaa.glasmio.ui.GlasmioTopBarStyle
+import io.github.neoruaa.glasmio.ui.GlasmioBadgedBox as GlassBadgedBox
+import io.github.neoruaa.glasmio.ui.GlasmioBarButtonItemBadge as GlassBarButtonItemBadge
+import io.github.neoruaa.glasmio.ui.GlasmioTopBar as GlassTopBar
+import io.github.neoruaa.glasmio.ui.GlasmioTopBarStyle as GlassTopBarStyle
 
-public typealias GlassToolbarStyle = GlasmioTopBarStyle
-public typealias GlassBadge = GlasmioBarButtonItemBadge
+public typealias GlassToolbarStyle = GlassTopBarStyle
+public typealias GlassBadge = GlassBarButtonItemBadge
 
 /** A title and its floating actions share a backdrop and a press-responsive contact surface. */
 @Composable
@@ -21,7 +21,7 @@ public fun LiquidToolbar(
     navigation: (@Composable () -> Unit)? = null,
     actions: @Composable RowScope.() -> Unit = {},
 ) {
-    GlasmioTopBar(
+    GlassTopBar(
         title, modifier = modifier, subtitle = subtitle, style = style,
         navigation = navigation, actions = actions,
     )
@@ -35,7 +35,7 @@ public fun LiquidBadgedIcon(
     badge: GlassBadge?,
     modifier: Modifier = Modifier,
 ) {
-    GlasmioBadgedBox(badge, modifier) {
+    GlassBadgedBox(badge, modifier) {
         LiquidIcon(symbol, contentDescription)
     }
 }

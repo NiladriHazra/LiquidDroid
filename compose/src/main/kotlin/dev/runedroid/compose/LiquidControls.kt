@@ -8,11 +8,11 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import io.github.neoruaa.glasmio.glass.GlassEmphasis
 import io.github.neoruaa.glasmio.glass.LocalGlassBackdrop
-import io.github.neoruaa.glasmio.ui.GlasmioAdaptiveSlider
-import io.github.neoruaa.glasmio.ui.GlasmioIconButton
-import io.github.neoruaa.glasmio.ui.GlasmioSegmentedControl
-import io.github.neoruaa.glasmio.ui.GlasmioStepper
-import io.github.neoruaa.glasmio.ui.GlasmioVolumeSlider
+import io.github.neoruaa.glasmio.ui.GlasmioAdaptiveSlider as GlassAdaptiveSlider
+import io.github.neoruaa.glasmio.ui.GlasmioIconButton as GlassIconButton
+import io.github.neoruaa.glasmio.ui.GlasmioSegmentedControl as GlassSegmentedControl
+import io.github.neoruaa.glasmio.ui.GlasmioStepper as GlassStepper
+import io.github.neoruaa.glasmio.ui.GlasmioVolumeSlider as GlassVolumeSlider
 
 private val percentageLabels = listOf("0%", "50%", "100%")
 
@@ -35,7 +35,7 @@ public fun <T> LiquidSegments(
     itemContent: (@Composable BoxScope.(value: T, selected: Boolean) -> Unit)? = null,
 ) {
     val request = selectionFeedback(selected, enabled)
-    GlasmioSegmentedControl(
+    GlassSegmentedControl(
         items = items,
         selected = selected,
         onSelected = { next ->
@@ -73,7 +73,7 @@ public fun <T> LiquidSegments(
     itemContent: (@Composable BoxScope.(value: T, selected: Boolean) -> Unit)? = null,
 ) {
     val request = selectionFeedback(selected, enabled)
-    GlasmioSegmentedControl(
+    GlassSegmentedControl(
         items = items,
         selected = selected,
         onSelected = { next ->
@@ -116,7 +116,7 @@ public fun LiquidAdaptiveSlider(
     onValueChangeFinished: (() -> Unit)? = null,
     thumbContent: (@Composable () -> Unit)? = null,
 ) {
-    GlasmioAdaptiveSlider(
+    GlassAdaptiveSlider(
         value = value,
         onValueChange = levelFeedback(value, enabled, onValueChange, discrete),
         modifier = modifier,
@@ -140,7 +140,7 @@ public fun LiquidVolumeSlider(
     enabled: Boolean = true,
     onValueChangeFinished: (() -> Unit)? = null,
 ) {
-    GlasmioVolumeSlider(
+    GlassVolumeSlider(
         value, levelFeedback(value, enabled, onValueChange), modifier, enabled, onValueChangeFinished,
     )
 }
@@ -160,7 +160,7 @@ public fun LiquidStepper(
     increaseContentDescription: String = "Increase",
 ) {
     val request = selectionFeedback(value, enabled, HapticFeedbackType.SegmentFrequentTick)
-    GlasmioStepper(
+    GlassStepper(
         value = value,
         onValueChange = { next ->
             request(next)
@@ -191,7 +191,7 @@ public fun LiquidIconButton(
     onLongClick: (() -> Unit)? = null,
     content: @Composable BoxScope.() -> Unit,
 ) {
-    GlasmioIconButton(
+    GlassIconButton(
         onClick = feedbackClick(enabled, onClick),
         modifier = modifier,
         enabled = enabled,

@@ -36,12 +36,12 @@ import dev.runedroid.compose.LiquidSwitch
 import dev.runedroid.gallery.LocalPageVisible
 import io.github.neoruaa.glasmio.core.IosTypography
 import io.github.neoruaa.glasmio.core.LocalGlassColors
-import io.github.neoruaa.glasmio.ui.GlasmioActivityIndicator
-import io.github.neoruaa.glasmio.ui.GlasmioGroupedList
-import io.github.neoruaa.glasmio.ui.GlasmioListRow
-import io.github.neoruaa.glasmio.ui.GlasmioPageControl
-import io.github.neoruaa.glasmio.ui.GlasmioProgressView
-import io.github.neoruaa.glasmio.ui.GlasmioTextField
+import io.github.neoruaa.glasmio.ui.GlasmioActivityIndicator as GlassActivityIndicator
+import io.github.neoruaa.glasmio.ui.GlasmioGroupedList as GlassGroupedList
+import io.github.neoruaa.glasmio.ui.GlasmioListRow as GlassListRow
+import io.github.neoruaa.glasmio.ui.GlasmioPageControl as GlassPageControl
+import io.github.neoruaa.glasmio.ui.GlasmioProgressView as GlassProgressView
+import io.github.neoruaa.glasmio.ui.GlasmioTextField as GlassTextField
 import dev.runedroid.compose.LiquidVolumeSlider
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
@@ -66,7 +66,7 @@ fun ControlExamples() {
                 color = LocalGlassColors.current.content,
                 style = IosTypography.title2,
             )
-            GlasmioPageControl(
+            GlassPageControl(
                 numberOfPages = profiles.size,
                 currentPage = page,
                 onPageChange = {
@@ -92,8 +92,8 @@ private fun ProfileControls(page: Int) {
     var name by rememberSaveable { mutableStateOf("") }
     var room by rememberSaveable { mutableIntStateOf(page) }
     Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(22.dp)) {
-        GlasmioGroupedList {
-            GlasmioListRow(
+        GlassGroupedList {
+            GlassListRow(
                 title = "Spatial audio",
                 showTopSeparator = false,
                 trailing = {
@@ -104,7 +104,7 @@ private fun ProfileControls(page: Int) {
                     )
                 },
             )
-            GlasmioListRow(
+            GlassListRow(
                 title = "Head tracking",
                 enabled = spatial,
                 trailing = {
@@ -116,7 +116,7 @@ private fun ProfileControls(page: Int) {
                     )
                 },
             )
-            GlasmioListRow(
+            GlassListRow(
                 title = "Fade · $seconds s",
                 trailing = {
                     LiquidStepper(
@@ -126,7 +126,7 @@ private fun ProfileControls(page: Int) {
                     )
                 },
             )
-            GlasmioTextField(
+            GlassTextField(
                 value = name,
                 onValueChange = { name = it },
                 placeholder = "Preset name",
@@ -157,7 +157,7 @@ private fun MixerSliders(page: Int) {
     var isolation by rememberSaveable { mutableFloatStateOf(if (page == 1) 1f else 0.5f) }
     var balance by rememberSaveable { mutableFloatStateOf(0.5f) }
     ControlSection("Reverb", { "${(reverb * 100).roundToInt()}%" }) {
-        GlasmioGroupedList {
+        GlassGroupedList {
             Box(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 10.dp)) {
                 LiquidSlider(
                     value = reverb,
@@ -193,7 +193,7 @@ private fun MixerSliders(page: Int) {
             else -> "Center"
         }
     }) {
-        GlasmioGroupedList {
+        GlassGroupedList {
             Box(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 10.dp)) {
                 LiquidSlider(
                     value = balance,
@@ -225,13 +225,13 @@ private fun FadePreview(name: String, seconds: Int) {
         running = false
     }
     ControlSection("Fade preview", { "$seconds s" }) {
-        GlasmioGroupedList {
-            GlasmioListRow(
+        GlassGroupedList {
+            GlassListRow(
                 title = name,
                 showTopSeparator = false,
-                trailing = { if (running) GlasmioActivityIndicator(size = 20.dp) },
+                trailing = { if (running) GlassActivityIndicator(size = 20.dp) },
             )
-            GlasmioProgressView(
+            GlassProgressView(
                 progress = elapsed,
                 animated = false,
                 modifier = Modifier.padding(start = 20.dp, end = 20.dp, bottom = 20.dp)

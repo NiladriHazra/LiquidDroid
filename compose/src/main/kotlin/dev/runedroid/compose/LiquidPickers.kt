@@ -25,24 +25,24 @@ import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.LocalLocale
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
-import io.github.neoruaa.glasmio.ui.GlasmioColorPicker
-import io.github.neoruaa.glasmio.ui.GlasmioColorPickerLabels
-import io.github.neoruaa.glasmio.ui.GlasmioColorWell
-import io.github.neoruaa.glasmio.ui.GlasmioDatePicker
-import io.github.neoruaa.glasmio.ui.GlasmioDatePickerMode
-import io.github.neoruaa.glasmio.ui.GlasmioDatePickerStyle
-import io.github.neoruaa.glasmio.ui.GlasmioPickerComponent
-import io.github.neoruaa.glasmio.ui.GlasmioPickerView
-import io.github.neoruaa.glasmio.ui.GlasmioPopUpButton
+import io.github.neoruaa.glasmio.ui.GlasmioColorPicker as GlassColorPicker
+import io.github.neoruaa.glasmio.ui.GlasmioColorPickerLabels as SourceColorPickerLabels
+import io.github.neoruaa.glasmio.ui.GlasmioColorWell as GlassColorWell
+import io.github.neoruaa.glasmio.ui.GlasmioDatePicker as GlassDatePicker
+import io.github.neoruaa.glasmio.ui.GlasmioDatePickerMode as GlassDatePickerMode
+import io.github.neoruaa.glasmio.ui.GlasmioDatePickerStyle as SourceDatePickerStyle
+import io.github.neoruaa.glasmio.ui.GlasmioPickerComponent as GlassPickerComponent
+import io.github.neoruaa.glasmio.ui.GlasmioPickerView as GlassPickerView
+import io.github.neoruaa.glasmio.ui.GlasmioPopUpButton as GlassPopUpButton
 import java.time.Duration
 import java.time.LocalDate
 import java.time.LocalDateTime
 import java.time.LocalTime
 import java.util.Locale
 
-public typealias GlassDatePickerStyle = GlasmioDatePickerStyle
-public typealias GlassWheelColumn = GlasmioPickerComponent
-public typealias GlassColorPickerLabels = GlasmioColorPickerLabels
+public typealias GlassDatePickerStyle = SourceDatePickerStyle
+public typealias GlassWheelColumn = GlassPickerComponent
+public typealias GlassColorPickerLabels = SourceColorPickerLabels
 
 @Composable
 private fun pickerLocale(): Locale = LocalLocale.current.platformLocale
@@ -68,14 +68,14 @@ public fun LiquidDatePicker(
             val request = selectionFeedback(date, enabled, HapticFeedbackType.SegmentFrequentTick)
             val wheel = modifier.wheelDetents(enabled)
             DeferWheelTick {
-                GlasmioDatePicker(
+                GlassDatePicker(
                     date = date.atStartOfDay(),
                     onDateChange = { next ->
                         val day = next.toLocalDate()
                         request(day)
                         onDateChange(day)
                     },
-                    modifier = wheel, mode = GlasmioDatePickerMode.Date, style = style,
+                    modifier = wheel, mode = GlassDatePickerMode.Date, style = style,
                     minimumDate = minimumDate?.atStartOfDay(), maximumDate = maximumDate?.atStartOfDay(),
                     locale = locale, enabled = enabled,
                 )
@@ -191,7 +191,7 @@ public fun LiquidWheelPicker(
         selectionFeedback(column.selectedRow, enabled && column.labels.isNotEmpty(), HapticFeedbackType.SegmentFrequentTick)
     }
     DeferWheelTick {
-        GlasmioPickerView(
+        GlassPickerView(
             components = components, modifier = wheel,
             onSelectedRowChange = { column, row ->
                 requests[column](row)
@@ -222,7 +222,7 @@ public fun <T> LiquidSelect(
     // the field must not surface a stale choice from the previous menu.
     key(enabled) {
         val request = selectionFeedback(selected, enabled)
-        GlasmioPopUpButton(
+        GlassPopUpButton(
             selected = selected, items = items,
             onSelected = {
                 if (enabled) {
@@ -251,7 +251,7 @@ public fun LiquidColorWell(
     eyedropperSource: ImageBitmap? = null,
 ) {
     var expanded by rememberSaveable(enabled) { mutableStateOf(false) }
-    GlasmioColorWell(
+    GlassColorWell(
         color = color, onClick = feedbackClick(enabled && !expanded) { expanded = true },
         contentDescription = contentDescription,
         modifier = modifier, enabled = enabled,
@@ -277,7 +277,7 @@ public fun LiquidColorPicker(
     // A dismissal can publish a final edit. Count just the close once the owner accepts it.
     val requestDismiss = selectionFeedback(visible, enabled = true)
     var lastEdit by remember(visible) { mutableLongStateOf(0L) }
-    GlasmioColorPicker(
+    GlassColorPicker(
         visible = visible, selectedColor = color,
         onColorSelected = { next ->
             // The sheet publishes spectrum and slider edits once per frame. Arm only the

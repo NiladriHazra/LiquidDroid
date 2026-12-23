@@ -43,23 +43,23 @@ import dev.runedroid.compose.rememberLiquidSheetState
 import io.github.neoruaa.glasmio.core.IosTypography
 import io.github.neoruaa.glasmio.core.LocalGlassColors
 import io.github.neoruaa.glasmio.glass.LocalBlurBackdrop
-import io.github.neoruaa.glasmio.glass.glasmioMenuAnchor
-import io.github.neoruaa.glasmio.glass.rememberGlasmioMenuAnchorState
+import io.github.neoruaa.glasmio.glass.glasmioMenuAnchor as glassMenuAnchor
+import io.github.neoruaa.glasmio.glass.rememberGlasmioMenuAnchorState as rememberGlassMenuAnchorState
 import io.github.neoruaa.glasmio.icons.SfIcon
-import io.github.neoruaa.glasmio.ui.GlasmioActionSheetContent
-import io.github.neoruaa.glasmio.ui.GlasmioAlertFieldGroup
-import io.github.neoruaa.glasmio.ui.GlasmioAlertTextField
+import io.github.neoruaa.glasmio.ui.GlasmioActionSheetContent as GlassActionSheetContent
+import io.github.neoruaa.glasmio.ui.GlasmioAlertFieldGroup as GlassAlertFieldGroup
+import io.github.neoruaa.glasmio.ui.GlasmioAlertTextField as GlassAlertTextField
 import dev.runedroid.compose.LiquidButton
-import io.github.neoruaa.glasmio.ui.GlasmioCascadingMenu
-import io.github.neoruaa.glasmio.ui.GlasmioCascadingMenuItem
-import io.github.neoruaa.glasmio.ui.GlasmioGroupedList
-import io.github.neoruaa.glasmio.ui.GlasmioListRow
-import io.github.neoruaa.glasmio.ui.GlasmioListRowText
-import io.github.neoruaa.glasmio.ui.GlasmioMenuSwitchItem
-import io.github.neoruaa.glasmio.ui.GlasmioPopover
-import io.github.neoruaa.glasmio.ui.GlasmioSheetButton
-import io.github.neoruaa.glasmio.ui.GlasmioSheetTopToolbar
-import io.github.neoruaa.glasmio.ui.GlasmioTooltip
+import io.github.neoruaa.glasmio.ui.GlasmioCascadingMenu as GlassCascadingMenu
+import io.github.neoruaa.glasmio.ui.GlasmioCascadingMenuItem as GlassCascadingMenuItem
+import io.github.neoruaa.glasmio.ui.GlasmioGroupedList as GlassGroupedList
+import io.github.neoruaa.glasmio.ui.GlasmioListRow as GlassListRow
+import io.github.neoruaa.glasmio.ui.GlasmioListRowText as GlassListRowText
+import io.github.neoruaa.glasmio.ui.GlasmioMenuSwitchItem as GlassMenuSwitchItem
+import io.github.neoruaa.glasmio.ui.GlasmioPopover as GlassPopover
+import io.github.neoruaa.glasmio.ui.GlasmioSheetButton as GlassSheetButton
+import io.github.neoruaa.glasmio.ui.GlasmioSheetTopToolbar as GlassSheetTopToolbar
+import io.github.neoruaa.glasmio.ui.GlasmioTooltip as GlassTooltip
 
 private enum class PresetWindow { Room, Input, Info, Rename, Reset, Quality, Note }
 private val roomNames = listOf("Studio", "Loft", "Gallery", "Cathedral", "Club", "Theater", "Concert hall", "Arena")
@@ -101,7 +101,7 @@ fun PresentationExamples() {
     }
     val backdrop = LocalBlurBackdrop.current
     val colors = LocalGlassColors.current
-    val menuAnchor = rememberGlasmioMenuAnchorState()
+    val menuAnchor = rememberGlassMenuAnchorState()
     var more by remember { mutableStateOf(false) }
     var formats by remember { mutableStateOf(false) }
 
@@ -110,23 +110,23 @@ fun PresentationExamples() {
             Text(name, Modifier.weight(1f).semantics { heading() }, style = IosTypography.title2,
                 color = colors.content, maxLines = 2, overflow = TextOverflow.Ellipsis)
             val favoriteAction = if (favorite) "Remove from favorites" else "Add to favorites"
-            GlasmioTooltip(favoriteAction) {
+            GlassTooltip(favoriteAction) {
                 LiquidIconButton(onClick = { favorite = !favorite }) {
                     SfIcon(if (favorite) "heart.fill" else "heart", favoriteAction)
                 }
             }
             LiquidIconButton(
                 onClick = { more = true },
-                modifier = Modifier.glasmioMenuAnchor(menuAnchor) { more = true },
+                modifier = Modifier.glassMenuAnchor(menuAnchor) { more = true },
             ) { SfIcon("ellipsis", "Preset actions") }
         }
-        GlasmioGroupedList {
-            GlasmioListRow("Room", detail = room, showTopSeparator = false, onClick = {
+        GlassGroupedList {
+            GlassListRow("Room", detail = room, showTopSeparator = false, onClick = {
                 roomDraft = room
                 present(PresetWindow.Room)
             })
-            GlasmioListRow("Input", detail = input, onClick = { present(PresetWindow.Input) })
-            GlasmioListRow("Output", detail = output, onClick = {
+            GlassListRow("Input", detail = input, onClick = { present(PresetWindow.Input) })
+            GlassListRow("Output", detail = output, onClick = {
                 more = true
                 feedback.performHapticFeedback(HapticFeedbackType.VirtualKey)
             })
@@ -156,7 +156,7 @@ fun PresentationExamples() {
                     )
                 }
                 LiquidMenuSeparator()
-                GlasmioMenuSwitchItem("Normalize", normalize, ::setNormalize)
+                GlassMenuSwitchItem("Normalize", normalize, ::setNormalize)
                 LiquidMenuSeparator()
                 LiquidMenuItem(
                     title = "Reset format", systemName = "arrow.counterclockwise",
@@ -168,7 +168,7 @@ fun PresentationExamples() {
                     },
                 )
             }
-            GlasmioPopover(
+            GlassPopover(
                 visible = window == PresetWindow.Info, onDismissRequest = dismiss,
                 title = "Preset details", adaptToSheet = false, backdrop = backdrop,
                 modifier = Modifier.weight(1f),
@@ -186,23 +186,23 @@ fun PresentationExamples() {
                     Text(quality.summary, style = IosTypography.subheadline)
                     if (note.isNotBlank()) Text(note, style = IosTypography.body,
                         maxLines = 2, overflow = TextOverflow.Ellipsis)
-                    GlasmioMenuSwitchItem("Normalize", normalize, ::setNormalize)
+                    GlassMenuSwitchItem("Normalize", normalize, ::setNormalize)
                 }
             }
         }
-        GlasmioGroupedList {
-            GlasmioListRow("Rename preset", showTopSeparator = false, showDisclosure = false, onClick = rename)
-            GlasmioListRow("Reset preset", titleColor = colors.destructive, onClick = { present(PresetWindow.Reset) }, showDisclosure = false)
+        GlassGroupedList {
+            GlassListRow("Rename preset", showTopSeparator = false, showDisclosure = false, onClick = rename)
+            GlassListRow("Reset preset", titleColor = colors.destructive, onClick = { present(PresetWindow.Reset) }, showDisclosure = false)
         }
-        GlasmioGroupedList {
-            GlasmioListRow(
+        GlassGroupedList {
+            GlassListRow(
                 "Recording quality", subtitle = quality.summary, showTopSeparator = false,
                 onClick = { present(PresetWindow.Quality) },
             )
-            GlasmioListRow(
-                titleContent = { GlasmioListRowText("Session note", Modifier.fillMaxWidth()) },
+            GlassListRow(
+                titleContent = { GlassListRowText("Session note", Modifier.fillMaxWidth()) },
                 subtitleContent = {
-                    GlasmioListRowText(
+                    GlassListRowText(
                         note.ifBlank { "Add a note to this preset" }, Modifier.padding(end = 8.dp),
                         secondary = true, maxLines = 2,
                     )
@@ -213,7 +213,7 @@ fun PresentationExamples() {
     }
 
     if (more) {
-        GlasmioCascadingMenu(
+        GlassCascadingMenu(
             anchorBounds = menuAnchor.bounds, menuAnchorState = menuAnchor,
             title = "Preset actions", expandedDescription = "Expanded", collapsedDescription = "Collapsed",
             backdrop = backdrop, onDismiss = { more = false },
@@ -224,12 +224,12 @@ fun PresentationExamples() {
                         feedback.performHapticFeedback(HapticFeedbackType.SegmentTick)
                     }
                 },
-                GlasmioCascadingMenuItem("Favorite", checked = favorite, onClick = {
+                GlassCascadingMenuItem("Favorite", checked = favorite, onClick = {
                     favorite = !favorite
                     feedback.performHapticFeedback(if (favorite) HapticFeedbackType.ToggleOn else HapticFeedbackType.ToggleOff)
                 }),
-                GlasmioCascadingMenuItem("Rename", systemName = "pencil", onClick = rename),
-                GlasmioCascadingMenuItem("Reset", destructive = true, separatorBefore = true, onClick = {
+                GlassCascadingMenuItem("Rename", systemName = "pencil", onClick = rename),
+                GlassCascadingMenuItem("Reset", destructive = true, separatorBefore = true, onClick = {
                     present(PresetWindow.Reset)
                 }),
             ),
@@ -252,12 +252,12 @@ fun PresentationExamples() {
         visible = window == PresetWindow.Input, fitContent = true, title = "Audio input",
         onDismissRequest = dismiss,
     ) {
-        GlasmioActionSheetContent(title = "Audio input") {
+        GlassActionSheetContent(title = "Audio input") {
             AudioChoices(inputNames, input) {
                 input = it
                 dismiss()
             }
-            GlasmioSheetButton(onClick = {
+            GlassSheetButton(onClick = {
                 dismiss()
                 feedback.performHapticFeedback(HapticFeedbackType.SegmentTick)
             }, modifier = Modifier.fillMaxWidth()) { Text("Cancel") }
@@ -277,8 +277,8 @@ fun PresentationExamples() {
         onDismissRequest = dismiss,
         buttons = listOf(cancel, GlassAlertButton("Save", save, enabled = valid)),
     ) {
-        GlasmioAlertFieldGroup {
-            GlasmioAlertTextField(
+        GlassAlertFieldGroup {
+            GlassAlertTextField(
                 value = nameDraft, onValueChange = { nameDraft = it }, placeholder = "Preset name",
                 keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
                 keyboardActions = KeyboardActions(onDone = {
@@ -309,14 +309,14 @@ fun PresentationExamples() {
     )
 }
 
-private fun outputMenu(current: String, select: (String) -> Unit): GlasmioCascadingMenuItem {
-    fun route(label: String) = GlasmioCascadingMenuItem(
+private fun outputMenu(current: String, select: (String) -> Unit): GlassCascadingMenuItem {
+    fun route(label: String) = GlassCascadingMenuItem(
         title = label, checked = current == label, onClick = { select(label) },
     )
-    val monitors = GlasmioCascadingMenuItem(
+    val monitors = GlassCascadingMenuItem(
         title = "Monitors", children = listOf(route("Monitor A"), route("Monitor B")),
     )
-    return GlasmioCascadingMenuItem(
+    return GlassCascadingMenuItem(
         title = "Output", subtitle = current,
         children = listOf(route(defaultOutput), route("Speakers"), monitors),
     )
@@ -344,16 +344,16 @@ private fun RoomSheet(
         onDismissRequest = dismiss,
         topBarBlurProgress = blur,
         topBar = {
-            GlasmioSheetTopToolbar(
+            GlassSheetTopToolbar(
                 title = "Room",
                 navigation = {
-                    GlasmioSheetButton(onClick = {
+                    GlassSheetButton(onClick = {
                         dismiss()
                         feedback.performHapticFeedback(HapticFeedbackType.SegmentTick)
                     }) { Text("Cancel") }
                 },
                 actions = {
-                    GlasmioSheetButton(onClick = {
+                    GlassSheetButton(onClick = {
                         apply()
                         feedback.performHapticFeedback(HapticFeedbackType.Confirm)
                     }) { Text("Done") }
@@ -371,9 +371,9 @@ private fun RoomSheet(
 @Composable
 internal fun AudioChoices(options: List<String>, current: String, select: (String) -> Unit) {
     val feedback = LocalHapticFeedback.current
-    GlasmioGroupedList {
+    GlassGroupedList {
         options.forEachIndexed { index, choice ->
-            GlasmioListRow(
+            GlassListRow(
                 choice, showTopSeparator = index > 0, showDisclosure = false,
                 modifier = Modifier.semantics { selected = choice == current },
                 onClick = {

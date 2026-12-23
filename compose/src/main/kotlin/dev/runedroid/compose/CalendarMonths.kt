@@ -1,11 +1,14 @@
 package dev.runedroid.compose
 
 import android.text.format.DateFormat
-import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.IndicationNodeFactory
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.InteractionSource
 import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.PressInteraction
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.pager.HorizontalPager
@@ -19,7 +22,11 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.drawscope.ContentDrawScope
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.node.DelegatableNode
+import androidx.compose.ui.node.DrawModifierNode
+import androidx.compose.ui.node.invalidateDraw
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
@@ -30,6 +37,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -46,6 +54,8 @@ import java.time.format.FormatStyle
 import java.time.format.TextStyle
 import java.time.temporal.ChronoUnit
 import java.util.Locale
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.launch
 
 @Composable
 internal fun CalendarHeader(
@@ -83,9 +93,14 @@ internal fun CalendarHeader(
             )
         }
         if (!expanded) {
-            for (forward in listOf(false, true)) {
+            repeat(2) { index ->
+                val forward = index == 1
                 val canMove = if (forward) month < last else month > first
-                val target = if (canMove) month.plusMonths(if (forward) 1L else -1L) else null
+                val target = when {
+                    forward && month == YearMonth.from(LocalDate.MAX) -> null
+                    !forward && month == YearMonth.from(LocalDate.MIN) -> null
+                    else -> month.plusMonths(if (forward) 1L else -1L)
+                }
                 val source = remember { MutableInteractionSource() }
                 val held by source.collectIsPressedAsState()
                 Box(
@@ -97,7 +112,7 @@ internal fun CalendarHeader(
                 ) {
                     SfIcon(
                         if (forward xor rtl) "chevron.right" else "chevron.left",
-                        target?.atDay(1)?.format(title), size = 20.dp, weight = FontWeight.Bold,
+                        (target ?: month).atDay(1).format(title), size = 20.dp, weight = FontWeight.Bold,
                         tint = if (enabled && canMove) colors.accent else colors.tertiaryContent,
                     )
                 }
@@ -114,7 +129,9 @@ internal fun CalendarMonths(
     decoration: (@Composable (LocalDate) -> Unit)?, onBrowse: (YearMonth) -> Unit,
     onDay: (LocalDate) -> Unit,
 ) {
-    val spoken = remember(locale) { DateTimeFormatter.ofLocalizedDate(FormatStyle.FULL).withLocale(locale) }
+    val spoken = remember(locale) {
+        DateTimeFormatter.ofLocalizedDate(FormatStyle.FULL).withLocale(locale).withDecimalStyle(DecimalStyle.of(locale))
+    }
     val days = remember(locale) { NumberFormat.getIntegerInstance(locale).let { f -> (1..31).map { f.format(it) } } }
     val weekdays = remember(firstWeekday) { List(7) { firstWeekday.plus(it.toLong()) } }
     val today = LocalDate.now()
@@ -143,22 +160,24 @@ internal fun CalendarMonths(
                 }
             }
             MonthPager(month, first, last, enabled, onBrowse) { displayed ->
-                val offset = Math.floorMod(displayed.atDay(1).dayOfWeek.value - firstWeekday.value, 7)
-                val weeks = (offset + displayed.lengthOfMonth() + 6) / 7
+                val dates = remember(displayed) { List(displayed.lengthOfMonth()) { displayed.atDay(it + 1) } }
+                val offset = Math.floorMod(dates.first().dayOfWeek.value - firstWeekday.value, 7)
+                val weeks = (offset + dates.size + 6) / 7
                 Column(Modifier.fillMaxWidth()) {
                     repeat(weeks) { week ->
                         Row(Modifier.fillMaxWidth()) {
                             repeat(7) { weekday ->
-                                val day = week * 7 + weekday - offset + 1
+                                val index = week * 7 + weekday - offset
                                 val cell = Modifier.weight(1f).height(45.dp * scale.coerceIn(1f, 1.35f))
-                                if (day !in 1..displayed.lengthOfMonth()) {
+                                val date = dates.getOrNull(index)
+                                if (date == null) {
                                     Spacer(cell)
                                 } else {
-                                    val date = displayed.atDay(day)
                                     CalendarDay(
-                                        date, days[day - 1], spoken, numberSize, cell,
+                                        date, days[index], spoken, numberSize, cell,
                                         selectedDates?.contains(date) ?: (date == selected),
-                                        selectedDates != null, date == today, enabled && date in first..last, decoration, onDay,
+                                        selectedDates != null, date == today, enabled && date >= first && date <= last,
+                                        decoration, onDay,
                                     )
                                 }
                             }
@@ -188,21 +207,27 @@ private fun MonthPager(
     key(start, end) {
         val pager = rememberPagerState(initialPage = target) { count }
         LaunchedEffect(pager, target) {
-            if (pager.settledPage != target) {
-                if (kotlin.math.abs(pager.settledPage - target) == 1) pager.animateScrollToPage(target)
-                else pager.scrollToPage(target)
+            // A finger interrupting a scroll cancels its Job. Keep the swipe observer
+            // alive so the next gesture still updates the header and the owner.
+            suspend fun moveToTarget() = coroutineScope {
+                launch {
+                    val distance = kotlin.math.abs(pager.currentPage - target)
+                    if (distance <= 3) pager.animateScrollToPage(target, animationSpec = tween(220))
+                    else pager.scrollToPage(target)
+                }
             }
-            snapshotFlow { pager.settledPage }.collect { page ->
-                if (page == target) return@collect
+            if (pager.currentPage != target || pager.currentPageOffsetFraction != 0f) moveToTarget()
+            snapshotFlow { if (pager.isScrollInProgress) null else pager.currentPage }.collect { page ->
+                if (page == null || page == target) return@collect
                 browse(start.plusMonths(page.toLong()))
                 // An externally controlled month may reject the swipe.
                 withFrameNanos { }
-                if (pager.settledPage != target && !pager.isScrollInProgress) pager.animateScrollToPage(target)
+                if (pager.currentPage != target && !pager.isScrollInProgress) moveToTarget()
             }
         }
         HorizontalPager(
             state = pager, userScrollEnabled = enabled, verticalAlignment = Alignment.Top,
-            modifier = Modifier.fillMaxWidth().animateContentSize(),
+            modifier = Modifier.fillMaxWidth(),
         ) { page -> content(start.plusMonths(page.toLong())) }
     }
 }
@@ -215,29 +240,32 @@ private fun CalendarDay(
 ) {
     val colors = LocalGlassColors.current
     val scale = LocalDensity.current.fontScale
-    val source = remember(date) { MutableInteractionSource() }
-    val pressed by source.collectIsPressedAsState()
+    // Separate neighboring highlights without shrinking each day's touch target.
+    val diameter = (if (multiple) 34.dp else 44.dp) * scale.coerceIn(1f, 1.35f)
+    val selectedInk = if (!multiple && colors.isDark) Color.Black else Color.White
+    val press = CalendarDayPress(
+        if (checked) selectedInk.copy(alpha = .2f) else colors.content.copy(alpha = .12f),
+        checked, diameter,
+    )
     val interaction = if (multiple) {
-        Modifier.toggleable(checked, source, null, available, Role.Checkbox) { onDay(date) }
+        Modifier.toggleable(checked, null, press, available, Role.Checkbox) { onDay(date) }
     } else {
-        Modifier.selectable(checked, source, null, available, Role.RadioButton) { onDay(date) }
+        Modifier.selectable(checked, null, press, available, Role.RadioButton) { onDay(date) }
     }
     val fill = when {
-        checked -> colors.content
-        pressed -> colors.content.copy(alpha = .12f)
+        checked -> if (multiple) colors.accent else colors.content
         today && !multiple && available -> colors.accent.copy(alpha = .12f)
         else -> Color.Transparent
     }
     val ink = when {
-        checked -> if (colors.isDark) Color.Black else Color.White
+        checked -> selectedInk
         !available -> colors.tertiaryContent
         today -> colors.accent
         else -> colors.content
     }
-    val name = remember(date, spoken) { date.format(spoken) }
-    Box(modifier.then(interaction).semantics { contentDescription = name }, contentAlignment = Alignment.Center) {
+    Box(modifier.then(interaction).semantics { contentDescription = date.format(spoken) }, contentAlignment = Alignment.Center) {
         Box(
-            Modifier.widthIn(max = 44.dp * scale.coerceIn(1f, 1.35f)).aspectRatio(1f).background(fill, CircleShape),
+            Modifier.widthIn(max = diameter).aspectRatio(1f).background(fill, CircleShape),
             contentAlignment = Alignment.Center,
         ) {
             Text(
@@ -247,4 +275,37 @@ private fun CalendarDay(
         }
         if (decoration != null) Box(Modifier.align(Alignment.BottomCenter)) { decoration(date) }
     }
+}
+
+// Compose creates the indication only on first interaction with a date. Paging
+// through the calendar no longer starts a press collector for every day.
+private data class CalendarDayPress(val color: Color, val checked: Boolean, val diameter: Dp) : IndicationNodeFactory {
+    override fun create(interactionSource: InteractionSource): DelegatableNode =
+        object : Modifier.Node(), DrawModifierNode {
+            private var pressed = false
+            override fun onAttach() {
+                coroutineScope.launch {
+                    interactionSource.interactions.collect { interaction ->
+                        when (interaction) {
+                            is PressInteraction.Press -> pressed = true
+                            is PressInteraction.Release, is PressInteraction.Cancel -> pressed = false
+                            else -> return@collect
+                        }
+                        invalidateDraw()
+                    }
+                }
+            }
+
+            override fun onDetach() {
+                pressed = false
+            }
+
+            override fun ContentDrawScope.draw() {
+                if (checked) drawContent()
+                if (pressed) {
+                    drawCircle(color, minOf(size.minDimension, diameter.toPx()) / 2)
+                }
+                if (!checked) drawContent()
+            }
+        }
 }

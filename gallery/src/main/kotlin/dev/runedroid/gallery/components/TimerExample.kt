@@ -3,24 +3,24 @@ package dev.runedroid.gallery.components
 import android.os.SystemClock
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.LocalActivity
-import androidx.compose.animation.core.Animatable
-import androidx.compose.animation.core.LinearEasing
-import androidx.compose.animation.core.tween
+import androidx.compose.animation.core.withInfiniteAnimationFrameNanos
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -29,14 +29,15 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.MotionDurationScale
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
-import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.platform.LocalLocale
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
@@ -49,8 +50,8 @@ import dev.runedroid.compose.LiquidTimerPicker
 import dev.runedroid.gallery.LocalPageVisible
 import io.github.neoruaa.glasmio.core.IosTypography
 import io.github.neoruaa.glasmio.core.LocalGlassColors
-import io.github.neoruaa.glasmio.ui.GlasmioGroupedTableFooter
-import io.github.neoruaa.glasmio.ui.GlasmioIconButton
+import io.github.neoruaa.glasmio.ui.GlasmioGroupedTableFooter as GlassGroupedTableFooter
+import io.github.neoruaa.glasmio.ui.GlasmioIconButton as GlassIconButton
 import java.time.Duration
 import kotlinx.coroutines.delay
 
@@ -127,13 +128,13 @@ internal fun TimerExample() {
                         modifier = Modifier.fillMaxWidth(),
                     )
                 } else {
-                    TimerDial(remaining, seconds * 1000, running)
+                    TimerDial(remaining, seconds * 1000, deadline)
                 }
             }
             if (remaining == null) {
                 TimerFields(name, { name = it }, feedback, { feedback = it })
             } else if (name.isNotBlank()) {
-                GlasmioGroupedTableFooter(name)
+                GlassGroupedTableFooter(name)
             }
         }
     }
@@ -165,14 +166,14 @@ internal fun TimerExample() {
     if (remaining == null) {
         TimerShortcuts(recents, onPreset = { start(RecentTimer(it, name.trim(), feedback)) }, onRecent = ::start)
     } else {
-        GlasmioGroupedTableFooter("This timer runs in the app. It won’t sound an alarm.")
+        GlassGroupedTableFooter("This timer runs in the app. It won’t sound an alarm.")
     }
 }
 
 @Composable
 private fun TimerButton(label: String, diameter: Dp, tint: Color, enabled: Boolean, onClick: () -> Unit) {
     val haptics = LocalHapticFeedback.current
-    GlasmioIconButton(
+    GlassIconButton(
         onClick = {
             onClick()
             haptics.performHapticFeedback(HapticFeedbackType.VirtualKey)
@@ -189,37 +190,22 @@ private fun TimerButton(label: String, diameter: Dp, tint: Color, enabled: Boole
 
 @Composable
 internal fun timerDigits(seconds: Long): String {
-    val locale = LocalConfiguration.current.locales[0]
-    return if (seconds >= 3600L) {
-        "%d:%02d:%02d".format(locale, seconds / 3600, seconds / 60 % 60, seconds % 60)
-    } else {
-        "%02d:%02d".format(locale, seconds / 60, seconds % 60)
+    val locale = LocalLocale.current.platformLocale
+    return remember(locale, seconds) {
+        if (seconds >= 3600L) {
+            "%d:%02d:%02d".format(locale, seconds / 3600, seconds / 60 % 60, seconds % 60)
+        } else {
+            "%02d:%02d".format(locale, seconds / 60, seconds % 60)
+        }
     }
 }
 
 @Composable
-private fun TimerDial(remainingMs: Long, durationMs: Long, running: Boolean) {
+private fun TimerDial(remainingMs: Long, durationMs: Long, deadlineMs: Long?) {
     val time = timerDigits((remainingMs + 999L) / 1000)
-    // The readout advances on monotonic second boundaries. Interpolate only the arc
-    // between ticks and stop it immediately on pause, departure or reduced motion.
-    val duration = durationMs.coerceAtLeast(1L).toFloat()
-    val progress = remember { Animatable((remainingMs / duration).coerceIn(0f, 1f)) }
-    val visible = LocalPageVisible.current
-    LaunchedEffect(remainingMs, duration, running, visible) {
-        progress.snapTo((remainingMs / duration).coerceIn(0f, 1f))
-        if (visible && running && remainingMs > 0 && coroutineContext[androidx.compose.ui.MotionDurationScale]?.scaleFactor != 0f) {
-            val step = ((remainingMs - 1) % 1000 + 1).toInt()
-            progress.animateTo((remainingMs - step) / duration, tween(step, easing = LinearEasing))
-        }
-    }
     val colors = LocalGlassColors.current
-    val ring = if (colors.isDark) Color(0xFFFF9F0A) else Color(0xFFFF9500)
-    BoxWithConstraints(Modifier.size(260.dp), contentAlignment = Alignment.Center) {
-        Canvas(Modifier.fillMaxSize().padding(6.dp)) {
-            val stroke = Stroke(width = 7.dp.toPx(), cap = StrokeCap.Round)
-            drawCircle(colors.content.copy(alpha = .09f), style = stroke)
-            drawArc(ring, -90f, 360f * progress.value, useCenter = false, style = stroke)
-        }
+    BoxWithConstraints(Modifier.widthIn(max = 260.dp).aspectRatio(1f), contentAlignment = Alignment.Center) {
+        TimerRing(remainingMs, durationMs, deadlineMs, maxWidth)
         // Keep the digits tabular and inside the ring even at the largest system font size.
         val size = with(LocalDensity.current) {
             (maxWidth / if (time.length > 5) 5.5f else 3.8f).toSp()
@@ -232,7 +218,7 @@ private fun TimerDial(remainingMs: Long, durationMs: Long, running: Boolean) {
                     fontSize = size, lineHeight = size * 1.2f,
                 ),
             )
-            if (!running) {
+            if (deadlineMs == null) {
                 Text(
                     if (remainingMs == 0L) "Finished" else "Paused",
                     Modifier.semantics { liveRegion = LiveRegionMode.Polite },
@@ -240,5 +226,43 @@ private fun TimerDial(remainingMs: Long, durationMs: Long, running: Boolean) {
                 )
             }
         }
+    }
+}
+
+@Composable
+private fun TimerRing(remainingMs: Long, durationMs: Long, deadlineMs: Long?, diameter: Dp) {
+    val colors = LocalGlassColors.current
+    val ring = if (colors.isDark) Color(0xFFFF9F0A) else Color(0xFFFF9500)
+    val density = LocalDensity.current
+    val stroke = remember(density) { Stroke(with(density) { 7.dp.toPx() }, cap = StrokeCap.Round) }
+    val visible = LocalPageVisible.current
+    val activity = LocalActivity.current as? ComponentActivity
+    val duration = durationMs.coerceAtLeast(1L).toFloat()
+    val progress = remember(deadlineMs, durationMs) { mutableFloatStateOf((remainingMs / duration).coerceIn(0f, 1f)) }
+    // A long countdown barely moves. Skip frames until the arc travels about 1/8 of
+    // a pixel, with at least one update per second. Short timers follow every vsync.
+    val circumference = with(density) { (diameter - 12.dp).toPx().coerceAtLeast(1f) } * Math.PI
+    val interval = (durationMs / (circumference * 8)).toLong().coerceIn(0L, 1000L)
+    LaunchedEffect(activity, visible, deadlineMs, durationMs, interval) {
+        if (!visible || activity == null || deadlineMs == null) return@LaunchedEffect
+        activity.lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
+            val motion = coroutineContext[MotionDurationScale]
+            while (true) {
+                val left = (deadlineMs - SystemClock.elapsedRealtime()).coerceAtLeast(0L)
+                progress.floatValue = (left / duration).coerceIn(0f, 1f)
+                if (left == 0L) break
+                when {
+                    motion?.scaleFactor == 0f -> delay((left - 1) % 1000 + 1)
+                    interval >= 32L -> delay(minOf(left, interval))
+                    else -> withInfiniteAnimationFrameNanos { }
+                }
+            }
+        }
+    }
+    Canvas(Modifier.fillMaxSize().padding(6.dp)) {
+        drawCircle(colors.content.copy(alpha = .09f), style = stroke)
+        // Stay in sync with the readout even when frame animations are suppressed.
+        val fraction = minOf(progress.floatValue, remainingMs / duration)
+        drawArc(ring, -90f, 360f * fraction, useCenter = false, style = stroke)
     }
 }

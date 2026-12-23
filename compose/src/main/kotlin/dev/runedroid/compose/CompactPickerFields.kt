@@ -15,11 +15,12 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.unit.dp
-import io.github.neoruaa.glasmio.ui.GlasmioListValuePill
-import io.github.neoruaa.glasmio.ui.GlasmioPopover
+import io.github.neoruaa.glasmio.ui.GlasmioListValuePill as GlassListValuePill
+import io.github.neoruaa.glasmio.ui.GlasmioPopover as GlassPopover
 import java.time.LocalDate
 import java.time.LocalDateTime
 import java.time.format.DateTimeFormatter
+import java.time.format.DecimalStyle
 import java.time.format.FormatStyle
 import java.util.Locale
 
@@ -31,12 +32,12 @@ private fun PickerField(
     var open by remember(enabled) { mutableStateOf(false) }
     val height = with(LocalDensity.current) { LocalWindowInfo.current.containerSize.height.toDp() }
     Box(modifier) {
-        GlasmioPopover(
+        GlassPopover(
             visible = open, title = title,
             onDismissRequest = feedbackClick(enabled && open) { open = false },
             maxWidth = 354.dp, adaptToSheet = height < 480.dp,
             anchor = {
-                GlasmioListValuePill(
+                GlassListValuePill(
                     text, enabled = enabled,
                     onClick = feedbackClick(enabled && !open) { open = true },
                 )
@@ -51,11 +52,13 @@ internal fun CompactDay(
     locale: Locale, enabled: Boolean, modifier: Modifier = Modifier,
 ) {
     val bounded = date.coerceIn(minimum ?: LocalDate.MIN, maximum ?: LocalDate.MAX)
-    val format = remember(locale) { DateTimeFormatter.ofLocalizedDate(FormatStyle.MEDIUM).withLocale(locale) }
+    val format = remember(locale) {
+        DateTimeFormatter.ofLocalizedDate(FormatStyle.MEDIUM).withLocale(locale).withDecimalStyle(DecimalStyle.of(locale))
+    }
     val title = remember(locale) {
         DateTimePatternGenerator.getInstance(ULocale.forLocale(locale)).getAppendItemName(DateTimePatternGenerator.DAY)
     }
-    PickerField(bounded.format(format), title, enabled, modifier) {
+    PickerField(remember(bounded, format) { bounded.format(format) }, title, enabled, modifier) {
         LiquidCalendar(
             bounded, onChange, Modifier.fillMaxWidth().verticalScroll(rememberScrollState()),
             minimum, maximum, locale, enabled = enabled,
@@ -71,10 +74,12 @@ internal fun CompactClock(
     val formats = remember(locale, is24Hour) {
         val generator = DateTimePatternGenerator.getInstance(ULocale.forLocale(locale))
         val time = DateTimeFormatter.ofPattern(generator.getBestPattern(if (is24Hour) "Hm" else "hm"), locale)
+            .withDecimalStyle(DecimalStyle.of(locale))
         time to generator.getAppendItemName(DateTimePatternGenerator.HOUR)
     }
     val current = bounds.select(value)
-    PickerField(current.format(formats.first), formats.second, enabled, modifier) {
+    val text = remember(current.toLocalTime(), formats) { current.format(formats.first) }
+    PickerField(text, formats.second, enabled, modifier) {
         ClockWheels(current, onChange, Modifier.fillMaxWidth(), bounds, false, locale, is24Hour, enabled)
     }
 }

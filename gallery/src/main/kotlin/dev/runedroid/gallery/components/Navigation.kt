@@ -35,19 +35,19 @@ import io.github.neoruaa.glasmio.core.LocalGlassColors
 import io.github.neoruaa.glasmio.core.swipeBackExcluded
 import io.github.neoruaa.glasmio.icons.SfIcon
 import io.github.neoruaa.glasmio.icons.SfSymbol
-import io.github.neoruaa.glasmio.scaffold.GlasmioContentUnavailableAction
-import io.github.neoruaa.glasmio.scaffold.GlasmioContentUnavailableConfiguration
-import io.github.neoruaa.glasmio.scaffold.GlasmioContentUnavailableView
-import io.github.neoruaa.glasmio.ui.GlasmioBarButtonItemBadge
-import io.github.neoruaa.glasmio.ui.GlasmioGroupedList
-import io.github.neoruaa.glasmio.ui.GlasmioListRow
-import io.github.neoruaa.glasmio.ui.GlasmioNavigationBar
-import io.github.neoruaa.glasmio.ui.GlasmioPageControl
-import io.github.neoruaa.glasmio.ui.GlasmioPageControlBackgroundStyle
-import io.github.neoruaa.glasmio.ui.GlasmioProgressView
-import io.github.neoruaa.glasmio.ui.GlasmioScrollableTabRow
-import io.github.neoruaa.glasmio.ui.GlasmioSectionTitle
-import io.github.neoruaa.glasmio.ui.GlasmioTabItem
+import io.github.neoruaa.glasmio.scaffold.GlasmioContentUnavailableAction as GlassContentUnavailableAction
+import io.github.neoruaa.glasmio.scaffold.GlasmioContentUnavailableConfiguration as GlassContentUnavailableConfiguration
+import io.github.neoruaa.glasmio.scaffold.GlasmioContentUnavailableView as GlassContentUnavailableView
+import io.github.neoruaa.glasmio.ui.GlasmioBarButtonItemBadge as GlassBarButtonItemBadge
+import io.github.neoruaa.glasmio.ui.GlasmioGroupedList as GlassGroupedList
+import io.github.neoruaa.glasmio.ui.GlasmioListRow as GlassListRow
+import io.github.neoruaa.glasmio.ui.GlasmioNavigationBar as GlassNavigationBar
+import io.github.neoruaa.glasmio.ui.GlasmioPageControl as GlassPageControl
+import io.github.neoruaa.glasmio.ui.GlasmioPageControlBackgroundStyle as GlassPageControlBackgroundStyle
+import io.github.neoruaa.glasmio.ui.GlasmioProgressView as GlassProgressView
+import io.github.neoruaa.glasmio.ui.GlasmioScrollableTabRow as GlassScrollableTabRow
+import io.github.neoruaa.glasmio.ui.GlasmioSectionTitle as GlassSectionTitle
+import io.github.neoruaa.glasmio.ui.GlasmioTabItem as GlassTabItem
 import kotlin.math.roundToInt
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -62,12 +62,12 @@ internal fun NavigationExamples() {
     var unread by rememberSaveable { mutableIntStateOf(3) }
     val size = remember { mutableFloatStateOf(0f) }
     val buttons = listOf(
-        GlasmioTabItem(0, "Music", SfSymbol.MusicNote),
-        GlasmioTabItem(1, "Radio", SfSymbol.RadioWaves),
-        GlasmioTabItem(2, "Saved", SfSymbol.Star,
-            badge = if (unread > 0) GlasmioBarButtonItemBadge.badgeWithCount(unread, "$unread new tracks") else null),
+        GlassTabItem(0, "Music", SfSymbol.MusicNote),
+        GlassTabItem(1, "Radio", SfSymbol.RadioWaves),
+        GlassTabItem(2, "Saved", SfSymbol.Star,
+            badge = if (unread > 0) GlassBarButtonItemBadge.badgeWithCount(unread, "$unread new tracks") else null),
     )
-    GlasmioNavigationBar(
+    GlassNavigationBar(
         items = buttons, selectedKey = section,
         onSelected = {
             if (it != section) feedback.performHapticFeedback(HapticFeedbackType.SegmentTick)
@@ -80,8 +80,8 @@ internal fun NavigationExamples() {
         }, compactProgress = size, compactSize = 44.dp,
         modifier = Modifier.fillMaxWidth(),
     )
-    GlasmioGroupedList {
-        GlasmioListRow(
+    GlassGroupedList {
+        GlassListRow(
             buttons[section].label, detail = if (size.floatValue > .5f) "Compact" else "Expanded",
             showTopSeparator = false,
         )
@@ -91,13 +91,13 @@ internal fun NavigationExamples() {
                 .semantics { contentDescription = "Tab size" },
         )
     }
-    GlasmioScrollableTabRow(folders.mapIndexed { i, name -> i to name }, folder, {
+    GlassScrollableTabRow(folders.mapIndexed { i, name -> i to name }, folder, {
         if (it != folder) feedback.performHapticFeedback(HapticFeedbackType.SegmentTick)
         folder = it
     })
     var toolbar by rememberSaveable { mutableStateOf(GlassToolbarStyle.Default) }
-    GlasmioGroupedList {
-        GlasmioListRow("Toolbar", showTopSeparator = false, trailing = {
+    GlassGroupedList {
+        GlassListRow("Toolbar", showTopSeparator = false, trailing = {
             LiquidSelect(toolbar, GlassToolbarStyle.entries, { toolbar = it }, { style ->
                 when (style) {
                     GlassToolbarStyle.Default -> "Default"
@@ -156,7 +156,7 @@ private fun AlbumPager() {
             previous = page
         }
     }
-    GlasmioGroupedList {
+    GlassGroupedList {
         Column(Modifier.fillMaxWidth().padding(bottom = 12.dp), horizontalAlignment = Alignment.CenterHorizontally) {
             HorizontalPager(state = pager, modifier = Modifier.fillMaxWidth().swipeBackExcluded()) { index ->
                 val (song, duration) = playlist[index]
@@ -183,11 +183,11 @@ private fun AlbumPager() {
 @Composable
 private fun TrackScrubber(pager: PagerState) {
     val scope = rememberCoroutineScope()
-    GlasmioPageControl(
+    GlassPageControl(
         numberOfPages = pager.pageCount, currentPage = pager.currentPage,
         pageOffset = pager.currentPageOffsetFraction,
         onPageChange = { index -> scope.launch { pager.scrollToPage(index) } },
-        backgroundStyle = GlasmioPageControlBackgroundStyle.Prominent,
+        backgroundStyle = GlassPageControlBackgroundStyle.Prominent,
         pageDescription = { number, total -> "Track $number of $total, ${playlist[number - 1].first}" },
         modifier = Modifier.semantics { contentDescription = "Album tracks" },
     )
@@ -218,15 +218,15 @@ private fun DownloadPreview() {
     }
     val colors = LocalGlassColors.current
     Column(Modifier.fillMaxWidth()) {
-        GlasmioSectionTitle("Download preview")
-        GlasmioGroupedList {
-            GlasmioListRow(
+        GlassSectionTitle("Download preview")
+        GlassGroupedList {
+            GlassListRow(
                 title = "Coast Walk", detail = "$percent%",
                 subtitle = "${(progress * playlist.size).toInt()} of ${playlist.size} songs",
                 showTopSeparator = false,
                 adjustment = {
                     Column(Modifier.fillMaxWidth().padding(top = 8.dp)) {
-                        GlasmioProgressView(
+                        GlassProgressView(
                             progress, animated = (running && progress > 0f) || complete,
                             modifier = Modifier.semantics { contentDescription = "Album download" },
                         )
@@ -240,7 +240,7 @@ private fun DownloadPreview() {
                     }
                 },
             )
-            GlasmioListRow(
+            GlassListRow(
                 title = action, titleColor = colors.accent, showDisclosure = false,
                 onClick = {
                     feedback.performHapticFeedback(HapticFeedbackType.VirtualKey)
@@ -257,7 +257,7 @@ private fun UnavailablePreview() {
     var mode by rememberSaveable { mutableIntStateOf(0) }
     var checked by rememberSaveable { mutableStateOf(false) }
     val feedback = LocalHapticFeedback.current
-    fun action(label: String, next: Int) = GlasmioContentUnavailableAction(label) {
+    fun action(label: String, next: Int) = GlassContentUnavailableAction(label) {
         mode = next
         feedback.performHapticFeedback(HapticFeedbackType.VirtualKey)
     }
@@ -271,19 +271,19 @@ private fun UnavailablePreview() {
     }
     LiquidSegments(modes, mode, { mode = it }, Modifier.fillMaxWidth())
     val state = when (mode) {
-        0 -> GlasmioContentUnavailableConfiguration.empty(
+        0 -> GlassContentUnavailableConfiguration.empty(
             "No saved playlists",
             if (checked) "Checked just now." else "Save a playlist to find it here.",
             "music.note.list",
         ).copy(button = action("Refresh", 1))
-        1 -> GlasmioContentUnavailableConfiguration.loading("Checking playlists")
+        1 -> GlassContentUnavailableConfiguration.loading("Checking playlists")
             .copy(button = action("Cancel", 0))
-        else -> GlasmioContentUnavailableConfiguration.search("No matching playlists", "Try another name.")
+        else -> GlassContentUnavailableConfiguration.search("No matching playlists", "Try another name.")
             .copy(button = action("Clear search", 0))
     }
-    GlasmioGroupedList {
+    GlassGroupedList {
         if (visible || mode != 1) {
-            GlasmioContentUnavailableView(
+            GlassContentUnavailableView(
                 state, Modifier.heightIn(min = 210.dp).semantics { liveRegion = LiveRegionMode.Polite },
             )
         } else {

@@ -30,12 +30,12 @@ import dev.runedroid.gallery.LocalPageVisible
 import dev.runedroid.gallery.Page
 import io.github.neoruaa.glasmio.core.IosTypography
 import io.github.neoruaa.glasmio.core.LocalGlassColors
-import io.github.neoruaa.glasmio.scaffold.GlasmioContentUnavailableConfiguration
-import io.github.neoruaa.glasmio.scaffold.GlasmioContentUnavailableView
-import io.github.neoruaa.glasmio.ui.GlasmioSearchBar
-import io.github.neoruaa.glasmio.ui.GlasmioGroupedList
-import io.github.neoruaa.glasmio.ui.GlasmioListRow
-import io.github.neoruaa.glasmio.ui.glasmioGroupedListClip
+import io.github.neoruaa.glasmio.scaffold.GlasmioContentUnavailableConfiguration as GlassContentUnavailableConfiguration
+import io.github.neoruaa.glasmio.scaffold.GlasmioContentUnavailableView as GlassContentUnavailableView
+import io.github.neoruaa.glasmio.ui.GlasmioSearchBar as GlassSearchBar
+import io.github.neoruaa.glasmio.ui.GlasmioGroupedList as GlassGroupedList
+import io.github.neoruaa.glasmio.ui.GlasmioListRow as GlassListRow
+import io.github.neoruaa.glasmio.ui.glasmioGroupedListClip as glassGroupedListClip
 
 /** Share the outer list's scroll, collapse and restoration behavior with the other tabs. */
 @Composable
@@ -82,7 +82,7 @@ internal fun catalogRows(
             val colors = LocalGlassColors.current
             val hint = colors.content.copy(alpha = if (colors.isDark) .72f else .68f)
             CompositionLocalProvider(LocalGlassColors provides colors.copy(tertiaryContent = hint)) {
-                GlasmioSearchBar(
+                GlassSearchBar(
                     modifier = width.semantics { contentDescription = "Search components" },
                     query = query,
                     onQueryChange = { query = it },
@@ -100,16 +100,16 @@ internal fun catalogRows(
         }
         if (results.isEmpty()) {
             item(key = "no-results") {
-                GlasmioContentUnavailableView(
-                    GlasmioContentUnavailableConfiguration.search("No results", "Try a control name, like slider."),
+                GlassContentUnavailableView(
+                    GlassContentUnavailableConfiguration.search("No results", "Try a control name, like slider."),
                     modifier = width.heightIn(min = 220.dp),
                 )
             }
         } else if (compact) {
             item(key = "list") {
-                GlasmioGroupedList(width) {
+                GlassGroupedList(width) {
                     results.forEachIndexed { index, entry ->
-                        GlasmioListRow(
+                        GlassListRow(
                             title = entry.title,
                             subtitle = if (text.isBlank()) null else entry.detail,
                             showTopSeparator = index > 0,
@@ -144,7 +144,7 @@ private fun ExampleTile(example: Example, modifier: Modifier, alignCaptions: Boo
     )
     Column(
         modifier.graphicsLayer { scaleX = scale.value; scaleY = scale.value }
-            .glasmioGroupedListClip().background(colors.elevatedBackground)
+            .glassGroupedListClip().background(colors.elevatedBackground)
             .then(if (focused) Modifier.border(2.dp, colors.accent, RoundedCornerShape(26.dp)) else Modifier)
             .clickable(interactionSource = interactions, indication = null, role = Role.Button, onClick = onClick),
     ) {

@@ -25,15 +25,15 @@ import dev.runedroid.gallery.Page
 import dev.runedroid.liquid.ButtonStyle
 import io.github.neoruaa.glasmio.core.IosTypography
 import io.github.neoruaa.glasmio.core.LocalGlassColors
-import io.github.neoruaa.glasmio.glass.GlasmioToolbarActionGroup
-import io.github.neoruaa.glasmio.glass.GlasmioToolbarActionStyle
-import io.github.neoruaa.glasmio.glass.GlasmioToolbarContactRow
+import io.github.neoruaa.glasmio.glass.GlasmioToolbarActionGroup as GlassToolbarActionGroup
+import io.github.neoruaa.glasmio.glass.GlasmioToolbarActionStyle as GlassToolbarActionStyle
+import io.github.neoruaa.glasmio.glass.GlasmioToolbarContactRow as GlassToolbarContactRow
 import io.github.neoruaa.glasmio.icons.SfIcon
-import io.github.neoruaa.glasmio.ui.GlasmioGroupedList
-import io.github.neoruaa.glasmio.ui.GlasmioListRow
-import io.github.neoruaa.glasmio.ui.GlasmioPopover
-import io.github.neoruaa.glasmio.ui.glasmioGroupedListClip
-import io.github.neoruaa.glasmio.ui.glasmioGroupedListRowBackground
+import io.github.neoruaa.glasmio.ui.GlasmioGroupedList as GlassGroupedList
+import io.github.neoruaa.glasmio.ui.GlasmioListRow as GlassListRow
+import io.github.neoruaa.glasmio.ui.GlasmioPopover as GlassPopover
+import io.github.neoruaa.glasmio.ui.glasmioGroupedListClip as glassGroupedListClip
+import io.github.neoruaa.glasmio.ui.glasmioGroupedListRowBackground as glassGroupedListRowBackground
 
 private val recipes = listOf(
     Triple(GlassRecipe.RegularSmall, "Regular Small", "Compact surfaces"),
@@ -44,8 +44,8 @@ private val recipes = listOf(
 
 internal fun LazyListScope.materialExamples(photo: Boolean, setPhoto: (Boolean) -> Unit, go: (Page) -> Unit) {
     item("adaptive") {
-        GlasmioGroupedList {
-            GlasmioListRow("Adaptive Glass", subtitle = "Drag a surface through light and shade",
+        GlassGroupedList {
+            GlassListRow("Adaptive Glass", subtitle = "Drag a surface through light and shade",
                 onClick = { go(Page.Adaptive) }, showTopSeparator = false)
         }
     }
@@ -72,7 +72,7 @@ internal fun LazyListScope.materialExamples(photo: Boolean, setPhoto: (Boolean) 
     item("actions") { ContactActions { setPhoto(!photo) } }
     item("popover") {
         var shown by remember { mutableStateOf(false) }
-        GlasmioPopover(
+        GlassPopover(
             visible = shown, onDismissRequest = { shown = false }, adaptToSheet = false,
             anchor = { LiquidButton(onClick = { shown = true }, size = GlassButtonSize.Medium) { Text("Popover") } },
         ) { Text("Tap a pane to switch between Pearl and the lagoon.") }
@@ -88,14 +88,14 @@ private fun ContactActions(changeBackground: () -> Unit) {
     val icon = if (favorite) "heart.fill" else "heart"
     val mark = if (favorite) "Unlike" else "Like"
     val toggleFavorite = { favorite = !favorite }
-    val style = if (separated) GlasmioToolbarActionStyle.Separated else GlasmioToolbarActionStyle.Merged
+    val style = if (separated) GlassToolbarActionStyle.Separated else GlassToolbarActionStyle.Merged
     Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
-        GlasmioGroupedList(modifier = Modifier.glasmioGroupedListClip(), framed = false) {
+        GlassGroupedList(modifier = Modifier.glassGroupedListClip(), framed = false) {
             MaterialOption("Separate Actions", separated, false) { separated = it }
             MaterialOption("Glass Fusion", fusion, true) { fusion = it }
         }
-        GlasmioToolbarContactRow(enabled = fusion) {
-            GlasmioToolbarActionGroup(style = style) {
+        GlassToolbarContactRow(enabled = fusion) {
+            GlassToolbarActionGroup(style = style) {
                 LiquidIconButton(onClick = changeBackground) { SfIcon("plus", "Change background") }
                 LiquidIconButton(onClick = { favorite = false }) { SfIcon("arrow.counterclockwise", "Reset") }
                 LiquidIconButton(onClick = toggleFavorite) { SfIcon(icon, mark) }
@@ -128,8 +128,8 @@ private fun ContactActions(changeBackground: () -> Unit) {
 
 @Composable
 private fun MaterialOption(title: String, active: Boolean, line: Boolean, change: (Boolean) -> Unit) {
-    GlasmioListRow(
-        title = title, showTopSeparator = line, modifier = Modifier.glasmioGroupedListRowBackground(),
+    GlassListRow(
+        title = title, showTopSeparator = line, modifier = Modifier.glassGroupedListRowBackground(),
         trailing = { LiquidSwitch(active, change, Modifier.semantics { contentDescription = title }) },
     )
 }
@@ -139,7 +139,7 @@ internal fun SettingSwitch(
     title: String, value: Boolean, showLine: Boolean = true, change: (Boolean) -> Unit,
 ) {
     val feedback = LocalHapticFeedback.current
-    GlasmioListRow(
+    GlassListRow(
         title = title, showTopSeparator = showLine,
         onClick = {
             change(!value)

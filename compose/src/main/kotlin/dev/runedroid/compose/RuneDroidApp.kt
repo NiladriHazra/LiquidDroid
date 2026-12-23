@@ -10,7 +10,7 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.platform.LocalHapticFeedback
 import dev.runedroid.liquid.LocalRuneHapticsEnabled
-import io.github.neoruaa.glasmio.glass.GlasmioBackdropProvider
+import io.github.neoruaa.glasmio.glass.GlasmioBackdropProvider as GlassBackdropProvider
 import io.github.neoruaa.glasmio.glass.LocalGlassBackdrop
 import io.github.neoruaa.glasmio.glass.render.backdrops.rememberCanvasBackdrop
 
@@ -31,7 +31,7 @@ private fun ProvideFallbackBackdrop(content: @Composable () -> Unit) {
     val surface = rememberCanvasBackdrop(MaterialTheme.colorScheme.surface)
     CompositionLocalProvider(LocalGlassBackdrop providesDefault surface) {
         // Only fill a missing host. A live host may have separate sources for controls and sheets.
-        if (LocalGlassBackdrop.current === surface) GlasmioBackdropProvider(surface, content)
+        if (LocalGlassBackdrop.current === surface) GlassBackdropProvider(surface, content)
         else content()
     }
 }

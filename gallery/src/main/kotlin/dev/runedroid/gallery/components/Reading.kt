@@ -37,22 +37,22 @@ import io.github.neoruaa.glasmio.core.IosTextStyle
 import io.github.neoruaa.glasmio.core.IosTextVariant
 import io.github.neoruaa.glasmio.core.IosTypography
 import io.github.neoruaa.glasmio.core.LocalGlassColors
-import io.github.neoruaa.glasmio.core.rememberGlasmioTextStyles
+import io.github.neoruaa.glasmio.core.rememberGlasmioTextStyles as rememberGlassTextStyles
 import io.github.neoruaa.glasmio.glass.render.backdrops.layerBackdrop
 import io.github.neoruaa.glasmio.glass.render.backdrops.rememberLayerBackdrop
-import io.github.neoruaa.glasmio.ui.GlasmioAlertButtonRole
-import io.github.neoruaa.glasmio.ui.GlasmioAlertButtonSpec
-import io.github.neoruaa.glasmio.ui.GlasmioAlertDialog
-import io.github.neoruaa.glasmio.ui.GlasmioAlertFieldGroup
-import io.github.neoruaa.glasmio.ui.GlasmioAlertTextField
-import io.github.neoruaa.glasmio.ui.GlasmioCascadingMenuItem
-import io.github.neoruaa.glasmio.ui.GlasmioEditableText
-import io.github.neoruaa.glasmio.ui.GlasmioTextSelectionHost
+import io.github.neoruaa.glasmio.ui.GlasmioAlertButtonRole as GlassAlertButtonRole
+import io.github.neoruaa.glasmio.ui.GlasmioAlertButtonSpec as GlassAlertButtonSpec
+import io.github.neoruaa.glasmio.ui.GlasmioAlertDialog as GlassAlertDialog
+import io.github.neoruaa.glasmio.ui.GlasmioAlertFieldGroup as GlassAlertFieldGroup
+import io.github.neoruaa.glasmio.ui.GlasmioAlertTextField as GlassAlertTextField
+import io.github.neoruaa.glasmio.ui.GlasmioCascadingMenuItem as GlassCascadingMenuItem
+import io.github.neoruaa.glasmio.ui.GlasmioEditableText as GlassEditableText
+import io.github.neoruaa.glasmio.ui.GlasmioTextSelectionHost as GlassTextSelectionHost
 
 @Composable
 internal fun typographyRows(): LazyListScope.() -> Unit {
     var size by rememberSaveable { mutableStateOf(IosDynamicTypeSize.Large) }
-    val styles = rememberGlasmioTextStyles(dynamicTypeSize = size)
+    val styles = rememberGlassTextStyles(dynamicTypeSize = size)
     return {
         item("dynamic-type") {
             Box(Modifier.widthIn(max = 560.dp).fillMaxWidth().padding(horizontal = 4.dp)) {
@@ -143,10 +143,10 @@ internal fun EditingPage(top: Dp, bottom: Dp, scroll: ScrollState) {
             return text.text.substring(text.selection.min, text.selection.max)
         }
         listOf(
-            GlasmioCascadingMenuItem("Paste and Match Style", "document.on.clipboard", onClick = {
+            GlassCascadingMenuItem("Paste and Match Style", "document.on.clipboard", onClick = {
                 clipboard.getText()?.text?.takeIf { it.isNotEmpty() }?.let(::insert)
             }),
-            GlasmioCascadingMenuItem("Add Link", "link", onClick = {
+            GlassCascadingMenuItem("Add Link", "link", onClick = {
                 linkTitle = active === title
                 linkStart = active.value.selection.min
                 linkEnd = active.value.selection.max
@@ -154,23 +154,23 @@ internal fun EditingPage(top: Dp, bottom: Dp, scroll: ScrollState) {
                 linkOpen = true
                 feedback.performHapticFeedback(HapticFeedbackType.VirtualKey)
             }),
-            GlasmioCascadingMenuItem("Replace…", "character.cursor.ibeam", separatorBefore = true, children = listOf(
-                GlasmioCascadingMenuItem("Sunrise", onClick = { insert("Sunrise") }),
-                GlasmioCascadingMenuItem("Blue hour", onClick = { insert("Blue hour") }),
+            GlassCascadingMenuItem("Replace…", "character.cursor.ibeam", separatorBefore = true, children = listOf(
+                GlassCascadingMenuItem("Sunrise", onClick = { insert("Sunrise") }),
+                GlassCascadingMenuItem("Blue hour", onClick = { insert("Blue hour") }),
             )),
-            GlasmioCascadingMenuItem("Writing Tools", "pencil.and.scribble", children = listOf(
-                GlasmioCascadingMenuItem("UPPERCASE", onClick = { insert(selected().uppercase()) }),
-                GlasmioCascadingMenuItem("lowercase", onClick = { insert(selected().lowercase()) }),
+            GlassCascadingMenuItem("Writing Tools", "pencil.and.scribble", children = listOf(
+                GlassCascadingMenuItem("UPPERCASE", onClick = { insert(selected().uppercase()) }),
+                GlassCascadingMenuItem("lowercase", onClick = { insert(selected().lowercase()) }),
             )),
-            GlasmioCascadingMenuItem("AutoFill", "keyboard", children = listOf(
-                GlasmioCascadingMenuItem("Artist", onClick = { insert("Harbor Radio") }),
-                GlasmioCascadingMenuItem("Album", onClick = { insert("Coast walk") }),
+            GlassCascadingMenuItem("AutoFill", "keyboard", children = listOf(
+                GlassCascadingMenuItem("Artist", onClick = { insert("Harbor Radio") }),
+                GlassCascadingMenuItem("Album", onClick = { insert("Coast walk") }),
             )),
         )
     }
 
     val insets = PaddingValues(top = top, bottom = bottom)
-    GlasmioTextSelectionHost(backdrop = layer, additionalItems = actions) {
+    GlassTextSelectionHost(backdrop = layer, additionalItems = actions) {
         Column(
             Modifier.fillMaxSize().layerBackdrop(layer, reuseContent = true).background(paper)
                 .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal))
@@ -178,7 +178,7 @@ internal fun EditingPage(top: Dp, bottom: Dp, scroll: ScrollState) {
                 .padding(horizontal = 20.dp, vertical = 12.dp),
         ) {
             val heading = IosTypography.title1.copy(color = colors.content, fontWeight = FontWeight.Bold)
-            GlasmioEditableText(
+            GlassEditableText(
                 value = title.value, onValueChange = { title.value = it }, textStyle = heading,
                 modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)
                     .onFocusChanged { if (it.hasFocus) editingTitle = true }
@@ -190,7 +190,7 @@ internal fun EditingPage(top: Dp, bottom: Dp, scroll: ScrollState) {
                     }
                 },
             )
-            GlasmioEditableText(
+            GlassEditableText(
                 value = note.value, onValueChange = { note.value = it }, scrollState = scroll,
                 singleLine = false, textStyle = IosTypography.body.copy(color = colors.content, lineHeight = 20.sp),
                 modifier = Modifier.fillMaxWidth().weight(1f).padding(vertical = 12.dp)
@@ -213,12 +213,12 @@ internal fun EditingPage(top: Dp, bottom: Dp, scroll: ScrollState) {
         val uri = Uri.parse(url)
         uri.scheme?.lowercase() in listOf("http", "https") && !uri.host.isNullOrBlank() && url.none { it.isWhitespace() }
     }
-    GlasmioAlertDialog(
+    GlassAlertDialog(
         visible = linkOpen && LocalPageVisible.current, backdrop = layer,
         title = "Add Link", onDismissRequest = dismiss,
         buttons = listOf(
-            GlasmioAlertButtonSpec("Cancel", dismiss, GlasmioAlertButtonRole.Cancel),
-            GlasmioAlertButtonSpec("Done", {
+            GlassAlertButtonSpec("Cancel", dismiss, GlassAlertButtonRole.Cancel),
+            GlassAlertButtonSpec("Done", {
                 val target = if (linkTitle) title else note
                 val value = target.value
                 val bounds = 0..value.text.length
@@ -229,8 +229,8 @@ internal fun EditingPage(top: Dp, bottom: Dp, scroll: ScrollState) {
             }, enabled = valid),
         ),
     ) {
-        GlasmioAlertFieldGroup {
-            GlasmioAlertTextField(
+        GlassAlertFieldGroup {
+            GlassAlertTextField(
                 value = address, onValueChange = { address = it }, placeholder = "https://",
                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri),
                 modifier = Modifier.semantics { contentDescription = "Web address" },

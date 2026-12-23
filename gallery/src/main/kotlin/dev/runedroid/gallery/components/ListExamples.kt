@@ -27,23 +27,23 @@ import androidx.compose.ui.platform.LocalHapticFeedback
 import io.github.neoruaa.glasmio.core.IosTypography
 import io.github.neoruaa.glasmio.core.LocalGlassColors
 import io.github.neoruaa.glasmio.icons.SfIcon
-import io.github.neoruaa.glasmio.preference.GlasmioEditTextPreference
-import io.github.neoruaa.glasmio.preference.GlasmioListPreference
-import io.github.neoruaa.glasmio.preference.GlasmioPreferenceGroupTitle
-import io.github.neoruaa.glasmio.preference.GlasmioSwitchPreference
-import io.github.neoruaa.glasmio.scaffold.GlasmioPullToRefreshBox
-import io.github.neoruaa.glasmio.ui.GlasmioCard
-import io.github.neoruaa.glasmio.ui.GlasmioContextualAction
-import io.github.neoruaa.glasmio.ui.GlasmioContextualActionStyle
-import io.github.neoruaa.glasmio.ui.GlasmioGroupedList
-import io.github.neoruaa.glasmio.ui.GlasmioGroupedTableFooter
-import io.github.neoruaa.glasmio.ui.GlasmioListRow
-import io.github.neoruaa.glasmio.ui.GlasmioListRowText
-import io.github.neoruaa.glasmio.ui.GlasmioListSwipeActions
-import io.github.neoruaa.glasmio.ui.GlasmioReorderableGroup
-import io.github.neoruaa.glasmio.ui.GlasmioSectionTitle
-import io.github.neoruaa.glasmio.ui.GlasmioSwipeActionsConfiguration
-import io.github.neoruaa.glasmio.ui.rememberGlasmioSwipeActionsState
+import io.github.neoruaa.glasmio.preference.GlasmioEditTextPreference as GlassEditTextPreference
+import io.github.neoruaa.glasmio.preference.GlasmioListPreference as GlassListPreference
+import io.github.neoruaa.glasmio.preference.GlasmioPreferenceGroupTitle as GlassPreferenceGroupTitle
+import io.github.neoruaa.glasmio.preference.GlasmioSwitchPreference as GlassSwitchPreference
+import io.github.neoruaa.glasmio.scaffold.GlasmioPullToRefreshBox as GlassPullToRefreshBox
+import io.github.neoruaa.glasmio.ui.GlasmioCard as GlassCard
+import io.github.neoruaa.glasmio.ui.GlasmioContextualAction as GlassContextualAction
+import io.github.neoruaa.glasmio.ui.GlasmioContextualActionStyle as GlassContextualActionStyle
+import io.github.neoruaa.glasmio.ui.GlasmioGroupedList as GlassGroupedList
+import io.github.neoruaa.glasmio.ui.GlasmioGroupedTableFooter as GlassGroupedTableFooter
+import io.github.neoruaa.glasmio.ui.GlasmioListRow as GlassListRow
+import io.github.neoruaa.glasmio.ui.GlasmioListRowText as GlassListRowText
+import io.github.neoruaa.glasmio.ui.GlasmioListSwipeActions as GlassListSwipeActions
+import io.github.neoruaa.glasmio.ui.GlasmioReorderableGroup as GlassReorderableGroup
+import io.github.neoruaa.glasmio.ui.GlasmioSectionTitle as GlassSectionTitle
+import io.github.neoruaa.glasmio.ui.GlasmioSwipeActionsConfiguration as GlassSwipeActionsConfiguration
+import io.github.neoruaa.glasmio.ui.rememberGlasmioSwipeActionsState as rememberGlassSwipeActionsState
 import kotlinx.coroutines.delay
 
 private val shots = listOf(
@@ -78,7 +78,7 @@ internal fun CollectionRefresh(top: Dp, content: @Composable () -> Unit) {
             refreshing = false
         }
     }
-    GlasmioPullToRefreshBox(
+    GlassPullToRefreshBox(
         isRefreshing = refreshing, onRefresh = {
             if (!refreshing) {
                 request()
@@ -106,7 +106,7 @@ fun ListExamples() {
     var deleted by rememberSaveable { mutableIntStateOf(0) }
     var previous by rememberSaveable { mutableStateOf<IntArray?>(null) }
     var change by rememberSaveable { mutableStateOf("") }
-    val swipe = rememberGlasmioSwipeActionsState()
+    val swipe = rememberGlassSwipeActionsState()
     val visible = order.filter { id ->
         val bit = 1 shl id
         if (id >= feed.count || deleted and bit != 0) false
@@ -128,7 +128,7 @@ fun ListExamples() {
     Column(Modifier.fillMaxWidth()) {
         Row(Modifier.fillMaxWidth().padding(bottom = 8.dp), verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            GlasmioSectionTitle(name, Modifier.weight(1f))
+            GlassSectionTitle(name, Modifier.weight(1f))
             LiquidIconButton(onClick = feed.refresh, enabled = !feed.refreshing) {
                 SfIcon("arrow.clockwise", "Refresh")
             }
@@ -142,8 +142,8 @@ fun ListExamples() {
             }
         }
         if (visible.isEmpty()) {
-            GlasmioGroupedList {
-                GlasmioListRow(
+            GlassGroupedList {
+                GlassListRow(
                     title = when (view) {
                         1 -> "No favorites yet"
                         2 -> "Archive is empty"
@@ -155,7 +155,7 @@ fun ListExamples() {
         } else if (grid) {
             ShotGrid(visible, favorites, ::favorite)
         } else if (arranging) {
-            GlasmioReorderableGroup(
+            GlassReorderableGroup(
                 items = visible,
                 dragHandleContentDescription = "Reorder shot",
                 moveUpLabel = "Move earlier",
@@ -166,38 +166,38 @@ fun ListExamples() {
                     val next = moved.iterator()
                     order = order.map { if (it in visible) next.next() else it }.toIntArray()
                 },
-            ) { id -> GlasmioListRowText(shots[id].first, Modifier.weight(1f)) }
+            ) { id -> GlassListRowText(shots[id].first, Modifier.weight(1f)) }
         } else {
-            GlasmioGroupedList {
+            GlassGroupedList {
                 visible.forEachIndexed { index, id ->
                     key(id) {
                         val (title, note) = shots[id]
                         val bit = 1 shl id
                         val saved = favorites and bit != 0
                         val restore = archived and bit != 0
-                        GlasmioListSwipeActions(
+                        GlassListSwipeActions(
                             state = swipe,
-                            leadingSwipeActions = GlasmioSwipeActionsConfiguration(
-                                actions = listOf(GlasmioContextualAction(
+                            leadingSwipeActions = GlassSwipeActionsConfiguration(
+                                actions = listOf(GlassContextualAction(
                                     title = if (saved) "Unfavorite" else "Favorite",
                                     systemName = if (saved) "heart.slash" else "heart",
                                 ) { favorite(id) }),
                                 performsFirstActionWithFullSwipe = true,
                             ),
-                            trailingSwipeActions = GlasmioSwipeActionsConfiguration(
+                            trailingSwipeActions = GlassSwipeActionsConfiguration(
                                 // Reveal destructive actions without committing on an overshoot.
                                 performsFirstActionWithFullSwipe = false,
                                 actions = listOf(
-                                    GlasmioContextualAction(
+                                    GlassContextualAction(
                                         title = "Delete", systemName = "trash",
-                                        style = GlasmioContextualActionStyle.Destructive,
+                                        style = GlassContextualActionStyle.Destructive,
                                     ) {
                                         checkpoint("Deleted $title")
                                         deleted = deleted or bit
                                         archived = archived and bit.inv()
                                         haptics.performHapticFeedback(HapticFeedbackType.Confirm)
                                     },
-                                    GlasmioContextualAction(
+                                    GlassContextualAction(
                                         title = if (restore) "Restore" else "Archive",
                                         systemName = if (restore) "arrow.uturn.backward" else "archivebox",
                                     ) {
@@ -208,7 +208,7 @@ fun ListExamples() {
                                 ),
                             ),
                         ) {
-                            GlasmioListRow(
+                            GlassListRow(
                                 title = title, subtitle = note,
                                 detail = if (saved) "Favorite" else null,
                                 showTopSeparator = index > 0, showDisclosure = false,
@@ -220,8 +220,8 @@ fun ListExamples() {
             }
         }
         previous?.let { snapshot ->
-            GlasmioGroupedList(Modifier.padding(top = 10.dp).semantics { liveRegion = LiveRegionMode.Polite }) {
-                GlasmioListRow(
+            GlassGroupedList(Modifier.padding(top = 10.dp).semantics { liveRegion = LiveRegionMode.Polite }) {
+                GlassListRow(
                     title = "Undo", subtitle = change, titleColor = LocalGlassColors.current.accent,
                     showTopSeparator = false, showDisclosure = false,
                     onClick = {
@@ -237,7 +237,7 @@ fun ListExamples() {
             }
         }
         if (visible.isNotEmpty() && !arranging) {
-            GlasmioGroupedTableFooter(
+            GlassGroupedTableFooter(
                 when {
                     grid -> "Tap a shot to mark a favorite."
                     view == 2 -> "Swipe to restore or delete a shot."
@@ -246,10 +246,10 @@ fun ListExamples() {
             )
         }
 
-        GlasmioPreferenceGroupTitle("Collection", Modifier.padding(top = 20.dp))
-        GlasmioGroupedList {
-            GlasmioEditTextPreference(
-                title = { GlasmioListRowText("Name") }, value = name,
+        GlassPreferenceGroupTitle("Collection", Modifier.padding(top = 20.dp))
+        GlassGroupedList {
+            GlassEditTextPreference(
+                title = { GlassListRowText("Name") }, value = name,
                 onValueChange = {
                     name = it.trim()
                     haptics.performHapticFeedback(HapticFeedbackType.Confirm)
@@ -257,8 +257,8 @@ fun ListExamples() {
                 isInputValid = { it.trim().length in 1..32 },
                 showTopSeparator = false,
             )
-            GlasmioListPreference(
-                title = { GlasmioListRowText("Show") },
+            GlassListPreference(
+                title = { GlassListRowText("Show") },
                 selectedValue = view, values = views.indices.toList(), valueText = { views[it] },
                 onValueSelected = {
                     swipe.close()
@@ -267,8 +267,8 @@ fun ListExamples() {
                     arranging = false
                 },
             )
-            GlasmioSwitchPreference(
-                title = { GlasmioListRowText("Reorder shots") },
+            GlassSwitchPreference(
+                title = { GlassListRowText("Reorder shots") },
                 checked = arranging,
                 onCheckedChange = {
                     swipe.close()
@@ -283,7 +283,7 @@ fun ListExamples() {
                 rowClickable = true, isEnabled = visible.size > 1 || arranging,
                 switchContentDescription = "Reorder shots",
             )
-            GlasmioListRow(
+            GlassListRow(
                 "Empty Archive", enabled = archived != 0, showDisclosure = false,
                 titleColor = LocalGlassColors.current.destructive,
                 onClick = {
@@ -294,7 +294,7 @@ fun ListExamples() {
                 },
             )
             if (deleted != 0) {
-                GlasmioListRow(
+                GlassListRow(
                     "Restore deleted shots", showDisclosure = false, titleColor = LocalGlassColors.current.accent,
                     onClick = {
                         checkpoint("Restored deleted shots")
@@ -305,7 +305,7 @@ fun ListExamples() {
                 )
             }
         }
-        GlasmioGroupedTableFooter(
+        GlassGroupedTableFooter(
             text = when {
                 feed.refreshing -> "Refreshing…"
                 feed.count < shots.size -> "Pull down for more shots from this album."
@@ -327,7 +327,7 @@ private fun ShotGrid(ids: List<Int>, favorites: Int, favorite: (Int) -> Unit) {
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(gap)) {
                     for (id in row) {
                         val saved = favorites and (1 shl id) != 0
-                        GlasmioCard(
+                        GlassCard(
                             Modifier.weight(1f).heightIn(min = 120.dp).semantics {
                                 stateDescription = if (saved) "Favorite" else "Not a favorite"
                             },

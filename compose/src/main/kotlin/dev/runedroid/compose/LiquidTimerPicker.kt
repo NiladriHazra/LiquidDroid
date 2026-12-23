@@ -32,7 +32,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import io.github.neoruaa.glasmio.core.GlasmioTheme
+import io.github.neoruaa.glasmio.core.GlasmioTheme as GlassTheme
 import io.github.neoruaa.glasmio.core.IosTypography
 import java.text.NumberFormat
 import java.time.Duration
@@ -58,10 +58,11 @@ private class TimerLabels(private val locale: Locale, interval: Int) {
         return units.map { formatter.getUnitDisplayName(it) }
     }
     private val wide = MeasureFormat.getInstance(locale, MeasureFormat.FormatWidth.WIDE)
-    val full = labels(MeasureFormat.FormatWidth.WIDE)
+    val full by lazy(LazyThreadSafetyMode.NONE) { units.map { wide.getUnitDisplayName(it) } }
     val short = if (locale.language == "en") listOf("hr", "min", "sec") else labels(MeasureFormat.FormatWidth.SHORT)
-    val narrow = labels(MeasureFormat.FormatWidth.NARROW)
-    val countdownNames = DateTimePatternGenerator.getInstance(ULocale.forLocale(locale)).let { generator ->
+    val narrow by lazy(LazyThreadSafetyMode.NONE) { labels(MeasureFormat.FormatWidth.NARROW) }
+    val countdownNames by lazy(LazyThreadSafetyMode.NONE) {
+        val generator = DateTimePatternGenerator.getInstance(ULocale.forLocale(locale))
         listOf(DateTimePatternGenerator.HOUR, DateTimePatternGenerator.MINUTE).map(generator::getAppendItemName)
     }
     fun hourUnit(hour: Int): String {
@@ -108,13 +109,15 @@ internal fun DurationPicker(
     if (pending.intValue != total) SideEffect { pending.intValue = total }
     val hour = total / 3600
     val hourUnit = remember(labels, hour) { labels.hourUnit(hour) }
-    val names = if (seconds) labels.full else labels.countdownNames
-    val wheels = buildList {
-        add(GlassWheelColumn(labels.hours, hour, names[0]))
-        add(GlassWheelColumn(labels.minutes, total / 60 % 60 / minuteInterval, names[1]))
-        if (seconds) add(GlassWheelColumn(labels.minutes, total % 60, names[2]))
+    val wheels = remember(labels, total, seconds) {
+        val names = if (seconds) labels.full else labels.countdownNames
+        buildList {
+            add(GlassWheelColumn(labels.hours, hour, names[0]))
+            add(GlassWheelColumn(labels.minutes, total / 60 % 60 / minuteInterval, names[1]))
+            if (seconds) add(GlassWheelColumn(labels.minutes, total % 60, names[2]))
+        }
     }
-    val ink = GlasmioTheme.colors.content
+    val ink = GlassTheme.colors.content
     val numberStyle = wheelNumberStyle()
     val unitStyle = IosTypography.body.copy(fontSize = 17.sp, lineHeight = 21.sp, fontWeight = FontWeight.SemiBold)
     val density = LocalDensity.current
@@ -127,14 +130,20 @@ internal fun DurationPicker(
                 with(density) { sample.size.width.toDp() } + 1.dp
             }
             val units = remember(measurer, density, wheelWidth, numberWidth, labels, hourUnit, unitStyle, seconds) {
+                fun measure(text: String): TimerUnit {
+                    val size = measurer.measure(text, unitStyle, softWrap = false).size
+                    return TimerUnit(text, with(density) { size.width.toDp() })
+                }
+                val available = wheelWidth - numberWidth - unitGap - 12.dp
                 List(wheels.size) { index ->
-                    val preferred = if (index == 0) hourUnit else labels.short[index]
-                    val options = listOf(preferred, labels.short[index], labels.narrow[index]).distinct()
-                    val sizes = options.map { text ->
-                        val size = measurer.measure(text, unitStyle, softWrap = false).size
-                        TimerUnit(text, with(density) { size.width.toDp() })
+                    // Stop at the first fitting unit. Most screens never need the
+                    // narrow ICU forms or a second text layout for minutes/seconds.
+                    if (index == 0 && hourUnit != labels.short[index]) {
+                        val longUnit = measure(hourUnit)
+                        if (longUnit.width <= available) return@List longUnit
                     }
-                    sizes.firstOrNull { numberWidth + unitGap + it.width + 12.dp <= wheelWidth } ?: sizes.last()
+                    val compact = measure(labels.short[index])
+                    if (compact.width <= available) compact else measure(labels.narrow[index])
                 }
             }
             val inline = units.all { numberWidth + unitGap + it.width + 12.dp <= wheelWidth }

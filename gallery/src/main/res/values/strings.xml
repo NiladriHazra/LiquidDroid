@@ -1,5 +1,5 @@
 <resources>
-    <string name="app_name">RuneDroid</string>
+    <string name="app_name">LiquidDroid</string>
     <string name="mixer_shortcut">Kotlin mixer</string>
     <string name="renderer_error">The gallery couldn’t start the renderer. Close it and try again.</string>
 </resources>

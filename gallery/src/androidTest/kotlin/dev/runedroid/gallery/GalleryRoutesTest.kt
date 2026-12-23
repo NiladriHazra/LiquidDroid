@@ -61,4 +61,35 @@ class GalleryRoutesTest {
             assertEquals(term, entry, Example.submitted(term, Example.matching(term)))
         }
     }
+
+    @Test fun aboutStaysUnderSettingsAndRestoresThePreviousTab() {
+        val details = GalleryRoutes().open(Page.Pickers).follow(Page.Pickers, Page.Time)
+        val settings = details.select(Page.Settings)
+        val about = settings.follow(Page.Settings, Page.About)
+        assertEquals(listOf(Page.Settings, Page.About), about.path)
+        assertEquals(settings, about.select(Page.Settings))
+        assertEquals(settings, about.back())
+        assertEquals(details, about.back().back())
+        assertEquals(about, about.select(Page.Controls).select(Page.Settings))
+        assertEquals(about, about.follow(Page.Settings, Page.About))
+        assertFalse(changesTab(Page.Settings, Page.About))
+        assertFalse(changesTab(Page.About, Page.Settings))
+        assertTrue(changesTab(Page.Catalog, Page.About))
+        assertEquals(about, details.open(Page.About))
+    }
+
+    @Test fun aboutFromSearchKeepsTheQueryStackAndTheLaunchingDetail() {
+        val source = GalleryRoutes().open(Page.Adaptive)
+        val search = source.select(Page.Search)
+        val result = search.follow(Page.Search, Page.About)
+        assertEquals(listOf(Page.Search, Page.About), result.path)
+        assertEquals(search, result.back())
+        assertEquals(source, result.back().back())
+        val settings = search.follow(Page.Search, Page.Settings)
+        assertEquals(settings, settings.follow(Page.Settings, Page.About).back())
+        assertEquals(search, settings.follow(Page.Settings, Page.About).backTo(listOf(Page.Search)))
+        for (term in listOf("About", "GitHub", "Apache", "version", "notices")) {
+            assertEquals(term, Example.About, Example.submitted(term, Example.matching(term)))
+        }
+    }
 }

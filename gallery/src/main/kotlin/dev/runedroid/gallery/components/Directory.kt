@@ -34,6 +34,7 @@ internal enum class Example(
     Study(null, "rune native photo lens texture light refraction clear regular",
         "Glass study", "Compare lenses on a photo", GalleryExample.GlassStudy),
     Settings(Page.Settings, "theme transparency diffusion dark mode light mode refraction hdr fps frame rate performance haptic feedback vibration"),
+    About(Page.About, "liquiddroid information build version github repository source code license licence apache notices"),
     // Keep the main directory's familiar order, then expose each focused picker.
     Color(Page.Color, "color picker colour picker colour well hue saturation opacity hex rgb eyedropper"),
     Date(Page.Date, "datepicker calendar day month year"),

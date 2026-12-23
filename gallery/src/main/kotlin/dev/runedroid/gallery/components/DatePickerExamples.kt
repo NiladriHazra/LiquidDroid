@@ -18,9 +18,8 @@ import androidx.compose.runtime.saveable.Saver
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
-import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalLocale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
@@ -34,9 +33,9 @@ import dev.runedroid.compose.LiquidSegments
 import dev.runedroid.compose.LiquidSelect
 import dev.runedroid.compose.LiquidTimePicker
 import io.github.neoruaa.glasmio.core.LocalGlassColors
-import io.github.neoruaa.glasmio.ui.GlasmioGroupedList
-import io.github.neoruaa.glasmio.ui.GlasmioGroupedTableFooter
-import io.github.neoruaa.glasmio.ui.GlasmioListRow
+import io.github.neoruaa.glasmio.ui.GlasmioGroupedList as GlassGroupedList
+import io.github.neoruaa.glasmio.ui.GlasmioGroupedTableFooter as GlassGroupedTableFooter
+import io.github.neoruaa.glasmio.ui.GlasmioListRow as GlassListRow
 import java.text.NumberFormat
 import java.time.LocalDate
 import java.time.YearMonth
@@ -59,7 +58,7 @@ private fun <T> PickerOptions(
     BoxWithConstraints(Modifier.fillMaxWidth().padding(bottom = 44.dp)) {
         val fontScale = LocalDensity.current.fontScale
         if (maxWidth < 80.dp * options.size * fontScale) {
-            GlasmioGroupedList {
+            GlassGroupedList {
                 CompactPickerRow(label) {
                     LiquidSelect(selection, options.map { it.first }, onSelect, { key ->
                         options.first { it.first == key }.second
@@ -77,7 +76,7 @@ private fun <T> PickerOptions(
 
 @Composable
 internal fun pickerFormat(skeleton: String): DateTimeFormatter {
-    val locale = LocalConfiguration.current.locales[0]
+    val locale = LocalLocale.current.platformLocale
     return remember(locale, skeleton) {
         DateTimeFormatter.ofPattern(DateFormat.getBestDateTimePattern(locale, skeleton), locale)
             .withDecimalStyle(DecimalStyle.of(locale))
@@ -111,7 +110,7 @@ internal fun AppointmentPicker(focus: PickerFocus) {
         }
     }
 
-    GlasmioGroupedList {
+    GlassGroupedList {
         if (!compact) {
             picker()
         } else if (focus == PickerFocus.DateTime) {
@@ -119,7 +118,7 @@ internal fun AppointmentPicker(focus: PickerFocus) {
                 val scale = LocalDensity.current.fontScale
                 when {
                     maxWidth < 288.dp * scale -> Column { AppointmentFields(value) { value = it } }
-                    maxWidth < 352.dp * scale -> GlasmioListRow(
+                    maxWidth < 352.dp * scale -> GlassListRow(
                         "Starts", adjustment = picker, showTopSeparator = false,
                     )
                     else -> CompactPickerRow("Starts", field = picker)
@@ -137,7 +136,7 @@ internal fun AppointmentPicker(focus: PickerFocus) {
             PickerFocus.Time -> clock
             else -> "yMMMdEEE$clock"
         }
-        GlasmioGroupedTableFooter(value.format(pickerFormat(pattern)))
+        GlassGroupedTableFooter(value.format(pickerFormat(pattern)))
     }
 }
 
@@ -145,13 +144,13 @@ internal fun AppointmentPicker(focus: PickerFocus) {
 internal fun MonthYearPicker() {
     var month by rememberSaveable { mutableLongStateOf(YearMonth.now().atDay(1).toEpochDay()) }
     val firstDay = LocalDate.ofEpochDay(month)
-    GlasmioGroupedList {
+    GlassGroupedList {
         LiquidMonthYearPicker(
             month = YearMonth.from(firstDay), onMonthChange = { month = it.atDay(1).toEpochDay() },
             modifier = Modifier.fillMaxWidth(),
         )
     }
-    GlasmioGroupedTableFooter(firstDay.format(pickerFormat("yMMMM")))
+    GlassGroupedTableFooter(firstDay.format(pickerFormat("yMMMM")))
 }
 
 private val selectedDatesSaver = Saver<Set<LocalDate>, LongArray>(
@@ -163,8 +162,8 @@ private val selectedDatesSaver = Saver<Set<LocalDate>, LongArray>(
 internal fun CalendarPicker() {
     val feedback = LocalHapticFeedback.current
     var mode by rememberSaveable { mutableStateOf(Selection.Single) }
-    var single by rememberSaveable { mutableStateOf<Long?>(null) }
-    var monthDay by rememberSaveable { mutableLongStateOf(LocalDate.now().toEpochDay()) }
+    var single by rememberSaveable { mutableLongStateOf(LocalDate.now().toEpochDay()) }
+    var monthDay by rememberSaveable { mutableLongStateOf(single) }
     var multiple by rememberSaveable(stateSaver = selectedDatesSaver) {
         mutableStateOf(emptySet<LocalDate>())
     }
@@ -172,39 +171,44 @@ internal fun CalendarPicker() {
     var rangeEnd by rememberSaveable { mutableStateOf<Long?>(null) }
     val month = YearMonth.from(LocalDate.ofEpochDay(monthDay))
     val selected = when (mode) {
-        Selection.Single -> setOfNotNull(single?.let(LocalDate::ofEpochDay))
+        Selection.Single -> null
         Selection.Multiple -> multiple
         Selection.Range -> remember(month, rangeStart, rangeEnd) {
-            // A range may cross many years. Only this month's cells need a selection set.
+            // Paint the adjacent pages while swiping without expanding a multi-year
+            // range into thousands of dates. Each neighbor has at most 31 days.
             val start = rangeStart
             if (start == null) emptySet() else {
-                val end = rangeEnd ?: start
-                (1..month.lengthOfMonth()).map(month::atDay).filterTo(mutableSetOf()) { it.toEpochDay() in start..end }
+                val from = maxOf(start, month.atDay(1).toEpochDay() - 31L)
+                val to = minOf(rangeEnd ?: start, month.atEndOfMonth().toEpochDay() + 31L)
+                (from..to).mapTo(mutableSetOf(), LocalDate::ofEpochDay)
             }
         }
     }
 
     PickerOptions("Selection", selections, mode) { mode = it }
-    GlasmioGroupedList {
+    GlassGroupedList {
         LiquidCalendar(
-            date = LocalDate.ofEpochDay(single ?: monthDay),
+            date = LocalDate.ofEpochDay(single),
             modifier = Modifier.fillMaxWidth().padding(start = 22.dp, top = 26.dp, end = 22.dp, bottom = 34.dp),
             visibleMonth = month, onVisibleMonthChange = { monthDay = it.atDay(1).toEpochDay() },
             selectedDates = selected,
-            decoration = { date ->
-                if (mode == Selection.Multiple && date.toEpochDay() == single) {
-                    val colors = LocalGlassColors.current
-                    val tint = if (date !in multiple) colors.accent else if (colors.isDark) Color.Black else Color.White
-                    Box(Modifier.size(4.dp).background(tint, CircleShape))
+            decoration = if (mode != Selection.Multiple) null else { date ->
+                if (date.toEpochDay() == single) {
+                    Box(Modifier.size(4.dp).background(LocalGlassColors.current.accent, CircleShape))
                 }
             },
             onDateChange = { date ->
                 val day = date.toEpochDay()
                 when (mode) {
-                    Selection.Single -> single = day.takeUnless { it == single }
+                    Selection.Single -> single = day
                     Selection.Multiple -> multiple = if (date in multiple) multiple - date else multiple + date
                     Selection.Range -> {
                         val anchor = rangeStart
+                        // Closing or restarting a one-day range changes the action
+                        // without changing the highlighted set the calendar observes.
+                        if (anchor == day && (rangeEnd == null || rangeEnd == day)) {
+                            feedback.performHapticFeedback(HapticFeedbackType.SegmentTick)
+                        }
                         if (anchor == null || rangeEnd != null) {
                             rangeStart = day
                             rangeEnd = null
@@ -217,7 +221,7 @@ internal fun CalendarPicker() {
             },
         )
         if (mode != Selection.Single) {
-            GlasmioListRow(
+            GlassListRow(
                 "Clear selection", titleColor = LocalGlassColors.current.accent, showDisclosure = false,
                 enabled = if (mode == Selection.Range) rangeStart != null else multiple.isNotEmpty(),
                 onClick = {
@@ -235,7 +239,8 @@ internal fun CalendarPicker() {
     val summary = when (mode) {
         Selection.Single -> return
         Selection.Multiple -> {
-            val count = NumberFormat.getIntegerInstance(LocalConfiguration.current.locales[0]).format(multiple.size)
+            val locale = LocalLocale.current.platformLocale
+            val count = remember(locale, multiple.size) { NumberFormat.getIntegerInstance(locale).format(multiple.size) }
             if (multiple.size == 1) "$count date selected" else "$count dates selected"
         }
         Selection.Range -> {
@@ -248,5 +253,5 @@ internal fun CalendarPicker() {
             }
         }
     }
-    GlasmioGroupedTableFooter(summary)
+    GlassGroupedTableFooter(summary)
 }
