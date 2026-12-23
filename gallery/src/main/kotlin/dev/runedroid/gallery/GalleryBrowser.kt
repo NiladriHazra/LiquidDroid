@@ -1,8 +1,5 @@
 package dev.runedroid.gallery
 
-import androidx.compose.ui.hapticfeedback.HapticFeedbackType
-import androidx.compose.ui.platform.LocalHapticFeedback
-
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListScope
@@ -14,6 +11,9 @@ import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.TextFieldValue
@@ -61,6 +61,7 @@ internal fun GalleryBrowser(
     select: (Page) -> Unit,
     back: () -> Unit,
     openRune: (Example) -> Unit,
+    showFps: Boolean,
     openResult: (Page) -> Unit,
     backTo: (List<Page>) -> Unit,
     content: @Composable (
@@ -104,7 +105,7 @@ internal fun GalleryBrowser(
             }, placeholder = "Search components", cancelLabel = "Cancel",
             backdrop = source, sourceBoundsInWindow = origin, transition = transition,
             results = { padding ->
-                Results(input.text, padding, resultList, openResult, openRune, titlesOnly) {
+                Results(input.text, padding, resultList, openResult, openRune, titlesOnly, showFps) {
                     if (titlesOnly != it) {
                         feedback.performHapticFeedback(HapticFeedbackType.SegmentTick)
                         resultList.requestScrollToItem(0)
@@ -140,18 +141,22 @@ internal fun LazyListScope.searchLanding(open: (Page) -> Unit, openRune: (Exampl
 private fun Results(
     query: String, padding: PaddingValues, list: LazyListState,
     open: (Page) -> Unit, openRune: (Example) -> Unit,
-    titlesOnly: Boolean, setTitlesOnly: (Boolean) -> Unit,
+    titlesOnly: Boolean, showFps: Boolean, setTitlesOnly: (Boolean) -> Unit,
 ) {
     val matches = remember(query, titlesOnly) { Example.matching(query, titlesOnly) }
     LazyColumn(
         state = list,
-        modifier = Modifier.fillMaxSize().glassHorizontalEdgeToEdge().consumeWindowInsets(padding),
+        modifier = Modifier.fillMaxSize().testTag("Search results")
+            .glassHorizontalEdgeToEdge().consumeWindowInsets(padding),
         contentPadding = glassHorizontalContentPadding(padding),
         flingBehavior = rememberGlassFlingBehavior(),
         verticalArrangement = Arrangement.spacedBy(IosCardGroupSpacing),
     ) {
         item {
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Column(
+                modifier = Modifier.padding(horizontal = 16.dp).padding(top = if (showFps) 24.dp else 8.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
                 GlassSearchScopeBar(
                     items = listOf(false to "All", true to "Titles"), selected = titlesOnly,
                     onSelected = setTitlesOnly, modifier = Modifier.fillMaxWidth(),
@@ -163,7 +168,7 @@ private fun Results(
             if (matches.isEmpty()) GlassContentUnavailableView(
                 GlassContentUnavailableConfiguration.search("No results", "Try a control name, like slider."),
                 modifier = Modifier.heightIn(min = 240.dp),
-            ) else Destinations(matches, open, openRune)
+            ) else Box(Modifier.padding(horizontal = 16.dp)) { Destinations(matches, open, openRune) }
         }
     }
 }

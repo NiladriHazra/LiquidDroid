@@ -24,6 +24,10 @@ class AboutScreenTest {
 
     private fun tap(matcher: SemanticsMatcher) = visible(matcher).performTouchInput { click() }
 
+    // The unmerged tree also contains the alphabetic directory behind the results.
+    private fun tapResult(page: Page) =
+        tap(hasText(page.detail) and hasAnyAncestor(hasTestTag("Search results")))
+
     private fun checkAbout() {
         visible(hasText("Version ${BuildConfig.VERSION_NAME} (${BuildConfig.VERSION_CODE})")).assertIsDisplayed()
         visible(hasText("Source code")).assertIsDisplayed()
@@ -45,11 +49,28 @@ class AboutScreenTest {
         visible(hasContentDescription("Spatial audio")).assertIsDisplayed()
         tap(hasContentDescription("Search"))
         visible(hasSetTextAction()).performTextInput("github")
-        tap(hasText(Page.About.detail))
+        tapResult(Page.About)
         checkAbout()
         tap(hasContentDescription("Back"))
         visible(hasSetTextAction() and hasText("github")).assertIsDisplayed()
         tap(hasContentDescription("Cancel") or hasText("Cancel"))
         visible(hasContentDescription("Spatial audio")).assertIsDisplayed()
+    }
+
+    @Test fun settingsInsideSearchDoesNotMoveTheOriginalSettingsTab() {
+        tap(hasContentDescription("Settings"))
+        visible(hasText("Reduce transparency")).assertIsDisplayed()
+        tap(hasContentDescription("Search"))
+        visible(hasSetTextAction()).performTextInput("settings")
+        tapResult(Page.Settings)
+        visible(hasTestTag("Settings groups")).performScrollToNode(hasText(Page.About.detail))
+        tap(hasText(Page.About.detail))
+        checkAbout()
+        tap(hasContentDescription("Back"))
+        visible(hasText(Page.About.detail)).assertIsDisplayed()
+        tap(hasContentDescription("Back"))
+        visible(hasSetTextAction() and hasText("settings")).assertIsDisplayed()
+        tap(hasContentDescription("Cancel") or hasText("Cancel"))
+        visible(hasText("Reduce transparency")).assertIsDisplayed()
     }
 }

@@ -15,6 +15,8 @@ import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.focusProperties
+import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.semantics.clearAndSetSemantics
@@ -22,7 +24,8 @@ import kotlinx.coroutines.delay
 
 /**
  * Keeps the roots of a small, bounded tab bar measured. The arriving tab fades over
- * the previous one. Parked tabs are unplaced, so they neither draw nor receive taps.
+ * the previous one. Inactive pages are unplaced after the transition. Keeping them
+ * at zero alpha would still submit their live glass filters on some renderers.
  * Use the active flag in the content callback to suspend work such as playback or Back handlers.
  *
  * [prepare] runs in order during quiet time. Include only cheap, side-effect-free screens
@@ -70,8 +73,7 @@ public fun <K : Any> LiquidTabHost(
                 val active = item == selected
                 Box(
                     Modifier.fillMaxSize()
-                        .then(if (active) Modifier else Modifier.clearAndSetSemantics { })
-                        .then(if (active) InputShield else Modifier)
+                        .then(if (active) InputShield else InactivePage),
                 ) { content(item, active) }
             }
         },
@@ -85,7 +87,7 @@ public fun <K : Any> LiquidTabHost(
                     // Keep a single opaque base under the spring, including when the
                     // gesture reverses. Two partially transparent pages darken the
                     // background and require a second full-size HDR render target.
-                    val z = if (i == previous) 0f else if (i == current) 2f else 1f
+                    val z = if (i == current) 2f else if (i == previous) 0f else 1f
                     children[i].placeWithLayer(0, 0, zIndex = z) {
                         alpha = if (i == previous) 1f else opacity[i].value.coerceIn(0f, 1f)
                     }
@@ -98,3 +100,12 @@ public fun <K : Any> LiquidTabHost(
 // Hit-test the incoming page over the entire container, including empty space,
 // without consuming input meant for its own controls or an ancestor back gesture.
 private val InputShield = Modifier.pointerInput(Unit) { awaitPointerEventScope { while (true) awaitPointerEvent() } }
+
+private val InactivePage = Modifier.clearAndSetSemantics { }
+    .focusProperties { canFocus = false }
+    .pointerInput(Unit) {
+        // A gesture may have started just before a second tab won selection.
+        awaitPointerEventScope {
+            while (true) awaitPointerEvent(PointerEventPass.Initial).changes.forEach { it.consume() }
+        }
+    }

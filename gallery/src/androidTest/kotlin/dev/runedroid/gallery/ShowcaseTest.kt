@@ -81,7 +81,7 @@ class ShowcaseTest {
         icon("Spatial audio").assertIsDisplayed()
         icon("Search").tap()
         visible(hasSetTextAction()).performTextInput("time picker")
-        label(Page.Time.detail).tap()
+        visible(hasText(Page.Time.detail) and hasAnyAncestor(hasTestTag("Search results"))).tap()
         visible(hasText("Wheels") or hasContentDescription("Wheels")).assertIsDisplayed()
         icon("Back").tap()
         visible(hasSetTextAction() and hasText("time picker")).assertIsDisplayed()

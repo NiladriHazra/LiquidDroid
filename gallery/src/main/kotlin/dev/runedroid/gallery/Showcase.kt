@@ -49,6 +49,7 @@ import io.github.neoruaa.glasmio.core.IosPageHorizontalPadding
 import io.github.neoruaa.glasmio.core.IosTypography
 import io.github.neoruaa.glasmio.core.LocalGlassColors
 import io.github.neoruaa.glasmio.glass.GlasmioBackdropHost as GlassBackdropHost
+import io.github.neoruaa.glasmio.glass.GlasmioBackdropProvider as GlassBackdropProvider
 import io.github.neoruaa.glasmio.glass.LocalBlurBackdrop
 import io.github.neoruaa.glasmio.glass.createAnimatedBlurComposeRenderEffect
 import io.github.neoruaa.glasmio.glass.rememberDetachedSharedGlassBackdrop
@@ -132,6 +133,11 @@ internal val tabs = listOf(
 private val shortTabs = tabs.map { item ->
     if (item.key == Page.Glass) item.copy(label = "Glass", badge = item.badge) else item
 }
+private fun List<GlassTabItem<Page>>.withHomeSelected() =
+    listOf(GlassTabItem(Page.Catalog, "Browse", SfSymbol.HouseFilled)) + drop(1)
+
+private val homeTabs = tabs.withHomeSelected()
+private val shortHomeTabs = shortTabs.withHomeSelected()
 private val search = GlassTabItem(Page.Search, "Search", SfSymbol.Search)
 private val roots = tabs.mapTo(mutableSetOf(Page.Search)) { it.key }
 private val warmPages = listOf(Page.Settings, Page.Glass, Page.Controls, Page.Catalog, Page.Search)
@@ -250,6 +256,7 @@ private fun GalleryNavigation(
     val searching = current == Page.Search
     val detailStack = remember(path) { rootEntry + path.drop(1) }
     val dockSelection = if (top == Page.Search && !options.joinedSearch) routes.tab else top
+    val requested = remember { mutableStateOf<Page?>(null) }
     val selectedRoot = rememberUpdatedState(top)
     val currentPage = rememberUpdatedState(current)
     val scrolls = rememberPageScrolls(Page.entries)
@@ -264,6 +271,7 @@ private fun GalleryNavigation(
     val scope = rememberCoroutineScope()
     val feedback = LocalHapticFeedback.current
     fun navigate(next: GalleryRoutes, opening: Boolean = false) {
+        requested.value = null
         if (next == routes) return
         if (opening) feedback.performHapticFeedback(HapticFeedbackType.VirtualKey)
         if (opening && next.path.last() == Page.Color && Page.Color !in routes.path) {
@@ -273,10 +281,16 @@ private fun GalleryNavigation(
         nav.expand()
         routes = next
     }
-    fun chooseTab(target: Page) {
+    fun chooseTab(target: Page, fromDock: Boolean = false) {
         // The bar keeps its gesture callback while the outgoing page is retained.
         // A second, fast tap must read the committed stack instead of the old frame.
         val active = routes.path
+        if (requested.value == target) return
+        if (requested.value != null && active.singleOrNull() == target) {
+            requested.value = null
+            feedback.performHapticFeedback(HapticFeedbackType.SegmentTick)
+            return
+        }
         if (active.size == 1 && target == active.first() && target != Page.Search) {
             nav.expand()
             val list = scrolls.getValue(target).list
@@ -288,7 +302,9 @@ private fun GalleryNavigation(
             val next = routes.select(target)
             if (next != routes) {
                 feedback.performHapticFeedback(HapticFeedbackType.SegmentTick)
-                navigate(next)
+                if (fromDock && target != Page.Search && active.size == 1 && next.path.size == 1) {
+                    requested.value = target
+                } else navigate(next)
             }
         }
     }
@@ -323,42 +339,124 @@ private fun GalleryNavigation(
 
     GlassTextSelectionHost(backdrop = bar) {
         GalleryBrowser(
-            searching, current, path, layer, tabs, layout, ::open, ::chooseTab, back, openRune,
+            searching, current, path, layer, tabs, layout, ::open, { chooseTab(it) }, back, openRune, options.showFps,
             openResult = { navigate(routes.follow(Page.Search, it), opening = true) },
             backTo = { navigate(routes.backTo(it)) },
         ) { sidebar, progress, anchor, pop ->
-            GlassNavigationScaffold(
-                motion = headerMotion, contentBackdrop = layer,
-                header = { token ->
-                    val target = token as Page
-                    header(target, scrollFor(target, target != top), dark, flip, options.compactCatalog, changeLayout,
-                        if (target !in roots || target == current && path.size > 1) pop(target) else null,
-                    )
-                },
-                topBarPreferredWidth = if (large) GlassTabBarDefaults.preferredWidth(tabs) else null,
-                topBar = if (!large) null else { width ->
-                    GlassTabBar(
-                        items = tabs, selectedKey = dockSelection, onSelected = ::chooseTab, onReselect = ::chooseTab,
-                        searchKey = Page.Search, onSearchClick = { chooseTab(Page.Search) },
-                        onSidebarToggle = sidebar::toggleSidebar, onSearchBoundsChanged = anchor,
-                            sidebarToggleLabel = if (sidebar.sidebarExpanded) "Hide sidebar" else "Show sidebar",
-                            modifier = Modifier.widthIn(max = minOf(560.dp, width))
-                                .onGloballyPositioned { sidebar.tabBarBounds.value = it.boundsInWindow() },
-                            backdrop = bar,
-                    )
-                },
-                bottomBar = {
-                    val dockVisible by remember(progress) { derivedStateOf { progress.value < 1f } }
-                    if (!large && (!searching || dockVisible)) {
-                        val side = if (style == GlassNavigationBarStyle.Horizontal)
-                            GlassAdaptiveNavigationDefaults.HorizontalLayoutSideMargin
-                        else GlassAdaptiveNavigationDefaults.PortraitLayoutSideMargin
+            // Keep the moving dock outside the header transition. The shared
+            // backdrop only captures page content, never the bar sampling it.
+            Box(Modifier.fillMaxSize()) {
+                GlassNavigationScaffold(
+                    motion = headerMotion, contentBackdrop = layer,
+                    header = { token ->
+                        val target = token as Page
+                        header(target, scrollFor(target, target != top), dark, flip, options.compactCatalog, changeLayout,
+                            if (target !in roots || target == current && path.size > 1) pop(target) else null,
+                        )
+                    },
+                    topBarPreferredWidth = if (large) GlassTabBarDefaults.preferredWidth(tabs) else null,
+                    topBar = if (!large) null else { width ->
+                        GlassTabBar(
+                            items = tabs, selectedKey = dockSelection, onSelected = { chooseTab(it) }, onReselect = { chooseTab(it) },
+                            searchKey = Page.Search, onSearchClick = { chooseTab(Page.Search) },
+                            onSidebarToggle = sidebar::toggleSidebar, onSearchBoundsChanged = anchor,
+                                sidebarToggleLabel = if (sidebar.sidebarExpanded) "Hide sidebar" else "Show sidebar",
+                                modifier = Modifier.widthIn(max = minOf(560.dp, width))
+                                    .onGloballyPositioned { sidebar.tabBarBounds.value = it.boundsInWindow() },
+                                backdrop = bar,
+                        )
+                    },
+                ) { padding ->
+                    // Retained entries keep their original content lambda. Dereference
+                    // the latest page state, insets and callbacks when an entry draws.
+                    val followPage = rememberUpdatedState<(Page, Page) -> Unit> { source, target ->
+                        navigate(routes.follow(source, target), opening = true)
+                    }
+                    val drawPage = rememberUpdatedState<@Composable (Page, Boolean) -> Unit> { page, result ->
+                        val bottomPadding = bottomInset +
+                            if (large || page == Page.Search) 0.dp else margin + style.surfaceHeight
+                        val follow: (Page) -> Unit = remember(page) { { followPage.value(page, it) } }
+                        val visible by remember(page, result) { derivedStateOf {
+                            currentPage.value == page && (result || selectedRoot.value == page)
+                        } }
+                        val body = Modifier.fillMaxSize().nestedScroll(nav.nestedScrollConnection)
+                        pages.SaveableStateProvider(if (result && page in resultRoots) "result:${page.name}" else page.name) {
+                            CompositionLocalProvider(LocalPageVisible provides visible) {
+                                Box(body) {
+                                    if (page == Page.Adaptive) {
+                                        AdaptiveExample(padding.calculateTopPadding(), bottomPadding, paneX, paneY) { tone ->
+                                            Wallpaper(false, tone)
+                                        }
+                                    } else if (page == Page.Editing) {
+                                        EditingPage(padding.calculateTopPadding(), bottomPadding, editorScroll)
+                                    } else {
+                                        ScrollPage(
+                                            page, scrollFor(page, result), padding, bottomPadding, dialogs,
+                                            photo, dark, setPhoto, follow, openRune, options, updateSettings,
+                                        ) {
+                                            content(page, if (page == Page.Color) colorVisit else 0, follow)
+                                        }
+                                    }
+                                    GlassPageTitle(page)
+                                }
+                            }
+                        }
+                    }
+                    GlassNavDisplay(
+                        backStack = detailStack, motion = motion, onBack = back,
+                        retainedTabKeys = setOf(Page.Catalog),
+                        modifier = Modifier.fillMaxSize(),
+                        transitionSpec = {
+                            if (switchingTabs(selectedRoot.value)) fadeIn() togetherWith fadeOut()
+                            else iosTransitionSpec<Page>(direction, density).invoke(this)
+                        },
+                        popTransitionSpec = {
+                            if (switchingTabs(selectedRoot.value)) fadeIn() togetherWith fadeOut()
+                            else iosPopTransitionSpec<Page>(direction, density).invoke(this)
+                        },
+                        predictivePopTransitionSpec = { edge ->
+                            if (switchingTabs(selectedRoot.value)) fadeIn() togetherWith fadeOut()
+                            else iosPredictivePopTransitionSpec<Page>(direction, density).invoke(this, edge)
+                        },
+                    ) { page ->
+                        NavEntry(key = page, contentKey = page) {
+                            if (page == Page.Catalog) {
+                                LiquidTabHost(selectedRoot.value, prepare = warmPages) { tab, _ -> drawPage.value(tab, false) }
+                            } else drawPage.value(page, true)
+                        }
+                    }
+                }
+                val dockVisible by remember(progress) { derivedStateOf { progress.value < 1f } }
+                if (!large && (!searching || dockVisible)) {
+                    val side = if (style == GlassNavigationBarStyle.Horizontal)
+                        GlassAdaptiveNavigationDefaults.HorizontalLayoutSideMargin
+                    else GlassAdaptiveNavigationDefaults.PortraitLayoutSideMargin
+                    val compact = LocalDensity.current.fontScale > 1.2f ||
+                        LocalConfiguration.current.screenWidthDp < 350
+                    GlassBackdropProvider(bar) {
+                        // Give the touch response a frame of its own. The page can
+                        // start drawing on the very next vsync. A newer selection
+                        // cancels this effect, including a quick return to the source.
+                        val pending = requested.value
+                        LaunchedEffect(pending) {
+                            if (pending != null) {
+                                withFrameNanos { }
+                                if (requested.value == pending) navigate(routes.select(pending))
+                            }
+                        }
+                        val selected = pending ?: dockSelection
+                        val items = when {
+                            selected == Page.Catalog && compact -> shortHomeTabs
+                            selected == Page.Catalog -> homeTabs
+                            compact -> shortTabs
+                            else -> tabs
+                        }
                         GlassNavigationBarWithTrailingItem(
                             detachTrailingItem = !options.joinedSearch,
-                            items = if (LocalDensity.current.fontScale > 1.2f ||
-                                LocalConfiguration.current.screenWidthDp < 350) shortTabs else tabs,
-                            trailingItem = search, selectedKey = dockSelection, style = style, backdrop = bar,
-                            onSelected = ::chooseTab, onReselect = ::chooseTab, onExpand = {
+                            items = items,
+                            trailingItem = search, selectedKey = selected, style = style, backdrop = bar,
+                            onSelected = { chooseTab(it, fromDock = true) },
+                            onReselect = { chooseTab(it, fromDock = true) }, onExpand = {
                                 nav.expand()
                                 feedback.performHapticFeedback(HapticFeedbackType.SegmentTick)
                             },
@@ -375,65 +473,6 @@ private fun GalleryNavigation(
                                 .fillMaxWidth().padding(horizontal = side).padding(bottom = margin)
                                 .glassNavigationScrollHint(nav.scrollHintProgress).windowInsetsPadding(bottom),
                         )
-                    }
-                },
-            ) { padding ->
-                // Retained entries keep their original content lambda. Dereference
-                // the latest page state, insets and callbacks when an entry draws.
-                val followPage = rememberUpdatedState<(Page, Page) -> Unit> { source, target ->
-                    navigate(routes.follow(source, target), opening = true)
-                }
-                val drawPage = rememberUpdatedState<@Composable (Page, Boolean) -> Unit> { page, result ->
-                    val bottomPadding = bottomInset +
-                        if (large || page == Page.Search) 0.dp else margin + style.surfaceHeight
-                    val follow: (Page) -> Unit = remember(page) { { followPage.value(page, it) } }
-                    val visible by remember(page, result) { derivedStateOf {
-                        currentPage.value == page && (result || selectedRoot.value == page)
-                    } }
-                    val body = Modifier.fillMaxSize().nestedScroll(nav.nestedScrollConnection)
-                    pages.SaveableStateProvider(if (result && page in resultRoots) "result:${page.name}" else page.name) {
-                        CompositionLocalProvider(LocalPageVisible provides visible) {
-                            Box(body) {
-                                if (page == Page.Adaptive) {
-                                    AdaptiveExample(padding.calculateTopPadding(), bottomPadding, paneX, paneY) { tone ->
-                                        Wallpaper(false, tone)
-                                    }
-                                } else if (page == Page.Editing) {
-                                    EditingPage(padding.calculateTopPadding(), bottomPadding, editorScroll)
-                                } else {
-                                    ScrollPage(
-                                        page, scrollFor(page, result), padding, bottomPadding, dialogs,
-                                        photo, dark, setPhoto, follow, openRune, options, updateSettings,
-                                    ) {
-                                        content(page, if (page == Page.Color) colorVisit else 0, follow)
-                                    }
-                                }
-                                GlassPageTitle(page)
-                            }
-                        }
-                    }
-                }
-                GlassNavDisplay(
-                    backStack = detailStack, motion = motion, onBack = back,
-                    retainedTabKeys = setOf(Page.Catalog),
-                    modifier = Modifier.fillMaxSize(),
-                    transitionSpec = {
-                        if (switchingTabs(selectedRoot.value)) fadeIn() togetherWith fadeOut()
-                        else iosTransitionSpec<Page>(direction, density).invoke(this)
-                    },
-                    popTransitionSpec = {
-                        if (switchingTabs(selectedRoot.value)) fadeIn() togetherWith fadeOut()
-                        else iosPopTransitionSpec<Page>(direction, density).invoke(this)
-                    },
-                    predictivePopTransitionSpec = { edge ->
-                        if (switchingTabs(selectedRoot.value)) fadeIn() togetherWith fadeOut()
-                        else iosPredictivePopTransitionSpec<Page>(direction, density).invoke(this, edge)
-                    },
-                ) { page ->
-                    NavEntry(key = page, contentKey = page) {
-                        if (page == Page.Catalog) {
-                            LiquidTabHost(selectedRoot.value, prepare = warmPages) { tab, _ -> drawPage.value(tab, false) }
-                        } else drawPage.value(page, true)
                     }
                 }
             }
