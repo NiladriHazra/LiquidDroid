@@ -27,7 +27,7 @@ from pathlib import Path
 from xml.etree import ElementTree as ET
 
 total = 0
-paths = [Path("compose"), Path("liquid")]
+paths = [Path("library/compose"), Path("library/liquid")]
 paths.extend(Path("dependencies/compose/glasmio-" + name) for name in ["core", "glass", "scaffold", "ui"])
 for module in paths:
     suites = [ET.parse(xml).getroot() for xml in module.glob("build/test-results/testDebugUnitTest/TEST-*.xml")]

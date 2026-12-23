@@ -14,14 +14,14 @@ case "$profile" in
     release) set -- --release ;;
     *) echo "Expected debug or release" >&2; exit 2 ;;
 esac
-export CARGO_TARGET_DIR="$PWD/glass/target"
+export CARGO_TARGET_DIR="$PWD/library/glass/target"
 target=aarch64-linux-android
-cargo build --locked --manifest-path glass/Cargo.toml --lib --target "$target" "$@"
-host=$(cargo metadata --format-version=1 --manifest-path glass/Cargo.toml --filter-platform "$target" --locked |
+cargo build --locked --manifest-path library/glass/Cargo.toml --lib --target "$target" "$@"
+host=$(cargo metadata --format-version=1 --manifest-path library/glass/Cargo.toml --filter-platform "$target" --locked |
     python3 -c 'import json,sys,pathlib
 [p] = [p for p in json.load(sys.stdin)["packages"] if p["name"] == "rune"]
 print(pathlib.Path(p["manifest_path"]).parent / "android/src/main/java/dev/rune")')
-out=liquid/build/rune
+out=library/liquid/build/rune
 mkdir -p "$out/jni/arm64-v8a" "$out/kotlin/dev/rune"
 # This generated ABI directory has a single producer. Remove stale outputs
 # when the Rust crate name changes without requiring a project-wide clean.

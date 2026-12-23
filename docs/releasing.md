@@ -17,7 +17,7 @@ git submodule update --init --recursive
 ./scripts/liquiddroid --no-daemon :gallery:assembleRelease :liquid:assembleRelease
 python3 scripts/export-compose.py
 python3 scripts/sign-gallery.py
-cp liquid/build/outputs/aar/liquid-release.aar build/deliverables/LiquidDroid-Liquid-arm64.aar
+cp library/liquid/build/outputs/aar/liquid-release.aar build/deliverables/LiquidDroid-Liquid-arm64.aar
 python3 scripts/check-android.py \
   --apk build/deliverables/LiquidDroid-Gallery-arm64.apk \
   --aar build/deliverables/LiquidDroid-Liquid-arm64.aar \

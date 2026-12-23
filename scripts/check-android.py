@@ -209,7 +209,7 @@ def verify(aar, apk):
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--aar", type=Path, default=Path("liquid/build/outputs/aar/liquid-release.aar"))
+    parser.add_argument("--aar", type=Path, default=Path("library/liquid/build/outputs/aar/liquid-release.aar"))
     parser.add_argument("--apk", type=Path, default=Path("gallery/build/outputs/apk/demo/gallery-demo.apk"))
     parser.add_argument("--bundle", type=Path, help="Also verify the exported Compose ZIP against this AAR")
     args = parser.parse_args()

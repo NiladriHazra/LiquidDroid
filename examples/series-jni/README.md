@@ -41,7 +41,7 @@ From the repository root, with an installed NDK and Rust Android ARM64 target:
 ```sh
 rustup target add aarch64-linux-android
 export ANDROID_NDK_HOME="$ANDROID_HOME/ndk/27.1.12297006"
-examples/series-jni/build.sh arm64-v8a liquid/build/generated/runeJni
+examples/series-jni/build.sh arm64-v8a library/liquid/build/generated/runeJni
 ```
 
 The script defaults to API 31. Override `ANDROID_API` to match the consuming
@@ -64,7 +64,7 @@ mkdir -p examples/series-jni/build
 rustc --edition 2021 --test examples/series-jni/src/lib.rs -o examples/series-jni/build/series-test
 examples/series-jni/build/series-test
 examples/series-jni/build.sh host
-kotlinc liquid/src/main/kotlin/dev/liquiddroid/series/TelemetryDecimator.kt \
+kotlinc library/liquid/src/main/kotlin/dev/liquiddroid/series/TelemetryDecimator.kt \
   examples/series-jni/Bench.kt -include-runtime -d examples/series-jni/build/bench.jar
 java -Djava.library.path=examples/series-jni/build -jar examples/series-jni/build/bench.jar
 ```

@@ -43,7 +43,7 @@ def verify_aar(path, name):
 def add_module(bundle, name, versions):
     group = GROUP if name in LIBRARIES else "dev.liquiddroid"
     version = versions[group]
-    build = (SOURCE if name in LIBRARIES else ROOT) / name / "build"
+    build = (SOURCE if name in LIBRARIES else ROOT / "library") / name / "build"
     release = build / "publications/release"
     aar = build / f"outputs/aar/{name}-release.aar"
     verify_aar(aar, name)

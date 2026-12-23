@@ -60,7 +60,7 @@ androidComponents.onVariants { variant ->
     val folder = if (useReview) rootProject.file(reviewArt.get()) else project.file("art")
     val prefix = if (useReview) "ios27_wallpaper" else "rune_pearl"
     val prep = tasks.register<GalleryArt>("prepare${variant.name.replaceFirstChar { it.uppercaseChar() }}GalleryArt") {
-        images.from(rootProject.file("glass/assets/lagoon.jpg"))
+        images.from(rootProject.file("library/glass/assets/lagoon.jpg"))
         for (tone in listOf("light", "dark")) images.from(folder.resolve("${prefix}_$tone.png"))
     }
     variant.sources.res?.addGeneratedSourceDirectory(prep, GalleryArt::destination)
@@ -70,6 +70,7 @@ dependencies {
     implementation("androidx.compose.foundation:foundation-layout")
     implementation("androidx.activity:activity-compose:1.13.0")
     androidTestImplementation(platform("androidx.compose:compose-bom:2026.09.00"))
+    androidTestImplementation(project(":portable"))
     androidTestImplementation("androidx.compose.ui:ui-test-junit4")
     // API 37 removed the hidden InputManager.getInstance used by Espresso 3.7.
     androidTestImplementation("androidx.test.espresso:espresso-core:3.8.0-alpha04")

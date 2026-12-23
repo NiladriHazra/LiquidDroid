@@ -36,7 +36,7 @@ def starter_files() -> dict[str, Path]:
         files[name] = ROOT / name
     for name in ("adopt.py", "adopt_controls.py", "android_inventory.py", "swift_reference.py", "parity.py"):
         files[name] = ROOT / "scripts" / name
-    files["src/main/res/drawable-nodpi/lagoon.jpg"] = ROOT / "glass/assets/lagoon.jpg"
+    files["src/main/res/drawable-nodpi/lagoon.jpg"] = ROOT / "library/glass/assets/lagoon.jpg"
     for icon in ("mipmap-anydpi-v26/ic_launcher.xml", "drawable/prism.xml",
                  "drawable/prism_mono.xml", "drawable/prism_background.xml"):
         resource = "src/main/res/" + icon

@@ -91,7 +91,7 @@ fun ButtonStudy(onExit: () -> Unit) {
 }
 ```
 
-For the full native gallery, pass `GalleryExample.Materials`. The optional `onPicker` callback lets your Android navigation open Compose pickers from that gallery. Your app then owns those routes and their Back behavior. See [the gallery scene API](../liquid/src/main/kotlin/dev/liquiddroid/liquid/GalleryScene.kt).
+For the full native gallery, pass `GalleryExample.Materials`. The optional `onPicker` callback lets your Android navigation open Compose pickers from that gallery. Your app then owns those routes and their Back behavior. See [the gallery scene API](../library/liquid/src/main/kotlin/dev/liquiddroid/liquid/GalleryScene.kt).
 
 For your own screen, use [`liquidScene`](components.md#api-map) with stable positive control IDs, rebuild it when its input state changes and keep one `LiquidDroid` host. Rune samples its own scene. Compose glass can sample the content drawn inside its own backdrop.
 

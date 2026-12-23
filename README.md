@@ -26,7 +26,7 @@ Install the APK on an **arm64** device. The gallery opens on **Components**. Sea
 
 ## Use it in your app
 
-For **Android 8+** apps that already have Compose controls, the [portable backdrop](portable/README.md) adds glass behind an existing toolbar, composer or panel. It uses the Android graphics stack, supports all ABIs and includes a solid fallback through Android 11. This module is available from source separately from the 0.2.0 ZIP.
+For **Android 8+** apps that already have Compose controls, the [portable backdrop](library/portable/README.md) adds glass behind an existing toolbar, composer or panel. It uses the Android graphics stack, supports all ABIs and includes a solid fallback through Android 11. This module is available from source separately from the 0.2.0 ZIP.
 
 Download the [Compose ZIP](https://github.com/NiladriHazra/LiquidDroid/releases/download/v0.3.0/LiquidDroid-Compose-arm64.zip) and unzip it outside your app. Open the extracted folder in Android Studio to run the example. For your own project choose the scope below. You need **arm64-v8a**, **min SDK 31**, **compile SDK 37.1** and Compose. The ZIP includes the Android libraries and notices. No Rust installation or package registry account is required.
 
@@ -103,7 +103,7 @@ LiquidGlassHost(Modifier.fillMaxSize(), backdrop = { PhotoList() }) {
 | Menus, sheets, alerts, pickers or navigation | [Gallery examples](docs/compose.md#examples) |
 | A screen where Rune handles gestures and rendering | [Kotlin scene](docs/native.md) and [component map](docs/components.md#api-map) |
 | A control in an XML layout | [ComposeView example](docs/integration.md#add-one-control-to-an-xml-fragment) |
-| A custom Rust view | [Renderer](glass/src/gallery/mod.rs), [controls](glass/src/controls.rs) and [weekly example](examples/weekly) |
+| A custom Rust view | [Renderer](library/glass/src/gallery/mod.rs), [controls](library/glass/src/controls.rs) and [weekly example](examples/weekly) |
 
 Each host samples content it draws. Keep camera previews, video surfaces and other independent windows outside the sampled layer. The release includes Android bindings only.
 

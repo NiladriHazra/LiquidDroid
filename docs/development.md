@@ -6,11 +6,11 @@ For a first integration use the [Android starter](local-bundle.md). For source w
 
 | Folder | Purpose |
 | --- | --- |
-| [compose](../compose) | Kotlin controls and the live Compose backdrop |
-| [portable](../portable) | Standalone Compose backdrop for apps supporting Android 8 and newer |
+| [library/compose](../library/compose) | Kotlin controls and the live Compose backdrop |
+| [library/portable](../library/portable) | Standalone Compose backdrop for apps supporting Android 8 and newer |
 | [benchmarks/portable](../benchmarks/portable) | Opt-in Android performance tests for scrolling, dock motion and tint changes |
-| [liquid](../liquid) | Android lifecycle, accessibility and the scene API for the native engine |
-| [glass](../glass) | Rust widgets, gestures, rendering and WGSL shaders |
+| [library/liquid](../library/liquid) | Android lifecycle, accessibility and the scene API for the native engine |
+| [library/glass](../library/glass) | Rust widgets, gestures, rendering and WGSL shaders |
 | [gallery](../gallery) | The installable Android app, search, examples and the optional frame meter |
 | [examples](../examples) | Standalone Android, Rust and JNI examples |
 | [dependencies](../dependencies) | The pinned source build used for Compose controls |
@@ -23,7 +23,7 @@ For a local development build you can pass `-PruneProfile=debug` to Gradle. Rele
 From the repository root, run the checks that cover the files you changed.
 
 ```sh
-cargo test --locked --manifest-path glass/Cargo.toml --lib
+cargo test --locked --manifest-path library/glass/Cargo.toml --lib
 ./scripts/liquiddroid :portable:testDebugUnitTest :portable:assembleRelease :portable:lintRelease
 bash scripts/verify-components.sh
 python3 -B scripts/test_android_bundle.py
@@ -35,7 +35,7 @@ python3 -B scripts/verify-benchmarks.py docs/benchmarks/v0.1.0
 python3 -B scripts/frame-benchmark/check_release.py
 ```
 
-The host component tests need JDK 21 and a C++17 compiler. On macOS with Python 3 and Pillow, `bash scripts/render-gallery.sh` renders the gallery, checks the edges of the refracted image, holds the controls and verifies that the released scene settles. Run the interactive Rust view with `cargo run --locked --manifest-path glass/Cargo.toml --bin liquiddroid-glass`.
+The host component tests need JDK 21 and a C++17 compiler. On macOS with Python 3 and Pillow, `bash scripts/render-gallery.sh` renders the gallery, checks the edges of the refracted image, holds the controls and verifies that the released scene settles. Run the interactive Rust view with `cargo run --locked --manifest-path library/glass/Cargo.toml --bin liquiddroid-glass`.
 
 Use [Android instrumentation](compose.md#check-the-rendering) for the full app. To walk an installed gallery on a dedicated test device, set `ANDROID_SERIAL` to that device and run
 

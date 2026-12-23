@@ -11,7 +11,7 @@ from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parents[1]
-LIB = Path("liquid/src/main/kotlin/dev/liquiddroid/liquid")
+LIB = Path("library/liquid/src/main/kotlin/dev/liquiddroid/liquid")
 BUILD = HERE / "build"
 DEFAULT_BASE = "41bae3da343f20c67c8a7d63aaddd65bfd468441"
 
@@ -22,11 +22,15 @@ def git(*args):
 
 def prepare(base):
     commit = git("rev-parse", "--verify", "--end-of-options", base + "^{commit}").strip()
-    # The default benchmark predates the package rename.
-    legacy = Path("liquid/src/main/kotlin/dev/runedroid/liquid")
-    baseline = set(git("ls-tree", "-r", "--name-only", commit, "--", str(LIB), str(legacy)).splitlines())
-    baseline_lib = LIB if str(LIB / "LiquidScene.kt") in baseline else legacy
-    if str(baseline_lib / "LiquidScene.kt") not in baseline:
+    # Historical baselines may predate the library move or the package rename.
+    candidates = (
+        LIB,
+        Path("liquid/src/main/kotlin/dev/liquiddroid/liquid"),
+        Path("liquid/src/main/kotlin/dev/runedroid/liquid"),
+    )
+    baseline = set(git("ls-tree", "-r", "--name-only", commit, "--", *map(str, candidates)).splitlines())
+    baseline_lib = next((p for p in candidates if str(p / "LiquidScene.kt") in baseline), None)
+    if baseline_lib is None:
         raise ValueError(f"No scene encoder in {commit}")
     for label in ("baseline", "current"):
         out = BUILD / "inputs" / label

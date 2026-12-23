@@ -19,6 +19,9 @@ dependencyResolutionManagement {
 }
 rootProject.name = "LiquidDroid"
 include(":liquid", ":compose", ":gallery", ":portable")
+for (module in listOf("compose", "liquid", "portable")) {
+    project(":$module").projectDir = file("library/$module")
+}
 if (providers.gradleProperty("portableBench").isPresent) {
     include(":portableBench")
     project(":portableBench").projectDir = file("benchmarks/portable")

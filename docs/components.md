@@ -1,6 +1,6 @@
 # Rune component guide
 
-Start with [the Kotlin mixer](../gallery/src/main/kotlin/dev/runedroid/gallery/GalleryActivity.kt) for a screen controlled by app state. Start with [the Rust gallery](../glass/src/gallery/mod.rs) for custom layout, swipe actions, layered effects and gesture composition. Both paths use the same native renderer.
+Start with [the Kotlin mixer](../gallery/src/main/kotlin/dev/runedroid/gallery/GalleryActivity.kt) for a screen controlled by app state. Start with [the Rust gallery](../library/glass/src/gallery/mod.rs) for custom layout, swipe actions, layered effects and gesture composition. Both paths use the same native renderer.
 
 ## Try the native gallery
 
@@ -21,7 +21,7 @@ To compare fine highlights, choose **Appearance → Full**, go back and select *
 
 ## Open a specific example in Kotlin
 
-Use [galleryScene](../liquid/src/main/kotlin/dev/liquiddroid/liquid/GalleryScene.kt) for a demo screen. For app-specific data, build your own [Kotlin scene](native.md). Let Android handle system Back and connect the on-screen Back button to the same navigation action.
+Use [galleryScene](../library/liquid/src/main/kotlin/dev/liquiddroid/liquid/GalleryScene.kt) for a demo screen. For app-specific data, build your own [Kotlin scene](native.md). Let Android handle system Back and connect the on-screen Back button to the same navigation action.
 
 ```kotlin
 @Composable
@@ -41,32 +41,32 @@ Use `SurfaceStyle.RegularSmall` for compact controls and `RegularMedium` for flo
 
 In the Rune gallery, select Large to see both large recipes over the same image. Select Medium to compare the shallower edge. All earlier material values keep their wire numbers. Use a matching AAR when sending the new style from Kotlin.
 
-The Kotlin column lists functions on [SceneBuilder](../liquid/src/main/kotlin/dev/liquiddroid/liquid/LiquidScene.kt). The Rust column lists public entry points in the linked modules. The Rust API also supports arbitrary child views and custom layout.
+The Kotlin column lists functions on [SceneBuilder](../library/liquid/src/main/kotlin/dev/liquiddroid/liquid/LiquidScene.kt). The Rust column lists public entry points in the linked modules. The Rust API also supports arbitrary child views and custom layout.
 
 | Task | Kotlin | Rust |
 | --- | --- | --- |
-| Set appearance and motion | `liquidScene`, `GlassQuality`, `GlassAppearance`, `GlassBackground` | [Glass, Material, Quality](../glass/src/material.rs) |
-| Style text | `text`, `TextRole` | [TextRole, style, text](../glass/src/typography.rs) |
-| Present a glass surface | `surface` | [material, panel, surface](../glass/src/material.rs) |
-| Supply a photograph | `GlassBackdrop.jpeg`, `LiquidScene.withBackdrop` | [ImageCache and pixels_fit](../glass/src/gallery/art.rs) |
-| Trigger an action | `button`, `iconButton` | [button, button_sized, icon_button](../glass/src/controls.rs) |
-| Merge or separate actions | `actionGroup`, `ToolbarAction` | [action_group](../glass/src/actions.rs) |
-| Set a value | `toggle`, `stepper`, `slider`, `steppedSlider`, `adaptiveSlider`, `segments` | [switch, stepper, slider, segments](../glass/src/controls.rs), [adaptive_slider](../glass/src/controls/adaptive.rs) |
-| Show activity or status | `badge`, `activity`, `progress`, `pageControl`, `unavailable` | [badge, activity, progress, page_control, unavailable_keyed](../glass/src/controls.rs) |
-| Edit or search | `field`, `searchToken`, `floatingSearch` | [field, search_token](../glass/src/inputs.rs), [floating_search](../glass/src/inputs/search.rs) |
-| Select or inspect text | `editor`, `SelectionLabels`, `magnifiedText` | [selection_bar](../glass/src/inputs/selection.rs), [magnifying_area, magnifier](../glass/src/magnifier.rs) |
-| Pick a value | `picker`, `calendar`, `dateWheel`, `timePicker`, `colorWell`, `colorPicker` | [picker, calendar, date_wheel, time_wheel, color_well, color_picker](../glass/src/inputs.rs) |
-| Organize content | `section`, `group`, `row`, `swipeRow`, `reorderableList`, `message` | [group, list_row, swipe_row, reorderable, section_index, message, reactions](../glass/src/lists.rs) |
-| Navigate | `navigationBar`, `Tab.badge`, `tabRow`, `navigationAccessory`, `pullToRefresh` | [scaffold, navigation, toolbar, tab_bar, tab_bar_badged, scrollable_tabs, scroll_edges](../glass/src/navigation.rs), [tab_accessory](../glass/src/navigation/accessory.rs) |
-| Present a choice | `menu`, `actionMenu`, `popover`, `alert`, `sheet`, `actionSheet` | [menu_items, menu_page](../glass/src/overlays/menu.rs), [alert_with_role](../glass/src/overlays/alert.rs), [action_sheet](../glass/src/overlays/choices.rs), [popover, bottom_sheet, bottom_sheet_with_footer](../glass/src/overlays.rs) |
-| Supply an icon | `GlassIcon`, `Tab` | [built-in vectors](../glass/src/symbols.rs) or a static `rune::Icon` |
+| Set appearance and motion | `liquidScene`, `GlassQuality`, `GlassAppearance`, `GlassBackground` | [Glass, Material, Quality](../library/glass/src/material.rs) |
+| Style text | `text`, `TextRole` | [TextRole, style, text](../library/glass/src/typography.rs) |
+| Present a glass surface | `surface` | [material, panel, surface](../library/glass/src/material.rs) |
+| Supply a photograph | `GlassBackdrop.jpeg`, `LiquidScene.withBackdrop` | [ImageCache and pixels_fit](../library/glass/src/gallery/art.rs) |
+| Trigger an action | `button`, `iconButton` | [button, button_sized, icon_button](../library/glass/src/controls.rs) |
+| Merge or separate actions | `actionGroup`, `ToolbarAction` | [action_group](../library/glass/src/actions.rs) |
+| Set a value | `toggle`, `stepper`, `slider`, `steppedSlider`, `adaptiveSlider`, `segments` | [switch, stepper, slider, segments](../library/glass/src/controls.rs), [adaptive_slider](../library/glass/src/controls/adaptive.rs) |
+| Show activity or status | `badge`, `activity`, `progress`, `pageControl`, `unavailable` | [badge, activity, progress, page_control, unavailable_keyed](../library/glass/src/controls.rs) |
+| Edit or search | `field`, `searchToken`, `floatingSearch` | [field, search_token](../library/glass/src/inputs.rs), [floating_search](../library/glass/src/inputs/search.rs) |
+| Select or inspect text | `editor`, `SelectionLabels`, `magnifiedText` | [selection_bar](../library/glass/src/inputs/selection.rs), [magnifying_area, magnifier](../library/glass/src/magnifier.rs) |
+| Pick a value | `picker`, `calendar`, `dateWheel`, `timePicker`, `colorWell`, `colorPicker` | [picker, calendar, date_wheel, time_wheel, color_well, color_picker](../library/glass/src/inputs.rs) |
+| Organize content | `section`, `group`, `row`, `swipeRow`, `reorderableList`, `message` | [group, list_row, swipe_row, reorderable, section_index, message, reactions](../library/glass/src/lists.rs) |
+| Navigate | `navigationBar`, `Tab.badge`, `tabRow`, `navigationAccessory`, `pullToRefresh` | [scaffold, navigation, toolbar, tab_bar, tab_bar_badged, scrollable_tabs, scroll_edges](../library/glass/src/navigation.rs), [tab_accessory](../library/glass/src/navigation/accessory.rs) |
+| Present a choice | `menu`, `actionMenu`, `popover`, `alert`, `sheet`, `actionSheet` | [menu_items, menu_page](../library/glass/src/overlays/menu.rs), [alert_with_role](../library/glass/src/overlays/alert.rs), [action_sheet](../library/glass/src/overlays/choices.rs), [popover, bottom_sheet, bottom_sheet_with_footer](../library/glass/src/overlays.rs) |
+| Supply an icon | `GlassIcon`, `Tab` | [built-in vectors](../library/glass/src/symbols.rs) or a static `rune::Icon` |
 
 ## State and input
 
 - Use positive, unique IDs and keep them stable across revisions. Change the ID when a control takes on a different meaning. Replacing only a listener keeps the native scene.
 - Slider values are normalized to `0f..1f`. Button and row listeners receive a click. Picker, segment, page, menu, sheet and tab callbacks return a zero-based index. A navigation bar accepts two to five destinations.
 - The field's initial value is a plain string. Rune owns the current selection and IME composition. Store the text in app state if it needs to survive recreation.
-- A Rust screen can share a [ControlMotion](../glass/src/interaction.rs) between controls. Advance it using elapsed time in the poll hook, and request another wake only while it is active. The motion model follows a drag immediately and springs to the selected position on release.
+- A Rust screen can share a [ControlMotion](../library/glass/src/interaction.rs) between controls. Advance it using elapsed time in the poll hook, and request another wake only while it is active. The motion model follows a drag immediately and springs to the selected position on release.
 - Give each control a descriptive label. The system's text scale, reduced motion and contrast settings feed the scene. The host also accepts explicit motion and transparency reductions. Test enlarged text, keyboard input, screen readers and gesture cancellation on the target device.
 
 ## Menus and sheets
