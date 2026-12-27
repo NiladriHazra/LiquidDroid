@@ -69,7 +69,7 @@ internal fun CalendarHeader(
     }
     val rtl = LocalLayoutDirection.current == LayoutDirection.Rtl
     val rotation by animateFloatAsState(
-        if (!expanded) 0f else if (rtl) -90f else 90f, label = "Month chooser",
+        if (!expanded) 0f else if (rtl) -90f else 90f, label = "月份选择",
     )
     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
         val interaction = remember { MutableInteractionSource() }

@@ -42,12 +42,12 @@ import io.github.neoruaa.glasmio.ui.GlasmioMessageReactionArtwork as GlassMessag
 import io.github.neoruaa.glasmio.ui.MessageBubbleDefaults
 
 private val reactions = listOf(
-    GlassMessageReaction("heart", "Love", "❤️", GlassMessageReactionArtwork.Heart),
-    GlassMessageReaction("yes", "Like", "👍", GlassMessageReactionArtwork.ThumbsUp),
-    GlassMessageReaction("no", "Dislike", "👎", GlassMessageReactionArtwork.ThumbsDown),
-    GlassMessageReaction("funny", "Laugh", "😄", GlassMessageReactionArtwork.Laugh),
-    GlassMessageReaction("wow", "Emphasize", "‼️", GlassMessageReactionArtwork.Exclamation),
-    GlassMessageReaction("ask", "Question", "❓", GlassMessageReactionArtwork.Question),
+    GlassMessageReaction("heart", "爱心", "❤️", GlassMessageReactionArtwork.Heart),
+    GlassMessageReaction("yes", "喜欢", "👍", GlassMessageReactionArtwork.ThumbsUp),
+    GlassMessageReaction("no", "不喜欢", "👎", GlassMessageReactionArtwork.ThumbsDown),
+    GlassMessageReaction("funny", "大笑", "😄", GlassMessageReactionArtwork.Laugh),
+    GlassMessageReaction("wow", "强调", "‼️", GlassMessageReactionArtwork.Exclamation),
+    GlassMessageReaction("ask", "疑问", "❓", GlassMessageReactionArtwork.Question),
 )
 
 @Immutable
@@ -63,9 +63,9 @@ private data class Message(
 )
 
 private val soundCheck = listOf(
-    Message(1, "Are you free for a sound check?", false),
-    Message(2, "Yes, just finishing the mix.", true),
-    Message(3, "I saved a seat by the window.", false),
+    Message(1, "你有空来试音吗？", false),
+    Message(2, "好，我马上混完音。", true),
+    Message(3, "我给你留了靠窗的座位。", false),
 )
 
 // Save values with their bubble, including a quote snapshot if the source is later edited or deleted.
@@ -81,9 +81,9 @@ private val threadSaver = listSaver<List<Message>, Any>(
 )
 
 private enum class MessageAction(val label: String, val button: String) {
-    Reply("Reply", "Add to preview"),
-    Edit("Edit message", "Save"),
-    React("Add a reaction", "Add"),
+    Reply("回复", "加入预览"),
+    Edit("编辑消息", "保存"),
+    React("添加回应", "添加"),
 }
 
 @Composable
@@ -133,7 +133,7 @@ internal fun conversationRows(list: LazyListState): LazyListScope.() -> Unit {
         visible = target != null && visible, title = mode.label, onDismissRequest = dismiss,
         message = preview.takeUnless { mode == MessageAction.Edit },
         buttons = listOf(
-            GlassAlertButtonSpec("Cancel", dismiss, GlassAlertButtonRole.Cancel),
+            GlassAlertButtonSpec("取消", dismiss, GlassAlertButtonRole.Cancel),
             GlassAlertButtonSpec(mode.button, {
                 if (target != null) {
                     when (mode) {
@@ -149,7 +149,7 @@ internal fun conversationRows(list: LazyListState): LazyListScope.() -> Unit {
         GlassAlertFieldGroup {
             GlassAlertTextField(
                 value = draft, onValueChange = { draft = it },
-                placeholder = if (mode == MessageAction.React) "One emoji" else "Message",
+                placeholder = if (mode == MessageAction.React) "一个表情" else "消息",
                 singleLine = mode == MessageAction.React, maxLines = if (mode == MessageAction.React) 1 else 4,
                 modifier = Modifier.semantics { contentDescription = mode.label },
             )
@@ -186,7 +186,7 @@ internal fun conversationRows(list: LazyListState): LazyListScope.() -> Unit {
         }
         if (thread != soundCheck) {
             item("reset") {
-                LiquidButton("Reset conversation", {
+                LiquidButton("重置对话", {
                     thread = soundCheck
                     expanded = 0
                     targetId = 0
@@ -209,10 +209,10 @@ private fun MessageComposer(send: (String) -> Unit) {
             GlassEditableText(
                 value = composer, onValueChange = { composer = it }, singleLine = false, maxLines = 4,
                 textStyle = IosTypography.body.copy(color = colors.content),
-                modifier = Modifier.weight(1f).heightIn(min = 48.dp).semantics { contentDescription = "New message" },
+                modifier = Modifier.weight(1f).heightIn(min = 48.dp).semantics { contentDescription = "新消息" },
                 decorationBox = { inner ->
                     Box(contentAlignment = Alignment.CenterStart) {
-                        if (composer.text.isEmpty()) Text("New message", color = colors.secondaryContent, style = IosTypography.body)
+                        if (composer.text.isEmpty()) Text("新消息", color = colors.secondaryContent, style = IosTypography.body)
                         inner()
                     }
                 },
@@ -223,7 +223,7 @@ private fun MessageComposer(send: (String) -> Unit) {
                     composer = TextFieldValue()
                 },
                 enabled = composer.text.isNotBlank(), prominent = true, size = 48.dp,
-            ) { SfIcon("arrow.up", "Add to preview", size = 21.dp) }
+            ) { SfIcon("arrow.up", "加入预览", size = 21.dp) }
         }
     }
 }
@@ -249,22 +249,22 @@ private fun ColumnScope.ConversationBubble(
         feedback.performHapticFeedback(HapticFeedbackType.VirtualKey)
     }
     val actions = buildList {
-        add(GlassCascadingMenuItem("Reply", "arrowshape.turn.up.left", onClick = { prompt(MessageAction.Reply) }))
+        add(GlassCascadingMenuItem("回复", "arrowshape.turn.up.left", onClick = { prompt(MessageAction.Reply) }))
         if (message.outgoing) {
-            add(GlassCascadingMenuItem("Edit", "pencil", onClick = { prompt(MessageAction.Edit) }))
+            add(GlassCascadingMenuItem("编辑", "pencil", onClick = { prompt(MessageAction.Edit) }))
         }
-        add(GlassCascadingMenuItem("Copy", "document.on.clipboard", onClick = {
+        add(GlassCascadingMenuItem("复制", "document.on.clipboard", onClick = {
             clipboard.setText(AnnotatedString(message.text))
             feedback.performHapticFeedback(HapticFeedbackType.Confirm)
         }))
         add(GlassCascadingMenuItem(
-            if (message.pinned) "Unpin" else "Pin", if (message.pinned) "pin.slash" else "pin",
+            if (message.pinned) "取消置顶" else "置顶", if (message.pinned) "pin.slash" else "pin",
             onClick = {
                 update(message.copy(pinned = !message.pinned))
                 feedback.performHapticFeedback(HapticFeedbackType.SegmentTick)
             },
         ))
-        add(GlassCascadingMenuItem("Delete", "trash", destructive = true, separatorBefore = true, onClick = {
+        add(GlassCascadingMenuItem("删除", "trash", destructive = true, separatorBefore = true, onClick = {
             delete()
             feedback.performHapticFeedback(HapticFeedbackType.Confirm)
         }))
@@ -292,7 +292,7 @@ private fun ColumnScope.ConversationBubble(
         }
         val stamp = options.firstOrNull { it.id == message.reaction }
         val caption = listOfNotNull(
-            "Pinned".takeIf { message.pinned }, "Edited".takeIf { message.edited }, stamp?.label,
+            "已置顶".takeIf { message.pinned }, "已编辑".takeIf { message.edited }, stamp?.label,
         ).joinToString(" · ")
         if (caption.isNotEmpty()) {
             Text(

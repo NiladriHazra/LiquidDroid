@@ -21,27 +21,27 @@ use std::time::Duration;
 
 const TABS: [Tab; 5] = [
     Tab {
-        label: "Glass",
+        label: "玻璃",
         icon: &ic::GLASS,
     },
     Tab {
-        label: "Controls",
+        label: "控件",
         icon: &ic::STUDIO,
     },
     Tab {
-        label: "Lists",
+        label: "列表",
         icon: &ic::LIST,
     },
     Tab {
-        label: "Pickers",
+        label: "选择器",
         icon: &ic::PICK,
     },
     Tab {
-        label: "Layers",
+        label: "图层",
         icon: &ic::LAYERS,
     },
 ];
-const SKIES: [&str; 3] = ["Sunrise", "Lagoon", "Twilight"];
+const SKIES: [&str; 3] = ["日出", "泻湖", "暮光"];
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 enum Popup {
@@ -149,7 +149,7 @@ impl Default for Studio {
             wheel_date: rune_kit::DateWheelState::new(initial_date),
             last_date: initial_date,
             wheel: WheelPickerState::at(1),
-            options: ["Still", "Gentle", "Rolling", "Open ocean", "Storm"]
+            options: ["静止", "轻柔", "翻滚", "开阔海面", "风暴"]
                 .iter()
                 .enumerate()
                 .map(|(i, t)| WheelOption::new(i, *t))
@@ -157,10 +157,10 @@ impl Default for Studio {
             color: Hsv::from_srgb8([0, 115, 255]),
             sort: SortableState::new(),
             swipe: SwipeState::new(),
-            rows: vec!["North shore", "Quiet bay", "Last light"],
+            rows: vec!["北岸", "安静的海湾", "最后一缕光"],
             search: TextEdit::new(""),
-            name: TextEdit::new("Blue hour"),
-            draft: TextEdit::new("Blue hour"),
+            name: TextEdit::new("蓝调时刻"),
+            draft: TextEdit::new("蓝调时刻"),
             sheet: SheetState::default(),
             popup: None,
             modal: Presentation::default(),
@@ -307,12 +307,12 @@ fn studio(s: &Studio, g: Glass, w: f32) -> El {
         .child(pair(
             g,
             inner,
-            "Sun position",
+            "太阳位置",
             g.value_pill(&format!("{}%", (100. * s.light).round() as i32)),
         ))
         .child(s.controls(g).slider(
             "light",
-            "Sun position",
+            "太阳位置",
             inner,
             s.light,
             Track::Standard,
@@ -322,7 +322,7 @@ fn studio(s: &Studio, g: Glass, w: f32) -> El {
         .child(pair(
             g,
             inner,
-            "Reflections",
+            "反射",
             g.stepper(
                 "bands",
                 "reflections",
@@ -333,7 +333,7 @@ fn studio(s: &Studio, g: Glass, w: f32) -> El {
         ))
         .child(
             s.controls(g)
-                .switch("save", "Favorite", inner, s.saved, |s: &mut Studio, v| {
+                .switch("save", "收藏", inner, s.saved, |s: &mut Studio, v| {
                     s.saved = v
                 }),
         );
@@ -351,36 +351,36 @@ fn studio(s: &Studio, g: Glass, w: f32) -> El {
                 .gap(10.)
                 .child(g.button(
                     "tune",
-                    "Fine tune",
+                    "微调",
                     (w - 10.) * 0.5,
                     Emphasis::Regular,
                     |s: &mut Studio| s.sheet.show(Detent::Medium),
                 ))
                 .child(g.button(
                     "open-detail",
-                    "Appearance",
+                    "外观",
                     (w - 10.) * 0.5,
                     Emphasis::Prominent,
                     |s: &mut Studio| s.detail.push(),
                 )),
         )
-        .child(g.section_title("Volume"))
+        .child(g.section_title("音量"))
         .child(s.controls(g).slider(
             "volume",
-            "Volume",
+            "音量",
             w,
             s.volume,
             Track::Volume,
             0.,
             |s: &mut Studio, v, _| s.volume = v,
         ))
-        .child(g.section_title("Intensity"))
+        .child(g.section_title("强度"))
         .child(s.controls(g).adaptive_slider(
             "intensity",
-            "Intensity",
+            "强度",
             w,
             s.intensity,
-            ["Soft", "Automatic", "Strong"],
+            ["柔和", "自动", "强"],
             true,
             |s: &mut Studio, v, _| s.intensity = v,
         ))
@@ -388,7 +388,7 @@ fn studio(s: &Studio, g: Glass, w: f32) -> El {
 fn lists(s: &Studio, g: Glass, w: f32) -> El {
     let needle = s.search.text.trim().to_lowercase();
     let mut group = Vec::new();
-    for (id, name) in ["Sunrise", "Lagoon", "Twilight"].into_iter().enumerate() {
+    for (id, name) in ["日出", "泻湖", "暮光"].into_iter().enumerate() {
         if !name.to_lowercase().contains(&needle) {
             continue;
         }
@@ -397,7 +397,7 @@ fn lists(s: &Studio, g: Glass, w: f32) -> El {
                 &format!("scene-{id}"),
                 w,
                 name,
-                if s.sky == id { "Selected" } else { "Set scene" },
+                if s.sky == id { "已选" } else { "设为场景" },
                 move |s: &mut Studio| {
                     s.sky = id;
                     s.select(1);
@@ -405,13 +405,13 @@ fn lists(s: &Studio, g: Glass, w: f32) -> El {
             )
             .fill(g.body());
         let actions = SwipeActions::new()
-            .leading(SwipeAction::new("apply", "Apply").on_trigger_tx(
+            .leading(SwipeAction::new("apply", "应用").on_trigger_tx(
                 crate::feedback::swipe_action(move |s: &mut Studio| {
                     s.sky = id;
                     s.select(1);
                 }),
             ))
-            .trailing(SwipeAction::new("fav", "Favorite").on_trigger_tx(
+            .trailing(SwipeAction::new("fav", "收藏").on_trigger_tx(
                 crate::feedback::swipe_action(move |s: &mut Studio| {
                     s.sky = id;
                     s.saved = true;
@@ -441,7 +441,7 @@ fn lists(s: &Studio, g: Glass, w: f32) -> El {
     });
     let ordering = g.reorderable(
         "order",
-        "Saved order",
+        "已保存顺序",
         items,
         &s.sort,
         |s: &mut Studio| &mut s.sort,
@@ -452,9 +452,9 @@ fn lists(s: &Studio, g: Glass, w: f32) -> El {
     );
     let results = if group.is_empty() {
         g.unavailable(
-            "No matching scenes",
-            "Try a different name.",
-            "Clear search",
+            "没有匹配的场景",
+            "换个名字试试。",
+            "清除搜索",
             |s: &mut Studio| s.search.replace_text(""),
         )
     } else {
@@ -465,26 +465,26 @@ fn lists(s: &Studio, g: Glass, w: f32) -> El {
         .gap(14.)
         .child(g.field(
             "search",
-            "Search scenes",
+            "搜索场景",
             w,
             Field::Search,
             &s.search,
             |s: &mut Studio| &mut s.search,
         ))
         .child(results)
-        .child(g.footnote("Swipe a scene to apply or favorite it.", w))
+        .child(g.footnote("滑动场景可应用或收藏。", w))
         .child(pair(
             g,
             w,
-            "Drag to reorder",
+            "拖动排序",
             g.badge(&s.rows.len().to_string()),
         ))
         .child(panel(g, w, col().w(w - 32.).child(ordering)))
-        .child(g.section_title("Conversation"))
+        .child(g.section_title("对话"))
         .child(g.message(
             "incoming",
             w,
-            "Which light do you prefer?",
+            "你更喜欢哪种光？",
             false,
             true,
             |s: &mut Studio| s.open(Popup::Reactions(false)),
@@ -505,7 +505,7 @@ fn pickers(s: &Studio, g: Glass, w: f32) -> El {
     }
     let picker = g.picker(
         "waves",
-        "Water",
+        "水",
         w - 24.,
         &s.options,
         s.picker,
@@ -519,15 +519,15 @@ fn pickers(s: &Studio, g: Glass, w: f32) -> El {
         .child(pair(
             g,
             w,
-            "Water",
+            "水",
             g.value_pill(&s.options[s.picker].label),
         ))
         .child(panel(g, w, picker))
         .child(pair(
             g,
             w,
-            "Accent",
-            g.color_well("color", "Accent", s.color, |s: &mut Studio| {
+            "强调",
+            g.color_well("color", "强调", s.color, |s: &mut Studio| {
                 s.open(Popup::Popover)
             }),
         ))
@@ -536,39 +536,39 @@ fn pickers(s: &Studio, g: Glass, w: f32) -> El {
             w,
             g.color_picker(
                 "spectrum",
-                "Accent",
+                "强调",
                 w - 36.,
                 s.color,
                 |s: &mut Studio, c| s.color = c,
             ),
         ))
-        .child(g.section_title("Calendar"))
-        .child(g.calendar("date", "Date", w, &s.date, |s: &mut Studio| &mut s.date))
-        .child(g.section_title("Date wheels"))
+        .child(g.section_title("日历"))
+        .child(g.calendar("date", "日期", w, &s.date, |s: &mut Studio| &mut s.date))
+        .child(g.section_title("日期滚轮"))
         .child(panel(
             g,
             w,
             g.date_wheel(
                 "wheel-date",
-                "Wheel date",
+                "滚轮日期",
                 &s.wheel_date,
                 |s: &mut Studio| &mut s.wheel_date,
             ),
         ))
-        .child(g.section_title("Time"))
+        .child(g.section_title("时间"))
         .child(panel(
             g,
             w,
-            g.time_wheel("time", "Time", &s.time, true, |s: &mut Studio| &mut s.time),
+            g.time_wheel("time", "时间", &s.time, true, |s: &mut Studio| &mut s.time),
         ))
 }
 fn layers(s: &Studio, g: Glass, w: f32) -> El {
     let rows = [
-        ("Menu", Popup::Menu),
-        ("Alert", Popup::Alert),
-        ("Action sheet", Popup::Action),
-        ("Popover", Popup::Popover),
-        ("Tooltip", Popup::Tooltip),
+        ("菜单", Popup::Menu),
+        ("提醒弹窗", Popup::Alert),
+        ("操作菜单", Popup::Action),
+        ("气泡弹窗", Popup::Popover),
+        ("提示气泡", Popup::Tooltip),
     ];
     let rows = rows
         .into_iter()
@@ -579,12 +579,12 @@ fn layers(s: &Studio, g: Glass, w: f32) -> El {
         .child(g.group("present", w, rows))
         .child(g.button(
             "show-sheet",
-            "Show bottom sheet",
+            "显示底部面板",
             w,
             Emphasis::Prominent,
             |s: &mut Studio| s.sheet.show(Detent::Medium),
         ))
-        .child(g.section_title("Preferences"))
+        .child(g.section_title("偏好设置"))
         .child(g.group(
             "preferences",
             w,
@@ -592,28 +592,28 @@ fn layers(s: &Studio, g: Glass, w: f32) -> El {
                 g.list_row(
                     "name",
                     w,
-                    "Collection name",
+                    "合集名称",
                     &s.name.text,
                     |s: &mut Studio| s.open(Popup::Edit),
                 ),
                 g.list_row(
                     "preferences-link",
                     w,
-                    "Appearance",
-                    "Motion, transparency and direction",
+                    "外观",
+                    "动效、透明度与方向",
                     |s: &mut Studio| s.detail.push(),
                 ),
             ],
         ))
-        .child(g.section_title("Page control"))
+        .child(g.section_title("页码指示器"))
         .child(g.page_control("pages", 3, s.sky, |s: &mut Studio, i| s.sky = i))
         .child(g.footnote(SKIES[s.sky], w))
 }
 const REACTIONS: [(&str, &str); 4] = [
-    ("♥", "Love"),
-    ("+", "Agree"),
-    ("!", "Surprised"),
-    ("?", "Question"),
+    ("♥", "爱心"),
+    ("+", "同意"),
+    ("!", "惊讶"),
+    ("?", "疑问"),
 ];
 
 fn settings(s: &Studio, g: Glass, w: f32) -> El {
@@ -631,37 +631,37 @@ fn settings(s: &Studio, g: Glass, w: f32) -> El {
         .w(inner)
         .child(
             s.controls(g)
-                .switch("dark", "Dark mode", inner, g.dark, |s: &mut Studio, v| {
+                .switch("dark", "深色模式", inner, g.dark, |s: &mut Studio, v| {
                     s.appearance = Some(v)
                 }),
         )
         .child(s.controls(g).switch(
             "reduce",
-            "Reduce motion",
+            "减弱动效",
             inner,
             g.reduced_motion,
             |s: &mut Studio, v| s.glass.reduced_motion = v,
         ))
         .child(s.controls(g).switch(
             "solid",
-            "Reduce transparency",
+            "降低透明度",
             inner,
             g.reduced_transparency,
             |s: &mut Studio, v| s.glass.reduced_transparency = v,
         ))
         .child(
             s.controls(g)
-                .switch("rtl", "Right to left", inner, g.rtl, |s: &mut Studio, v| {
+                .switch("rtl", "从右到左", inner, g.rtl, |s: &mut Studio, v| {
                     s.glass.rtl = v
                 }),
         );
     col()
         .w(w)
         .gap(16.)
-        .child(g.section_title("Glass quality"))
+        .child(g.section_title("玻璃质量"))
         .child(s.controls(g).segments(
             "quality",
-            &["Frosted", "Balanced", "Full", "Auto"],
+            &["磨砂", "均衡", "完整", "自动"],
             w,
             k,
             |s: &mut Studio, i| {
@@ -673,31 +673,31 @@ fn settings(s: &Studio, g: Glass, w: f32) -> El {
         ))
         .child(g.footnote(
             [
-                "Blur and tint without lens distortion.",
-                "Refraction on floating controls, blur on panels.",
-                "Refraction on controls and panels.",
+                "模糊与着色，没有透镜畸变。",
+                "悬浮控件折射，面板模糊。",
+                "控件和面板都有折射。",
                 match g.quality {
-                    Quality::Frosted => "Frosted while rendering is under load.",
-                    Quality::Balanced => "Balanced while measuring frame times.",
-                    Quality::Full => "Full detail while frame times are low.",
+                    Quality::Frosted => "渲染负载高时使用磨砂效果。",
+                    Quality::Balanced => "测量帧时间时保持均衡。",
+                    Quality::Full => "帧时间低时显示完整细节。",
                 },
             ][k],
             w,
         ))
         .child(panel(g, w, toggles))
-        .child(g.section_title("Preview"))
+        .child(g.section_title("预览"))
         .child(art::scene(s, g, w))
 }
 fn popup(s: &Studio, g: Glass, b: Bounds, kind: Popup, cx: &Cx<Studio>) -> El {
     let anchor = match kind {
-        Popup::Menu | Popup::Submenu => b.anchor(cx, "Menu"),
-        Popup::Tooltip => b.anchor(cx, "Tooltip"),
+        Popup::Menu | Popup::Submenu => b.anchor(cx, "菜单"),
+        Popup::Tooltip => b.anchor(cx, "提示气泡"),
         Popup::Popover => b.anchor(
             cx,
             if s.tabs.selected() == 3 {
                 "color"
             } else {
-                "Popover"
+                "气泡弹窗"
             },
         ),
         Popup::Reactions(outgoing) => b.anchor(cx, if outgoing { "outgoing" } else { "incoming" }),
@@ -712,10 +712,10 @@ fn popup(s: &Studio, g: Glass, b: Bounds, kind: Popup, cx: &Cx<Studio>) -> El {
         Popup::Alert => g.alert(
             b,
             p,
-            "Reset scene?",
-            "Light, reflections and volume will return to their starting values.",
-            "Reset",
-            "Cancel",
+            "重置这个场景？",
+            "光线、反射和音量会回到初始值。",
+            "重置",
+            "取消",
             |s: &mut Studio, ok| {
                 if ok {
                     s.light = 0.56;
@@ -732,9 +732,9 @@ fn popup(s: &Studio, g: Glass, b: Bounds, kind: Popup, cx: &Cx<Studio>) -> El {
             anchor,
             p,
             &[
-                MenuItem::new("Choose scene").icon(&ic::LAYERS).submenu(),
-                MenuItem::new("Rename collection").icon(&ic::EDIT),
-                MenuItem::new("Reset scene")
+                MenuItem::new("选择场景").icon(&ic::LAYERS).submenu(),
+                MenuItem::new("重命名合集").icon(&ic::EDIT),
+                MenuItem::new("重置场景")
                     .icon(&ic::RESET)
                     .destructive()
                     .separated(),
@@ -752,7 +752,7 @@ fn popup(s: &Studio, g: Glass, b: Bounds, kind: Popup, cx: &Cx<Studio>) -> El {
             anchor,
             p,
             &[
-                MenuItem::new("Back").icon(if g.rtl { &ic::NEXT } else { &ic::BACK }),
+                MenuItem::new("返回").icon(if g.rtl { &ic::NEXT } else { &ic::BACK }),
                 MenuItem::new(SKIES[0]).checked(s.sky == 0).separated(),
                 MenuItem::new(SKIES[1]).checked(s.sky == 1),
                 MenuItem::new(SKIES[2]).checked(s.sky == 2),
@@ -771,8 +771,8 @@ fn popup(s: &Studio, g: Glass, b: Bounds, kind: Popup, cx: &Cx<Studio>) -> El {
             b,
             anchor,
             [260., 72.],
-            "Tip",
-            label("Drag the lens over the sun.", 15., 550., g.ink()),
+            "小提示",
+            label("把透镜拖到太阳上。", 15., 550., g.ink()),
             close,
         ),
         Popup::Popover => picker_catalog::color_editor(s, g, b, anchor),
@@ -780,7 +780,7 @@ fn popup(s: &Studio, g: Glass, b: Bounds, kind: Popup, cx: &Cx<Studio>) -> El {
             b,
             anchor,
             [228., 64.],
-            "React",
+            "回应",
             g.reactions(&REACTIONS, |s: &mut Studio, i| {
                 s.reaction = Some(i);
                 s.close();
@@ -794,30 +794,30 @@ fn popup(s: &Studio, g: Glass, b: Bounds, kind: Popup, cx: &Cx<Studio>) -> El {
                 .w(w - 32.)
                 .items_center()
                 .gap(12.)
-                .child(label("Collection name", 18., 650., g.ink()))
+                .child(label("合集名称", 18., 650., g.ink()))
                 .child(g.field(
                     "collection",
-                    "Name",
+                    "名称",
                     w - 32.,
                     if good { Field::Text } else { Field::Invalid },
                     &s.draft,
                     |s: &mut Studio| &mut s.draft,
                 ));
             if !good {
-                content = content.child(label("Use 1 to 24 characters", 14., 500., g.ink()));
+                content = content.child(label("请输入 1 到 24 个字符", 14., 500., g.ink()));
             }
             let buttons = row()
                 .gap(8.)
                 .child(g.button(
                     "cancel",
-                    "Cancel",
+                    "取消",
                     (w - 40.) * 0.5,
                     Emphasis::Regular,
                     close,
                 ))
                 .child(g.button(
                     "save-name",
-                    "Save",
+                    "保存",
                     (w - 40.) * 0.5,
                     Emphasis::Prominent,
                     |s: &mut Studio| {
@@ -831,7 +831,7 @@ fn popup(s: &Studio, g: Glass, b: Bounds, kind: Popup, cx: &Cx<Studio>) -> El {
                 b,
                 anchor,
                 [w, 226.],
-                "Collection name",
+                "合集名称",
                 content.child(buttons),
                 close,
             )
@@ -853,12 +853,12 @@ fn popup(s: &Studio, g: Glass, b: Bounds, kind: Popup, cx: &Cx<Studio>) -> El {
                 ));
             }
             actions =
-                actions.child(g.button("cancel", "Cancel", w - 32., Emphasis::Prominent, close));
+                actions.child(g.button("cancel", "取消", w - 32., Emphasis::Prominent, close));
             g.popover(
                 b,
                 [anchor[0], b.y + b.height],
                 [w, 252.],
-                "Choose scene",
+                "选择场景",
                 actions,
                 close,
             )
@@ -931,7 +931,7 @@ fn view(s: &Studio, cx: &mut Cx<Studio>) -> El {
             TABS[idx].label,
             &s.page,
             |s: &mut Studio| &mut s.page,
-            (!(idx == 3 && s.hosted_pickers)).then_some(("Pull to refresh", false)),
+            (!(idx == 3 && s.hosted_pickers)).then_some(("下拉刷新", false)),
             |s: &mut Studio| {
                 s.refreshed += 1;
                 s.sky = (s.sky + 1) % 3;
@@ -944,7 +944,7 @@ fn view(s: &Studio, cx: &mut Cx<Studio>) -> El {
         page = page.child(
             g.icon_button(
                 "theme",
-                "Change appearance",
+                "更换外观",
                 if g.dark { &ic::SUN } else { &ic::MOON },
                 move |s: &mut Studio| s.appearance = Some(!g.dark),
             )
@@ -964,11 +964,11 @@ fn view(s: &Studio, cx: &mut Cx<Studio>) -> El {
                     row()
                         .gap(14.)
                         .center_y()
-                        .child(g.icon_button("back", "Back", &ic::BACK, |s: &mut Studio| {
+                        .child(g.icon_button("back", "返回", &ic::BACK, |s: &mut Studio| {
                             s.detail.pop()
                         }))
                         .child(
-                            g.content_label("Appearance", 26., 700., g.ink())
+                            g.content_label("外观", 26., 700., g.ink())
                                 .max_w((w - 64.).max(1.))
                                 .wrap(),
                         ),
@@ -994,12 +994,12 @@ fn view(s: &Studio, cx: &mut Cx<Studio>) -> El {
             .child(pair(
                 g,
                 inner,
-                "Sun position",
+                "太阳位置",
                 g.value_pill(&format!("{:.0}%", s.light * 100.)),
             ))
             .child(s.controls(g).slider(
                 "sheet-light",
-                "Sun position",
+                "太阳位置",
                 inner,
                 s.light,
                 Track::Standard,
@@ -1009,7 +1009,7 @@ fn view(s: &Studio, cx: &mut Cx<Studio>) -> El {
             .child(el().w(inner).h(0.5).fill(g.ink().alpha(0.13)))
             .child(s.controls(g).switch(
                 "sheet-save",
-                "Favorite",
+                "收藏",
                 inner,
                 s.saved,
                 |s: &mut Studio, v| s.saved = v,
@@ -1038,7 +1038,7 @@ fn view(s: &Studio, cx: &mut Cx<Studio>) -> El {
         }
         let apply = g.button(
             "finish",
-            "Apply scene",
+            "应用场景",
             w,
             Emphasis::Prominent,
             |s: &mut Studio| {
@@ -1049,7 +1049,7 @@ fn view(s: &Studio, cx: &mut Cx<Studio>) -> El {
         );
         root = root.child(g.bottom_sheet_with_footer(
             "sheet",
-            "Fine tune",
+            "微调",
             b,
             &s.sheet,
             |s: &mut Studio| &mut s.sheet,

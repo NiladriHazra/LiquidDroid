@@ -1313,7 +1313,7 @@ mod tests {
             let node = Node::new(Spec {
                 id: 1,
                 kind: 12,
-                name: "Download".into(),
+                name: "下载".into(),
                 initial: "0.5".into(),
                 options: vec![],
             })
@@ -1325,7 +1325,7 @@ mod tests {
             };
             row()
                 .w(560.)
-                .child(column(g.progress("Download", 0.5, false).w(280.), "direct"))
+                .child(column(g.progress("下载", 0.5, false).w(280.), "direct"))
                 .child(column(node.view(280., g, &s.motion, &s.swipe), "bridge"))
         }
         let mut ui = rune::Runtime::new(
@@ -1417,7 +1417,7 @@ mod tests {
                 Node::new(Spec {
                     id: 1,
                     kind: 25,
-                    name: "Glass".into(),
+                    name: "玻璃".into(),
                     initial: value.into(),
                     options: vec![],
                 })
@@ -1570,9 +1570,9 @@ mod tests {
         let spec = &mut replacement.nodes.get_mut(&3).unwrap().spec;
         spec.kind = 28;
         spec.options = vec![
-            "Places".to_owned(),
+            "地点".to_owned(),
             "0".to_owned(),
-            "Saved".to_owned(),
+            "已保存".to_owned(),
             "8".to_owned(),
         ];
         replacement.reconcile(&mut first);
@@ -1647,7 +1647,7 @@ mod tests {
         let mut starting = example();
         starting.slider_event(2, 0.63);
         let mut next = example();
-        next.title = "New title".into();
+        next.title = "新标题".into();
         next.reconcile(&mut starting);
         assert_eq!(next.nodes[&2].value, "0.63");
         let mut replacement = example();
@@ -1678,7 +1678,7 @@ mod tests {
                 Node::new(Spec {
                     id,
                     kind,
-                    name: "Wall clock".into(),
+                    name: "挂钟".into(),
                     initial: initial.into(),
                     options: vec![],
                 })

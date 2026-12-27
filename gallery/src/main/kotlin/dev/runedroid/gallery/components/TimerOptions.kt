@@ -60,15 +60,15 @@ internal fun TimerFields(label: String, setLabel: (String) -> Unit, feedback: Bo
     val focus = LocalFocusManager.current
     GlassGroupedList {
         GlassTextField(
-            value = label, onValueChange = { if (it.length <= 80) setLabel(it) }, placeholder = "Label",
-            modifier = Modifier.semantics { contentDescription = "Timer label" },
+            value = label, onValueChange = { if (it.length <= 80) setLabel(it) }, placeholder = "标签",
+            modifier = Modifier.semantics { contentDescription = "计时器标签" },
             keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
             keyboardActions = KeyboardActions(onDone = { focus.clearFocus() }),
         )
-        CompactPickerRow("When Timer Ends", first = false) {
+        CompactPickerRow("计时结束时", first = false) {
             LiquidSelect(
                 selected = feedback, items = listOf(true, false), onSelected = setFeedback,
-                label = { if (it) "Haptic" else "Silent" },
+                label = { if (it) "震动" else "静音" },
             )
         }
     }
@@ -86,7 +86,7 @@ internal fun TimerShortcuts(recents: List<RecentTimer>, onPreset: (Long) -> Unit
         MeasureFormat.getInstance(locale, MeasureFormat.FormatWidth.SHORT)
             .getUnitDisplayName(MeasureUnit.MINUTE).uppercase(locale)
     }
-    TimerHeading("Presets")
+    TimerHeading("预设")
     BoxWithConstraints(Modifier.fillMaxWidth()) {
         val scale = LocalDensity.current.fontScale.coerceAtLeast(1f)
         val diameter = ((maxWidth - 36.dp) / 4).coerceIn(68.dp * scale, 88.dp * scale)
@@ -96,7 +96,7 @@ internal fun TimerShortcuts(recents: List<RecentTimer>, onPreset: (Long) -> Unit
                 val digits = remember(locale, minutes) { numbers.format(minutes) }
                 LiquidIconButton(
                     onClick = { onPreset(minutes * 60L) }, size = diameter,
-                    modifier = Modifier.semantics { contentDescription = "Start $spoken" },
+                    modifier = Modifier.semantics { contentDescription = "开始 $spoken" },
                 ) {
                     Column(Modifier.clearAndSetSemantics { }, horizontalAlignment = Alignment.CenterHorizontally) {
                         Text(digits, style = IosTypography.title2, color = colors.content)
@@ -111,7 +111,7 @@ internal fun TimerShortcuts(recents: List<RecentTimer>, onPreset: (Long) -> Unit
     }
     if (recents.isNotEmpty()) {
         val feedback = LocalHapticFeedback.current
-        TimerHeading("Recents")
+        TimerHeading("最近使用")
         GlassGroupedList {
             recents.forEachIndexed { index, timer ->
                 GlassListRow(
@@ -131,7 +131,7 @@ internal fun TimerShortcuts(recents: List<RecentTimer>, onPreset: (Long) -> Unit
                     },
                     trailing = {
                         SfIcon(
-                            "play.fill", "Start timer", size = 20.dp,
+                            "play.fill", "开始计时", size = 20.dp,
                             tint = if (colors.isDark) Color(0xFF30D158) else Color(0xFF116D31),
                         )
                     },

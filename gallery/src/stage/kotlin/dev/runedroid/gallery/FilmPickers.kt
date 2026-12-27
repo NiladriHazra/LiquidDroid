@@ -46,8 +46,8 @@ private val accentSaver = Saver<Color, Long>(save = { it.value.toLong() }, resto
 private val filmDay = LocalDate.of(2027, 6, 16)
 private val filmTime = LocalTime.of(9, 30)
 private val destinations = listOf(
-    "Amsterdam", "Berlin", "Copenhagen", "Florence", "Kyoto", "Lisbon",
-    "Milan", "Oslo", "Paris", "Prague", "Rome", "Seoul", "Tokyo", "Vienna",
+    "阿姆斯特丹", "柏林", "哥本哈根", "佛罗伦萨", "京都", "里斯本",
+    "米兰", "奥斯陆", "巴黎", "布拉格", "罗马", "首尔", "东京", "维也纳",
 )
 
 // Keep the dates, language and wheel order repeatable across takes. Every selection
@@ -64,10 +64,10 @@ internal fun FilmPickers(id: String) {
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         Text(
-                            "Accent color", Modifier.weight(1f), color = Color(0xFF18181B),
+                            "强调色", Modifier.weight(1f), color = Color(0xFF18181B),
                             fontSize = 19.sp, fontWeight = FontWeight.Medium,
                         )
-                        LiquidColorWell(accent, { accent = it }, "Colors", Modifier.size(50.dp))
+                        LiquidColorWell(accent, { accent = it }, "颜色", Modifier.size(50.dp))
                     }
                 }
             }
@@ -75,9 +75,9 @@ internal fun FilmPickers(id: String) {
                 var color by rememberSaveable(stateSaver = accentSaver) { mutableStateOf(Color(0xFFFE6250)) }
                 var visible by rememberSaveable { mutableStateOf(true) }
                 if (!visible) {
-                    LiquidButton("Open colors", { visible = true })
+                    LiquidButton("打开颜色", { visible = true })
                 }
-                LiquidColorPicker(visible, color, { color = it }, { visible = false }, "Colors")
+                LiquidColorPicker(visible, color, { color = it }, { visible = false }, "颜色")
             }
             else -> LiquidPane(Modifier.fillMaxWidth()) {
                 Box(Modifier.fillMaxWidth().padding(14.dp), contentAlignment = Alignment.Center) {
@@ -128,7 +128,7 @@ private fun FilmWheelOrCalendar(id: String) {
         "wheel" -> {
             var selected by rememberSaveable { mutableIntStateOf(4) }
             LiquidWheelPicker(
-                components = listOf(GlassWheelColumn(destinations, selected, "Destination")),
+                components = listOf(GlassWheelColumn(destinations, selected, "目的地")),
                 onSelectedRowChange = { _, row -> selected = row },
                 modifier = width, rowHeight = 32.dp, visibleRowCount = 7,
             )

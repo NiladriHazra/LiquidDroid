@@ -47,21 +47,21 @@ import io.github.neoruaa.glasmio.ui.rememberGlasmioSwipeActionsState as remember
 import kotlinx.coroutines.delay
 
 private val shots = listOf(
-    "North pier" to "Sunrise · 35 mm",
-    "Fishing boats" to "Morning · 50 mm",
-    "Tide pools" to "Low tide · 85 mm",
-    "Lighthouse" to "Blue hour · 24 mm",
-    "Sound check on the far side of the breakwater" to "Rehearsal · 35 mm",
-    "Last ferry" to "Dusk · 70 mm",
-    "Harbor lights" to "Evening · 50 mm",
-    "After the show" to "Night · 28 mm",
+    "北码头" to "日出 · 35 mm",
+    "渔船" to "清晨 · 50 mm",
+    "潮汐池" to "退潮 · 85 mm",
+    "灯塔" to "蓝调时刻 · 24 mm",
+    "防波堤另一侧的试音" to "排练 · 35 mm",
+    "末班渡轮" to "黄昏 · 70 mm",
+    "港湾灯火" to "傍晚 · 50 mm",
+    "演出之后" to "夜晚 · 28 mm",
 )
-private val views = listOf("All shots", "Favorites", "Archive")
+private val views = listOf("全部照片", "收藏", "归档")
 private const val firstBatch = 4
 private data class AlbumFeed(
     val count: Int, val refreshing: Boolean, val refresh: () -> Unit,
 )
-private val LocalAlbum = compositionLocalOf<AlbumFeed> { error("Wrap the list in CollectionRefresh") }
+private val LocalAlbum = compositionLocalOf<AlbumFeed> { error("把列表包进 CollectionRefresh") }
 
 /** The pull gesture must observe the page's nested scroll, including a pull on empty space. */
 @Composable
@@ -96,7 +96,7 @@ internal fun CollectionRefresh(top: Dp, content: @Composable () -> Unit) {
 fun ListExamples() {
     val haptics = LocalHapticFeedback.current
     val feed = LocalAlbum.current
-    var name by rememberSaveable { mutableStateOf("Coast walk") }
+    var name by rememberSaveable { mutableStateOf("海岸漫步") }
     var view by rememberSaveable { mutableIntStateOf(0) }
     var grid by rememberSaveable { mutableStateOf(false) }
     var arranging by rememberSaveable { mutableStateOf(false) }
@@ -120,7 +120,7 @@ fun ListExamples() {
     }
     fun favorite(id: Int) {
         val bit = 1 shl id
-        checkpoint(if (favorites and bit == 0) "Added to favorites" else "Removed from favorites")
+        checkpoint(if (favorites and bit == 0) "已加入收藏" else "已取消收藏")
         favorites = favorites xor bit
         haptics.performHapticFeedback(HapticFeedbackType.SegmentTick)
     }
@@ -130,24 +130,24 @@ fun ListExamples() {
             horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             GlassSectionTitle(name, Modifier.weight(1f))
             LiquidIconButton(onClick = feed.refresh, enabled = !feed.refreshing) {
-                SfIcon("arrow.clockwise", "Refresh")
+                SfIcon("arrow.clockwise", "刷新")
             }
             LiquidIconButton(onClick = {
                 swipe.close()
                 grid = !grid
                 arranging = false
             }) {
-                if (grid) SfIcon("list.bullet", "Show list")
-                else SfIcon("square.grid.2x2", "Show grid")
+                if (grid) SfIcon("list.bullet", "列表视图")
+                else SfIcon("square.grid.2x2", "网格视图")
             }
         }
         if (visible.isEmpty()) {
             GlassGroupedList {
                 GlassListRow(
                     title = when (view) {
-                        1 -> "No favorites yet"
-                        2 -> "Archive is empty"
-                        else -> "No shots in this collection"
+                        1 -> "还没有收藏"
+                        2 -> "归档是空的"
+                        else -> "这个合集里还没有照片"
                     },
                     showTopSeparator = false,
                 )
@@ -157,11 +157,11 @@ fun ListExamples() {
         } else if (arranging) {
             GlassReorderableGroup(
                 items = visible,
-                dragHandleContentDescription = "Reorder shot",
-                moveUpLabel = "Move earlier",
-                moveDownLabel = "Move later",
+                dragHandleContentDescription = "调整照片顺序",
+                moveUpLabel = "往前移",
+                moveDownLabel = "往后移",
                 onReorder = { moved ->
-                    checkpoint("Reordered shots")
+                    checkpoint("已调整照片顺序")
                     // Keep hidden photos in their original slots.
                     val next = moved.iterator()
                     order = order.map { if (it in visible) next.next() else it }.toIntArray()
@@ -179,7 +179,7 @@ fun ListExamples() {
                             state = swipe,
                             leadingSwipeActions = GlassSwipeActionsConfiguration(
                                 actions = listOf(GlassContextualAction(
-                                    title = if (saved) "Unfavorite" else "Favorite",
+                                    title = if (saved) "取消收藏" else "收藏",
                                     systemName = if (saved) "heart.slash" else "heart",
                                 ) { favorite(id) }),
                                 performsFirstActionWithFullSwipe = true,
@@ -189,19 +189,19 @@ fun ListExamples() {
                                 performsFirstActionWithFullSwipe = false,
                                 actions = listOf(
                                     GlassContextualAction(
-                                        title = "Delete", systemName = "trash",
+                                        title = "删除", systemName = "trash",
                                         style = GlassContextualActionStyle.Destructive,
                                     ) {
-                                        checkpoint("Deleted $title")
+                                        checkpoint("已删除 $title")
                                         deleted = deleted or bit
                                         archived = archived and bit.inv()
                                         haptics.performHapticFeedback(HapticFeedbackType.Confirm)
                                     },
                                     GlassContextualAction(
-                                        title = if (restore) "Restore" else "Archive",
+                                        title = if (restore) "恢复" else "归档",
                                         systemName = if (restore) "arrow.uturn.backward" else "archivebox",
                                     ) {
-                                        checkpoint(if (restore) "Restored $title" else "Archived $title")
+                                        checkpoint(if (restore) "已恢复 $title" else "已归档 $title")
                                         archived = archived xor bit
                                         haptics.performHapticFeedback(HapticFeedbackType.Confirm)
                                     },
@@ -210,7 +210,7 @@ fun ListExamples() {
                         ) {
                             GlassListRow(
                                 title = title, subtitle = note,
-                                detail = if (saved) "Favorite" else null,
+                                detail = if (saved) "收藏" else null,
                                 showTopSeparator = index > 0, showDisclosure = false,
                                 onClick = { favorite(id) },
                             )
@@ -222,7 +222,7 @@ fun ListExamples() {
         previous?.let { snapshot ->
             GlassGroupedList(Modifier.padding(top = 10.dp).semantics { liveRegion = LiveRegionMode.Polite }) {
                 GlassListRow(
-                    title = "Undo", subtitle = change, titleColor = LocalGlassColors.current.accent,
+                    title = "撤销", subtitle = change, titleColor = LocalGlassColors.current.accent,
                     showTopSeparator = false, showDisclosure = false,
                     onClick = {
                         swipe.close()
@@ -239,17 +239,17 @@ fun ListExamples() {
         if (visible.isNotEmpty() && !arranging) {
             GlassGroupedTableFooter(
                 when {
-                    grid -> "Tap a shot to mark a favorite."
-                    view == 2 -> "Swipe to restore or delete a shot."
-                    else -> "Tap to mark a favorite. Swipe to archive or delete."
+                    grid -> "点一张照片即可收藏。"
+                    view == 2 -> "滑动可恢复或删除照片。"
+                    else -> "点按收藏，滑动归档或删除。"
                 },
             )
         }
 
-        GlassPreferenceGroupTitle("Collection", Modifier.padding(top = 20.dp))
+        GlassPreferenceGroupTitle("合集", Modifier.padding(top = 20.dp))
         GlassGroupedList {
             GlassEditTextPreference(
-                title = { GlassListRowText("Name") }, value = name,
+                title = { GlassListRowText("名称") }, value = name,
                 onValueChange = {
                     name = it.trim()
                     haptics.performHapticFeedback(HapticFeedbackType.Confirm)
@@ -258,7 +258,7 @@ fun ListExamples() {
                 showTopSeparator = false,
             )
             GlassListPreference(
-                title = { GlassListRowText("Show") },
+                title = { GlassListRowText("显示") },
                 selectedValue = view, values = views.indices.toList(), valueText = { views[it] },
                 onValueSelected = {
                     swipe.close()
@@ -268,7 +268,7 @@ fun ListExamples() {
                 },
             )
             GlassSwitchPreference(
-                title = { GlassListRowText("Reorder shots") },
+                title = { GlassListRowText("调整照片顺序") },
                 checked = arranging,
                 onCheckedChange = {
                     swipe.close()
@@ -281,13 +281,13 @@ fun ListExamples() {
                     if (it) grid = false
                 },
                 rowClickable = true, isEnabled = visible.size > 1 || arranging,
-                switchContentDescription = "Reorder shots",
+                switchContentDescription = "调整照片顺序",
             )
             GlassListRow(
-                "Empty Archive", enabled = archived != 0, showDisclosure = false,
+                "清空归档", enabled = archived != 0, showDisclosure = false,
                 titleColor = LocalGlassColors.current.destructive,
                 onClick = {
-                    checkpoint("Emptied Archive")
+                    checkpoint("已清空归档")
                     haptics.performHapticFeedback(HapticFeedbackType.Confirm)
                     deleted = deleted or archived
                     archived = 0
@@ -295,9 +295,9 @@ fun ListExamples() {
             )
             if (deleted != 0) {
                 GlassListRow(
-                    "Restore deleted shots", showDisclosure = false, titleColor = LocalGlassColors.current.accent,
+                    "恢复已删除的照片", showDisclosure = false, titleColor = LocalGlassColors.current.accent,
                     onClick = {
-                        checkpoint("Restored deleted shots")
+                        checkpoint("已恢复删除的照片")
                         haptics.performHapticFeedback(HapticFeedbackType.Confirm)
                         deleted = 0
                         view = 0
@@ -307,9 +307,9 @@ fun ListExamples() {
         }
         GlassGroupedTableFooter(
             text = when {
-                feed.refreshing -> "Refreshing…"
-                feed.count < shots.size -> "Pull down for more shots from this album."
-                else -> "All photos loaded."
+                feed.refreshing -> "正在刷新…"
+                feed.count < shots.size -> "下拉加载这个相册的更多照片。"
+                else -> "照片已全部加载。"
             },
             modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
         )
@@ -329,7 +329,7 @@ private fun ShotGrid(ids: List<Int>, favorites: Int, favorite: (Int) -> Unit) {
                         val saved = favorites and (1 shl id) != 0
                         GlassCard(
                             Modifier.weight(1f).heightIn(min = 120.dp).semantics {
-                                stateDescription = if (saved) "Favorite" else "Not a favorite"
+                                stateDescription = if (saved) "收藏" else "未收藏"
                             },
                             onClick = { favorite(id) },
                         ) {

@@ -48,7 +48,7 @@ internal fun Destinations(pages: List<Example>, go: (Page) -> Unit, openRune: (E
 }
 
 private val diffusionTrack = GlassSliderTrackConfiguration(
-    ticks = listOf(0f to "Clear", .5f to "Default", 1f to "Tinted").map { (position, title) ->
+    ticks = listOf(0f to "通透", .5f to "默认", 1f to "着色").map { (position, title) ->
         GlassSliderTrackConfiguration.Tick(position, title)
     },
     allowsTickValuesOnly = false,
@@ -79,27 +79,27 @@ internal fun LazyListScope.settingsRows(
     }
     settingsGroup("effects") {
         GlassGroupedList {
-            SettingSwitch("Reduce transparency", glass.reducedTransparency, false) {
+            SettingSwitch("降低透明度", glass.reducedTransparency, false) {
                 change(glass.copy(reducedTransparency = it))
             }
-            SettingSwitch("Adaptive color", glass.adaptiveColor) { change(glass.copy(adaptiveColor = it)) }
-            SettingSwitch("Show FPS", options.showFps) { update(options.copy(showFps = it)) }
+            SettingSwitch("自适应颜色", glass.adaptiveColor) { change(glass.copy(adaptiveColor = it)) }
+            SettingSwitch("显示帧率", options.showFps) { update(options.copy(showFps = it)) }
             if (Build.VERSION.SDK_INT >= 33) {
-                SettingSwitch("Refraction", glass.refraction) { change(glass.copy(refraction = it)) }
+                SettingSwitch("折射", glass.refraction) { change(glass.copy(refraction = it)) }
                 if (LocalView.current.display?.isHdr == true) {
-                    SettingSwitch("HDR highlights", options.hdr) { update(options.copy(hdr = it)) }
+                    SettingSwitch("HDR 高光", options.hdr) { update(options.copy(hdr = it)) }
                 }
             }
         }
     }
     settingsGroup("haptics") {
         GlassGroupedList {
-            SettingSwitch("Haptic feedback", glass.haptics, false) { change(glass.copy(haptics = it)) }
+            SettingSwitch("震动反馈", glass.haptics, false) { change(glass.copy(haptics = it)) }
             if (glass.haptics) {
                 val feedback = LocalHapticFeedback.current
-                SettingSwitch("Stronger taps", options.strongHaptics) { update(options.copy(strongHaptics = it)) }
+                SettingSwitch("更强的点按震动", options.strongHaptics) { update(options.copy(strongHaptics = it)) }
                 GlassListRow(
-                    title = "Test haptics", showDisclosure = false,
+                    title = "测试震动", showDisclosure = false,
                     onClick = { feedback.performHapticFeedback(HapticFeedbackType.VirtualKey) },
                 )
             }
@@ -108,11 +108,11 @@ internal fun LazyListScope.settingsRows(
     settingsGroup("navigation") {
         val feedback = LocalHapticFeedback.current
         GlassGroupedList {
-            SettingSwitch("Group search with tabs", options.joinedSearch, false) {
+            SettingSwitch("搜索与标签同组", options.joinedSearch, false) {
                 update(options.copy(joinedSearch = it))
             }
-            SettingSwitch("Keep tabs expanded", options.fixedNavigation) { update(options.copy(fixedNavigation = it)) }
-            GlassListRow("Reset appearance", showDisclosure = false, onClick = {
+            SettingSwitch("保持标签展开", options.fixedNavigation) { update(options.copy(fixedNavigation = it)) }
+            GlassListRow("重置外观", showDisclosure = false, onClick = {
                 if (options != GalleryOptions()) {
                     update(GalleryOptions())
                     feedback.performHapticFeedback(HapticFeedbackType.Confirm)
@@ -147,26 +147,26 @@ private fun Diffusion(glass: GlassSettings, commit: (Float) -> Unit) {
                 settings = glass.copy(diffusion = preview),
                 backdrop = { Wallpaper(false, LocalGlassColors.current.isDark) },
             ) {
-                LiquidButton("Default", { commit(.5f) }, Modifier.align(Alignment.Center).width(130.dp),
+                LiquidButton("默认", { commit(.5f) }, Modifier.align(Alignment.Center).width(130.dp),
                     enabled = enabled, size = GlassButtonSize.Medium)
             }
-            GlassListRow("Diffusion", detail = "${(preview * 100).roundToInt()}%", showTopSeparator = false)
+            GlassListRow("扩散", detail = "${(preview * 100).roundToInt()}%", showTopSeparator = false)
             LiquidSlider(
                 value = preview, onValueChange = { preview = it }, track = diffusionTrack,
                 modifier = Modifier.padding(horizontal = 14.dp).fillMaxWidth().height(52.dp)
-                    .semantics { contentDescription = "Glass diffusion" },
+                    .semantics { contentDescription = "玻璃扩散" },
                 enabled = enabled, onValueChangeFinished = { commit(preview) },
                 minimumValueContent = {
-                    Endpoint("capsule.on.rectangle.liquid.glass", "Clear", enabled) { commit(0f) }
+                    Endpoint("capsule.on.rectangle.liquid.glass", "通透", enabled) { commit(0f) }
                 },
                 maximumValueContent = {
-                    Endpoint("capsule.on.rectangle.fill", "Tinted", enabled) { commit(1f) }
+                    Endpoint("capsule.on.rectangle.fill", "着色", enabled) { commit(1f) }
                 },
             )
         }
         Text(
-            if (enabled) "Drag toward Clear or Tinted. Tap Default to return to 50%."
-            else "Turn off Reduce transparency to adjust diffusion.",
+            if (enabled) "往通透或着色方向拖动；点“默认”回到 50%。"
+            else "关掉“降低透明度”后才能调整扩散。",
             style = IosTypography.footnote, color = LocalGlassColors.current.secondaryContent,
             modifier = Modifier.padding(horizontal = 12.dp),
         )

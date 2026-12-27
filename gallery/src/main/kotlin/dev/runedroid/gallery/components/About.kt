@@ -73,30 +73,30 @@ internal fun AboutExample() {
             color = colors.content, textAlign = TextAlign.Center, modifier = Modifier.semantics { heading() },
         )
         Text(
-            "Version ${BuildConfig.VERSION_NAME} (${BuildConfig.VERSION_CODE})",
+            "版本 ${BuildConfig.VERSION_NAME} (${BuildConfig.VERSION_CODE})",
             style = IosTypography.subheadline, color = colors.secondaryContent, textAlign = TextAlign.Center,
         )
         Text(
-            "Liquid glass controls for Android, built with Jetpack Compose, Rune and Rust.",
+            "安卓液态玻璃控件，基于 Jetpack Compose、Rune 与 Rust 构建。",
             style = IosTypography.body, color = colors.content, textAlign = TextAlign.Center,
             modifier = Modifier.padding(top = 8.dp),
         )
     }
     GlassGroupedList {
-        AboutLink("Source code", "NiladriHazra/LiquidDroid", "chevron.left.forwardslash.chevron.right", first = true) {
+        AboutLink("源代码", "NiladriHazra/LiquidDroid", "chevron.left.forwardslash.chevron.right", first = true) {
             open(REPOSITORY)
         }
-        AboutLink("Library license", "Apache License 2.0", "doc.text") {
+        AboutLink("库的许可证", "Apache License 2.0", "doc.text") {
             open("$REPOSITORY/blob/main/LICENSE")
         }
-        AboutLink("Notices", "Software, fonts and artwork", "book.closed") {
+        AboutLink("声明", "软件、字体与图片", "book.closed") {
             open("$REPOSITORY/blob/main/docs/development.md#licenses")
         }
     }
     unavailable?.let { address ->
         SelectionContainer {
             Text(
-                "No browser available. Copy this link to open it elsewhere.\n$address",
+                "没有可用的浏览器。复制这个链接到别处打开。\n$address",
                 style = IosTypography.footnote, color = colors.secondaryContent,
                 modifier = Modifier.padding(horizontal = 12.dp).semantics { liveRegion = LiveRegionMode.Polite },
             )
@@ -109,7 +109,7 @@ private fun AboutLink(title: String, detail: String, icon: String, first: Boolea
     GlassListRow(
         title, subtitle = detail, systemName = icon, showTopSeparator = !first, onClick = onClick,
         trailing = {
-            SfIcon("arrow.up.forward", "Opens GitHub", tint = LocalGlassColors.current.secondaryContent, size = 16.dp)
+            SfIcon("arrow.up.forward", "在 GitHub 打开", tint = LocalGlassColors.current.secondaryContent, size = 16.dp)
         },
     )
 }

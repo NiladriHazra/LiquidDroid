@@ -156,8 +156,8 @@ public fun LiquidStepper(
     step: Int = 1,
     wraps: Boolean = false,
     autorepeat: Boolean = true,
-    decreaseContentDescription: String = "Decrease",
-    increaseContentDescription: String = "Increase",
+    decreaseContentDescription: String = "减小",
+    increaseContentDescription: String = "增大",
 ) {
     val request = selectionFeedback(value, enabled, HapticFeedbackType.SegmentFrequentTick)
     GlassStepper(

@@ -132,29 +132,29 @@ class MaterialAdaptersTest {
             LiquidGlassHost(Color.White, Modifier.fillMaxSize()) {
                 Column {
                     Button({ actions += "save" }, Modifier.width(168.dp).testTag("save"), true) {
-                        Text("Save", Modifier.weight(1f))
+                        Text("保存", Modifier.weight(1f))
                         Text("now", Modifier.align(Alignment.CenterVertically))
                     }
-                    FilledTonalButton(onClick = { actions += "copy" }, content = { Text("Copy") })
-                    OutlinedButton(onClick = { actions += "remove" }, enabled = false) { Text("Remove") }
-                    TextButton({ actions += "edit" }) { Text("Edit") }
+                    FilledTonalButton(onClick = { actions += "copy" }, content = { Text("复制") })
+                    OutlinedButton(onClick = { actions += "remove" }, enabled = false) { Text("移除") }
+                    TextButton({ actions += "edit" }) { Text("编辑") }
                     ElevatedButton({ actions += "new" }) { Text("New") }
                     Row {
-                        FilledIconButton({ actions += "add" }) { Symbol("Add") }
-                        OutlinedIconButton({ actions += "mute" }, enabled = false) { Symbol("Mute") }
-                        FilledTonalIconButton(onClick = { actions += "star" }) { Symbol("Favorite") }
+                        FilledIconButton({ actions += "add" }) { Symbol("添加") }
+                        OutlinedIconButton({ actions += "mute" }, enabled = false) { Symbol("静音") }
+                        FilledTonalIconButton(onClick = { actions += "star" }) { Symbol("收藏") }
                     }
                 }
             }
         }
-        ui.onNodeWithTag("save").assertWidthIsEqualTo(168.dp).assertTextEquals("Save", "now").performClick()
-        ui.onNodeWithText("Copy").performClick()
-        ui.onNodeWithText("Remove").assertIsNotEnabled().performTouchInput { click() }
-        ui.onNodeWithText("Edit").performClick()
+        ui.onNodeWithTag("save").assertWidthIsEqualTo(168.dp).assertTextEquals("保存", "now").performClick()
+        ui.onNodeWithText("复制").performClick()
+        ui.onNodeWithText("移除").assertIsNotEnabled().performTouchInput { click() }
+        ui.onNodeWithText("编辑").performClick()
         ui.onNodeWithText("New").performClick()
-        ui.onNodeWithContentDescription("Add").performClick()
-        ui.onNodeWithContentDescription("Mute").assertIsNotEnabled().performTouchInput { click() }
-        ui.onNodeWithContentDescription("Favorite").performClick()
+        ui.onNodeWithContentDescription("添加").performClick()
+        ui.onNodeWithContentDescription("静音").assertIsNotEnabled().performTouchInput { click() }
+        ui.onNodeWithContentDescription("收藏").performClick()
         ui.runOnIdle { assertEquals(listOf("save", "copy", "edit", "new", "add", "star"), actions) }
     }
 

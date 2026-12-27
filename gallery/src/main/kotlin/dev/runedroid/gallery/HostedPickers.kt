@@ -72,7 +72,7 @@ internal fun HostedPickers(selected: GalleryPicker?, glass: GlassSettings, onClo
                     pages.SaveableStateProvider(target.name) {
                         Column(Modifier.fillMaxSize().safeDrawingPadding().imePadding()) {
                             Box(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp)) {
-                                LiquidIconButton(GlassSymbol.Back, "Back", onClick = close)
+                                LiquidIconButton(GlassSymbol.Back, "返回", onClick = close)
                                 Text(
                                     target.label, style = IosTypography.headline, color = colors.content,
                                     modifier = Modifier.align(Alignment.Center).padding(horizontal = 50.dp)

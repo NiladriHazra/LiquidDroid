@@ -100,47 +100,47 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.delay
 
 internal enum class Page(val label: String, val detail: String, val picker: PickerFocus? = null) {
-    Catalog("Components", "All components"),
-    Glass("Materials", "Regular, Clear, buttons and fusion"),
-    Adaptive("Adaptive Glass", "Light and dark backgrounds"),
-    Controls("Controls", "Switches, sliders, segments and steppers"),
-    Navigation("Navigation", "Tab selection, badges and toolbars"),
-    Lists("Lists", "Swipe, reorder and preferences"),
-    Presentations("Presentations", "Menus, alerts, popovers and sheets"),
-    Pickers("Pickers", "Plan a photo session and explore all picker styles", PickerFocus.Overview),
-    Date("Date picker", "Inline, compact and wheel styles", PickerFocus.Date),
-    Time("Time picker", "Set the hour and minute", PickerFocus.Time),
-    DateTime("Date & Time", "Schedule an appointment", PickerFocus.DateTime),
-    MonthYear("Month & Year", "Choose a month and year", PickerFocus.MonthYear),
-    Calendar("Calendar", "Single, multiple and range selection", PickerFocus.Calendar),
-    Timer("Timer", "Start, pause and resume", PickerFocus.Timer),
-    Countdown("Countdown", "Pick a duration in hours and minutes", PickerFocus.Countdown),
-    Wheels("Wheels", "Scroll and snap to a duration", PickerFocus.Wheels),
-    Color("Colors", "Grid, spectrum, sliders and eyedropper", PickerFocus.Color),
-    Type("Typography", "System sizes and text styles"),
-    Editing("Text Editing", "Selection, magnification and input"),
-    Messages("Messages", "Bubbles, reactions and replies"),
-    Indicators("Indicators", "Progress, pages and empty states"),
-    Search("Search", "Find a component"),
-    Settings("Settings", "Appearance, accessibility and rendering"),
-    About("About", "Version, source code and license"),
+    Catalog("组件", "全部组件"),
+    Glass("材质", "常规、通透、按钮与融合"),
+    Adaptive("自适应玻璃", "浅色与深色背景"),
+    Controls("控件", "开关、滑杆、分段选择与步进器"),
+    Navigation("导航", "标签选择、角标与工具栏"),
+    Lists("列表", "滑动、排序与偏好设置"),
+    Presentations("弹窗展示", "菜单、提醒、气泡与底部面板"),
+    Pickers("选择器", "安排一次拍摄，试遍各种选择器样式", PickerFocus.Overview),
+    Date("日期选择器", "内嵌、紧凑与滚轮样式", PickerFocus.Date),
+    Time("时间选择器", "设置小时和分钟", PickerFocus.Time),
+    DateTime("日期和时间", "安排一次预约", PickerFocus.DateTime),
+    MonthYear("年月", "选择年月", PickerFocus.MonthYear),
+    Calendar("日历", "单选、多选与范围选择", PickerFocus.Calendar),
+    Timer("计时器", "开始、暂停与继续", PickerFocus.Timer),
+    Countdown("倒计时", "按小时和分钟选时长", PickerFocus.Countdown),
+    Wheels("滚轮", "滚动选择时长", PickerFocus.Wheels),
+    Color("颜色", "色格、光谱、滑杆与取色器", PickerFocus.Color),
+    Type("文字排版", "系统字号与文字样式"),
+    Editing("文字编辑", "选择、放大与输入"),
+    Messages("消息", "气泡、回应与回复"),
+    Indicators("指示器", "进度、分页与空状态"),
+    Search("搜索", "查找组件"),
+    Settings("设置", "外观、无障碍与渲染"),
+    About("关于", "版本、源代码与许可证"),
 }
 
 internal val tabs = listOf(
-    GlassTabItem(Page.Catalog, "Browse", SfSymbol.House),
-    GlassTabItem(Page.Glass, "Materials", SfSymbol.Layers),
-    GlassTabItem(Page.Controls, "Controls", SfSymbol.Waveform),
-    GlassTabItem(Page.Settings, "Settings", SfSymbol.Gearshape),
+    GlassTabItem(Page.Catalog, "浏览", SfSymbol.House),
+    GlassTabItem(Page.Glass, "材质", SfSymbol.Layers),
+    GlassTabItem(Page.Controls, "控件", SfSymbol.Waveform),
+    GlassTabItem(Page.Settings, "设置", SfSymbol.Gearshape),
 )
 private val shortTabs = tabs.map { item ->
-    if (item.key == Page.Glass) item.copy(label = "Glass", badge = item.badge) else item
+    if (item.key == Page.Glass) item.copy(label = "玻璃", badge = item.badge) else item
 }
 private fun List<GlassTabItem<Page>>.withHomeSelected() =
-    listOf(GlassTabItem(Page.Catalog, "Browse", SfSymbol.HouseFilled)) + drop(1)
+    listOf(GlassTabItem(Page.Catalog, "浏览", SfSymbol.HouseFilled)) + drop(1)
 
 private val homeTabs = tabs.withHomeSelected()
 private val shortHomeTabs = shortTabs.withHomeSelected()
-private val search = GlassTabItem(Page.Search, "Search", SfSymbol.Search)
+private val search = GlassTabItem(Page.Search, "搜索", SfSymbol.Search)
 private val roots = tabs.mapTo(mutableSetOf(Page.Search)) { it.key }
 private val warmPages = listOf(Page.Settings, Page.Glass, Page.Controls, Page.Catalog, Page.Search)
 private val rootEntry = listOf(Page.Catalog)
@@ -358,7 +358,7 @@ private fun GalleryNavigation(
                             items = tabs, selectedKey = dockSelection, onSelected = { chooseTab(it) }, onReselect = { chooseTab(it) },
                             searchKey = Page.Search, onSearchClick = { chooseTab(Page.Search) },
                             onSidebarToggle = sidebar::toggleSidebar, onSearchBoundsChanged = anchor,
-                                sidebarToggleLabel = if (sidebar.sidebarExpanded) "Hide sidebar" else "Show sidebar",
+                                sidebarToggleLabel = if (sidebar.sidebarExpanded) "隐藏侧栏" else "显示侧栏",
                                 modifier = Modifier.widthIn(max = minOf(560.dp, width))
                                     .onGloballyPositioned { sidebar.tabBarBounds.value = it.boundsInWindow() },
                                 backdrop = bar,
@@ -535,14 +535,14 @@ private fun header(
     pop: GlassHeaderAction?,
 ): GlassHeaderSpec {
     val leading = if (page == Page.Catalog) {
-        GlassHeaderAction("layout", compact, if (compact) "Show grid" else "Show list", {
+        GlassHeaderAction("layout", compact, if (compact) "网格视图" else "列表视图", {
             state.list.requestScrollToItem(0)
             changeLayout()
         }) {
             SfIcon(if (compact) "square.grid.2x2" else "list.bullet", null, size = 19.dp)
         }
     } else pop
-    val toggle = GlassHeaderAction("scheme", dark, if (dark) "Light mode" else "Dark mode", flip) {
+    val toggle = GlassHeaderAction("scheme", dark, if (dark) "浅色模式" else "深色模式", flip) {
         SfIcon(if (dark) "sun.max" else "moon", null)
     }
     return GlassHeaderSpec(

@@ -40,16 +40,16 @@ class PublicApiTest {
         var count = 0
         ui.setContent {
             LiquidGlassHost(Color.White, Modifier.fillMaxSize()) {
-                val label = if (custom) Modifier.semantics { contentDescription = "Save draft" } else Modifier
-                LiquidButton("Save", { count++ }, label.testTag("save"), loading = loading)
+                val label = if (custom) Modifier.semantics { contentDescription = "保存草稿" } else Modifier
+                LiquidButton("保存", { count++ }, label.testTag("save"), loading = loading)
             }
         }
         val save = ui.onNodeWithTag("save")
-        save.assertTextEquals("Save").assertIsNotEnabled().assertHasNoClickAction()
+        save.assertTextEquals("保存").assertIsNotEnabled().assertHasNoClickAction()
             .assertRangeInfoEquals(ProgressBarRangeInfo.Indeterminate)
         save.performTouchInput { click() }
         ui.runOnIdle { check(count == 0); custom = true }
-        save.assertTextEquals("Save").assertContentDescriptionEquals("Save draft")
+        save.assertTextEquals("保存").assertContentDescriptionEquals("保存草稿")
         ui.runOnIdle { loading = false }
         save.assertIsEnabled().assertHasClickAction().performClick()
         ui.runOnIdle { check(count == 1) }
@@ -62,7 +62,7 @@ class PublicApiTest {
             val step = increment
             LiquidGlassHost(Color.White, Modifier.fillMaxSize()) {
                 LiquidPane(Modifier.size(128.dp).testTag("pane"), onLongClick = { hits += step }) {
-                    Text("Details")
+                    Text("详情")
                 }
             }
         }
@@ -94,14 +94,14 @@ class PublicApiTest {
                 backdrop = { Box(Modifier.fillMaxSize().background(Color.White)) },
             ) {
                 LiquidColorWell(
-                    color, { color = it }, "Accent color", Modifier.size(48.dp),
+                    color, { color = it }, "强调色", Modifier.size(48.dp),
                     enabled = enabled, contentDescription = "Accent",
                 )
             }
         }
 
         val well = ui.onNodeWithContentDescription("Accent")
-        val title = ui.onAllNodesWithText("Accent color", useUnmergedTree = true)
+        val title = ui.onAllNodesWithText("强调色", useUnmergedTree = true)
         well.performClick()
         ui.waitUntil(10_000) { title.fetchSemanticsNodes().isNotEmpty() }
         ui.runOnIdle { enabled = false }
@@ -114,24 +114,24 @@ class PublicApiTest {
 
     @Test fun disablingASelectClosesItsMenuWithoutCommitting() {
         var enabled by mutableStateOf(true)
-        var selected by mutableStateOf("Studio")
+        var selected by mutableStateOf("录音棚")
         ui.setContent {
             LiquidGlassHost(Color.White, Modifier.fillMaxSize()) {
                 LiquidSelect(
-                    selected, listOf("Studio", "Hall"), { selected = it },
+                    selected, listOf("录音棚", "大厅"), { selected = it },
                     label = { it }, enabled = enabled,
                 )
             }
         }
-        ui.onNodeWithText("Studio").performTouchInput { click() }
-        val option = ui.onAllNodesWithText("Hall", useUnmergedTree = true)
+        ui.onNodeWithText("录音棚").performTouchInput { click() }
+        val option = ui.onAllNodesWithText("大厅", useUnmergedTree = true)
         ui.waitUntil(10_000) { option.fetchSemanticsNodes().isNotEmpty() }
         ui.runOnIdle { enabled = false }
         ui.waitUntil(10_000) { option.fetchSemanticsNodes().isEmpty() }
         ui.runOnIdle { enabled = true }
-        ui.onNodeWithText("Studio").assertIsDisplayed()
+        ui.onNodeWithText("录音棚").assertIsDisplayed()
         option.assertCountEquals(0)
-        ui.runOnIdle { check(selected == "Studio") }
+        ui.runOnIdle { check(selected == "录音棚") }
     }
 
     @Test
@@ -175,7 +175,7 @@ class PublicApiTest {
             LiquidGlassTheme {
                 LiquidScaffold(
                     topBar = {
-                        LiquidPane(Modifier.fillMaxWidth().height(56.dp).testTag("top")) { Text("Library") }
+                        LiquidPane(Modifier.fillMaxWidth().height(56.dp).testTag("top")) { Text("资料库") }
                     },
                     bottomBar = {
                         LiquidPane(Modifier.fillMaxWidth().height(52.dp).testTag("bottom")) { Text("Actions") }

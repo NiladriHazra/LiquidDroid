@@ -108,10 +108,10 @@ class GalleryActivity : ComponentActivity() {
     }
 }
 
-private val rooms = listOf("Studio", "Hall", "Live")
-private val formats = listOf("Mono", "Stereo", "Surround")
-private val sources = listOf("Microphone", "Line in", "USB")
-private val factoryPresets = listOf("Blue hour", "Aurora", "Horizon")
+private val rooms = listOf("录音棚", "大厅", "现场")
+private val formats = listOf("单声道", "立体声", "环绕声")
+private val sources = listOf("麦克风", "线路输入", "USB")
+private val factoryPresets = listOf("蓝调时刻", "极光", "地平线")
 
 // The system picker grants access to one user-selected photo. Resize and
 // normalize its orientation off the UI thread before handing it to Rune.
@@ -153,7 +153,7 @@ internal fun Mixer(presented: () -> Unit, error: (String) -> Unit, appearance: G
     var room by rememberSaveable { mutableIntStateOf(0) }
     var source by rememberSaveable { mutableIntStateOf(0) }
     var format by rememberSaveable { mutableIntStateOf(1) }
-    var preset by rememberSaveable { mutableStateOf("Blue hour") }
+    var preset by rememberSaveable { mutableStateOf("蓝调时刻") }
     var balance by rememberSaveable { mutableIntStateOf(1) }
     var separation by rememberSaveable { mutableFloatStateOf(0.5f) }
     var order by rememberSaveable { mutableStateOf(intArrayOf(0, 1, 2)) }
@@ -180,14 +180,14 @@ internal fun Mixer(presented: () -> Unit, error: (String) -> Unit, appearance: G
     }
     val tabs = remember(favorites) {
         listOf(
-            Tab("Mixer", GlassIcon.Controls),
-            Tab("Preset", GlassIcon.List),
-            Tab("Library", GlassIcon.Heart, favorites.countOneBits().takeIf { it > 0 }?.toString()),
+            Tab("调音台", GlassIcon.Controls),
+            Tab("预设", GlassIcon.List),
+            Tab("资料库", GlassIcon.Heart, favorites.countOneBits().takeIf { it > 0 }?.toString()),
         )
     }
     val formatOptions = remember(format, room) {
         formats.mapIndexed { index, title -> MenuEntry(index + 1, title, checked = format == index) } +
-            MenuEntry(4, "Acoustics", GlassIcon.Layers, separated = true,
+            MenuEntry(4, "声学环境", GlassIcon.Layers, separated = true,
                 children = rooms.mapIndexed { index, title -> MenuEntry(index + 10, title, checked = index == room) })
     }
     fun applyPreset(index: Int) {
@@ -199,31 +199,31 @@ internal fun Mixer(presented: () -> Unit, error: (String) -> Unit, appearance: G
     val scene = liquidScene(tabs[tab].title, quality = GlassQuality.Automatic,
         appearance = appearance, reduceTransparency = opaque) {
         if (uri != null) {
-            pullToRefresh(45, "Reload photo", loadingPhoto) { reloadPhoto++ }
+            pullToRefresh(45, "重新加载照片", loadingPhoto) { reloadPhoto++ }
         }
         if (tab == 0) {
-            section(1, preset.ifBlank { "Untitled" })
-            toggle(2, "Spatial audio", spatial) { spatial = it }
-            segments(3, "Room", rooms, room) { room = it }
-            slider(4, "Volume  ${(level * 100).roundToInt()}%", level, SliderStyle.Volume) { level = it }
+            section(1, preset.ifBlank { "未命名" })
+            toggle(2, "空间音频", spatial) { spatial = it }
+            segments(3, "房间", rooms, room) { room = it }
+            slider(4, "音量  ${(level * 100).roundToInt()}%", level, SliderStyle.Volume) { level = it }
             actionMenu(
-                5, "Format · ${formats[format]}",
+                5, "格式 · ${formats[format]}",
                 formatOptions,
             ) { key ->
                 if (key >= 10) room = key - 10 else format = key - 1
             }
-            actionSheet(6, "Input · ${sources[source]}", sources) { if (it != null) source = it }
-            button(7, "Edit preset", ButtonStyle.Prominent) { tab = 1 }
-            adaptiveSlider(14, "Voice isolation", separation, listOf("Ambient", "Auto", "Voice"), true) {
+            actionSheet(6, "输入 · ${sources[source]}", sources) { if (it != null) source = it }
+            button(7, "编辑预设", ButtonStyle.Prominent) { tab = 1 }
+            adaptiveSlider(14, "人声隔离", separation, listOf("环境", "自动", "人声"), true) {
                 separation = it
             }
         } else if (tab == 1) {
-            editor(8, "Preset name", preset) { preset = it }
-            picker(9, "Balance", listOf("Left", "Center", "Right"), balance) { balance = it }
-            row(10, "Room", rooms[room]) { tab = 0 }
-            alert(11, "Reset preset?", "Restore the original name, sound and input.", "Reset", "Cancel") {
+            editor(8, "预设名称", preset) { preset = it }
+            picker(9, "左右平衡", listOf("左", "居中", "右"), balance) { balance = it }
+            row(10, "房间", rooms[room]) { tab = 0 }
+            alert(11, "重置这个预设？", "恢复原来的名称、声音和输入。", "重置", "取消") {
                 if (it) {
-                    preset = "Blue hour"
+                    preset = "蓝调时刻"
                     level = 0.65f
                     room = 0
                     source = 0
@@ -233,44 +233,44 @@ internal fun Mixer(presented: () -> Unit, error: (String) -> Unit, appearance: G
                     spatial = true
                 }
             }
-            button(12, "Done", ButtonStyle.Prominent) { tab = 0 }
-            section(40, "Backdrop")
-            button(41, if (uri == null) "Choose photo" else "Change photo") { choosePhoto.launch("image/*") }
-            if (failed) text(42, "Couldn’t open this photo. Try another image.", TextRole.Footnote)
-            if (uri != null) button(43, "Remove photo") { uri = null }
+            button(12, "完成", ButtonStyle.Prominent) { tab = 0 }
+            section(40, "背景")
+            button(41, if (uri == null) "选择照片" else "更换照片") { choosePhoto.launch("image/*") }
+            if (failed) text(42, "打不开这张照片，换一张试试。", TextRole.Footnote)
+            if (uri != null) button(43, "移除照片") { uri = null }
             val mask = 1 shl room
             val saved = favorites and mask != 0
             navigationAccessory(
                 44, factoryPresets[room], GlassIcon.Volume,
-                if (saved) ToolbarAction("Remove favorite", GlassIcon.Check)
-                else ToolbarAction("Favorite", GlassIcon.Heart),
+                if (saved) ToolbarAction("取消收藏", GlassIcon.Check)
+                else ToolbarAction("收藏", GlassIcon.Heart),
             ) { favorites = favorites xor mask }
         } else {
             val visible = order.filter { factoryPresets[it].contains(query.trim(), ignoreCase = true) }
             if (visible.isEmpty()) {
-                unavailable(20, "No matching presets", "Try a different name.", "Clear search") { query = "" }
+                unavailable(20, "没有匹配的预设", "换个名字试试。", "清除搜索") { query = "" }
             } else {
-                group(21, "Presets") {
+                group(21, "预设") {
                     visible.forEach { index ->
                         val mask = 1 shl index
                         val saved = favorites and mask != 0
                         swipeRow(
-                            30 + index, factoryPresets[index], rooms[index] + if (saved) " · Favorite" else "",
-                            leading = SwipeAction("Apply") { applyPreset(index) },
-                            trailing = SwipeAction(if (saved) "Unsave" else "Save") { favorites = favorites xor mask },
+                            30 + index, factoryPresets[index], rooms[index] + if (saved) " · 已收藏" else "",
+                            leading = SwipeAction("应用") { applyPreset(index) },
+                            trailing = SwipeAction(if (saved) "取消保存" else "保存") { favorites = favorites xor mask },
                         ) { applyPreset(index) }
                     }
                 }
-                text(22, "Swipe to apply or save a preset.", TextRole.Footnote)
+                text(22, "滑动可应用或保存预设。", TextRole.Footnote)
                 if (query.isBlank()) {
-                    reorderableList(23, "Preset order", order.map { ReorderItem(it + 1, factoryPresets[it]) }) { from, to ->
+                    reorderableList(23, "预设顺序", order.map { ReorderItem(it + 1, factoryPresets[it]) }) { from, to ->
                         val changed = order.toMutableList()
                         changed.add(to, changed.removeAt(from))
                         order = changed.toIntArray()
                     }
                 }
             }
-            floatingSearch(24, "Search presets", query) { query = it }
+            floatingSearch(24, "搜索预设", query) { query = it }
         }
         navigationBar(13, tabs, tab) { tab = it }
     }

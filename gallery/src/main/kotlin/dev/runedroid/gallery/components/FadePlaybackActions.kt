@@ -27,10 +27,10 @@ internal fun FadePlaybackActions(
     onFinish: () -> Unit,
 ) {
     val label = when {
-        running -> "Pause"
-        finished -> "Replay fade"
-        started -> "Resume"
-        else -> "Preview fade"
+        running -> "暂停"
+        finished -> "重播淡入淡出"
+        started -> "继续"
+        else -> "预览淡入淡出"
     }
     val symbol = if (running) GlassSymbol.Pause else GlassSymbol.Play
     BoxWithConstraints(Modifier.fillMaxWidth()) {
@@ -43,7 +43,7 @@ internal fun FadePlaybackActions(
         ) {
             LiquidIconButton(
                 symbol = GlassSymbol.PreviousTrack,
-                contentDescription = "Reset fade",
+                contentDescription = "重置淡入淡出",
                 enabled = started || running,
                 onClick = onReset,
             )
@@ -61,7 +61,7 @@ internal fun FadePlaybackActions(
             }
             LiquidIconButton(
                 symbol = GlassSymbol.NextTrack,
-                contentDescription = "Finish fade",
+                contentDescription = "完成淡入淡出",
                 enabled = !finished,
                 onClick = onFinish,
             )

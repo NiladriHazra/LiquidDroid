@@ -62,12 +62,12 @@ import io.github.neoruaa.glasmio.ui.GlasmioSheetTopToolbar as GlassSheetTopToolb
 import io.github.neoruaa.glasmio.ui.GlasmioTooltip as GlassTooltip
 
 private enum class PresetWindow { Room, Input, Info, Rename, Reset, Quality, Note }
-private val roomNames = listOf("Studio", "Loft", "Gallery", "Cathedral", "Club", "Theater", "Concert hall", "Arena")
-private val inputNames = listOf("Microphone", "Line in", "USB")
-private const val defaultOutput = "Headphones"
-private const val defaultFormat = "Stereo"
-private val channelNames = listOf("Mono", "Stereo", "Surround")
-private const val defaultName = "Blue hour"
+private val roomNames = listOf("录音棚", "阁楼", "画廊", "大教堂", "俱乐部", "剧院", "音乐厅", "体育馆")
+private val inputNames = listOf("麦克风", "线路输入", "USB")
+private const val defaultOutput = "耳机"
+private const val defaultFormat = "立体声"
+private val channelNames = listOf("单声道", "立体声", "环绕声")
+private const val defaultName = "蓝调时刻"
 
 @Composable
 fun PresentationExamples() {
@@ -109,7 +109,7 @@ fun PresentationExamples() {
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
             Text(name, Modifier.weight(1f).semantics { heading() }, style = IosTypography.title2,
                 color = colors.content, maxLines = 2, overflow = TextOverflow.Ellipsis)
-            val favoriteAction = if (favorite) "Remove from favorites" else "Add to favorites"
+            val favoriteAction = if (favorite) "取消收藏" else "加入收藏"
             GlassTooltip(favoriteAction) {
                 LiquidIconButton(onClick = { favorite = !favorite }) {
                     SfIcon(if (favorite) "heart.fill" else "heart", favoriteAction)
@@ -118,15 +118,15 @@ fun PresentationExamples() {
             LiquidIconButton(
                 onClick = { more = true },
                 modifier = Modifier.glassMenuAnchor(menuAnchor) { more = true },
-            ) { SfIcon("ellipsis", "Preset actions") }
+            ) { SfIcon("ellipsis", "预设操作") }
         }
         GlassGroupedList {
-            GlassListRow("Room", detail = room, showTopSeparator = false, onClick = {
+            GlassListRow("房间", detail = room, showTopSeparator = false, onClick = {
                 roomDraft = room
                 present(PresetWindow.Room)
             })
-            GlassListRow("Input", detail = input, onClick = { present(PresetWindow.Input) })
-            GlassListRow("Output", detail = output, onClick = {
+            GlassListRow("输入", detail = input, onClick = { present(PresetWindow.Input) })
+            GlassListRow("输出", detail = output, onClick = {
                 more = true
                 feedback.performHapticFeedback(HapticFeedbackType.VirtualKey)
             })
@@ -142,7 +142,7 @@ fun PresentationExamples() {
                 anchor = { open ->
                     LiquidButton(onClick = open, modifier = Modifier.fillMaxWidth()) {
                         Text(channels)
-                        SfIcon("chevron.up.chevron.down", "Format", size = 15.dp)
+                        SfIcon("chevron.up.chevron.down", "格式", size = 15.dp)
                     }
                 },
             ) { layer, close ->
@@ -156,10 +156,10 @@ fun PresentationExamples() {
                     )
                 }
                 LiquidMenuSeparator()
-                GlassMenuSwitchItem("Normalize", normalize, ::setNormalize)
+                GlassMenuSwitchItem("响度标准化", normalize, ::setNormalize)
                 LiquidMenuSeparator()
                 LiquidMenuItem(
-                    title = "Reset format", systemName = "arrow.counterclockwise",
+                    title = "重置格式", systemName = "arrow.counterclockwise",
                     enabled = normalize || channels != defaultFormat, destructive = true, backdrop = layer,
                     onClick = {
                         channels = defaultFormat
@@ -170,11 +170,11 @@ fun PresentationExamples() {
             }
             GlassPopover(
                 visible = window == PresetWindow.Info, onDismissRequest = dismiss,
-                title = "Preset details", adaptToSheet = false, backdrop = backdrop,
+                title = "预设详情", adaptToSheet = false, backdrop = backdrop,
                 modifier = Modifier.weight(1f),
                 anchor = {
                     LiquidButton(onClick = { window = PresetWindow.Info }, modifier = Modifier.fillMaxWidth()) {
-                        Text("Details")
+                        Text("详情")
                     }
                 },
             ) {
@@ -186,24 +186,24 @@ fun PresentationExamples() {
                     Text(quality.summary, style = IosTypography.subheadline)
                     if (note.isNotBlank()) Text(note, style = IosTypography.body,
                         maxLines = 2, overflow = TextOverflow.Ellipsis)
-                    GlassMenuSwitchItem("Normalize", normalize, ::setNormalize)
+                    GlassMenuSwitchItem("响度标准化", normalize, ::setNormalize)
                 }
             }
         }
         GlassGroupedList {
-            GlassListRow("Rename preset", showTopSeparator = false, showDisclosure = false, onClick = rename)
-            GlassListRow("Reset preset", titleColor = colors.destructive, onClick = { present(PresetWindow.Reset) }, showDisclosure = false)
+            GlassListRow("重命名预设", showTopSeparator = false, showDisclosure = false, onClick = rename)
+            GlassListRow("重置预设", titleColor = colors.destructive, onClick = { present(PresetWindow.Reset) }, showDisclosure = false)
         }
         GlassGroupedList {
             GlassListRow(
-                "Recording quality", subtitle = quality.summary, showTopSeparator = false,
+                "录音质量", subtitle = quality.summary, showTopSeparator = false,
                 onClick = { present(PresetWindow.Quality) },
             )
             GlassListRow(
-                titleContent = { GlassListRowText("Session note", Modifier.fillMaxWidth()) },
+                titleContent = { GlassListRowText("录音备注", Modifier.fillMaxWidth()) },
                 subtitleContent = {
                     GlassListRowText(
-                        note.ifBlank { "Add a note to this preset" }, Modifier.padding(end = 8.dp),
+                        note.ifBlank { "给这个预设加备注" }, Modifier.padding(end = 8.dp),
                         secondary = true, maxLines = 2,
                     )
                 },
@@ -215,7 +215,7 @@ fun PresentationExamples() {
     if (more) {
         GlassCascadingMenu(
             anchorBounds = menuAnchor.bounds, menuAnchorState = menuAnchor,
-            title = "Preset actions", expandedDescription = "Expanded", collapsedDescription = "Collapsed",
+            title = "预设操作", expandedDescription = "已展开", collapsedDescription = "已折叠",
             backdrop = backdrop, onDismiss = { more = false },
             items = listOf(
                 outputMenu(output) {
@@ -224,12 +224,12 @@ fun PresentationExamples() {
                         feedback.performHapticFeedback(HapticFeedbackType.SegmentTick)
                     }
                 },
-                GlassCascadingMenuItem("Favorite", checked = favorite, onClick = {
+                GlassCascadingMenuItem("收藏", checked = favorite, onClick = {
                     favorite = !favorite
                     feedback.performHapticFeedback(if (favorite) HapticFeedbackType.ToggleOn else HapticFeedbackType.ToggleOff)
                 }),
-                GlassCascadingMenuItem("Rename", systemName = "pencil", onClick = rename),
-                GlassCascadingMenuItem("Reset", destructive = true, separatorBefore = true, onClick = {
+                GlassCascadingMenuItem("重命名", systemName = "pencil", onClick = rename),
+                GlassCascadingMenuItem("重置", destructive = true, separatorBefore = true, onClick = {
                     present(PresetWindow.Reset)
                 }),
             ),
@@ -249,10 +249,10 @@ fun PresentationExamples() {
         dismiss()
     }
     LiquidSheet(
-        visible = window == PresetWindow.Input, fitContent = true, title = "Audio input",
+        visible = window == PresetWindow.Input, fitContent = true, title = "音频输入",
         onDismissRequest = dismiss,
     ) {
-        GlassActionSheetContent(title = "Audio input") {
+        GlassActionSheetContent(title = "音频输入") {
             AudioChoices(inputNames, input) {
                 input = it
                 dismiss()
@@ -260,11 +260,11 @@ fun PresentationExamples() {
             GlassSheetButton(onClick = {
                 dismiss()
                 feedback.performHapticFeedback(HapticFeedbackType.SegmentTick)
-            }, modifier = Modifier.fillMaxWidth()) { Text("Cancel") }
+            }, modifier = Modifier.fillMaxWidth()) { Text("取消") }
         }
     }
 
-    val cancel = GlassAlertButton("Cancel", dismiss, GlassAlertRole.Cancel)
+    val cancel = GlassAlertButton("取消", dismiss, GlassAlertRole.Cancel)
     val valid = nameDraft.text.isNotBlank()
     val save: () -> Unit = {
         if (valid) {
@@ -273,13 +273,13 @@ fun PresentationExamples() {
         }
     }
     LiquidAlert(
-        visible = window == PresetWindow.Rename, title = "Rename preset",
+        visible = window == PresetWindow.Rename, title = "重命名预设",
         onDismissRequest = dismiss,
-        buttons = listOf(cancel, GlassAlertButton("Save", save, enabled = valid)),
+        buttons = listOf(cancel, GlassAlertButton("保存", save, enabled = valid)),
     ) {
         GlassAlertFieldGroup {
             GlassAlertTextField(
-                value = nameDraft, onValueChange = { nameDraft = it }, placeholder = "Preset name",
+                value = nameDraft, onValueChange = { nameDraft = it }, placeholder = "预设名称",
                 keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
                 keyboardActions = KeyboardActions(onDone = {
                     if (valid) {
@@ -291,10 +291,10 @@ fun PresentationExamples() {
         }
     }
     LiquidAlert(
-        visible = window == PresetWindow.Reset, title = "Reset preset?",
-        message = "The original name and audio settings will replace your changes.",
+        visible = window == PresetWindow.Reset, title = "重置这个预设？",
+        message = "原来的名称和音频设置会覆盖你的修改。",
         onDismissRequest = dismiss,
-        buttons = listOf(cancel, GlassAlertButton("Reset", {
+        buttons = listOf(cancel, GlassAlertButton("重置", {
             name = defaultName
             room = roomNames.first()
             input = inputNames.first()
@@ -314,11 +314,11 @@ private fun outputMenu(current: String, select: (String) -> Unit): GlassCascadin
         title = label, checked = current == label, onClick = { select(label) },
     )
     val monitors = GlassCascadingMenuItem(
-        title = "Monitors", children = listOf(route("Monitor A"), route("Monitor B")),
+        title = "监听音箱", children = listOf(route("监听音箱 A"), route("监听音箱 B")),
     )
     return GlassCascadingMenuItem(
-        title = "Output", subtitle = current,
-        children = listOf(route(defaultOutput), route("Speakers"), monitors),
+        title = "输出", subtitle = current,
+        children = listOf(route(defaultOutput), route("扬声器"), monitors),
     )
 }
 
@@ -339,24 +339,24 @@ private fun RoomSheet(
         derivedStateOf { (scroll.value / blurDistance).coerceIn(0f, 1f) }
     }
     LiquidSheet(
-        visible = visible, title = "Room",
+        visible = visible, title = "房间",
         sheetState = rememberLiquidSheetState(skipPartiallyExpanded = false, mediumHeight = 360.dp),
         onDismissRequest = dismiss,
         topBarBlurProgress = blur,
         topBar = {
             GlassSheetTopToolbar(
-                title = "Room",
+                title = "房间",
                 navigation = {
                     GlassSheetButton(onClick = {
                         dismiss()
                         feedback.performHapticFeedback(HapticFeedbackType.SegmentTick)
-                    }) { Text("Cancel") }
+                    }) { Text("取消") }
                 },
                 actions = {
                     GlassSheetButton(onClick = {
                         apply()
                         feedback.performHapticFeedback(HapticFeedbackType.Confirm)
-                    }) { Text("Done") }
+                    }) { Text("完成") }
                 },
             )
         },

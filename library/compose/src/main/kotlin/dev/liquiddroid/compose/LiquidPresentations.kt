@@ -70,7 +70,7 @@ public fun LiquidSheet(
     visible: Boolean,
     onDismissRequest: () -> Unit,
     modifier: Modifier = Modifier,
-    title: String = "Sheet",
+    title: String = "底部面板",
     sheetState: GlassSheetState = rememberLiquidSheetState(),
     fitContent: Boolean = false,
     edgeAttachedInCompactHeight: Boolean = false,

@@ -102,7 +102,7 @@ internal fun GalleryBrowser(
                     feedback.performHapticFeedback(HapticFeedbackType.VirtualKey)
                     back()
                 }
-            }, placeholder = "Search components", cancelLabel = "Cancel",
+            }, placeholder = "搜索组件", cancelLabel = "取消",
             backdrop = source, sourceBoundsInWindow = origin, transition = transition,
             results = { padding ->
                 Results(input.text, padding, resultList, openResult, openRune, titlesOnly, showFps) {
@@ -158,15 +158,15 @@ private fun Results(
                 verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {
                 GlassSearchScopeBar(
-                    items = listOf(false to "All", true to "Titles"), selected = titlesOnly,
+                    items = listOf(false to "全部", true to "标题"), selected = titlesOnly,
                     onSelected = setTitlesOnly, modifier = Modifier.fillMaxWidth(),
                 )
-                if (titlesOnly) GlassSearchToken("Titles", { setTitlesOnly(false) })
+                if (titlesOnly) GlassSearchToken("标题", { setTitlesOnly(false) })
             }
         }
         item {
             if (matches.isEmpty()) GlassContentUnavailableView(
-                GlassContentUnavailableConfiguration.search("No results", "Try a control name, like slider."),
+                GlassContentUnavailableConfiguration.search("无结果", "试试控件名字，比如滑杆。"),
                 modifier = Modifier.heightIn(min = 240.dp),
             ) else Box(Modifier.padding(horizontal = 16.dp)) { Destinations(matches, open, openRune) }
         }
@@ -196,23 +196,23 @@ private fun BrowserSidebar(
         GlassSidebarToolbar(
             leading = { Text("LiquidDroid", style = IosTypography.headline, modifier = Modifier.padding(start = 12.dp)) },
             trailing = {
-                LiquidIconButton(onClick = close, modifier = Modifier.semantics { contentDescription = "Hide sidebar" }) {
+                LiquidIconButton(onClick = close, modifier = Modifier.semantics { contentDescription = "隐藏侧栏" }) {
                     GlassSidebarToggleIcon()
                 }
             },
         )
-        GlassSidebarSearchField(query, { query = it }, placeholder = "Filter components")
+        GlassSidebarSearchField(query, { query = it }, placeholder = "筛选组件")
         LazyColumn(Modifier.weight(1f)) {
             items(primary, key = { it.key }) { item ->
                 GlassSidebarRow(item.label, item.symbol, selected = item.key == page, onClick = { choose(item.key) })
             }
             if (primary.isEmpty() && visible.isEmpty()) item {
                 GlassContentUnavailableView(
-                    GlassContentUnavailableConfiguration.search("No results", "Try a control name, like slider."),
+                    GlassContentUnavailableConfiguration.search("无结果", "试试控件名字，比如滑杆。"),
                     modifier = Modifier.heightIn(min = 220.dp),
                 )
             }
-            if (query.isBlank()) item { GlassSidebarSectionHeader("Components", expanded, { expanded = it }) }
+            if (query.isBlank()) item { GlassSidebarSectionHeader("组件", expanded, { expanded = it }) }
             if (expanded || query.isNotBlank()) items(visible, key = { it }) { entry ->
                 GlassSidebarRow(entry.title, SfSymbol.Layers, selected = page == entry.page, onClick = {
                     close()

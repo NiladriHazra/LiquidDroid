@@ -59,7 +59,7 @@ internal fun typographyRows(): LazyListScope.() -> Unit {
                 LiquidSelect(
                     selected = size, items = IosDynamicTypeSize.entries, label = { it.displayName },
                     onSelected = { size = it },
-                    modifier = Modifier.semantics { contentDescription = "Dynamic Type size" },
+                    modifier = Modifier.semantics { contentDescription = "动态字体大小" },
                 )
             }
         }
@@ -83,10 +83,10 @@ internal fun typographyRows(): LazyListScope.() -> Unit {
 }
 
 private fun IosTextVariant.label() = when (this) {
-    IosTextVariant.Regular -> "Regular"
-    IosTextVariant.Emphasized -> "Emphasized"
-    IosTextVariant.Italic -> "Italic"
-    IosTextVariant.EmphasizedItalic -> "Emphasized italic"
+    IosTextVariant.Regular -> "常规"
+    IosTextVariant.Emphasized -> "强调"
+    IosTextVariant.Italic -> "斜体"
+    IosTextVariant.EmphasizedItalic -> "强调斜体"
 }
 
 private fun TextFieldValue.replaceSelection(replacement: String): TextFieldValue {
@@ -116,10 +116,10 @@ private fun TextFieldValue.withLink(address: String, accent: Color): TextFieldVa
 @Composable
 internal fun EditingPage(top: Dp, bottom: Dp, scroll: ScrollState) {
     val title = rememberSaveable(stateSaver = TextFieldValue.Saver) {
-        mutableStateOf(TextFieldValue("Field notes"))
+        mutableStateOf(TextFieldValue("野外笔记"))
     }
     val note = rememberSaveable(stateSaver = TextFieldValue.Saver) {
-        mutableStateOf(TextFieldValue("The tide was low at sunrise. We followed the sand around the headland to a quiet cove."))
+        mutableStateOf(TextFieldValue("日出时潮水退得很低。我们沿着沙滩绕过海角，来到一个安静的小海湾。"))
     }
     var editingTitle by remember { mutableStateOf(false) }
     var linkOpen by rememberSaveable { mutableStateOf(false) }
@@ -143,10 +143,10 @@ internal fun EditingPage(top: Dp, bottom: Dp, scroll: ScrollState) {
             return text.text.substring(text.selection.min, text.selection.max)
         }
         listOf(
-            GlassCascadingMenuItem("Paste and Match Style", "document.on.clipboard", onClick = {
+            GlassCascadingMenuItem("粘贴并匹配样式", "document.on.clipboard", onClick = {
                 clipboard.getText()?.text?.takeIf { it.isNotEmpty() }?.let(::insert)
             }),
-            GlassCascadingMenuItem("Add Link", "link", onClick = {
+            GlassCascadingMenuItem("添加链接", "link", onClick = {
                 linkTitle = active === title
                 linkStart = active.value.selection.min
                 linkEnd = active.value.selection.max
@@ -154,17 +154,17 @@ internal fun EditingPage(top: Dp, bottom: Dp, scroll: ScrollState) {
                 linkOpen = true
                 feedback.performHapticFeedback(HapticFeedbackType.VirtualKey)
             }),
-            GlassCascadingMenuItem("Replace…", "character.cursor.ibeam", separatorBefore = true, children = listOf(
-                GlassCascadingMenuItem("Sunrise", onClick = { insert("Sunrise") }),
-                GlassCascadingMenuItem("Blue hour", onClick = { insert("Blue hour") }),
+            GlassCascadingMenuItem("替换…", "character.cursor.ibeam", separatorBefore = true, children = listOf(
+                GlassCascadingMenuItem("日出", onClick = { insert("日出") }),
+                GlassCascadingMenuItem("蓝调时刻", onClick = { insert("蓝调时刻") }),
             )),
-            GlassCascadingMenuItem("Writing Tools", "pencil.and.scribble", children = listOf(
-                GlassCascadingMenuItem("UPPERCASE", onClick = { insert(selected().uppercase()) }),
+            GlassCascadingMenuItem("写作工具", "pencil.and.scribble", children = listOf(
+                GlassCascadingMenuItem("大写", onClick = { insert(selected().uppercase()) }),
                 GlassCascadingMenuItem("lowercase", onClick = { insert(selected().lowercase()) }),
             )),
-            GlassCascadingMenuItem("AutoFill", "keyboard", children = listOf(
-                GlassCascadingMenuItem("Artist", onClick = { insert("Harbor Radio") }),
-                GlassCascadingMenuItem("Album", onClick = { insert("Coast walk") }),
+            GlassCascadingMenuItem("自动填充", "keyboard", children = listOf(
+                GlassCascadingMenuItem("歌手", onClick = { insert("港湾电台") }),
+                GlassCascadingMenuItem("专辑", onClick = { insert("海岸漫步") }),
             )),
         )
     }
@@ -182,10 +182,10 @@ internal fun EditingPage(top: Dp, bottom: Dp, scroll: ScrollState) {
                 value = title.value, onValueChange = { title.value = it }, textStyle = heading,
                 modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)
                     .onFocusChanged { if (it.hasFocus) editingTitle = true }
-                    .semantics { contentDescription = "Title" },
+                    .semantics { contentDescription = "标题" },
                 decorationBox = { inner ->
                     Box(contentAlignment = Alignment.CenterStart) {
-                        if (title.value.text.isEmpty()) Text("Title", style = heading, color = colors.secondaryContent)
+                        if (title.value.text.isEmpty()) Text("标题", style = heading, color = colors.secondaryContent)
                         inner()
                     }
                 },
@@ -194,11 +194,11 @@ internal fun EditingPage(top: Dp, bottom: Dp, scroll: ScrollState) {
                 value = note.value, onValueChange = { note.value = it }, scrollState = scroll,
                 singleLine = false, textStyle = IosTypography.body.copy(color = colors.content, lineHeight = 20.sp),
                 modifier = Modifier.fillMaxWidth().weight(1f).padding(vertical = 12.dp)
-                    .onFocusChanged { if (it.hasFocus) editingTitle = false }.semantics { contentDescription = "Notes" },
+                    .onFocusChanged { if (it.hasFocus) editingTitle = false }.semantics { contentDescription = "备注" },
             )
             val range = note.value.selection
             Text(
-                if (range.collapsed) "${note.value.text.length} characters" else "${range.length} selected",
+                if (range.collapsed) "${note.value.text.length} 个字符" else "已选 ${range.length} 个字符",
                 style = IosTypography.footnote, color = colors.secondaryContent,
             )
         }
@@ -215,10 +215,10 @@ internal fun EditingPage(top: Dp, bottom: Dp, scroll: ScrollState) {
     }
     GlassAlertDialog(
         visible = linkOpen && LocalPageVisible.current, backdrop = layer,
-        title = "Add Link", onDismissRequest = dismiss,
+        title = "添加链接", onDismissRequest = dismiss,
         buttons = listOf(
-            GlassAlertButtonSpec("Cancel", dismiss, GlassAlertButtonRole.Cancel),
-            GlassAlertButtonSpec("Done", {
+            GlassAlertButtonSpec("取消", dismiss, GlassAlertButtonRole.Cancel),
+            GlassAlertButtonSpec("完成", {
                 val target = if (linkTitle) title else note
                 val value = target.value
                 val bounds = 0..value.text.length
@@ -233,7 +233,7 @@ internal fun EditingPage(top: Dp, bottom: Dp, scroll: ScrollState) {
             GlassAlertTextField(
                 value = address, onValueChange = { address = it }, placeholder = "https://",
                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri),
-                modifier = Modifier.semantics { contentDescription = "Web address" },
+                modifier = Modifier.semantics { contentDescription = "网址" },
             )
         }
     }

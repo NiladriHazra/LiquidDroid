@@ -48,7 +48,7 @@ internal class GalleryArtwork(private val resources: Resources, private val scop
         }.also { images.put(id, it) }
 }
 
-private val LocalGalleryArtwork = staticCompositionLocalOf<GalleryArtwork> { error("Missing gallery artwork") }
+private val LocalGalleryArtwork = staticCompositionLocalOf<GalleryArtwork> { error("缺少画廊图片") }
 
 /** The preview and eyedropper share the original, CPU-readable wallpaper bitmap. */
 @Composable

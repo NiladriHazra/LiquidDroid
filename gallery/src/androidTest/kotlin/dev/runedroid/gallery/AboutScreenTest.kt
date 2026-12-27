@@ -29,48 +29,48 @@ class AboutScreenTest {
         tap(hasText(page.detail) and hasAnyAncestor(hasTestTag("Search results")))
 
     private fun checkAbout() {
-        visible(hasText("Version ${BuildConfig.VERSION_NAME} (${BuildConfig.VERSION_CODE})")).assertIsDisplayed()
-        visible(hasText("Source code")).assertIsDisplayed()
+        visible(hasText("版本 ${BuildConfig.VERSION_NAME} (${BuildConfig.VERSION_CODE})")).assertIsDisplayed()
+        visible(hasText("源代码")).assertIsDisplayed()
     }
 
     @Test fun settingsOpensAboutAndBackRestoresItsScroll() {
-        tap(hasContentDescription("Settings"))
+        tap(hasContentDescription("设置"))
         visible(hasTestTag("Settings groups")).performScrollToNode(hasText(Page.About.detail))
         tap(hasText(Page.About.detail))
         checkAbout()
         ui.activityRule.scenario.recreate()
         checkAbout()
-        tap(hasContentDescription("Back"))
+        tap(hasContentDescription("返回"))
         visible(hasText(Page.About.detail)).assertIsDisplayed()
     }
 
     @Test fun aboutSearchRestoresItsQueryThenReturnsToControls() {
-        tap(hasContentDescription("Controls"))
-        visible(hasContentDescription("Spatial audio")).assertIsDisplayed()
-        tap(hasContentDescription("Search"))
+        tap(hasContentDescription("控件"))
+        visible(hasContentDescription("空间音频")).assertIsDisplayed()
+        tap(hasContentDescription("搜索"))
         visible(hasSetTextAction()).performTextInput("github")
         tapResult(Page.About)
         checkAbout()
-        tap(hasContentDescription("Back"))
+        tap(hasContentDescription("返回"))
         visible(hasSetTextAction() and hasText("github")).assertIsDisplayed()
-        tap(hasContentDescription("Cancel") or hasText("Cancel"))
-        visible(hasContentDescription("Spatial audio")).assertIsDisplayed()
+        tap(hasContentDescription("取消") or hasText("取消"))
+        visible(hasContentDescription("空间音频")).assertIsDisplayed()
     }
 
     @Test fun settingsInsideSearchDoesNotMoveTheOriginalSettingsTab() {
-        tap(hasContentDescription("Settings"))
-        visible(hasText("Reduce transparency")).assertIsDisplayed()
-        tap(hasContentDescription("Search"))
+        tap(hasContentDescription("设置"))
+        visible(hasText("降低透明度")).assertIsDisplayed()
+        tap(hasContentDescription("搜索"))
         visible(hasSetTextAction()).performTextInput("settings")
         tapResult(Page.Settings)
         visible(hasTestTag("Settings groups")).performScrollToNode(hasText(Page.About.detail))
         tap(hasText(Page.About.detail))
         checkAbout()
-        tap(hasContentDescription("Back"))
+        tap(hasContentDescription("返回"))
         visible(hasText(Page.About.detail)).assertIsDisplayed()
-        tap(hasContentDescription("Back"))
+        tap(hasContentDescription("返回"))
         visible(hasSetTextAction() and hasText("settings")).assertIsDisplayed()
-        tap(hasContentDescription("Cancel") or hasText("Cancel"))
-        visible(hasText("Reduce transparency")).assertIsDisplayed()
+        tap(hasContentDescription("取消") or hasText("取消"))
+        visible(hasText("降低透明度")).assertIsDisplayed()
     }
 }

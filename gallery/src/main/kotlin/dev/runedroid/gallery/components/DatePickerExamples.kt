@@ -43,13 +43,15 @@ import java.time.format.DateTimeFormatter
 import java.time.format.DecimalStyle
 
 private val dateStyles = listOf(
-    GlassDatePickerStyle.Inline to "Inline",
-    GlassDatePickerStyle.Wheels to "Wheels",
-    GlassDatePickerStyle.Compact to "Compact",
+    GlassDatePickerStyle.Inline to "内嵌",
+    GlassDatePickerStyle.Wheels to "滚轮",
+    GlassDatePickerStyle.Compact to "紧凑",
 )
 private val timeStyles = dateStyles.drop(1)
 private enum class Selection { Single, Multiple, Range }
-private val selections = Selection.entries.map { it to it.name }
+private val selections = Selection.entries.map {
+    it to when (it) { Selection.Single -> "单选"; Selection.Multiple -> "多选"; Selection.Range -> "范围" }
+}
 
 @Composable
 private fun <T> PickerOptions(
@@ -90,7 +92,7 @@ internal fun AppointmentPicker(focus: PickerFocus) {
     var style by rememberSaveable(focus) {
         mutableStateOf(if (focus == PickerFocus.Date) GlassDatePickerStyle.Inline else GlassDatePickerStyle.Wheels)
     }
-    PickerOptions("Style", if (focus == PickerFocus.Time) timeStyles else dateStyles, style) { style = it }
+    PickerOptions("样式", if (focus == PickerFocus.Time) timeStyles else dateStyles, style) { style = it }
     val inline = style == GlassDatePickerStyle.Inline
     val compact = style == GlassDatePickerStyle.Compact
     val control = when {
@@ -119,13 +121,13 @@ internal fun AppointmentPicker(focus: PickerFocus) {
                 when {
                     maxWidth < 288.dp * scale -> Column { AppointmentFields(value) { value = it } }
                     maxWidth < 352.dp * scale -> GlassListRow(
-                        "Starts", adjustment = picker, showTopSeparator = false,
+                        "开始", adjustment = picker, showTopSeparator = false,
                     )
-                    else -> CompactPickerRow("Starts", field = picker)
+                    else -> CompactPickerRow("开始", field = picker)
                 }
             }
         } else {
-            CompactPickerRow(if (focus == PickerFocus.Date) "Date" else "Time", field = picker)
+            CompactPickerRow(if (focus == PickerFocus.Date) "日期" else "时间", field = picker)
         }
     }
 
@@ -185,7 +187,7 @@ internal fun CalendarPicker() {
         }
     }
 
-    PickerOptions("Selection", selections, mode) { mode = it }
+    PickerOptions("选择方式", selections, mode) { mode = it }
     GlassGroupedList {
         LiquidCalendar(
             date = LocalDate.ofEpochDay(single),
@@ -222,7 +224,7 @@ internal fun CalendarPicker() {
         )
         if (mode != Selection.Single) {
             GlassListRow(
-                "Clear selection", titleColor = LocalGlassColors.current.accent, showDisclosure = false,
+                "清除选择", titleColor = LocalGlassColors.current.accent, showDisclosure = false,
                 enabled = if (mode == Selection.Range) rangeStart != null else multiple.isNotEmpty(),
                 onClick = {
                     if (mode == Selection.Range) {
@@ -241,14 +243,14 @@ internal fun CalendarPicker() {
         Selection.Multiple -> {
             val locale = LocalLocale.current.platformLocale
             val count = remember(locale, multiple.size) { NumberFormat.getIntegerInstance(locale).format(multiple.size) }
-            if (multiple.size == 1) "$count date selected" else "$count dates selected"
+            if (multiple.size == 1) "已选 $count 个日期" else "已选 $count 个日期"
         }
         Selection.Range -> {
             val start = rangeStart
             val end = rangeEnd
             when {
-                start == null -> "Choose the first date."
-                end == null -> "${display(start)} · Choose the other date."
+                start == null -> "请选择第一个日期。"
+                end == null -> "${display(start)} · 请选择另一个日期。"
                 else -> "${display(start)} – ${display(end)}"
             }
         }
