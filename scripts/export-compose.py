@@ -83,7 +83,7 @@ def main():
     # Version the host-selected icon set along with the source pin. A new
     # local version also avoids stale Gradle caches during working tree edits.
     stamp = strftime("%Y%m%d%H%M%S", gmtime())
-    version = f"0.3.0-local.{stamp}"
+    version = f"0.4.0-local.{stamp}"
     source_version = f"{properties['VERSION_NAME']}-ld.{pin[:12]}.{stamp}"
     versions = {"dev.liquiddroid": version, GROUP: source_version}
     command = ["./scripts/liquiddroid", "--no-daemon", "-I", "scripts/export-compose.gradle",

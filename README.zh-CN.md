@@ -1,23 +1,29 @@
-# LiquidDroid（中文汉化版）
+<h1 align="center">LiquidDroid</h1>
 
-把苹果的液态玻璃（Liquid Glass）视觉效果带到安卓 Jetpack Compose 的 UI 组件库，基于 Kotlin Compose、Rust 与 Rune 渲染。
+<p align="center">安卓上的液态玻璃（Liquid Glass），基于 Jetpack Compose、Rust 与 Rune。</p>
 
-这是 `zh-cn` 汉化分支，基于原项目 [NiladriHazra/LiquidDroid](https://github.com/NiladriHazra/LiquidDroid) 复刻后汉化：
+<p align="center"><a href="README.md">English</a> &nbsp; · &nbsp; <strong>简体中文</strong></p>
 
-- 演示应用（gallery）的界面文字已全部换成简体中文，包括设置页（降低透明度、自适应颜色、显示帧率、折射、HDR 高光、震动反馈等）、组件目录和原生场景；
-- 库里用户可见的默认文案（全选/剪切/复制/粘贴、返回、取消、展开标签、减小/增大、搜索、底部面板等）已汉化；
-- 示例应用（examples）界面已汉化；
-- 增加了中文语言包 `values-zh-rCN`；
-- 搜索关键词追加了中文，用中文也能搜到组件；
-- 代码结构、变量名、协议标识符和日志标签保持不变，原 README 不动。
+<p align="center">
+  <a href="https://github.com/NiladriHazra/LiquidDroid/releases/download/v0.4.0/LiquidDroid-Gallery-zh-CN-arm64.apk"><strong>下载中文版 APK</strong></a>
+  &nbsp; · &nbsp;
+  <a href="https://github.com/NiladriHazra/LiquidDroid/releases/download/v0.4.0/LiquidDroid-Gallery-arm64.apk">英文版 APK</a>
+  &nbsp; · &nbsp;
+  <a href="https://github.com/NiladriHazra/LiquidDroid/releases/download/v0.4.0/LiquidDroid-Compose-arm64.zip">Android Studio 示例工程</a>
+</p>
+
+## 中文版演示应用
+
+- 演示应用的界面、组件目录和原生场景为简体中文，中文和英文关键词都能搜索组件。
+- 中文版与英文版使用同一个应用 ID，安装其中一个会替换另一个。
+- 部分文字来自外部依赖（如颜色选择器），暂时仍是英文。
+- 中文版源代码在 [`zh-cn`](https://github.com/NiladriHazra/LiquidDroid/tree/zh-cn) 分支。组件库的默认文案在主分支上仍为英文。
 
 ## 系统要求
 
-- arm64 设备，安卓 12 或更高版本（推荐安卓 15 以上才有实时背景效果）；
-- 构建需要 JDK 21 与 Android SDK 37.1。
+- arm64 设备，安卓 12 或更高版本，推荐安卓 15 以上。
+- 构建需要 JDK 21 与 Android SDK 37.1，步骤见[英文文档](docs/development.md#build-from-source)。
 
-## 说明
+中文翻译由 [Zero-hhac](https://github.com/Zero-hhac) 贡献（[#3](https://github.com/NiladriHazra/LiquidDroid/pull/3)）。如发现残留英文或翻译不准，欢迎提 issue。
 
-- 本分支的汉化未经编译验证，界面文字为逐条替换，如发现残留英文或翻译不准，欢迎提 issue。
-- 部分文字来自外部依赖（如颜色选择器、字号角色名），不在本仓库内，暂时仍是英文。
-- 原项目采用 Apache License 2.0 许可证，详见 [LICENSE](LICENSE)。
+本项目采用 [Apache License 2.0](LICENSE) 许可证。
