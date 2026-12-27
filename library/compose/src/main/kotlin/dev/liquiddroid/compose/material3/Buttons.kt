@@ -7,6 +7,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.LocalContentColor
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
@@ -31,7 +32,9 @@ public fun Button(
     enabled: Boolean = true,
     content: @Composable RowScope.() -> Unit,
 ) = GlassControl {
-    LiquidButton(onClick, modifier.buttonSize(), style = ButtonStyle.Prominent, enabled = enabled, content = content)
+    LiquidButton(onClick, modifier.buttonSize(), style = ButtonStyle.Prominent, enabled = enabled) {
+        OnPrimary(enabled) { content() }
+    }
 }
 
 @Composable
@@ -84,8 +87,10 @@ public fun IconButton(
     modifier: Modifier = Modifier,
     enabled: Boolean = true,
     content: @Composable () -> Unit,
-) = GlassControl {
-    GlassIcon(onClick, modifier, enabled, prominent = false, content = content)
+) {
+    // A bar already draws one pane around its icons.
+    if (LocalSharedPane.current) androidx.compose.material3.IconButton(onClick, modifier, enabled, content = content)
+    else GlassControl { GlassIcon(onClick, modifier, enabled, prominent = false, content = content) }
 }
 
 @Composable
@@ -131,7 +136,14 @@ private fun GlassIcon(
     LiquidIconButton(
         onClick = onClick, modifier = if (outlined) target.outline(enabled) else target,
         enabled = enabled, prominent = prominent, size = 40.dp,
-    ) { content() }
+    ) { OnPrimary(enabled && prominent) { content() } }
+}
+
+/** A theme picks this color to read on its main color. Pale dark-theme colors need dark text. */
+@Composable
+internal fun OnPrimary(filled: Boolean, content: @Composable () -> Unit) {
+    if (!filled) content()
+    else CompositionLocalProvider(LocalContentColor provides MaterialTheme.colorScheme.onPrimary, content = content)
 }
 
 private fun Modifier.buttonSize(): Modifier = minimumInteractiveComponentSize()
