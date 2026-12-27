@@ -89,83 +89,83 @@ class Gallery:
 
     def browse(self):
         self.start(browse=True)
-        self.screen("browse", "Components", "Rune gallery", "Kotlin mixer")
+        self.screen("browse", "组件", "Rune 画廊", "Kotlin 调音台")
         labels = {n[0] for n in self.tree()}
-        compact = "Show grid" in labels
-        change, restore = ("Show grid", "Show list") if compact else ("Show list", "Show grid")
+        compact = "网格视图" in labels
+        change, restore = ("网格视图", "列表视图") if compact else ("列表视图", "网格视图")
         self.tap(change, child=True)
         try:
-            self.screen("alternate", restore, "Rune gallery", "Kotlin mixer")
+            self.screen("alternate", restore, "Rune 画廊", "Kotlin 调音台")
         finally:
             self.tap(restore, child=True)
         self.locate(change)
-        self.tap("Rune gallery", child=True)
-        self.screen("native-entry", "All components", "Photo", "Fine tune")
+        self.tap("Rune 画廊", child=True)
+        self.screen("native-entry", "全部组件", "照片", "微调")
         self.back()
-        self.screen("return-to-browse", change, "Rune gallery", "Kotlin mixer")
-        self.tap("Kotlin mixer", child=True)
-        self.screen("mixer-entry", "Spatial audio", "Edit preset")
+        self.screen("return-to-browse", change, "Rune 画廊", "Kotlin 调音台")
+        self.tap("Kotlin 调音台", child=True)
+        self.screen("mixer-entry", "空间音频", "编辑预设")
         for term, title, expected in (
-            ("buttons", "Buttons", "Add one"),
-            ("magnifier", "Magnifier", "Magnify the beach photograph"),
-            ("morphing", "Morphing", "Spacing"),
-            ("study", "Glass study", "Regular glass, switch to clear"),
+            ("buttons", "按钮", "添加一个"),
+            ("magnifier", "放大镜", "放大海滩照片"),
+            ("morphing", "变形融合", "间距"),
+            ("study", "玻璃效果对比", "常规玻璃，切换到通透"),
         ):
             self.start(browse=True)
-            self.tap("Search components", child=True)
+            self.tap("搜索组件", child=True)
             time.sleep(.6)
             self.foreground()
             self.run("shell", "input", "text", term)
             self.tap(title, child=True)
-            self.screen(f"find-{term}", "Back", expected)
+            self.screen(f"find-{term}", "返回", expected)
             if term in ("buttons", "morphing"):
-                self.tap("Back")
+                self.tap("返回")
             else:
                 self.back()
-            self.screen(f"return-{term}", "Search components", title, term)
+            self.screen(f"return-{term}", "搜索组件", title, term)
 
     def smoke(self):
         self.start()
-        self.screen("materials", "All components", "Photo", "Fine tune")
-        self.tap("Photo")
-        self.screen("photo", "Photo", "Controls")
-        self.tap("All components")
-        self.screen("catalog", "Navigation", "Buttons")
+        self.screen("materials", "全部组件", "照片", "微调")
+        self.tap("照片")
+        self.screen("photo", "照片", "控件")
+        self.tap("全部组件")
+        self.screen("catalog", "导航", "按钮")
         self.back()
-        self.screen("return", "Photo", "Fine tune")
-        self.tap("Controls")
-        self.screen("controls", "Favorite", "Fine tune")
+        self.screen("return", "照片", "微调")
+        self.tap("控件")
+        self.screen("controls", "收藏", "微调")
         # In portrait the dock can cover the center of a partially visible
         # button. Scroll from the gap below the switch, then locate it again.
-        x, bottom = self.locate("Lists", clickable=True)
-        if self.locate("Fine tune", clickable=True)[1] >= bottom * .90:
+        x, bottom = self.locate("列表", clickable=True)
+        if self.locate("微调", clickable=True)[1] >= bottom * .90:
             self.foreground()
             self.run("shell", "input", "swipe", str(x), str(round(bottom * .92)),
                      str(x), str(round(bottom * .68)), "540")
             time.sleep(.7)
-        self.tap("Fine tune")
-        self.screen("sheet", "Fine tune", "Apply scene")
+        self.tap("微调")
+        self.screen("sheet", "微调", "应用场景")
         self.back()
-        self.screen("dismissed", "Controls", "Layers")
+        self.screen("dismissed", "控件", "图层")
         self.start(mixer=True)
-        self.screen("mixer", "Spatial audio", "Edit preset")
-        self.tap("Format · Stereo")
-        self.screen("menu", "Mono", "Stereo", "Acoustics")
-        self.tap("Acoustics")
-        self.screen("submenu", "Back", "Hall")
+        self.screen("mixer", "空间音频", "编辑预设")
+        self.tap("格式 · 立体声")
+        self.screen("menu", "单声道", "立体声", "声学环境")
+        self.tap("声学环境")
+        self.screen("submenu", "返回", "大厅")
         self.back()
-        self.screen("menu-return", "Mono", "Acoustics")
-        self.tap("Mono")
-        self.screen("changed-format", "Format · Mono", "Edit preset")
-        self.tap("Input · Microphone")
-        self.screen("choices", "Line in", "USB", "Cancel")
-        self.tap("Cancel")
-        self.screen("dismissed-choices", "Input · Microphone")
-        self.tap("Input · Microphone")
+        self.screen("menu-return", "单声道", "声学环境")
+        self.tap("单声道")
+        self.screen("changed-format", "格式 · 单声道", "编辑预设")
+        self.tap("输入 · 麦克风")
+        self.screen("choices", "线路输入", "USB", "取消")
+        self.tap("取消")
+        self.screen("dismissed-choices", "输入 · 麦克风")
+        self.tap("输入 · 麦克风")
         self.tap("USB")
-        self.screen("changed-input", "Input · USB")
-        self.tap("Edit preset")
-        self.screen("editor", "Select All", "Done")
+        self.screen("changed-input", "输入 · USB")
+        self.tap("编辑预设")
+        self.screen("editor", "全选", "完成")
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)

@@ -37,19 +37,19 @@ fun SettingsScreen(onSave: () -> Unit, onPreview: () -> Unit) {
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Text("通知")
+            Text("Notifications")
             Switch(alerts, { alerts = it }, Modifier.testTag("settings.alerts").semantics {
-                contentDescription = "通知"
+                contentDescription = "Notifications"
             })
         }
         Slider(value = level, onValueChange = { level = it }, steps = 3,
-            modifier = Modifier.semantics { contentDescription = "级别" })
+            modifier = Modifier.semantics { contentDescription = "Level" })
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp, Alignment.End)) {
             Button(onClick = onPreview, modifier = Modifier.testTag("settings.preview")) {
-                Text("试一下")
+                Text("Try it")
             }
             Button(onClick = onSave, modifier = Modifier.testTag("settings.save")) {
-                Text("保存")
+                Text("Save")
             }
         }
         DatePicker(state = start, modifier = Modifier.testTag("settings.start"))

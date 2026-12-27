@@ -233,7 +233,7 @@ class ShowcaseTest {
         openExample("文字编辑")
         icon("标题").performTextReplacement("Tide log")
         icon("备注").performTextReplacement("Low tide\nHigh tide")
-        label("18 characters").assertIsDisplayed()
+        label("18 个字符").assertIsDisplayed()
         ui.activityRule.scenario.recreate()
         icon("标题").assertTextEquals("Tide log")
         icon("备注").assertTextEquals("Low tide\nHigh tide")

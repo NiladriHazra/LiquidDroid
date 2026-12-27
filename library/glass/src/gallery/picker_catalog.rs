@@ -204,15 +204,15 @@ mod tests {
         press(&mut ui, "picker-Color", 0.1, TouchPhase::Cancelled);
         assert!(bridge::take_events().is_empty());
         for (index, name) in [
-            "颜色",
-            "日期",
-            "时间",
+            "Color",
+            "Date",
+            "Time",
             "DateTime",
             "MonthYear",
-            "日历",
-            "计时器",
-            "倒计时",
-            "滚轮",
+            "Calendar",
+            "Timer",
+            "Countdown",
+            "Wheels",
         ]
         .iter()
         .enumerate()

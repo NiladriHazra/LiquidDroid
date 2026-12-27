@@ -1570,9 +1570,9 @@ mod tests {
         let spec = &mut replacement.nodes.get_mut(&3).unwrap().spec;
         spec.kind = 28;
         spec.options = vec![
-            "地点".to_owned(),
+            "Places".to_owned(),
             "0".to_owned(),
-            "已保存".to_owned(),
+            "Saved".to_owned(),
             "8".to_owned(),
         ];
         replacement.reconcile(&mut first);
