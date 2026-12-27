@@ -67,11 +67,11 @@ internal fun AdaptiveExample(
                     modifier = Modifier.offset { IntOffset((width * x).roundToInt(), (height * y).roundToInt()) }
                         .size(w, h).swipeBackExcluded()
                         .semantics {
-                            contentDescription = "Adaptive glass surface"
+                            contentDescription = "自适应玻璃表面"
                             customActions = listOf(
-                                CustomAccessibilityAction("Move to top") { y = 0f; true },
-                                CustomAccessibilityAction("Move to bottom") { y = 1f; true },
-                                CustomAccessibilityAction("Center") { x = .5f; y = .5f; true },
+                                CustomAccessibilityAction("移到顶部") { y = 0f; true },
+                                CustomAccessibilityAction("移到底部") { y = 1f; true },
+                                CustomAccessibilityAction("居中") { x = .5f; y = .5f; true },
                             )
                         }
                         .pointerInput(width, height, direction) {

@@ -147,7 +147,7 @@ class LiquidDroidAppTest {
                     val active = LocalRuneHapticsEnabled.current
                     SideEffect { runeEnabled = active }
                     Column {
-                        LiquidButton("Save", { saves++ }, Modifier.testTag("save"))
+                        LiquidButton("保存", { saves++ }, Modifier.testTag("save"))
                         LiquidSwitch(checked, { checked = it }, Modifier.testTag("sync"))
                     }
                 }

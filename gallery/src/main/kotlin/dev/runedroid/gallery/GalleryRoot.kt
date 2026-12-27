@@ -156,7 +156,7 @@ private fun NativeExample(
                         verticalArrangement = Arrangement.spacedBy(16.dp),
                     ) {
                         Text(stringResource(R.string.renderer_error), color = colors.content)
-                        LiquidButton("Back", close)
+                        LiquidButton("返回", close)
                     }
                 }
             }

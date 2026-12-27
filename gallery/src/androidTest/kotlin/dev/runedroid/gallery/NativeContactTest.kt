@@ -46,11 +46,11 @@ class NativeContactTest {
         val presented = CountDownLatch(1)
         var commits = 0
         val scene = liquidScene(
-            "Mixer", appearance = GlassAppearance.Light, quality = GlassQuality.Balanced,
+            "调音台", appearance = GlassAppearance.Light, quality = GlassQuality.Balanced,
             reduceTransparency = opaque,
         ) {
-            toggle(1, "Spatial audio", true) { commits++ }
-            slider(2, "Volume", .5f) { commits++ }
+            toggle(1, "空间音频", true) { commits++ }
+            slider(2, "音量", .5f) { commits++ }
         }
         ui.runOnUiThread { ui.activity.enableEdgeToEdge() }
         ui.setContent { LiquidDroid(scene, Modifier.fillMaxSize(), onFirstFrame = { presented.countDown() }) }

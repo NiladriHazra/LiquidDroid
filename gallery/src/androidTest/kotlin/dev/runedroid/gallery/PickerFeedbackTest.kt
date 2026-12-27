@@ -56,19 +56,19 @@ class PickerFeedbackTest {
         ui.setContent {
             CompositionLocalProvider(LocalHapticFeedback provides recorder) {
                 LiquidGlassHost(Color.White, Modifier.fillMaxSize(), GlassSettings(haptics = feedback)) {
-                    LiquidSelect(selected, listOf("Speaker", "Headphones"), { selected = it }, label = { it })
+                    LiquidSelect(selected, listOf("Speaker", "耳机"), { selected = it }, label = { it })
                 }
             }
         }
         ui.onNodeWithText("Speaker").performClick()
         expect(HapticFeedbackType.VirtualKey)
-        ui.onNodeWithText("Headphones").performClick()
+        ui.onNodeWithText("耳机").performClick()
         expect(HapticFeedbackType.SegmentTick)
         ui.runOnIdle {
-            assertEquals("Headphones", selected)
+            assertEquals("耳机", selected)
             feedback = false
         }
-        ui.onNodeWithText("Headphones").performClick()
+        ui.onNodeWithText("耳机").performClick()
         expect()
     }
 
@@ -112,7 +112,7 @@ class PickerFeedbackTest {
         ui.setContent {
             CompositionLocalProvider(LocalHapticFeedback provides recorder) {
                 LiquidGlassHost(Color.White, Modifier.fillMaxSize()) {
-                    LiquidColorPicker(visible, Color.Blue, {}, { if (accept) visible = false }, "Color")
+                    LiquidColorPicker(visible, Color.Blue, {}, { if (accept) visible = false }, "颜色")
                 }
             }
         }

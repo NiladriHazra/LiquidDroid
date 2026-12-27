@@ -82,21 +82,21 @@ private fun PhotoSession(focus: PickerFocus, colorVisit: Int, open: (PickerFocus
     val source = rememberGalleryPhoto()
     val feedback = LocalHapticFeedback.current
 
-    GlassSectionTitle("Photo session", Modifier.semantics { heading() })
+    GlassSectionTitle("拍摄活动", Modifier.semantics { heading() })
     GlassGroupedList {
         if (overview) {
             AppointmentFields(start) { start = it }
         } else if (source != null) {
             Image(
-                bitmap = source, contentDescription = "Eyedropper photo",
+                bitmap = source, contentDescription = "取色照片",
                 modifier = Modifier.fillMaxWidth().aspectRatio(2f), contentScale = ContentScale.Crop,
             )
         }
         GlassListRow(
-            title = "Event color", showTopSeparator = overview,
+            title = "活动颜色", showTopSeparator = overview,
             trailing = {
                 GlassColorWell(
-                    Color(argb.intValue), contentDescription = "Change event color",
+                    Color(argb.intValue), contentDescription = "更换活动颜色",
                     onClick = {
                         if (!expanded) {
                             expanded = true
@@ -110,29 +110,29 @@ private fun PhotoSession(focus: PickerFocus, colorVisit: Int, open: (PickerFocus
     }
 
     if (overview) {
-        PickerSection("Date & time")
+        PickerSection("日期和时间")
         GlassGroupedList {
-            GlassListRow("Date picker", showTopSeparator = false, onClick = { open(PickerFocus.Date) })
-            GlassListRow("Time picker", onClick = { open(PickerFocus.Time) })
-            GlassListRow("Date & Time", onClick = { open(PickerFocus.DateTime) })
-            GlassListRow("Month & Year", onClick = { open(PickerFocus.MonthYear) })
-            GlassListRow("Calendar", onClick = { open(PickerFocus.Calendar) })
+            GlassListRow("日期选择器", showTopSeparator = false, onClick = { open(PickerFocus.Date) })
+            GlassListRow("时间选择器", onClick = { open(PickerFocus.Time) })
+            GlassListRow("日期和时间", onClick = { open(PickerFocus.DateTime) })
+            GlassListRow("年月", onClick = { open(PickerFocus.MonthYear) })
+            GlassListRow("日历", onClick = { open(PickerFocus.Calendar) })
         }
-        PickerSection("Duration")
+        PickerSection("时长")
         GlassGroupedList {
-            GlassListRow("Timer", showTopSeparator = false, onClick = { open(PickerFocus.Timer) })
-            GlassListRow("Countdown", onClick = { open(PickerFocus.Countdown) })
-            GlassListRow("Wheels", onClick = { open(PickerFocus.Wheels) })
+            GlassListRow("计时器", showTopSeparator = false, onClick = { open(PickerFocus.Timer) })
+            GlassListRow("倒计时", onClick = { open(PickerFocus.Countdown) })
+            GlassListRow("滚轮", onClick = { open(PickerFocus.Wheels) })
         }
-        PickerSection("Color")
+        PickerSection("颜色")
         GlassGroupedList {
             GlassListRow(
-                "Colors", subtitle = "Grid, spectrum, sliders and eyedropper",
+                "颜色", subtitle = "色格、光谱、滑杆与取色器",
                 showTopSeparator = false, onClick = { open(PickerFocus.Color) },
             )
         }
     } else {
-        GlassGroupedTableFooter("Tap the color well to edit the color or sample a point in the photo.")
+        GlassGroupedTableFooter("点色块可以编辑颜色，或在照片上取一个点的颜色。")
     }
 
     // Keep the sheet mounted while its closing transition completes, outside the clipped list.
@@ -149,8 +149,8 @@ private fun EventColorDetails(argb: IntState) {
     val alpha = argb.intValue ushr 24
     val hex = remember(rgb) { "#" + rgb.toString(16).padStart(6, '0').uppercase(Locale.ROOT) }
     val opacity = remember(percent, alpha) { percent.format(alpha / 255.0) }
-    GlassListRow("Hex Color", detail = hex)
-    GlassListRow("Opacity", detail = opacity)
+    GlassListRow("十六进制颜色", detail = hex)
+    GlassListRow("不透明度", detail = opacity)
 }
 
 @Composable
@@ -158,7 +158,7 @@ private fun EventColorSheet(argb: MutableIntState, visible: Boolean, source: Ima
     LiquidColorPicker(
         visible = visible,
         color = Color(argb.intValue), onColorChange = { argb.intValue = it.toArgb() }, onDismiss = dismiss,
-        title = "Colors", eyedropperSource = source,
+        title = "颜色", eyedropperSource = source,
     )
 }
 
@@ -169,10 +169,10 @@ private fun PickerSection(title: String) {
 
 @Composable
 internal fun AppointmentFields(start: LocalDateTime, onChange: (LocalDateTime) -> Unit) {
-    CompactPickerRow("Date", first = true) {
+    CompactPickerRow("日期", first = true) {
         LiquidDatePicker(start.toLocalDate(), { onChange(start.with(it)) }, style = GlassDatePickerStyle.Compact)
     }
-    CompactPickerRow("Start time", first = false) {
+    CompactPickerRow("开始时间", first = false) {
         LiquidTimePicker(start.toLocalTime(), { onChange(start.with(it)) }, style = GlassDatePickerStyle.Compact)
     }
 }

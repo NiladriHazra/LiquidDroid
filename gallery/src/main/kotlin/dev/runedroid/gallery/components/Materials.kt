@@ -36,16 +36,16 @@ import io.github.neoruaa.glasmio.ui.glasmioGroupedListClip as glassGroupedListCl
 import io.github.neoruaa.glasmio.ui.glasmioGroupedListRowBackground as glassGroupedListRowBackground
 
 private val recipes = listOf(
-    Triple(GlassRecipe.RegularSmall, "Regular Small", "Compact surfaces"),
-    Triple(GlassRecipe.RegularMedium, "Regular Medium", "Floating controls"),
-    Triple(GlassRecipe.RegularLarge, "Regular Large", "Large surfaces"),
-    Triple(GlassRecipe.Clear, "Clear", "Minimal diffusion"),
+    Triple(GlassRecipe.RegularSmall, "常规小面板", "紧凑型表面"),
+    Triple(GlassRecipe.RegularMedium, "常规中面板", "悬浮控件"),
+    Triple(GlassRecipe.RegularLarge, "常规大面板", "大面积表面"),
+    Triple(GlassRecipe.Clear, "通透", "最小扩散"),
 )
 
 internal fun LazyListScope.materialExamples(photo: Boolean, setPhoto: (Boolean) -> Unit, go: (Page) -> Unit) {
     item("adaptive") {
         GlassGroupedList {
-            GlassListRow("Adaptive Glass", subtitle = "Drag a surface through light and shade",
+            GlassListRow("自适应玻璃", subtitle = "拖动玻璃面，看看明暗下的效果",
                 onClick = { go(Page.Adaptive) }, showTopSeparator = false)
         }
     }
@@ -65,8 +65,8 @@ internal fun LazyListScope.materialExamples(photo: Boolean, setPhoto: (Boolean) 
     item("buttons") {
         Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
             // Leave the backdrop in place through the whole release animation.
-            LiquidButton("Glass", {}, Modifier.fillMaxWidth())
-            LiquidButton("Glass Prominent", {}, Modifier.fillMaxWidth(), ButtonStyle.Prominent)
+            LiquidButton("玻璃", {}, Modifier.fillMaxWidth())
+            LiquidButton("醒目玻璃", {}, Modifier.fillMaxWidth(), ButtonStyle.Prominent)
         }
     }
     item("actions") { ContactActions { setPhoto(!photo) } }
@@ -74,8 +74,8 @@ internal fun LazyListScope.materialExamples(photo: Boolean, setPhoto: (Boolean) 
         var shown by remember { mutableStateOf(false) }
         GlassPopover(
             visible = shown, onDismissRequest = { shown = false }, adaptToSheet = false,
-            anchor = { LiquidButton(onClick = { shown = true }, size = GlassButtonSize.Medium) { Text("Popover") } },
-        ) { Text("Tap a pane to switch between Pearl and the lagoon.") }
+            anchor = { LiquidButton(onClick = { shown = true }, size = GlassButtonSize.Medium) { Text("气泡弹窗") } },
+        ) { Text("点一下面板，在珍珠色和泻湖之间切换。") }
     }
 }
 
@@ -86,29 +86,29 @@ private fun ContactActions(changeBackground: () -> Unit) {
     var favorite by rememberSaveable { mutableStateOf(false) }
     var menu by remember { mutableStateOf(false) }
     val icon = if (favorite) "heart.fill" else "heart"
-    val mark = if (favorite) "Unlike" else "Like"
+    val mark = if (favorite) "取消喜欢" else "喜欢"
     val toggleFavorite = { favorite = !favorite }
     val style = if (separated) GlassToolbarActionStyle.Separated else GlassToolbarActionStyle.Merged
     Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
         GlassGroupedList(modifier = Modifier.glassGroupedListClip(), framed = false) {
-            MaterialOption("Separate Actions", separated, false) { separated = it }
-            MaterialOption("Glass Fusion", fusion, true) { fusion = it }
+            MaterialOption("分离操作", separated, false) { separated = it }
+            MaterialOption("玻璃融合", fusion, true) { fusion = it }
         }
         GlassToolbarContactRow(enabled = fusion) {
             GlassToolbarActionGroup(style = style) {
-                LiquidIconButton(onClick = changeBackground) { SfIcon("plus", "Change background") }
-                LiquidIconButton(onClick = { favorite = false }) { SfIcon("arrow.counterclockwise", "Reset") }
+                LiquidIconButton(onClick = changeBackground) { SfIcon("plus", "更换背景") }
+                LiquidIconButton(onClick = { favorite = false }) { SfIcon("arrow.counterclockwise", "重置") }
                 LiquidIconButton(onClick = toggleFavorite) { SfIcon(icon, mark) }
             }
             LiquidMenu(
                 expanded = menu, onExpandedChange = { menu = it },
                 itemCount = 3, separatorCount = 1, reserveCheckmarkSpace = true,
                 anchor = { open ->
-                    LiquidIconButton(onClick = open) { SfIcon("ellipsis", "Material options") }
+                    LiquidIconButton(onClick = open) { SfIcon("ellipsis", "材质选项") }
                 },
             ) { layer, close ->
                 LiquidMenuItem(
-                    title = "Merge Actions", checked = !separated, backdrop = layer,
+                    title = "合并操作", checked = !separated, backdrop = layer,
                     systemName = "circle.on.square.merge", onClick = { separated = !separated; close() },
                 )
                 LiquidMenuSeparator()
@@ -116,7 +116,7 @@ private fun ContactActions(changeBackground: () -> Unit) {
                     toggleFavorite()
                     close()
                 })
-                LiquidMenuItem(title = "Reset", systemName = "arrow.counterclockwise", backdrop = layer, onClick = {
+                LiquidMenuItem(title = "重置", systemName = "arrow.counterclockwise", backdrop = layer, onClick = {
                     favorite = false
                     separated = false
                     close()

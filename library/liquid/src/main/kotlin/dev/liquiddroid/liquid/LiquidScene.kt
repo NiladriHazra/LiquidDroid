@@ -93,8 +93,8 @@ public data class ReorderItem(val key: Int, val title: String) {
 }
 
 public data class SelectionLabels(
-    val selectAll: String = "Select All", val cut: String = "Cut",
-    val copy: String = "Copy", val paste: String = "Paste",
+    val selectAll: String = "全选", val cut: String = "剪切",
+    val copy: String = "复制", val paste: String = "粘贴",
 )
 
 /**
@@ -312,7 +312,7 @@ public class SceneBuilder internal constructor(title: String, flags: Int, backgr
     }
     /** Anchored actions with optional checkmarks, icons and one level of submenus. */
     public fun actionMenu(
-        id: Int, title: String, entries: List<MenuEntry>, backLabel: String = "Back", onSelect: (Int) -> Unit,
+        id: Int, title: String, entries: List<MenuEntry>, backLabel: String = "返回", onSelect: (Int) -> Unit,
     ) {
         require(backLabel.isNotBlank())
         item(id, 43, title, backLabel, encodeMenu(entries)) { onSelect(it.toInt()) }
@@ -320,7 +320,7 @@ public class SceneBuilder internal constructor(title: String, flags: Int, backgr
 
     /** A short list of choices. Dismissal reports null, actions report their original zero-based index. */
     public fun actionSheet(
-        id: Int, title: String, actions: List<String>, cancel: String = "Cancel",
+        id: Int, title: String, actions: List<String>, cancel: String = "取消",
         message: String = "", destructiveIndex: Int? = null, onResult: (Int?) -> Unit,
     ) {
         require(cancel.isNotBlank() && actions.size in 1..253 && actions.none(String::isBlank))
@@ -394,7 +394,7 @@ public class SceneBuilder internal constructor(title: String, flags: Int, backgr
     /** Place a persistent action above the tab bar. Scrolling down moves it inline. */
     public fun navigationAccessory(
         id: Int, title: String, icon: GlassIcon, action: ToolbarAction,
-        expandLabel: String = "Expand tabs", onClick: () -> Unit,
+        expandLabel: String = "展开标签", onClick: () -> Unit,
     ) {
         require(!accessory && action.label.isNotBlank() && expandLabel.isNotBlank())
         val options = listOf(icon.ordinal.toString(), action.label, action.icon.ordinal.toString(), expandLabel)
@@ -411,7 +411,7 @@ public class SceneBuilder internal constructor(title: String, flags: Int, backgr
                 if (badged) add(tab.badge.orEmpty())
             }
         }
-        item(id, if (badged) 30 else 28, "Navigation", selected.toString(), entries) { onChange(it.toInt()) }
+        item(id, if (badged) 30 else 28, "导航", selected.toString(), entries) { onChange(it.toInt()) }
         pinned = true
     }
 

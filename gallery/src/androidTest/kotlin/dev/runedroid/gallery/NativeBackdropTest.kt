@@ -91,9 +91,9 @@ class NativeBackdropTest {
             config.screenWidthDp >= 320 && config.screenHeightDp >= 640 &&
             config.screenWidthDp <= config.screenHeightDp && config.fontScale in .85f..1.15f)
         val photo = ui.activity.resources.openRawResource(R.drawable.lagoon).use { GlassBackdrop.jpeg(it.readBytes()) }
-        val scene = liquidScene("Materials", quality = GlassQuality.Full, appearance = tone) {
-            surface(1, "Regular", SurfaceStyle.RegularLarge) {}
-            surface(2, "Clear", SurfaceStyle.Clear) {}
+        val scene = liquidScene("材质", quality = GlassQuality.Full, appearance = tone) {
+            surface(1, "常规", SurfaceStyle.RegularLarge) {}
+            surface(2, "通透", SurfaceStyle.Clear) {}
         }.withBackdrop(photo)
         ui.runOnUiThread { ui.activity.enableEdgeToEdge() }
         var native by mutableStateOf(false)

@@ -53,7 +53,7 @@ public fun <K : Any> LiquidTabHost(
             delay(220)
         }
     }
-    val transition = updateTransition(selected, label = "Tab selection")
+    val transition = updateTransition(selected, label = "标签选择")
     val base = transition.currentState
     // Keep interrupted fades alive until they actually reach zero. In A → B → C
     // the previous settled tab can still be A while B is already on screen.
@@ -61,7 +61,7 @@ public fun <K : Any> LiquidTabHost(
         key(item) {
             transition.animateFloat(
                 transitionSpec = { spring(stiffness = Spring.StiffnessMediumLow) },
-                label = "Tab opacity",
+                label = "标签不透明度",
             ) { destination -> if (destination == item) 1f else 0f }
         }
     }

@@ -105,10 +105,10 @@ internal fun TimerExample() {
     val running = deadline != null
     val finished = remaining == 0L
     val action = when {
-        running -> "Pause"
-        finished -> "Repeat"
-        remaining == null -> "Start"
-        else -> "Resume"
+        running -> "暂停"
+        finished -> "重复"
+        remaining == null -> "开始"
+        else -> "继续"
     }
     val accent = when {
         running && colors.isDark -> Color(0xFFFF9F0A)
@@ -145,7 +145,7 @@ internal fun TimerExample() {
             horizontalArrangement = Arrangement.SpaceBetween,
         ) {
             TimerButton(
-                label = if (finished) "Done" else "Cancel", diameter = diameter,
+                label = if (finished) "完成" else "取消", diameter = diameter,
                 tint = colors.content, enabled = remaining != null,
             ) {
                 deadlineMs = null
@@ -166,7 +166,7 @@ internal fun TimerExample() {
     if (remaining == null) {
         TimerShortcuts(recents, onPreset = { start(RecentTimer(it, name.trim(), feedback)) }, onRecent = ::start)
     } else {
-        GlassGroupedTableFooter("This timer runs in the app. It won’t sound an alarm.")
+        GlassGroupedTableFooter("这个计时器只在应用内运行，不会响铃。")
     }
 }
 
@@ -220,7 +220,7 @@ private fun TimerDial(remainingMs: Long, durationMs: Long, deadlineMs: Long?) {
             )
             if (deadlineMs == null) {
                 Text(
-                    if (remainingMs == 0L) "Finished" else "Paused",
+                    if (remainingMs == 0L) "已结束" else "已暂停",
                     Modifier.semantics { liveRegion = LiveRegionMode.Polite },
                     style = IosTypography.body, color = colors.secondaryContent,
                 )

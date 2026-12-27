@@ -59,7 +59,7 @@ class MaterialParityTest {
     private var presses by mutableIntStateOf(0)
     private var count by mutableIntStateOf(2)
     private var selected by mutableIntStateOf(0)
-    private val modes = listOf(0 to "Day", 1 to "Night")
+    private val modes = listOf(0 to "日", 1 to "Night")
 
     @Test fun light() = compare(false, false)
     @Test fun dark() = compare(true, false)

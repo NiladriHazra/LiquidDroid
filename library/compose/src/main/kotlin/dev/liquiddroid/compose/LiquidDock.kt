@@ -59,7 +59,7 @@ public fun <K : Any> LiquidDock(
     onSelected: (K) -> Unit,
     modifier: Modifier = Modifier,
     onSearch: (() -> Unit)? = null,
-    searchContentDescription: String = "Search",
+    searchContentDescription: String = "搜索",
     onReselect: ((K) -> Unit)? = null,
     compactProgress: State<Float> = remember { mutableFloatStateOf(0f) },
     onExpand: () -> Unit = {},

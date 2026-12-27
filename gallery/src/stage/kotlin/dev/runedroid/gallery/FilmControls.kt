@@ -81,11 +81,11 @@ private fun FilmAppearance(id: String) {
     val toggle = @Composable { LiquidSwitch(on, { on = it }) }
     if (id == "app") {
         LiquidDroidApp(if (on) day.copy(appearance = GlassAppearance.Dark) else day) {
-            FilmRow("Dark mode", if (on) Color.White else ink, toggle)
+            FilmRow("深色模式", if (on) Color.White else ink, toggle)
         }
     } else {
         LiquidGlassTheme(day.copy(reducedTransparency = on)) {
-            FilmRow("Reduce transparency", action = toggle)
+            FilmRow("降低透明度", action = toggle)
         }
     }
 }
@@ -93,12 +93,12 @@ private fun FilmAppearance(id: String) {
 @Composable
 private fun FilmBackdrop(id: String, photo: ImageBitmap) {
     var moved by rememberSaveable { mutableStateOf(false) }
-    val offset by animateFloatAsState(if (moved) 1f else -1f, tween(720), label = "Glass position")
+    val offset by animateFloatAsState(if (moved) 1f else -1f, tween(720), label = "玻璃位置")
     val caption = when (id) {
-        "host" -> "Live backdrop"
-        "wallpaper" -> "Wallpaper"
-        "wallpaper-layer" -> "Floating glass"
-        else -> "Frosted glass"
+        "host" -> "实时背景"
+        "wallpaper" -> "壁纸"
+        "wallpaper-layer" -> "悬浮玻璃"
+        else -> "磨砂玻璃"
     }
     val full = Modifier.fillMaxSize()
     val pane = @Composable {
@@ -143,23 +143,23 @@ private fun FilmButton(id: String) {
     val heart = if (on) GlassSymbol.HeartFilled else GlassSymbol.Heart
     when (id) {
         "pane" -> LiquidPane(Modifier.fillMaxWidth().height(144.dp), onClick = change) {
-            Caption(if (on) "Pinned" else "Pin this note")
+            Caption(if (on) "已置顶" else "置顶这条笔记")
         }
         "button" -> LiquidButton(
-            if (on) "Saved" else "Save draft", change, Modifier.width(210.dp),
+            if (on) "已保存" else "保存草稿", change, Modifier.width(210.dp),
             style = ButtonStyle.Prominent,
         )
         "icon" -> LiquidPane(Modifier.size(220.dp, 88.dp), onClick = change) {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 LiquidIcon(heart, null, size = 28.dp, tint = if (on) berry else ink)
-                Caption("Favorites")
+                Caption("收藏")
             }
         }
-        "icon-button" -> LiquidIconButton(heart, "Favorite", size = 72.dp, iconSize = 32.dp, onClick = change)
+        "icon-button" -> LiquidIconButton(heart, "收藏", size = 72.dp, iconSize = 32.dp, onClick = change)
         "badge" -> LiquidIconButton(onClick = change, size = 72.dp) {
             LiquidBadgedIcon(
-                GlassSymbol.Named("bell"), "Notifications",
-                if (on) null else GlassBadge.indicatorBadge("New activity"),
+                GlassSymbol.Named("bell"), "通知",
+                if (on) null else GlassBadge.indicatorBadge("新动态"),
             )
         }
     }
@@ -175,10 +175,10 @@ private fun FilmSlider(id: String) {
             when (id) {
                 "volume-slider" -> LiquidVolumeSlider(level, change, width)
                 "adaptive-slider" -> LiquidAdaptiveSlider(
-                    level, change, width, discrete = true, showLabels = true, labels = listOf("Soft", "Auto", "Strong"),
+                    level, change, width, discrete = true, showLabels = true, labels = listOf("柔和", "自动", "强"),
                 )
                 else -> {
-                    Caption("Brightness ${(level * 100).toInt()}%")
+                    Caption("亮度 ${(level * 100).toInt()}%")
                     LiquidSlider(level, change, width)
                 }
             }
@@ -191,29 +191,29 @@ private fun FilmSetting(id: String) {
     when (id) {
         "switch" -> {
             var enabled by rememberSaveable { mutableStateOf(true) }
-            FilmRow("Spatial audio") { LiquidSwitch(enabled, { enabled = it }) }
+            FilmRow("空间音频") { LiquidSwitch(enabled, { enabled = it }) }
         }
         "stepper" -> {
             var count by rememberSaveable { mutableIntStateOf(2) }
-            FilmRow("Copies   $count") { LiquidStepper(count, { count = it }, range = 1..12) }
+            FilmRow("份数   $count") { LiquidStepper(count, { count = it }, range = 1..12) }
         }
         "segments" -> {
             var filter by rememberSaveable { mutableIntStateOf(0) }
-            LiquidSegments(listOf(0 to "Day", 1 to "Week", 2 to "Month"), filter, { filter = it }, Modifier.fillMaxWidth())
+            LiquidSegments(listOf(0 to "日", 1 to "周", 2 to "月"), filter, { filter = it }, Modifier.fillMaxWidth())
         }
         "select" -> {
-            var size by rememberSaveable { mutableStateOf("Medium") }
-            FilmRow("Size") { LiquidSelect(size, listOf("Small", "Medium", "Large"), { size = it }, { it }) }
+            var size by rememberSaveable { mutableStateOf("中") }
+            FilmRow("大小") { LiquidSelect(size, listOf("小", "中", "大"), { size = it }, { it }) }
         }
         "material" -> {
             var checked by rememberSaveable { mutableStateOf(false) }
             LiquidPane(Modifier.fillMaxWidth()) {
                 Column(Modifier.fillMaxWidth().padding(20.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
                     Row(Modifier.fillMaxWidth(), Arrangement.SpaceBetween, Alignment.CenterVertically) {
-                        Caption("Notifications")
+                        Caption("通知")
                         AdaptedSwitch(checked, { checked = it })
                     }
-                    AdaptedButton({ checked = false }, Modifier.fillMaxWidth(), enabled = checked) { Text("Reset") }
+                    AdaptedButton({ checked = false }, Modifier.fillMaxWidth(), enabled = checked) { Text("重置") }
                 }
             }
         }
@@ -227,21 +227,21 @@ private fun FilmNavigation(id: String) {
         "dock" -> {
             val tabs = remember {
                 listOf(
-                    LiquidDockItem(0, "Home", LiquidDockSymbol.House, selectedSymbol = LiquidDockSymbol.HouseFilled),
-                    LiquidDockItem(1, "Saved", LiquidDockSymbol.Star),
-                    LiquidDockItem(2, "Audio", LiquidDockSymbol.Waveform),
-                    LiquidDockItem(3, "Settings", LiquidDockSymbol.Gearshape),
+                    LiquidDockItem(0, "主页", LiquidDockSymbol.House, selectedSymbol = LiquidDockSymbol.HouseFilled),
+                    LiquidDockItem(1, "已保存", LiquidDockSymbol.Star),
+                    LiquidDockItem(2, "音频", LiquidDockSymbol.Waveform),
+                    LiquidDockItem(3, "设置", LiquidDockSymbol.Gearshape),
                 )
             }
             LiquidDock(tabs, selected, { selected = it }, windowInsets = WindowInsets(0))
         }
-        "toolbar" -> LiquidToolbar("Now playing", subtitle = "Coastline") {
-            LiquidIconButton(if (selected == 0) GlassSymbol.Heart else GlassSymbol.HeartFilled, "Favorite") {
+        "toolbar" -> LiquidToolbar("正在播放", subtitle = "海岸线") {
+            LiquidIconButton(if (selected == 0) GlassSymbol.Heart else GlassSymbol.HeartFilled, "收藏") {
                 selected = 1 - selected
             }
         }
         "tab-host" -> {
-            val tabs = listOf(0 to "Library", 1 to "Saved")
+            val tabs = listOf(0 to "资料库", 1 to "已保存")
             Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
                 LiquidSegments(tabs, selected, { selected = it }, Modifier.fillMaxWidth())
                 LiquidTabHost(selected, Modifier.fillMaxWidth().height(112.dp), prepare = listOf(1)) { page, active ->
@@ -252,10 +252,10 @@ private fun FilmNavigation(id: String) {
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.SpaceBetween,
                         ) {
-                            Caption(if (page == 0) "Coastline" else "Sea breeze")
+                            Caption(if (page == 0) "海岸线" else "海风")
                             LiquidIconButton(
                                 if (playing) GlassSymbol.Pause else GlassSymbol.Play,
-                                if (playing) "Pause" else "Play", enabled = active,
+                                if (playing) "暂停" else "播放", enabled = active,
                             ) { playing = !playing }
                         }
                     }
@@ -272,16 +272,16 @@ private fun FilmNavigation(id: String) {
 private fun FilmScaffold() {
     LiquidScaffold(
         modifier = Modifier.fillMaxSize().padding(top = 92.dp),
-        topBar = { LiquidToolbar("Library", Modifier.statusBarsPadding(), subtitle = "Field recordings") },
+        topBar = { LiquidToolbar("资料库", Modifier.statusBarsPadding(), subtitle = "现场录音") },
     ) { insets -> TrackList(Modifier.fillMaxSize().padding(horizontal = 18.dp), insets) }
 }
 
 @Composable
 private fun TrackList(modifier: Modifier, padding: PaddingValues) {
     val tracks = listOf(
-        "Coastline", "Sea breeze", "Pacific light", "Headlands", "Driftwood", "Blue hour",
-        "Low tide", "Montara", "Cloud cover", "Waterline", "Harbor lights", "Sundown",
-        "Afterglow", "Offshore", "Moonrise", "First light", "Cove", "Fog on the bridge",
+        "海岸线", "海风", "太平洋的光", "海角", "浮木", "蓝调时刻",
+        "退潮", "蒙塔拉", "云层", "水线", "港湾灯火", "日落",
+        "余晖", "离岸", "月升", "第一缕光", "小海湾", "桥上的雾",
     )
     var playing by rememberSaveable { mutableIntStateOf(-1) }
     LiquidListPage(modifier, contentPadding = padding) {
@@ -308,23 +308,23 @@ private fun FilmPresentation(id: String) {
     var saved by rememberSaveable { mutableStateOf(false) }
     val dismiss = { open = false }
     if (id == "alert") {
-        LiquidButton(if (saved) "Saved" else "Save draft", { open = true }, Modifier.width(200.dp))
+        LiquidButton(if (saved) "已保存" else "保存草稿", { open = true }, Modifier.width(200.dp))
         LiquidAlert(
-            visible = open, onDismissRequest = dismiss, title = "Save this draft?",
-            message = "You can finish it later.",
+            visible = open, onDismissRequest = dismiss, title = "保存这份草稿？",
+            message = "你可以稍后再写完。",
             buttons = listOf(
-                GlassAlertButton("Cancel", dismiss, GlassAlertRole.Cancel),
-                GlassAlertButton("Save", { saved = true; dismiss() }),
+                GlassAlertButton("取消", dismiss, GlassAlertRole.Cancel),
+                GlassAlertButton("保存", { saved = true; dismiss() }),
             ),
         )
     } else {
         val state = rememberLiquidSheetState(skipPartiallyExpanded = false)
-        LiquidButton("Details", { open = true }, Modifier.width(200.dp))
-        LiquidSheet(visible = open, onDismissRequest = dismiss, title = "Track details", sheetState = state) {
+        LiquidButton("详情", { open = true }, Modifier.width(200.dp))
+        LiquidSheet(visible = open, onDismissRequest = dismiss, title = "歌曲详情", sheetState = state) {
             Column(Modifier.fillMaxWidth().padding(24.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
-                Caption("Coastline")
-                Text("Field recordings  ·  3 min", color = ink, fontSize = 16.sp)
-                LiquidButton("Done", dismiss, Modifier.fillMaxWidth(), style = ButtonStyle.Prominent)
+                Caption("海岸线")
+                Text("现场录音  ·  3 分钟", color = ink, fontSize = 16.sp)
+                LiquidButton("完成", dismiss, Modifier.fillMaxWidth(), style = ButtonStyle.Prominent)
             }
         }
     }
@@ -335,11 +335,11 @@ private fun FilmMenu(id: String) {
     var expanded by rememberSaveable { mutableStateOf(false) }
     var selected by rememberSaveable { mutableIntStateOf(if (id == "menu-item") -1 else 0) }
     val choices = when (id) {
-        "menu-item" -> listOf("Pin to top", "Add to favorites")
-        "menu-separator" -> listOf("All tracks", "Favorites", "Clear filter")
-        else -> listOf("Newest", "Oldest", "Title")
+        "menu-item" -> listOf("置顶", "加入收藏")
+        "menu-separator" -> listOf("全部歌曲", "收藏", "清除筛选")
+        else -> listOf("最新", "最早", "标题")
     }
-    val label = if (selected < 0) "Options" else choices[selected]
+    val label = if (selected < 0) "选项" else choices[selected]
     LiquidMenu(
         expanded = expanded, onExpandedChange = { expanded = it },
         itemCount = choices.size, separatorCount = if (id == "menu-separator") 1 else 0,

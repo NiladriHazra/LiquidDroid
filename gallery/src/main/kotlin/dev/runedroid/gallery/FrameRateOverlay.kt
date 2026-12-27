@@ -62,7 +62,7 @@ private class FrameRateMeter(
         setTextColor(Color.WHITE)
         setPadding(dp(8), dp(3), dp(8), dp(3))
         setSingleLine()
-        width = maxOf(dp(67), paint.measureText("FPS idle").roundToInt() + dp(16))
+        width = maxOf(dp(67), paint.measureText("帧率空闲").roundToInt() + dp(16))
         background = GradientDrawable().apply {
             cornerRadius = dp(24).toFloat()
             setColor(0xE0202228.toInt())
@@ -88,7 +88,7 @@ private class FrameRateMeter(
     private fun observeWindow() {
         val counter = AtomicLong()
         appFrames = counter
-        val thread = worker ?: HandlerThread("LiquidDroid frames").apply { start() }.also { worker = it }
+        val thread = worker ?: HandlerThread("LiquidDroid 帧率").apply { start() }.also { worker = it }
         val metrics = Window.OnFrameMetricsAvailableListener { _, _, missedReports ->
             // Dropped reports still represent rendered frames.
             counter.addAndGet(1L + missedReports)
@@ -162,6 +162,6 @@ private class FrameRateMeter(
     }
 
     private companion object {
-        const val IDLE = "FPS idle"
+        const val IDLE = "帧率空闲"
     }
 }

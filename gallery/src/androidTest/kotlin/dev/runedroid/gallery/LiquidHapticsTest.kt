@@ -187,7 +187,7 @@ class LiquidHapticsTest {
         expect(HapticFeedbackType.SegmentTick)
         far.performClick()
         expect()
-        val increase = ui.onNodeWithContentDescription("Increase")
+        val increase = ui.onNodeWithContentDescription("增大")
         increase.performClick()
         expect(HapticFeedbackType.SegmentFrequentTick)
         increase.assertIsNotEnabled().performTouchInput { click() }

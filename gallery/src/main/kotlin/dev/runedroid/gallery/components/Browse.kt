@@ -88,14 +88,14 @@ internal fun catalogRows(
             val hint = colors.content.copy(alpha = if (colors.isDark) .72f else .68f)
             CompositionLocalProvider(LocalGlassColors provides colors.copy(tertiaryContent = hint)) {
                 GlassSearchBar(
-                    modifier = width.semantics { contentDescription = "Search components" },
+                    modifier = width.semantics { contentDescription = "搜索组件" },
                     query = query,
                     onQueryChange = { query = it },
                     active = editing && visible,
                     onActiveChange = { editing = it },
                     onClose = { finish(true) },
-                    placeholder = "Search components",
-                    closeContentDescription = "Cancel search",
+                    placeholder = "搜索组件",
+                    closeContentDescription = "取消搜索",
                     onSearch = {
                         val only = Example.submitted(text, results)
                         if (only != null) open(only) else focus.clearFocus()
@@ -106,7 +106,7 @@ internal fun catalogRows(
         if (results.isEmpty()) {
             item(key = "no-results") {
                 GlassContentUnavailableView(
-                    GlassContentUnavailableConfiguration.search("No results", "Try a control name, like slider."),
+                    GlassContentUnavailableConfiguration.search("无结果", "试试控件名字，比如滑杆。"),
                     modifier = width.heightIn(min = 220.dp),
                 )
             }
@@ -154,7 +154,7 @@ private fun ExampleTile(example: Example, modifier: Modifier, showDetail: Boolea
     val scale = animateFloatAsState(
         if (pressed) .964f else 1f,
         spring(dampingRatio = .82f, stiffness = 640f),
-        label = "Example press",
+        label = "示例按钮",
     )
     Column(
         modifier.graphicsLayer { scaleX = scale.value; scaleY = scale.value }

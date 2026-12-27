@@ -49,7 +49,7 @@ import io.github.neoruaa.glasmio.ui.GlasmioListRow as GlassListRow
 import kotlin.math.roundToInt
 import kotlinx.coroutines.delay
 
-private val sections = listOf(0 to "Levels", 1 to "Listening", 2 to "Count-in")
+private val sections = listOf(0 to "电平", 1 to "聆听", 2 to "预备拍")
 private val steps = GlassTrack(numberOfTicks = 5, allowsTickValuesOnly = true)
 private val magnets = steps.copy(allowsTickValuesOnly = false)
 private val panTrack = magnets.copy(
@@ -66,9 +66,9 @@ internal fun MixerSettings() {
     val sectionsState = rememberSaveableStateHolder()
     GlassGroupedList {
         GlassListRow(
-            title = "Mixer settings",
-            subtitle = if (open) null else "Levels, listening modes and count-in",
-            modifier = Modifier.semantics { stateDescription = if (open) "Expanded" else "Collapsed" },
+            title = "调音台设置",
+            subtitle = if (open) null else "电平、聆听模式与预备拍",
+            modifier = Modifier.semantics { stateDescription = if (open) "已展开" else "已折叠" },
             onClick = {
                 open = !open
                 feedback.performHapticFeedback(HapticFeedbackType.SegmentTick)
@@ -77,8 +77,8 @@ internal fun MixerSettings() {
             trailing = { SfIcon(if (open) "chevron.up" else "chevron.down", null, size = 15.dp) },
         )
         if (open) {
-            GlassListRow("Enable controls", trailing = {
-                LiquidSwitch(enabled, { enabled = it }, Modifier.semantics { contentDescription = "Enable controls" })
+            GlassListRow("启用控件", trailing = {
+                LiquidSwitch(enabled, { enabled = it }, Modifier.semantics { contentDescription = "启用控件" })
             })
         }
     }
@@ -97,10 +97,10 @@ internal fun MixerSettings() {
 @Composable
 private fun Equalizer(enabled: Boolean) {
     GlassGroupedList {
-        Level("Gain", .68f, enabled, symbols = true, first = true)
-        Level("Bass", .5f, enabled, track = steps)
-        Level("Treble", .75f, enabled, track = steps, symbols = true)
-        Level("Presence", .42f, enabled, track = magnets, symbols = true)
+        Level("增益", .68f, enabled, symbols = true, first = true)
+        Level("低音", .5f, enabled, track = steps)
+        Level("高音", .75f, enabled, track = steps, symbols = true)
+        Level("临场感", .42f, enabled, track = magnets, symbols = true)
         Pan(enabled)
     }
 }
@@ -143,17 +143,17 @@ private fun Pan(enabled: Boolean) {
     var value by rememberSaveable { mutableFloatStateOf(0f) }
     val offset = (value * 100).roundToInt()
     GlassListRow(
-        title = "Pan",
+        title = "声像",
         detail = when {
-            offset < 0 -> "Left ${-offset}%"
-            offset > 0 -> "Right $offset%"
-            else -> "Center"
+            offset < 0 -> "偏左 ${-offset}%"
+            offset > 0 -> "偏右 $offset%"
+            else -> "居中"
         },
         enabled = enabled,
         adjustment = {
             LiquidSlider(
                 value = value, onValueChange = { value = it },
-                modifier = Modifier.fillMaxWidth().semantics { contentDescription = "Pan" },
+                modifier = Modifier.fillMaxWidth().semantics { contentDescription = "声像" },
                 valueRange = -1f..1f, enabled = enabled, track = panTrack,
                 sliderStyle = GlassSliderStyle.Thumbless,
             )
@@ -161,9 +161,9 @@ private fun Pan(enabled: Boolean) {
     )
 }
 
-private val monitorLevels = listOf(0 to "Mute", 1 to "Quiet", 2 to "Medium", 3 to "Loud")
-private val modes = listOf(0 to "Off", 1 to "Ambient", 2 to "Adaptive", 3 to "Isolate")
-private val adaptiveLevels = listOf("More sound", "Balanced", "Less sound")
+private val monitorLevels = listOf(0 to "静音", 1 to "安静", 2 to "中", 3 to "大声")
+private val modes = listOf(0 to "关", 1 to "环境", 2 to "自适应", 3 to "隔离人声")
+private val adaptiveLevels = listOf("声音更大", "均衡", "声音更小")
 
 @Composable
 private fun ListeningMode(enabled: Boolean) {
@@ -238,7 +238,7 @@ private fun CountIn(enabled: Boolean) {
     }
     Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         GlassGroupedList {
-            GlassListRow("Beats", detail = if (running) "$beat of $beats" else "$beats", showTopSeparator = false)
+            GlassListRow("节拍数", detail = if (running) "第 $beat 拍，共 $beats 拍" else "$beats", showTopSeparator = false)
         }
         Row(
             Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly,
@@ -252,23 +252,23 @@ private fun CountIn(enabled: Boolean) {
                 }
                 LiquidButton(
                     onClick = { beats = count }, enabled = enabled && !running, size = size,
-                    modifier = Modifier.semantics { contentDescription = "$count beats" },
+                    modifier = Modifier.semantics { contentDescription = "$count 拍" },
                 ) { Text(count.toString()) }
             }
         }
         LiquidButton(
             onClick = { beat = 1 }, enabled = enabled, loading = running, size = GlassButtonSize.Large,
             style = ButtonStyle.Prominent, modifier = Modifier.fillMaxWidth().semantics {
-                if (running) contentDescription = "Counting beat $beat of $beats"
+                if (running) contentDescription = "正在数第 $beat 拍，共 $beats 拍"
             },
-        ) { Text("Start count-in") }
+        ) { Text("开始预备拍") }
         LiquidButton(
             onClick = { beat = 0 }, destructive = true, enabled = enabled && running,
             size = GlassButtonSize.Large, modifier = Modifier.fillMaxWidth(),
-        ) { Text("Cancel") }
+        ) { Text("取消") }
         LiquidButton(
             onClick = { beat = 0; beats = 4 }, enabled = enabled, destructive = true,
             size = GlassButtonSize.Large, style = ButtonStyle.Prominent, modifier = Modifier.fillMaxWidth(),
-        ) { Text("Reset count-in") }
+        ) { Text("重置预备拍") }
     }
 }

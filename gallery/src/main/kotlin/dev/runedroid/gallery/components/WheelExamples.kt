@@ -41,7 +41,7 @@ internal fun CountdownPicker() {
         )
     }
     GlassGroupedList(Modifier.padding(top = 20.dp)) {
-        CompactPickerRow("Minute interval") {
+        CompactPickerRow("分钟间隔") {
             LiquidSelect(
                 selected = interval, items = listOf(1, 5, 10, 15, 30),
                 onSelected = { step ->
@@ -83,7 +83,7 @@ internal fun DurationWheels() {
     val clock = if (clock24) "Hm" else "hm"
     val label = if (start.toLocalDate() == end.toLocalDate()) clock else "EEE$clock"
     GlassGroupedList {
-        GlassListRow("Starts", detail = start.format(pickerFormat(clock)), showTopSeparator = false)
+        GlassListRow("开始", detail = start.format(pickerFormat(clock)), showTopSeparator = false)
         LiquidWheelPicker(
             modifier = Modifier.fillMaxWidth(),
             components = listOf(units[0].copy(selectedRow = hours), units[1].copy(selectedRow = fiveMinuteSteps)),
@@ -92,6 +92,6 @@ internal fun DurationWheels() {
             },
             rowHeight = 24.dp * LocalDensity.current.fontScale.coerceAtLeast(1f),
         )
-        GlassListRow("Ends", detail = if (end == start) "No end time" else end.format(pickerFormat(label)))
+        GlassListRow("结束", detail = if (end == start) "无结束时间" else end.format(pickerFormat(label)))
     }
 }

@@ -94,7 +94,7 @@ impl Order {
         let items = self.rows.iter().map(|(item, name)| {
             let text = name.clone();
             let grip_key = format!("{key}-grip-{item}");
-            let grip_label = format!("Move {name}");
+            let grip_label = format!("移动 {name}");
             SortableItem::with_handle(format!("{key}-{item}"), name, move |handle| {
                 let grip = handle.bind(
                     el().key(grip_key)
@@ -236,7 +236,7 @@ mod tests {
         assert!(role("11").is_none());
         assert!(!valid_actions(&["", "0", "", "0"].map(String::from)));
         assert!(!valid_actions(
-            &["Save", "0", "Delete", "-"].map(String::from)
+            &["保存", "0", "删除", "-"].map(String::from)
         ));
     }
     #[test]

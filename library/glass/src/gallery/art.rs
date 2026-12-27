@@ -47,7 +47,7 @@ pub(super) fn scene(s: &Studio, g: Glass, w: f32) -> El {
             Material::Clear,
         )
         .role("button")
-        .label("Move glass lens")
+        .label("移动玻璃透镜")
         .focusable(true)
         .on_press(crate::feedback::action(|s: &mut Studio| {
             s.lens = [1. - s.lens[0], 1. - s.lens[1]];
@@ -67,7 +67,7 @@ pub(super) fn scene(s: &Studio, g: Glass, w: f32) -> El {
             ];
         });
     art.child(lens).child(
-        label("Drag the lens", 13., 600., Color::WHITE)
+        label("拖动透镜", 13., 600., Color::WHITE)
             .absolute(20., h - 34.)
             .a11y_hidden(),
     )

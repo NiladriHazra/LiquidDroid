@@ -16,18 +16,18 @@ pub(super) fn initial_date(now: SystemTime) -> DateValue {
 
 // The first string is the stable RG destination. Only the second is displayed.
 type Entry = (&'static str, &'static str);
-const COLOR: Entry = ("Color", "Colors");
+const COLOR: Entry = ("Color", "颜色");
 const DATES: [Entry; 5] = [
-    ("Date", "Date picker"),
-    ("Time", "Time picker"),
-    ("DateTime", "Date & Time"),
-    ("MonthYear", "Month & Year"),
-    ("Calendar", "Calendar"),
+    ("Date", "日期选择器"),
+    ("Time", "时间选择器"),
+    ("DateTime", "日期和时间"),
+    ("MonthYear", "年月"),
+    ("Calendar", "日历"),
 ];
 const DURATIONS: [Entry; 3] = [
-    ("Timer", "Timer"),
-    ("Countdown", "Countdown"),
-    ("Wheels", "Wheels"),
+    ("Timer", "计时器"),
+    ("Countdown", "倒计时"),
+    ("Wheels", "滚轮"),
 ];
 
 pub(super) fn page(g: Glass, w: f32) -> El {
@@ -35,8 +35,8 @@ pub(super) fn page(g: Glass, w: f32) -> El {
         .w(w)
         .gap(20.)
         .child(g.group("picker-colors", w, [destination(g, w, COLOR)]))
-        .child(section(g, w, "picker-dates", "Date & time", &DATES))
-        .child(section(g, w, "picker-durations", "Duration", &DURATIONS))
+        .child(section(g, w, "picker-dates", "日期和时间", &DATES))
+        .child(section(g, w, "picker-durations", "时长", &DURATIONS))
 }
 
 fn section(g: Glass, w: f32, key: &str, title: &str, rows: &[Entry]) -> El {
@@ -64,7 +64,7 @@ fn destination(g: Glass, w: f32, (id, title): Entry) -> El {
     if colors {
         words = words.child(
             g.content_label(
-                "Grid, spectrum, sliders and eyedropper",
+                "色格、光谱、滑杆与取色器",
                 13.,
                 430.,
                 g.muted(),
@@ -130,7 +130,7 @@ pub(super) fn color_editor(s: &Studio, g: Glass, b: Bounds, anchor: [f32; 4]) ->
     let close = |s: &mut Studio| s.close();
     let picker = g.color_picker(
         "accent-editor",
-        "Accent",
+        "强调",
         inner,
         s.color,
         |s: &mut Studio, color| {
@@ -155,7 +155,7 @@ pub(super) fn color_editor(s: &Studio, g: Glass, b: Bounds, anchor: [f32; 4]) ->
         )
         .child(g.button_sized(
             "dismiss",
-            "Done",
+            "完成",
             80.,
             Emphasis::Regular,
             crate::ButtonSize::Medium,
@@ -168,7 +168,7 @@ pub(super) fn color_editor(s: &Studio, g: Glass, b: Bounds, anchor: [f32; 4]) ->
         .gap(16.)
         .child(picker)
         .child(preview);
-    g.popover(b, anchor, [w, h], "Accent", body, close)
+    g.popover(b, anchor, [w, h], "强调", body, close)
 }
 
 #[cfg(test)]
@@ -204,15 +204,15 @@ mod tests {
         press(&mut ui, "picker-Color", 0.1, TouchPhase::Cancelled);
         assert!(bridge::take_events().is_empty());
         for (index, name) in [
-            "Color",
-            "Date",
-            "Time",
+            "颜色",
+            "日期",
+            "时间",
             "DateTime",
             "MonthYear",
-            "Calendar",
-            "Timer",
-            "Countdown",
-            "Wheels",
+            "日历",
+            "计时器",
+            "倒计时",
+            "滚轮",
         ]
         .iter()
         .enumerate()

@@ -102,7 +102,7 @@ class GalleryRoutesTest {
         val settings = search.follow(Page.Search, Page.Settings)
         assertEquals(settings, settings.follow(Page.Settings, Page.About).back())
         assertEquals(search, settings.follow(Page.Settings, Page.About).backTo(listOf(Page.Search)))
-        for (term in listOf("About", "GitHub", "Apache", "version", "notices")) {
+        for (term in listOf("关于", "GitHub", "Apache", "version", "notices")) {
             assertEquals(term, Example.About, Example.submitted(term, Example.matching(term)))
         }
     }

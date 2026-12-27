@@ -47,9 +47,9 @@ import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import kotlin.math.roundToInt
 
-private val profiles = listOf("Morning", "Focus", "Evening")
-private val rooms = listOf(0 to "Studio", 1 to "Hall", 2 to "Live")
-private val isolationLevels = listOf("Ambient", "Auto", "Voice")
+private val profiles = listOf("清晨", "专注", "傍晚")
+private val rooms = listOf(0 to "录音棚", 1 to "大厅", 2 to "现场")
+private val isolationLevels = listOf("环境", "自动", "人声")
 private val balanceStops = GlassTrack(numberOfTicks = 9, neutralValue = 0.5f)
 
 @Composable
@@ -76,7 +76,7 @@ fun ControlExamples() {
                         feedback.performHapticFeedback(HapticFeedbackType.SegmentTick)
                     }
                 },
-                modifier = Modifier.semantics { contentDescription = "Sound profile" },
+                modifier = Modifier.semantics { contentDescription = "声音配置" },
             )
         }
         savedProfiles.SaveableStateProvider(page) { ProfileControls(page) }
@@ -94,48 +94,48 @@ private fun ProfileControls(page: Int) {
     Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(22.dp)) {
         GlassGroupedList {
             GlassListRow(
-                title = "Spatial audio",
+                title = "空间音频",
                 showTopSeparator = false,
                 trailing = {
                     LiquidSwitch(
                         checked = spatial,
                         onCheckedChange = { spatial = it },
-                        modifier = Modifier.semantics { contentDescription = "Spatial audio" },
+                        modifier = Modifier.semantics { contentDescription = "空间音频" },
                     )
                 },
             )
             GlassListRow(
-                title = "Head tracking",
+                title = "头部追踪",
                 enabled = spatial,
                 trailing = {
                     LiquidSwitch(
                         checked = spatial && tracking,
                         onCheckedChange = { tracking = it },
                         enabled = spatial,
-                        modifier = Modifier.semantics { contentDescription = "Head tracking" },
+                        modifier = Modifier.semantics { contentDescription = "头部追踪" },
                     )
                 },
             )
             GlassListRow(
-                title = "Fade · $seconds s",
+                title = "淡入淡出 · $seconds 秒",
                 trailing = {
                     LiquidStepper(
                         value = seconds, onValueChange = { seconds = it }, range = 1..12,
-                        decreaseContentDescription = "Shorten fade",
-                        increaseContentDescription = "Lengthen fade",
+                        decreaseContentDescription = "缩短淡入淡出",
+                        increaseContentDescription = "延长淡入淡出",
                     )
                 },
             )
             GlassTextField(
                 value = name,
                 onValueChange = { name = it },
-                placeholder = "Preset name",
-                modifier = Modifier.semantics { contentDescription = "Preset name" },
+                placeholder = "预设名称",
+                modifier = Modifier.semantics { contentDescription = "预设名称" },
                 keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
                 keyboardActions = KeyboardActions(onDone = { focus.clearFocus() }),
             )
         }
-        ControlSection("Room") {
+        ControlSection("房间") {
             LiquidSegments(
                 items = rooms,
                 selected = room,
@@ -156,41 +156,41 @@ private fun MixerSliders(page: Int) {
     var volume by rememberSaveable { mutableFloatStateOf(0.65f - page * 0.15f) }
     var isolation by rememberSaveable { mutableFloatStateOf(if (page == 1) 1f else 0.5f) }
     var balance by rememberSaveable { mutableFloatStateOf(0.5f) }
-    ControlSection("Reverb", { "${(reverb * 100).roundToInt()}%" }) {
+    ControlSection("混响", { "${(reverb * 100).roundToInt()}%" }) {
         GlassGroupedList {
             Box(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 10.dp)) {
                 LiquidSlider(
                     value = reverb,
                     onValueChange = { reverb = it },
-                    modifier = Modifier.fillMaxWidth().semantics { contentDescription = "Reverb" },
+                    modifier = Modifier.fillMaxWidth().semantics { contentDescription = "混响" },
                     isContinuous = true,
                 )
             }
         }
     }
-    ControlSection("Volume", { "${(volume * 100).roundToInt()}%" }) {
+    ControlSection("音量", { "${(volume * 100).roundToInt()}%" }) {
         LiquidVolumeSlider(
             value = volume,
             onValueChange = { volume = it },
-            modifier = Modifier.fillMaxWidth().semantics { contentDescription = "Volume" },
+            modifier = Modifier.fillMaxWidth().semantics { contentDescription = "音量" },
         )
     }
-    ControlSection("Voice isolation") {
+    ControlSection("人声隔离") {
         LiquidAdaptiveSlider(
             value = isolation,
             onValueChange = { isolation = it },
             labels = isolationLevels,
             showLabels = true,
             discrete = true,
-            modifier = Modifier.fillMaxWidth().semantics { contentDescription = "Voice isolation" },
+            modifier = Modifier.fillMaxWidth().semantics { contentDescription = "人声隔离" },
         )
     }
-    ControlSection("Balance", {
+    ControlSection("左右平衡", {
         val offset = ((balance - 0.5f) * 200).roundToInt()
         when {
-            offset < 0 -> "Left ${-offset}%"
-            offset > 0 -> "Right $offset%"
-            else -> "Center"
+            offset < 0 -> "偏左 ${-offset}%"
+            offset > 0 -> "偏右 $offset%"
+            else -> "居中"
         }
     }) {
         GlassGroupedList {
@@ -198,7 +198,7 @@ private fun MixerSliders(page: Int) {
                 LiquidSlider(
                     value = balance,
                     onValueChange = { balance = it },
-                    modifier = Modifier.fillMaxWidth().semantics { contentDescription = "Balance" },
+                    modifier = Modifier.fillMaxWidth().semantics { contentDescription = "左右平衡" },
                     track = balanceStops,
                 )
             }
@@ -224,7 +224,7 @@ private fun FadePreview(name: String, seconds: Int) {
         }
         running = false
     }
-    ControlSection("Fade preview", { "$seconds s" }) {
+    ControlSection("淡入淡出预览", { "$seconds 秒" }) {
         GlassGroupedList {
             GlassListRow(
                 title = name,
@@ -235,7 +235,7 @@ private fun FadePreview(name: String, seconds: Int) {
                 progress = elapsed,
                 animated = false,
                 modifier = Modifier.padding(start = 20.dp, end = 20.dp, bottom = 20.dp)
-                    .semantics { contentDescription = "Fade progress" },
+                    .semantics { contentDescription = "淡入淡出进度" },
             )
         }
         FadePlaybackActions(

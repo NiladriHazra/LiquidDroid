@@ -5,11 +5,11 @@ use super::*;
 fn sample(g: Glass, w: f32, h: f32, style: Material, photo: bool) -> El {
     let clear = matches!(style, Material::Clear | Material::ClearLarge);
     let (name, detail) = match style {
-        Material::RegularSmall => ("Regular Small", "Compact surfaces"),
-        Material::RegularMedium => ("Regular Medium", "Floating controls"),
-        Material::Clear => ("Clear", "Minimal diffusion"),
-        Material::ClearLarge => ("Clear Large", "Deeper refraction"),
-        _ => ("Regular Large", "Large surfaces"),
+        Material::RegularSmall => ("常规小面板", "紧凑型表面"),
+        Material::RegularMedium => ("常规中面板", "悬浮控件"),
+        Material::Clear => ("通透", "最小扩散"),
+        Material::ClearLarge => ("通透大面板", "更深的折射"),
+        _ => ("常规大面板", "大面积表面"),
     };
     let base = el()
         .key(if clear { "clear" } else { "regular" })
@@ -17,7 +17,7 @@ fn sample(g: Glass, w: f32, h: f32, style: Material, photo: bool) -> El {
         .center()
         .role("button")
         .focusable(true)
-        .label(format!("{name} glass, change wallpaper"))
+        .label(format!("{name} 玻璃，更换壁纸"))
         .on_press(|s: &mut Studio, tx: &mut Tx| {
             s.wallpaper = (s.wallpaper + 1) % 4;
             tx.haptic(rune::Haptic::Selection);
@@ -87,7 +87,7 @@ pub(super) fn page(s: &Studio, g: Glass, b: Bounds, window: (f32, f32), w: f32, 
         .center()
         .child(s.controls(g).glass_segments(
             "grade",
-            &["Small", "Medium", "Large"],
+            &["小", "中", "大"],
             w,
             grade,
             |s: &mut Studio, n| s.regular_size = n,
@@ -108,19 +108,19 @@ pub(super) fn page(s: &Studio, g: Glass, b: Bounds, window: (f32, f32), w: f32, 
         .child(grade_picker)
         .child(g.button(
             "open-detail",
-            "Appearance",
+            "外观",
             w,
             Emphasis::Regular,
             |s: &mut Studio| s.detail.push(),
         ))
         .child(g.button(
             "tune",
-            "Fine tune",
+            "微调",
             w,
             Emphasis::Prominent,
             |s: &mut Studio| s.sheet.show(Detent::Medium),
         ));
-    let labels = ["Pearl", "Glacier", "Coast", "Photo"];
+    let labels = ["珍珠", "冰川", "海岸", "照片"];
     let strip = el()
         .size(w - 60., 52.)
         .center()
@@ -135,9 +135,9 @@ pub(super) fn page(s: &Studio, g: Glass, b: Bounds, window: (f32, f32), w: f32, 
     let heart = g.icon_button(
         "favorite",
         if s.saved {
-            "Remove favorite"
+            "取消收藏"
         } else {
-            "Favorite"
+            "收藏"
         },
         if s.saved { &ic::CHECK } else { &ic::HEART },
         |s: &mut Studio| s.saved = !s.saved,
@@ -164,7 +164,7 @@ pub(super) fn page(s: &Studio, g: Glass, b: Bounds, window: (f32, f32), w: f32, 
                 .size(w, 48.)
                 .center()
                 .child(label(
-                    "Materials",
+                    "材质",
                     17.,
                     500.,
                     if s.wallpaper == 3 {
@@ -175,7 +175,7 @@ pub(super) fn page(s: &Studio, g: Glass, b: Bounds, window: (f32, f32), w: f32, 
                 )),
         )
         .child(
-            g.icon_button("catalog", "All components", &ic::GRID, |s: &mut Studio| {
+            g.icon_button("catalog", "全部组件", &ic::GRID, |s: &mut Studio| {
                 s.catalog.navigation.push()
             })
             .absolute(x, b.y + 9.),

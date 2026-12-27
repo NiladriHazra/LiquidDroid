@@ -123,13 +123,13 @@ fn haptics_for_alert_actions_do_not_repeat_during_presentation() {
     let mut d = Device::new(Studio::default());
     d.tap("tabs-4");
     d.ui.take_haptics();
-    d.tap("Alert");
+    d.tap("提醒弹窗");
     d.wait(30);
     assert_eq!(d.ui.take_haptics(), [ACTIVATE]);
     d.tap("alert-cancel");
     d.wait(30);
     assert_eq!(d.ui.take_haptics(), [rune::Haptic::Selection]);
-    d.tap("Alert");
+    d.tap("提醒弹窗");
     d.wait(30);
     d.tap("alert-confirm");
     d.wait(30);
@@ -165,9 +165,9 @@ fn haptics_for_picker_commits_follow_the_selection() {
         let g = Glass::default();
         col()
             .w(390.)
-            .child(g.calendar("date", "Date", 360., &s.date, |s: &mut Studio| &mut s.date))
+            .child(g.calendar("date", "日期", 360., &s.date, |s: &mut Studio| &mut s.date))
             .child(
-                g.color_picker("color", "Color", 340., s.color, |s: &mut Studio, c| {
+                g.color_picker("color", "颜色", 340., s.color, |s: &mut Studio, c| {
                     s.color = c
                 }),
             )
@@ -405,19 +405,19 @@ fn modal_confirm_cancel_and_submenu_select() {
         ..Studio::default()
     });
     d.tap("tabs-4");
-    d.tap("Alert");
+    d.tap("提醒弹窗");
     d.wait(30);
     assert_eq!(d.ui.state.popup, Some(Popup::Alert));
     d.tap("alert-cancel");
     d.wait(30);
     assert_eq!(d.ui.state.light, 0.1);
     assert_eq!(d.ui.state.popup, None);
-    d.tap("Alert");
+    d.tap("提醒弹窗");
     d.wait(30);
     d.tap("alert-confirm");
     d.wait(30);
     assert_eq!(d.ui.state.light, 0.56);
-    d.tap("Menu");
+    d.tap("菜单");
     d.wait(30);
     d.tap("menu-0");
     assert_eq!(d.ui.state.popup, Some(Popup::Submenu));
@@ -781,9 +781,9 @@ fn selection_action_keeps_keyboard_focus_and_replaces_text() {
     d.wait(5);
     assert_eq!(d.ui.take_haptics(), [rune::Haptic::Selection]);
     assert!(d.ui.ime_area().is_some());
-    d.ui.ime(rune::Ime::Commit("Twilight".into()));
+    d.ui.ime(rune::Ime::Commit("暮光".into()));
     d.wait(5);
-    assert_eq!(d.ui.state.custom.as_mut().unwrap().edit(2).text, "Twilight");
+    assert_eq!(d.ui.state.custom.as_mut().unwrap().edit(2).text, "暮光");
 }
 
 #[test]
@@ -973,8 +973,8 @@ fn menu_clears_the_trigger_and_dismisses_from_outside() {
     let mut d = Device::new(Studio::default());
     d.tap("tabs-4");
     d.wait(60);
-    let p = d.center("Menu");
-    d.tap("Menu");
+    let p = d.center("菜单");
+    d.tap("菜单");
     d.wait(45);
     let first = d.center("menu-0");
     assert!(

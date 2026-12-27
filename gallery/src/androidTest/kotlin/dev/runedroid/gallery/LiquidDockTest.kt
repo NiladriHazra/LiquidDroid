@@ -22,10 +22,10 @@ class LiquidDockTest {
     @get:Rule val ui = createComposeRule()
 
     private val tabs = listOf(
-        LiquidDockItem(10, "Home", LiquidDockSymbol.House, selectedSymbol = LiquidDockSymbol.HouseFilled),
-        LiquidDockItem(20, "Saved", LiquidDockSymbol.Star),
-        LiquidDockItem(30, "Audio", LiquidDockSymbol.Waveform),
-        LiquidDockItem(40, "Prefs", LiquidDockSymbol.Gearshape, contentDescription = "Settings"),
+        LiquidDockItem(10, "主页", LiquidDockSymbol.House, selectedSymbol = LiquidDockSymbol.HouseFilled),
+        LiquidDockItem(20, "已保存", LiquidDockSymbol.Star),
+        LiquidDockItem(30, "音频", LiquidDockSymbol.Waveform),
+        LiquidDockItem(40, "Prefs", LiquidDockSymbol.Gearshape, contentDescription = "设置"),
     )
     private val events = mutableListOf<HapticFeedbackType>()
     private val recorder = object : HapticFeedback {
@@ -54,10 +54,10 @@ class LiquidDockTest {
                 }
             }
         }
-        item("Home").assertIsSelected()
+        item("主页").assertIsSelected()
         ui.mainClock.autoAdvance = false
         try {
-            for (destination in listOf("Settings", "Home", "Audio", "Settings")) {
+            for (destination in listOf("设置", "主页", "音频", "设置")) {
                 item(destination).performTouchInput { click() }
                 ui.mainClock.advanceTimeBy(80)
                 item(destination).assertIsSelected()
@@ -66,10 +66,10 @@ class LiquidDockTest {
         } finally {
             ui.mainClock.autoAdvance = true
         }
-        item("Settings").assertIsSelected().performClick()
+        item("设置").assertIsSelected().performClick()
         item("Find music", Role.Button).assertHasClickAction().performTouchInput { click() }
-        item("Settings").assertIsSelected()
-        item("Home").assertIsNotSelected()
+        item("设置").assertIsSelected()
+        item("主页").assertIsNotSelected()
         ui.runOnIdle {
             assertEquals(listOf(40, 10, 30, 40), requests)
             assertEquals(listOf(40), repeated)
@@ -95,15 +95,15 @@ class LiquidDockTest {
                 }
             }
         }
-        item("Search", Role.Button).assertDoesNotExist()
-        item("Settings").performClick()
-        item("Home").assertIsSelected().performClick()
+        item("搜索", Role.Button).assertDoesNotExist()
+        item("设置").performClick()
+        item("主页").assertIsSelected().performClick()
         ui.runOnIdle { selected = 20 }
-        item("Saved").assertIsSelected()
+        item("已保存").assertIsSelected()
         ui.runOnIdle { accept = true }
-        item("Audio").performClick()
-        item("Audio").assertIsSelected()
-        item("Search", Role.Button).performClick()
+        item("音频").performClick()
+        item("音频").assertIsSelected()
+        item("搜索", Role.Button).performClick()
         ui.runOnIdle {
             assertEquals(1, searches)
             assertEquals(emptyList<HapticFeedbackType>(), events)
@@ -121,9 +121,9 @@ class LiquidDockTest {
                 )
             }
         }
-        item("Saved").assertIsSelected().performClick()
-        item("Settings").assertHasClickAction()
-        item("Saved").assertIsSelected()
+        item("已保存").assertIsSelected().performClick()
+        item("设置").assertHasClickAction()
+        item("已保存").assertIsSelected()
         ui.runOnIdle {
             assertEquals(0, actions)
             assertEquals(listOf(HapticFeedbackType.SegmentTick), events)

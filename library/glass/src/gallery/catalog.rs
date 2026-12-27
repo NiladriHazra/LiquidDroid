@@ -46,108 +46,108 @@ const LIBRARY: [Entry; 15] = {
     use Destination::*;
     [
         Entry {
-            name: "Materials",
-            caption: "Regular and Clear",
+            name: "材质",
+            caption: "常规与通透",
             icon: &ic::GLASS,
-            terms: "glass clear regular backdrop wallpaper refraction",
+            terms: "glass clear regular backdrop wallpaper refraction 玻璃 通透 背景 壁纸 折射",
             destination: Tab(0),
         },
         Entry {
-            name: "Controls",
-            caption: "Sliders and switches",
+            name: "控件",
+            caption: "滑杆与开关",
             icon: &ic::STUDIO,
-            terms: "slider switch toggle volume stepper segments",
+            terms: "slider switch toggle volume stepper segments 滑杆 开关 音量 步进器 分段",
             destination: Tab(1),
         },
         Entry {
-            name: "Buttons",
-            caption: "Styles and sizes",
+            name: "按钮",
+            caption: "样式与大小",
             icon: &ic::BUTTON,
-            terms: "icon emphasis action destructive size",
+            terms: "icon emphasis action destructive size 图标 操作 大小",
             destination: Buttons,
         },
         Entry {
-            name: "Navigation",
-            caption: "Tabs and toolbars",
+            name: "导航",
+            caption: "标签与工具栏",
             icon: &ic::GRID,
-            terms: "toolbar tabs badge search",
+            terms: "toolbar tabs badge search 工具栏 标签 角标 搜索",
             destination: Tools,
         },
         Entry {
-            name: "Lists",
-            caption: "Swipe and reorder",
+            name: "列表",
+            caption: "滑动与排序",
             icon: &ic::LIST,
-            terms: "rows reorder swipe message conversation reaction section search",
+            terms: "rows reorder swipe message conversation reaction section search 列表 排序 滑动 消息 搜索",
             destination: Tab(2),
         },
         Entry {
-            name: "Pickers",
-            caption: "Date, time and color",
+            name: "选择器",
+            caption: "日期、时间和颜色",
             icon: &ic::PICK,
-            terms: "calendar time date color wheel",
+            terms: "calendar time date color wheel 日历 时间 日期 颜色 滚轮",
             destination: Tab(3),
         },
         Entry {
-            name: "Search",
-            caption: "Tokens and filters",
+            name: "搜索",
+            caption: "标记与筛选",
             icon: &ic::SEARCH,
-            terms: "token scope text field edit keyboard",
+            terms: "token scope text field edit keyboard 输入框 编辑 键盘",
             destination: Input,
         },
         Entry {
-            name: "Overlays",
-            caption: "Alerts and menus",
+            name: "覆盖层",
+            caption: "提醒与菜单",
             icon: &ic::LAYERS,
-            terms: "alert dialog menu popover tooltip action sheet",
+            terms: "alert dialog menu popover tooltip action sheet 提醒 弹窗 菜单 气泡",
             destination: Tab(4),
         },
         Entry {
-            name: "Sheets",
-            caption: "Drag to resize",
+            name: "底部面板",
+            caption: "拖动调整大小",
             icon: &ic::SHEET,
-            terms: "detent expand drag collapse bottom",
+            terms: "detent expand drag collapse bottom 展开 拖动 折叠",
             destination: Sheets,
         },
         Entry {
-            name: "Indicators",
-            caption: "Progress and badges",
+            name: "指示器",
+            caption: "进度与角标",
             icon: &ic::DIAL,
-            terms: "activity progress spinner badge page",
+            terms: "activity progress spinner badge page 活动 进度 角标",
             destination: Feedback,
         },
         Entry {
-            name: "Typography",
-            caption: "Text styles",
+            name: "文字排版",
+            caption: "文字样式",
             icon: &ic::TYPE,
-            terms: "font sizes heading text dynamic styles",
+            terms: "font sizes heading text dynamic styles 字体 大小 标题 文字",
             destination: Type,
         },
         Entry {
-            name: "Appearance",
-            caption: "Theme and motion",
+            name: "外观",
+            caption: "主题与动效",
             icon: &ic::SUN,
-            terms: "light dark preferences settings quality reduce motion transparency rtl contrast",
+            terms: "light dark preferences settings quality reduce motion transparency rtl contrast 浅色 深色 设置 透明度 对比度",
             destination: Settings,
         },
         Entry {
-            name: "Magnifier",
-            caption: "Zoom and edit",
+            name: "放大镜",
+            caption: "缩放与编辑",
             icon: &ic::MAGNIFIER,
-            terms: "loupe zoom reading text editing selection copy paste",
+            terms: "loupe zoom reading text editing selection copy paste 放大镜 阅读 文字编辑 选择 复制 粘贴",
             destination: Editing,
         },
         Entry {
-            name: "Morphing",
-            caption: "Merge and split",
+            name: "变形融合",
+            caption: "合并与拆分",
             icon: &ic::MORPH,
-            terms: "liquid merge split action group motion toolbar animation",
+            terms: "liquid merge split action group motion toolbar animation 合并 拆分 工具栏 动画",
             destination: Merging,
         },
         Entry {
-            name: "Glass study",
-            caption: "Drag a lens",
+            name: "玻璃效果对比",
+            caption: "拖动透镜",
             icon: &ic::AUTO,
-            terms: "lens refraction texture photo regular clear light",
+            terms: "lens refraction texture photo regular clear light 透镜 折射 照片 光",
             destination: Study,
         },
     ]
@@ -192,7 +192,7 @@ impl Default for Catalog {
             scope: 0,
             include_saved: false,
             loupe: Default::default(),
-            note: TextEdit::new("A day at the lagoon"),
+            note: TextEdit::new("泻湖边的一天"),
             gap: crate::dynamics::Spring::at(0.18),
             photo: 3,
             study: [0.5, 0.45],
@@ -250,7 +250,7 @@ fn screen(
         .child(
             g.icon_button(
                 &format!("{key}-back"),
-                "Back",
+                "返回",
                 if g.rtl { &ic::NEXT } else { &ic::BACK },
                 back,
             )
@@ -259,7 +259,7 @@ fn screen(
         .child(
             g.icon_button(
                 &format!("{key}-theme"),
-                "Change appearance",
+                "更换外观",
                 if g.dark { &ic::SUN } else { &ic::MOON },
                 move |s: &mut Studio| s.appearance = Some(!g.dark),
             )
@@ -309,10 +309,10 @@ fn close_detail(s: &mut Studio) {
 #[test]
 fn gallery_links_land_directly_without_mounting_an_intermediate_page() {
     for (id, name) in [
-        (1, "Buttons"),
-        (2, "Magnifier"),
-        (3, "Morphing"),
-        (4, "Glass study"),
+        (1, "按钮"),
+        (2, "放大镜"),
+        (3, "变形融合"),
+        (4, "玻璃效果对比"),
     ] {
         let mut s = Studio::default();
         start_at(&mut s, id);
@@ -389,9 +389,9 @@ fn grid(s: &Studio, g: Glass, w: f32) -> El {
     if count == 0 {
         container = container.child(g.unavailable_keyed(
             "clear-filter",
-            "No components found",
-            "Try a name like slider or sheet.",
-            "Clear search",
+            "找不到组件",
+            "试试滑杆或面板这样的名字。",
+            "清除搜索",
             |s: &mut Studio| s.catalog.query.editor.replace_text(""),
         ));
     } else {
@@ -426,13 +426,13 @@ pub(super) fn present(s: &Studio, g: Glass, b: Bounds, size: (f32, f32), page: E
         return page;
     }
     let w = (b.width - 36.).clamp(1., 550.);
-    let mut index = screen(g, b, size, "library", "Components", grid(s, g, w), |s| {
+    let mut index = screen(g, b, size, "library", "组件", grid(s, g, w), |s| {
         s.catalog.navigation.pop()
     })
     .child(
         g.floating_search(
             "catalog-filter",
-            "Search components",
+            "搜索组件",
             w,
             &s.catalog.query,
             |s: &mut Studio| &mut s.catalog.query,
@@ -489,9 +489,9 @@ fn study(s: &Studio, g: Glass, b: Bounds, (w, h): (f32, f32)) -> El {
         .key("study-lens")
         .instant_changes()
         .label(if clear {
-            "Clear glass, switch to regular"
+            "通透玻璃，切换到常规"
         } else {
-            "Regular glass, switch to clear"
+            "常规玻璃，切换到通透"
         })
         .role("button")
         .focusable(true)
@@ -518,7 +518,7 @@ fn study(s: &Studio, g: Glass, b: Bounds, (w, h): (f32, f32)) -> El {
         .center()
         .child(s.controls(g).glass_segments(
             "study-material",
-            &["Regular", "Clear"],
+            &["常规", "通透"],
             bar_w,
             usize::from(clear),
             |s: &mut Studio, i| s.catalog.clear = i == 1,
@@ -534,7 +534,7 @@ fn study(s: &Studio, g: Glass, b: Bounds, (w, h): (f32, f32)) -> El {
         .child(
             g.icon_button(
                 "example-back",
-                "Back",
+                "返回",
                 if g.rtl { &ic::NEXT } else { &ic::BACK },
                 close_detail,
             )
@@ -543,7 +543,7 @@ fn study(s: &Studio, g: Glass, b: Bounds, (w, h): (f32, f32)) -> El {
         .child(
             g.icon_button(
                 "study-photo",
-                "Change background",
+                "更换背景",
                 &ic::SHUFFLE,
                 |s: &mut Studio| s.catalog.photo = (s.catalog.photo + 1) % 4,
             )
@@ -578,19 +578,19 @@ fn merging(s: &Studio, g: Glass, w: f32) -> El {
     };
     let actions = [
         ToolbarAction {
-            label: "Change background",
+            label: "更换背景",
             icon: &ic::SHUFFLE,
         },
         ToolbarAction {
             label: if s.saved {
-                "Remove favorite"
+                "取消收藏"
             } else {
-                "Favorite"
+                "收藏"
             },
             icon: if s.saved { &ic::CHECK } else { &ic::HEART },
         },
         ToolbarAction {
-            label: "Switch appearance",
+            label: "切换外观",
             icon: if g.dark { &ic::SUN } else { &ic::MOON },
         },
     ];
@@ -598,7 +598,7 @@ fn merging(s: &Studio, g: Glass, w: f32) -> El {
     let distance = progress * 55. - 8.;
     let group = g.action_group(
         "fluid-tools",
-        "Photo actions",
+        "照片操作",
         w,
         distance,
         &actions,
@@ -620,12 +620,12 @@ fn merging(s: &Studio, g: Glass, w: f32) -> El {
         .child(pair(
             g,
             inner,
-            "Spacing",
+            "间距",
             g.value_pill(&format!("{distance:.0} pt")),
         ))
         .child(s.controls(g).slider(
             "fluid-gap",
-            "Spacing",
+            "间距",
             inner,
             progress,
             Track::Standard,
@@ -633,7 +633,7 @@ fn merging(s: &Studio, g: Glass, w: f32) -> El {
             |s: &mut Studio, v, _| s.catalog.gap = crate::dynamics::Spring::at(v),
         ));
     let open = progress < 0.5;
-    let instructions = "Adjust the spacing, then try changing the photo or saving a favorite.";
+    let instructions = "先调整间距，再试试换照片或保存收藏。";
     col()
         .w(w)
         .gap(16.)
@@ -642,9 +642,9 @@ fn merging(s: &Studio, g: Glass, w: f32) -> El {
         .child(g.button(
             "fluid-toggle",
             if open {
-                "Separate buttons"
+                "分离按钮"
             } else {
-                "Bring together"
+                "合并"
             },
             w,
             Emphasis::Prominent,
@@ -665,14 +665,14 @@ fn editing(s: &Studio, g: Glass, w: f32) -> El {
             std::f32::consts::PI,
             [(0., Color::BLACK.alpha(0.)), (1., Color::BLACK.alpha(0.63))],
         ))
-        .child(label("Anse du Sud", 23., 650., Color::WHITE).absolute(22., h - 78.))
-        .child(label("Indian Ocean", 15., 520., Color::WHITE).absolute(22., h - 42.));
+        .child(label("南湾", 23., 650., Color::WHITE).absolute(22., h - 78.))
+        .child(label("印度洋", 15., 520., Color::WHITE).absolute(22., h - 42.));
     col()
         .w(w)
         .gap(14.)
         .child(g.magnifying_area(
             "loupe",
-            "Magnify the beach photograph",
+            "放大海滩照片",
             [w, h],
             2.,
             card,
@@ -680,13 +680,13 @@ fn editing(s: &Studio, g: Glass, w: f32) -> El {
             |s: &mut Studio| &mut s.catalog.loupe,
         ))
         .child(g.footnote(
-            "Hold and drag over the photo to magnify. Tap to pin the lens or hide it.",
+            "按住并在照片上拖动放大；点按固定透镜或隐藏它。",
             w,
         ))
-        .child(g.section_title("Caption"))
+        .child(g.section_title("说明文字"))
         .child(g.field(
             "caption",
-            "Photo caption",
+            "照片说明",
             w,
             Field::Text,
             &s.catalog.note,
@@ -725,13 +725,13 @@ fn buttons(s: &Studio, g: Glass, w: f32) -> El {
     let mut list = col().w(w).gap(14.).child(pair(
         g,
         w,
-        "Actions",
+        "操作",
         g.value_pill(&s.catalog.hits.to_string()),
     ));
     for (title, size, fraction) in [
-        ("Small", ButtonSize::Small, 0.44),
-        ("Medium", ButtonSize::Medium, 0.68),
-        ("Large", ButtonSize::Large, 1.),
+        ("小", ButtonSize::Small, 0.44),
+        ("中", ButtonSize::Medium, 0.68),
+        ("大", ButtonSize::Large, 1.),
     ] {
         list = list.child(g.button_sized(
             title,
@@ -744,35 +744,35 @@ fn buttons(s: &Studio, g: Glass, w: f32) -> El {
     }
     list.child(g.button(
         "add",
-        "Add one",
+        "添加一个",
         w,
         Emphasis::Prominent,
         |s: &mut Studio| s.catalog.hits = s.catalog.hits.saturating_add(1),
     ))
     .child(g.button(
         "reset",
-        "Reset count",
+        "重置计数",
         w,
         Emphasis::Destructive,
         |s: &mut Studio| s.catalog.hits = 0,
     ))
-    .child(g.section_title("Icon buttons"))
+    .child(g.section_title("图标按钮"))
     .child(
         row()
             .gap(14.)
             .child(
-                g.icon_button("subtract", "Decrease", &ic::MINUS, |s: &mut Studio| {
+                g.icon_button("subtract", "减小", &ic::MINUS, |s: &mut Studio| {
                     s.catalog.hits = (s.catalog.hits - 1).max(0)
                 }),
             )
             .child(
-                g.icon_button("plus", "Increase", &ic::PLUS, |s: &mut Studio| {
+                g.icon_button("plus", "增大", &ic::PLUS, |s: &mut Studio| {
                     s.catalog.hits = s.catalog.hits.saturating_add(1)
                 }),
             )
             .child(g.icon_button(
                 "mark",
-                "Favorite",
+                "收藏",
                 if s.saved { &ic::CHECK } else { &ic::HEART },
                 |s: &mut Studio| s.saved = !s.saved,
             )),
@@ -783,17 +783,17 @@ fn typography(g: Glass, w: f32) -> El {
     use TextRole::*;
     let mut body = col().w(w - 36.).gap(16.);
     for (name, style) in [
-        ("Large title", LargeTitle),
-        ("Title", Title),
-        ("Title 2", Title2),
-        ("Title 3", Title3),
-        ("Headline", Headline),
-        ("Body", Body),
-        ("Callout", Callout),
-        ("Subheadline", Subheadline),
-        ("Footnote", Footnote),
-        ("Caption", Caption),
-        ("Caption 2", Caption2),
+        ("大标题", LargeTitle),
+        ("标题", Title),
+        ("标题 2", Title2),
+        ("标题 3", Title3),
+        ("标题", Headline),
+        ("正文", Body),
+        ("标注", Callout),
+        ("副标题", Subheadline),
+        ("脚注", Footnote),
+        ("说明文字", Caption),
+        ("说明文字 2", Caption2),
     ] {
         body = body.child(g.text(name, style).max_w(w - 36.).wrap());
     }
@@ -801,7 +801,7 @@ fn typography(g: Glass, w: f32) -> El {
         .w(w)
         .gap(16.)
         .child(panel(g, w, body))
-        .child(g.footnote("Adjust the system font size to preview larger text.", w))
+        .child(g.footnote("调整系统字体大小，预览更大的文字。", w))
 }
 
 fn feedback(s: &Studio, g: Glass, w: f32) -> El {
@@ -817,27 +817,27 @@ fn feedback(s: &Studio, g: Glass, w: f32) -> El {
             col()
                 .w(inner)
                 .gap(14.)
-                .child(pair(g, inner, "Progress", g.value_pill(&value)))
-                .child(g.progress("Download", x, false))
-                .child(pair(g, inner, "Circular", g.progress("Download", x, true)))
-                .child(pair(g, inner, "Activity", g.activity()))
+                .child(pair(g, inner, "进度", g.value_pill(&value)))
+                .child(g.progress("下载", x, false))
+                .child(pair(g, inner, "圆形", g.progress("下载", x, true)))
+                .child(pair(g, inner, "活动", g.activity()))
                 .child(pair(
                     g,
                     inner,
-                    "Badge",
+                    "角标",
                     g.badge(&(s.catalog.page + 1).to_string()),
                 )),
         ))
         .child(s.controls(g).slider(
             "progress-control",
-            "Download progress",
+            "下载进度",
             w,
             x,
             Track::Standard,
             0.,
             |s: &mut Studio, v, _| s.catalog.progress = v,
         ))
-        .child(g.section_title("Page control"))
+        .child(g.section_title("页码指示器"))
         .child(
             g.page_control("indicator-pages", 4, s.catalog.page, |s: &mut Studio, i| {
                 s.catalog.page = i;
@@ -872,13 +872,13 @@ fn tools(s: &Studio, g: Glass, w: f32) -> El {
         )
     };
     let tools = [
-        item("browse", "Browse", &ic::GRID, 0),
-        item("recent", "Recent", &ic::LIST, 1),
-        item("favorites", "Favorites", &ic::HEART, 2),
+        item("browse", "浏览", &ic::GRID, 0),
+        item("recent", "最近", &ic::LIST, 1),
+        item("favorites", "收藏", &ic::HEART, 2),
     ];
     let split = s.catalog.separated;
     let mut strip = row().w(w).gap(if split { 20. } else { 4. }).center_y();
-    let search = item("find", "Search", &ic::SEARCH, 3);
+    let search = item("find", "搜索", &ic::SEARCH, 3);
     strip = if split {
         strip
             .child(g.toolbar(164., tools))
@@ -887,25 +887,25 @@ fn tools(s: &Studio, g: Glass, w: f32) -> El {
         strip.child(g.toolbar(216., tools.into_iter().chain([search])))
     };
     let names = [
-        "Browse",
-        "Recent",
-        "Favorites",
-        "Search",
-        "Shared",
-        "Offline",
+        "浏览",
+        "最近",
+        "收藏",
+        "搜索",
+        "共享",
+        "离线",
     ];
     col()
         .w(w)
         .gap(16.)
         .child(s.controls(g).switch(
             "separate",
-            "Separate search",
+            "独立搜索",
             w,
             split,
             |s: &mut Studio, v| s.catalog.separated = v,
         ))
         .child(strip)
-        .child(g.section_title("Scrollable tabs"))
+        .child(g.section_title("可滚动标签"))
         .child(
             g.scrollable_tabs(w, &names, s.catalog.tool, |s: &mut Studio, i| {
                 s.catalog.tool = i
@@ -925,7 +925,7 @@ fn search(s: &Studio, g: Glass, w: f32) -> El {
         .gap(14.)
         .child(g.field(
             "example-search",
-            "Search places",
+            "搜索地点",
             w,
             Field::Search,
             &c.topic,
@@ -933,19 +933,19 @@ fn search(s: &Studio, g: Glass, w: f32) -> El {
         ))
         .child(s.controls(g).segments(
             "search-scope",
-            &["All", "Coasts", "Peaks"],
+            &["全部", "海岸", "山峰"],
             w,
             c.scope,
             |s: &mut Studio, v| s.catalog.scope = v,
         ));
     if c.include_saved {
-        page = page.child(g.search_token("remove-saved", "Saved", |s: &mut Studio| {
+        page = page.child(g.search_token("remove-saved", "已保存", |s: &mut Studio| {
             s.catalog.include_saved = false
         }));
     } else {
         page = page.child(g.button_sized(
             "only-saved",
-            "Show saved",
+            "显示已保存",
             146.,
             Emphasis::Regular,
             ButtonSize::Small,
@@ -954,11 +954,11 @@ fn search(s: &Studio, g: Glass, w: f32) -> El {
     }
     let mut results = Vec::new();
     for (i, (name, group, saved)) in [
-        ("North shore", 1, true),
-        ("Snow peak", 2, false),
-        ("Coral bay", 1, false),
-        ("High ridge", 2, true),
-        ("Glass beach", 1, true),
+        ("北岸", 1, true),
+        ("雪峰", 2, false),
+        ("珊瑚湾", 1, false),
+        ("高山脊", 2, true),
+        ("玻璃海滩", 1, true),
     ]
     .into_iter()
     .enumerate()
@@ -971,7 +971,7 @@ fn search(s: &Studio, g: Glass, w: f32) -> El {
                 &format!("place-{i}"),
                 w,
                 name,
-                if saved { "Saved" } else { "" },
+                if saved { "已保存" } else { "" },
                 move |s: &mut Studio| s.catalog.topic.replace_text(name),
             ));
         }
@@ -979,9 +979,9 @@ fn search(s: &Studio, g: Glass, w: f32) -> El {
     if results.is_empty() {
         page.child(g.unavailable_keyed(
             "reset-search",
-            "No places found",
-            "Try a different place or clear filters.",
-            "Clear filters",
+            "找不到地点",
+            "换个地点试试，或清除筛选。",
+            "清除筛选",
             |s: &mut Studio| {
                 s.catalog.include_saved = false;
                 s.catalog.scope = 0;
@@ -1009,11 +1009,11 @@ fn directory_search_finds_visible_captions_and_combines_terms() {
         );
     }
     for (query, expected) in [
-        ("switches  slider", "Controls"),
+        ("switches  slider", "控件"),
         ("filters saved", ""),
-        ("filters search", "Search"),
-        ("glass drag", "Glass study"),
-        ("alert menus", "Overlays"),
+        ("filters search", "搜索"),
+        ("glass drag", "玻璃效果对比"),
+        ("alert menus", "覆盖层"),
     ] {
         let mut hits = LIBRARY.iter().filter(|entry| entry.matches(query));
         assert_eq!(

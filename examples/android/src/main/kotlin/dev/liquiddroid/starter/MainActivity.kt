@@ -64,15 +64,15 @@ private fun Example() {
             // The native scene reads the same Kotlin state and owns its own background.
             val scene = remember(night) {
                 liquidScene(
-                    title = "Lagoon",
+                    title = "泻湖",
                     background = GlassBackground.Lagoon,
                     quality = GlassQuality.Automatic,
                     appearance = appearance,
                 ) {
-                    toggle(1, "Night mode", night) { night = it }
-                    button(2, "Return") { showRune = false }
-                    surface(3, "Clear Large", SurfaceStyle.ClearLarge) { night = !night }
-                    surface(4, "Regular Large", SurfaceStyle.RegularLarge) { night = !night }
+                    toggle(1, "夜间模式", night) { night = it }
+                    button(2, "返回") { showRune = false }
+                    surface(3, "通透大面板", SurfaceStyle.ClearLarge) { night = !night }
+                    surface(4, "常规大面板", SurfaceStyle.RegularLarge) { night = !night }
                 }
             }
             LiquidDroid(scene, Modifier.fillMaxSize())
@@ -99,7 +99,7 @@ private fun Example() {
                         Text(label, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     }
                 }
-                LiquidIconButton(GlassSymbol.Named("slider.horizontal.3"), "Plan a visit") { showPlan = true }
+                LiquidIconButton(GlassSymbol.Named("slider.horizontal.3"), "安排参观") { showPlan = true }
             }
             Row(
                 Modifier.align(Alignment.BottomCenter).safeDrawingPadding().padding(20.dp),
@@ -109,10 +109,10 @@ private fun Example() {
                 LiquidSwitch(
                     checked = night,
                     onCheckedChange = { night = it },
-                    modifier = Modifier.semantics { contentDescription = "Night mode" },
+                    modifier = Modifier.semantics { contentDescription = "夜间模式" },
                 )
                 LiquidButton(
-                    title = if (night) "Explore by night" else "Explore by day",
+                    title = if (night) "夜间模式逛逛" else "白天模式逛逛",
                     onClick = { showRune = true },
                     modifier = Modifier.weight(1f),
                 )
@@ -144,29 +144,29 @@ private fun VisitSheet(
     onDismiss: () -> Unit,
     onSave: (LocalDateTime, Int) -> Unit,
 ) {
-    LiquidSheet(visible = visible, onDismissRequest = onDismiss, title = "Plan a visit", fitContent = true) {
+    LiquidSheet(visible = visible, onDismissRequest = onDismiss, title = "安排参观", fitContent = true) {
         var time by rememberSaveable { mutableStateOf(visit ?: LocalDate.now().plusDays(1).atTime(9, 0)) }
         var color by rememberSaveable { mutableIntStateOf(marker) }
         Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(20.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Text("Plan a visit", Modifier.weight(1f), style = MaterialTheme.typography.headlineSmall)
-                LiquidIconButton(GlassSymbol.Check, "Save visit", prominent = true) { onSave(time, color) }
+                Text("安排参观", Modifier.weight(1f), style = MaterialTheme.typography.headlineSmall)
+                LiquidIconButton(GlassSymbol.Check, "保存参观安排", prominent = true) { onSave(time, color) }
             }
-            VisitRow("Date") {
+            VisitRow("日期") {
                 LiquidDatePicker(time.toLocalDate(), { time = time.with(it) })
             }
-            VisitRow("Time") {
+            VisitRow("时间") {
                 LiquidTimePicker(time.toLocalTime(), { time = time.with(it) })
             }
-            VisitRow("Marker") {
+            VisitRow("标记") {
                 LiquidColorWell(
                     color = Color(color), onColorChange = { color = it.toArgb() },
-                    title = "Marker color", contentDescription = "Change marker color",
+                    title = "标记颜色", contentDescription = "更换标记颜色",
                     modifier = Modifier.size(44.dp), eyedropperSource = photo,
                 )
             }
-            VisitRow("Haptic feedback") {
-                LiquidSwitch(haptics, onHapticsChange, Modifier.semantics { contentDescription = "Haptic feedback" })
+            VisitRow("震动反馈") {
+                LiquidSwitch(haptics, onHapticsChange, Modifier.semantics { contentDescription = "震动反馈" })
             }
         }
     }

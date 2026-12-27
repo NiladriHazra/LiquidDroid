@@ -44,13 +44,13 @@ class GalleryButtonHapticsTest {
             }
         }
         // Use the static search state so a slow device cannot race the loading timeout.
-        val results = ui.onNodeWithText("No results")
-        val clear = ui.onNodeWithText("Clear search")
+        val results = ui.onNodeWithText("无结果")
+        val clear = ui.onNodeWithText("清除搜索")
         results.performScrollTo().performClick()
         clear.performScrollTo()
         ui.runOnIdle { events.clear() }
         clear.performClick()
-        ui.onNodeWithText("Refresh").assertExists()
+        ui.onNodeWithText("刷新").assertExists()
         ui.runOnIdle {
             assertEquals(listOf(HapticFeedbackType.VirtualKey), events)
             events.clear()
@@ -58,7 +58,7 @@ class GalleryButtonHapticsTest {
         }
         results.performClick()
         clear.performClick()
-        ui.onNodeWithText("Refresh").assertExists()
+        ui.onNodeWithText("刷新").assertExists()
         ui.runOnIdle { assertEquals(emptyList<HapticFeedbackType>(), events) }
     }
 }

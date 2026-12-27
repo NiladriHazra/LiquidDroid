@@ -72,9 +72,9 @@ internal fun RecordingQualitySheet(
         initialValue = GlassSheetValue.Large, dragEnabled = true, showsGrabber = false,
     )
     LiquidSheet(
-        visible = visible, sheetState = state, title = "Recording quality",
+        visible = visible, sheetState = state, title = "录音质量",
         onDismissRequest = dismiss,
-        topBar = { EditingToolbar("Recording quality", dismiss) },
+        topBar = { EditingToolbar("录音质量", dismiss) },
         topBarBlurProgress = rememberGlassHeaderScrollEdge(list),
     ) {
         // Keep drafts inside the presented window. Closing without Done discards
@@ -86,13 +86,13 @@ internal fun RecordingQualitySheet(
             contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = insets.calculateTopPadding() + 8.dp),
         ) {
             item("format") {
-                QualityChoices("File format", formats, draft.format) { draft = draft.copy(format = it) }
+                QualityChoices("文件格式", formats, draft.format) { draft = draft.copy(format = it) }
             }
             item("depth") {
-                QualityChoices("Bit depth", depths, draft.depth) { draft = draft.copy(depth = it) }
+                QualityChoices("位深", depths, draft.depth) { draft = draft.copy(depth = it) }
             }
             item("rate") {
-                QualityChoices("Sample rate", rates, draft.rate) { draft = draft.copy(rate = it) }
+                QualityChoices("采样率", rates, draft.rate) { draft = draft.copy(rate = it) }
             }
         }
         SaveButton(
@@ -117,10 +117,10 @@ private fun QualityChoices(title: String, options: List<String>, value: String, 
 internal fun SessionNoteSheet(visible: Boolean, note: String, dismiss: () -> Unit, save: (String) -> Unit) {
     val state = rememberLiquidSheetState(dragEnabled = false, expandFittedForKeyboard = true)
     LiquidSheet(
-        visible = visible, sheetState = state, title = "Session note",
+        visible = visible, sheetState = state, title = "录音备注",
         fitContent = true, edgeAttachedInCompactHeight = true,
         onDismissRequest = dismiss,
-        topBar = { EditingToolbar("Session note", dismiss) },
+        topBar = { EditingToolbar("录音备注", dismiss) },
     ) {
         var draft by rememberSaveable(stateSaver = TextFieldValue.Saver) {
             mutableStateOf(TextFieldValue(note, TextRange(note.length)))
@@ -134,8 +134,8 @@ internal fun SessionNoteSheet(visible: Boolean, note: String, dismiss: () -> Uni
         ) {
             GlassGroupedList {
                 GlassTextField(
-                    value = draft, onValueChange = { draft = it }, placeholder = "Add a note",
-                    modifier = Modifier.semantics { contentDescription = "Session note" },
+                    value = draft, onValueChange = { draft = it }, placeholder = "添加备注",
+                    modifier = Modifier.semantics { contentDescription = "录音备注" },
                     keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
                     keyboardActions = KeyboardActions(onDone = {
                         commit()
@@ -155,7 +155,7 @@ private fun EditingToolbar(title: String, dismiss: () -> Unit) {
         GlassSheetToolbarButton(onClick = {
             dismiss()
             feedback.performHapticFeedback(HapticFeedbackType.SegmentTick)
-        }) { SfIcon("xmark", "Cancel") }
+        }) { SfIcon("xmark", "取消") }
     })
 }
 
@@ -164,5 +164,5 @@ private fun SaveButton(modifier: Modifier = Modifier, onClick: () -> Unit) {
     LiquidButton(
         onClick = onClick, modifier = modifier.fillMaxWidth(),
         size = SourceButtonSize.Large, style = ButtonStyle.Prominent,
-    ) { Text("Done") }
+    ) { Text("完成") }
 }
