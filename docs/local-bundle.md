@@ -68,6 +68,8 @@ The standard Material 3 button, tonal, outlined, text, elevated and four icon bu
 
 The scanner reads Kotlin syntax. It cannot resolve every name across a project. Check the diff, compile, and try the affected screens. A custom overload, app-specific design system, XML layout, search bar, scrollable tab row, range slider or multiple-choice segmented row needs a separate decision. Material's own date and time pickers keep working inside the glass dialogs. For shared components, start in your design-system module so all callers inherit the change.
 
+Two things to know before you upgrade or convert. A file with star imports from both `androidx.compose.material3` and `dev.liquiddroid.compose.material3` now has two candidates for names such as `Scaffold`, so import the one you want by name. Bar, tab and segment labels are composed more than once, so keep effects such as analytics out of them. A call that passes its own `interactionSource` stays on Material, except for text fields.
+
 ### Let pages scroll beneath the glass
 
 A bar looks like glass only when something passes behind it. If a list sits inside `Modifier.padding(innerPadding)`, move the padding into the list.

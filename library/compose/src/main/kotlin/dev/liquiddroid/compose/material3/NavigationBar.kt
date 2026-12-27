@@ -52,7 +52,7 @@ public fun NavigationBar(
     windowInsets: WindowInsets = NavigationBarDefaults.windowInsets,
     content: @Composable RowScope.() -> Unit,
 ): Unit = GlassControl {
-    val choices = remember { Choices() }
+    val choices = rememberChoices()
     Box(
         modifier.fillMaxWidth().windowInsetsPadding(windowInsets).padding(start = 20.dp, top = 8.dp, end = 20.dp, bottom = 8.dp),
         contentAlignment = Alignment.Center,
@@ -60,7 +60,7 @@ public fun NavigationBar(
         GlassBehind(CircleShape, GlassRecipe.RegularMedium, Modifier.widthIn(max = 560.dp)) {
             Box(Modifier.height(BarHeight).padding(4.dp)) {
                 CompositionLocalProvider(LocalChoices provides choices) {
-                    Row(Modifier.fillMaxWidth(), content = content)
+                    Row(Modifier.fillMaxWidth().choiceRow(choices), content = content)
                 }
                 ChoiceLens(choices, BarHeight - 8.dp)
             }
@@ -101,5 +101,5 @@ public fun RowScope.NavigationBarItem(
         }
     }
     val choice = rememberChoice(choices, selected, enabled, onClick, content = content)
-    Box(modifier.weight(1f).fillMaxHeight().choiceTarget(choice), contentAlignment = Alignment.Center) { content() }
+    Box(Modifier.choicePlace(choice).then(modifier).weight(1f).fillMaxHeight().choiceTarget(choices, choice), contentAlignment = Alignment.Center) { content() }
 }

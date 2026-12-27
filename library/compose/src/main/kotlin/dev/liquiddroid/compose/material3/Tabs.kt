@@ -70,10 +70,10 @@ public fun SecondaryTabRow(
 
 @Composable
 private fun GlassTabs(modifier: Modifier, tabs: @Composable () -> Unit) = GlassControl {
-    val choices = remember { Choices() }
+    val choices = rememberChoices()
     val height = if (choices.inOrder.any { it.tall }) 56.dp else 40.dp
     Box(modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp).height(height)) {
-        CompositionLocalProvider(LocalChoices provides choices) { EqualColumns(content = tabs) }
+        CompositionLocalProvider(LocalChoices provides choices) { EqualColumns(Modifier.choiceRow(choices), content = tabs) }
         ChoiceLens(choices, height)
     }
 }
@@ -105,7 +105,7 @@ public fun Tab(
         }
     }
     val choice = rememberChoice(choices, selected, enabled, onClick, tall = icon != null && text != null, content = content)
-    Box(modifier.choiceTarget(choice), contentAlignment = Alignment.Center) { content() }
+    Box(Modifier.choicePlace(choice).then(modifier).choiceTarget(choices, choice), contentAlignment = Alignment.Center) { content() }
 }
 
 /** Import-compatible with Material's LeadingIconTab. See [Tab]. */
@@ -135,7 +135,7 @@ public fun LeadingIconTab(
         }
     }
     val choice = rememberChoice(choices, selected, enabled, onClick, content = content)
-    Box(modifier.choiceTarget(choice), contentAlignment = Alignment.Center) { content() }
+    Box(Modifier.choicePlace(choice).then(modifier).choiceTarget(choices, choice), contentAlignment = Alignment.Center) { content() }
 }
 
 /** Import-compatible with Material's SingleChoiceSegmentedButtonRow. */
@@ -146,10 +146,10 @@ public fun SingleChoiceSegmentedButtonRow(
     space: Dp = 0.dp,
     content: @Composable SingleChoiceSegmentedButtonRowScope.() -> Unit,
 ): Unit = GlassControl {
-    val choices = remember { Choices() }
+    val choices = rememberChoices()
     Box(modifier.fillMaxWidth().height(40.dp)) {
         CompositionLocalProvider(LocalChoices provides choices) {
-            Row(Modifier.fillMaxWidth()) {
+            Row(Modifier.fillMaxWidth().choiceRow(choices)) {
                 val scope = remember(this) { SegmentScope(this) }
                 scope.content()
             }
@@ -191,7 +191,7 @@ public fun SingleChoiceSegmentedButtonRowScope.SegmentedButton(
         }
     }
     val choice = rememberChoice(choices, selected, enabled, onClick, content = content)
-    Box(modifier.weight(1f).fillMaxHeight().choiceTarget(choice, Role.RadioButton), contentAlignment = Alignment.Center) { content() }
+    Box(Modifier.choicePlace(choice).then(modifier).weight(1f).fillMaxHeight().choiceTarget(choices, choice, Role.RadioButton), contentAlignment = Alignment.Center) { content() }
 }
 
 @Composable

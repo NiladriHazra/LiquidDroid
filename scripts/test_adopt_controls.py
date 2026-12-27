@@ -162,6 +162,44 @@ DropdownMenu(open, close) { Text("Share") }
         many += 'MultiChoiceSegmentedButtonRow { SegmentedButton(on, ::go, shape) { Text("Day") } }'
         self.check(many, many)
 
+    def test_row_items_get_an_import_because_a_package_name_cannot_call_them(self):
+        body = 'NavigationBar { NavigationBarItem(on, ::go, { Icon(home) }) }\n'
+        self.check(f"import {MATERIAL}.*\n" + body,
+                   f"import {MATERIAL}.*\nimport {TARGET}.NavigationBarItem\n" + body.replace(
+                       "NavigationBar {", f"{TARGET}.NavigationBar {{"))
+        mixed = body + "NavigationBarItem(on, ::go, { Icon(home) }, interactionSource = presses)\n"
+        for source in (f"import {MATERIAL}.*\n", f"import {MATERIAL}.NavigationBarItem\n"):
+            changed, notes = migrate(source + mixed, {"NavigationBarItem"})
+            self.assertEqual(source + mixed, changed)
+            self.assertTrue(any("mixed row items" in note for note in notes))
+
+    def test_state_holders_in_first_position_stay(self):
+        for name, call in (("TextField", "TextField(textFieldState, Modifier.fillMaxWidth())"),
+                           ("TextField", "TextField(draft, modifier)"),
+                           ("OutlinedTextField", "OutlinedTextField(rememberTextFieldState(), field)"),
+                           ("ModalDrawerSheet", "ModalDrawerSheet(drawerState) { Menu() }"),
+                           ("TopAppBar", "TopAppBar({ Title() }, { Subtitle() })")):
+            with self.subTest(call=call):
+                source = f"import {MATERIAL}.{name}\n{call}"
+                self.check(source, source)
+
+    def test_a_multiple_choice_helper_in_its_own_file_stays(self):
+        source = (f"import {MATERIAL}.MultiChoiceSegmentedButtonRowScope\nimport {MATERIAL}.SegmentedButton\n"
+                  'fun MultiChoiceSegmentedButtonRowScope.Day() { SegmentedButton(on, ::go, shape) { Text("Day") } }')
+        self.check(source, source)
+
+    def test_a_call_that_listens_for_presses_stays(self):
+        source = f"import {MATERIAL}.AssistChip\n"
+        call = "AssistChip(onClick = go, label = { Text(name) }, interactionSource = presses)"
+        self.check(source + call, source + call)
+        call = call.replace("presses", "null")
+        self.check(source + call, source.replace(MATERIAL, TARGET) + call)
+
+    def test_components_without_a_counterpart_are_listed(self):
+        for name in ("BasicAlertDialog", "Checkbox", "SecureTextField"):
+            source = f"import {MATERIAL}.{name}\n{name}(state)"
+            self.assertIn("manual integration", self.check(source, source)[0])
+
     def test_a_field_with_its_own_colors_stays(self):
         source = f"import {MATERIAL}.TextField\n"
         self.check(source + "TextField(name, ::edit, label = { Text(title) })",

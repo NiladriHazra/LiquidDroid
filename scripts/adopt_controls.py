@@ -19,10 +19,12 @@ class Screen(NamedTuple):
     fields: tuple[str, ...]
     required: frozenset[str]
     trailing: str | None = None
+    # The glass has no press state to report, so a call that listens for one stays on Material.
+    deaf: bool = False
 
 
-def _screen(fields, required, trailing=None):
-    return Screen(tuple(fields.split()), frozenset(required.split()), trailing)
+def _screen(fields, required, trailing=None, deaf=False):
+    return Screen(tuple(fields.split()), frozenset(required.split()), trailing, deaf)
 
 
 _BAR = "title modifier navigationIcon actions expandedHeight windowInsets colors scrollBehavior"
@@ -116,12 +118,23 @@ OVERLOADS = {
         "actions modifier floatingActionButton containerColor contentColor tonalElevation contentPadding "
         "windowInsets", "actions"),
 }
+for _name in SCREENS.keys() - {"TextField", "OutlinedTextField"}:
+    if "interactionSource" in SCREENS[_name].fields:
+        SCREENS[_name] = SCREENS[_name]._replace(deaf=True)
+OVERLOADS["ExtendedFloatingActionButton"] = OVERLOADS["ExtendedFloatingActionButton"]._replace(deaf=True)
+# Declared on a row scope. Kotlin cannot call these through a package name.
+EXTENSIONS = frozenset({"NavigationBarItem", "SegmentedButton"})
 CONTROLS = BUTTONS | {"Slider", "Switch"} | SCREENS.keys()
 MANUAL = frozenset({
     "DatePicker", "DateRangePicker", "TimePicker", "TimeInput",
     "BottomSheetScaffold", "RangeSlider",
     "MultiChoiceSegmentedButtonRow", "ScrollableTabRow", "PrimaryScrollableTabRow",
     "SecondaryScrollableTabRow", "SearchBar", "DockedSearchBar",
+    "BasicAlertDialog", "ExposedDropdownMenuBox", "SecureTextField", "OutlinedSecureTextField",
+    "ElevatedAssistChip", "ElevatedFilterChip", "ElevatedSuggestionChip", "DismissibleDrawerSheet",
+    "PermanentDrawerSheet", "ShortNavigationBar", "WideNavigationRail", "ModalWideNavigationRail",
+    "HorizontalFloatingToolbar", "VerticalFloatingToolbar", "FloatingActionButtonMenu", "ButtonGroup",
+    "SplitButtonLayout", "ToggleButton", "VerticalSlider", "Checkbox", "TriStateCheckbox", "RadioButton",
 })
 # Star imports from unrelated components can also supply Button or Switch.
 SAFE_STARS = {
@@ -237,6 +250,16 @@ def _arguments(words, pairs, begin):
         yield words[start:end]
 
 
+def _callback(value):
+    """A lambda, a function reference or a name that clearly holds one."""
+    return (value[0] == "{" or "::" in value or re.match(r"^(on|set)[A-Z]", value[-1])
+            or re.search(r"change|update|callback|^cb$|^setter$", value[-1], re.I)) and not _modifier(value)
+
+
+def _modifier(value):
+    return value[0] == "Modifier" or bool(re.search("modifier$", value[-1], re.I))
+
+
 def _unsupported_screen(screen, args, trailing):
     values = []
     for slot, arg in enumerate(args):
@@ -252,8 +275,15 @@ def _unsupported_screen(screen, args, trailing):
             key, value = screen.fields[slot], arg
             if screen.fields[:slot] != tuple(values):
                 return "ambiguous argument order"
+            # Material overloads take a state holder in these positions.
+            if key == "modifier" and not _modifier(value) and "Modifier" not in value:
+                return "possible state overload"
+            if key == "onValueChange" and not _callback(value):
+                return "possible state overload"
         if not value or key in values:
             return f"missing or repeated {key}"
+        if key == "interactionSource" and screen.deaf and value != ["null"]:
+            return "custom interactionSource"
         values.append(key)
     if trailing:
         if not screen.trailing or screen.trailing in values:
@@ -327,8 +357,9 @@ def migrate(source: str, only: set[str] | None = None, *,
         pairs = _pairs(words)
     except (ValueError, RecursionError) as error:
         return source, [f"L1: skipped file ({error})"]
-    if "MultiChoiceSegmentedButtonRow" in words:
+    if any(word.startswith("MultiChoiceSegmentedButtonRow") for word in words):
         # Both rows share one SegmentedButton import, and only single choice has a counterpart.
+        # The scope alone marks a helper whose row lives in another file.
         selected = selected - {"SegmentedButton", "SingleChoiceSegmentedButtonRow"}
     names, stars = _imports(words)
     shadowed = set()
@@ -414,8 +445,21 @@ def migrate(source: str, only: set[str] | None = None, *,
         if same_target and not hidden and uses <= accepted:
             kept.add(name)
             edits[root] = "dev.liquiddroid"
+    star = next((i + 6 for i in range(len(words) - 6)
+                 if words[i:i + 7] == ["import", "androidx", ".", "compose", ".", "material3", "."]
+                 and words[i + 7:i + 8] == ["*"]), None)
+    explicit = set()
+    for name in EXTENSIONS - names.keys():
+        uses = {j for j, word in enumerate(words) if word == name and words[j - 1:j] != ["@"]}
+        if star is not None and uses and uses <= accepted:
+            kept.add(name)
+            explicit.add(name)
+    if explicit:
+        edits[star + 1] = "*" + "".join(f"\nimport {TARGET}.{name}" for name in sorted(explicit))
 
     for start, name, control, qualified, reason in sites:
+        if not reason and control in EXTENSIONS and name not in kept:
+            reason = "mixed row items"
         if name not in kept and start in labels.get(name, ()):
             reason = reason or "implicit alias label"
         line = bisect_right(newlines, tokens[start].start) + 1
