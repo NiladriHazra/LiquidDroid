@@ -23,15 +23,21 @@ import androidx.compose.material3.ModalBottomSheetDefaults
 import androidx.compose.material3.ModalBottomSheetProperties
 import androidx.compose.material3.ProvideTextStyle
 import androidx.compose.material3.SheetState
+import androidx.compose.material3.SheetValue
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.semantics.collapse
+import androidx.compose.ui.semantics.dismiss
+import androidx.compose.ui.semantics.expand
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.DpOffset
 import androidx.compose.ui.unit.dp
@@ -43,6 +49,7 @@ import dev.liquiddroid.compose.GlassControl
 import dev.liquiddroid.compose.GlassRecipe
 import dev.liquiddroid.compose.OverPage
 import io.github.neoruaa.glasmio.ui.GlasmioAlertDialog as GlassAlertDialog
+import kotlinx.coroutines.launch
 
 private val SheetShape = ContinuousRoundedRectangle(38.dp)
 private val MenuShape = RoundedCornerShape(22.dp)
@@ -88,10 +95,33 @@ public fun ModalBottomSheet(
         ) {
             GlassBehind(SheetShape, GlassRecipe.RegularLarge, Modifier.fillMaxWidth().padding(8.dp)) {
                 Column(Modifier.fillMaxWidth().windowInsetsPadding(contentWindowInsets())) {
-                    if (dragHandle != null) Box(Modifier.align(Alignment.CenterHorizontally)) { dragHandle() }
+                    if (dragHandle != null) {
+                        Box(Modifier.align(Alignment.CenterHorizontally).sheetActions(sheetState, sheetGesturesEnabled, onDismissRequest)) {
+                            dragHandle()
+                        }
+                    }
                     content()
                 }
             }
+        }
+    }
+}
+
+/** The actions Material puts on its own handle, which this panel replaces. */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun Modifier.sheetActions(state: SheetState, enabled: Boolean, onDismissRequest: () -> Unit): Modifier {
+    val scope = rememberCoroutineScope()
+    if (!enabled) return this
+    return semantics(mergeDescendants = true) {
+        dismiss {
+            scope.launch { state.hide() }.invokeOnCompletion { if (!state.isVisible) onDismissRequest() }
+            true
+        }
+        if (state.currentValue == SheetValue.PartiallyExpanded) {
+            expand { scope.launch { state.expand() }; true }
+        } else if (state.hasPartiallyExpandedState) {
+            collapse { scope.launch { state.partialExpand() }; true }
         }
     }
 }
