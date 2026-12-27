@@ -1,6 +1,6 @@
 # Add glass to an Android app
 
-[Download LiquidDroid for Compose](https://github.com/NiladriHazra/LiquidDroid/releases/download/v0.3.0/LiquidDroid-Compose-arm64.zip) and extract it into an empty folder. The ZIP contains a small Android app and the libraries it uses. You can run it without cloning the library, installing Rust or building native code.
+[Download LiquidDroid for Compose](https://github.com/NiladriHazra/LiquidDroid/releases/download/v0.4.0/LiquidDroid-Compose-arm64.zip) and extract it into an empty folder. The ZIP contains a small Android app and the libraries it uses. You can run it without cloning the library, installing Rust or building native code.
 
 ## Try the starter
 
@@ -169,7 +169,7 @@ Paste this into your mobile project after copying the folder.
 ## Setup details
 
 - The prebuilt example uses Gradle 9.6.0, Android Gradle Plugin 9.4.1 and Kotlin Compose 2.4.21. Check the example build file for the compile SDK minor version syntax.
-- The [settings script](https://github.com/NiladriHazra/LiquidDroid/blob/v0.3.0/scripts/liquiddroid.settings.gradle) registers the local Maven repository for exactly eight modules and creates a `liquiddroid` version catalog. Keep `google()` and `mavenCentral()`. Avoid a second catalog with that name or a different version of the same renderer.
+- The [settings script](https://github.com/NiladriHazra/LiquidDroid/blob/v0.4.0/scripts/liquiddroid.settings.gradle) registers the local Maven repository for exactly eight modules and creates a `liquiddroid` version catalog. Keep `google()` and `mavenCentral()`. Avoid a second catalog with that name or a different version of the same renderer.
 - This setup uses repositories declared in settings. If project-level repositories take precedence in your build, register the same local Maven directory there or use your team’s private mirror.
 - If your team manages repositories manually, mirror the `maven/` directory from the vendor folder to your private repository. Use the exact coordinate from `coordinate.txt`. Keep the source revision, transitive dependency versions and notices together.
 - For CI, restore the verified ZIP from your private artifact store before Gradle sync. To upgrade, replace `vendor/liquiddroid/` as a unit. The APK is a separate gallery app. The standalone AAR only supplies the Rune path.

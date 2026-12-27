@@ -2,14 +2,18 @@
 
 <p align="center">Liquid Glass for Android with Jetpack Compose, Rust and Rune.</p>
 
+<p align="center"><strong>English</strong> &nbsp; · &nbsp; <a href="README.zh-CN.md">简体中文</a></p>
+
 <p align="center">
   <a href="https://liquiddroid-landing.klipeo-scheduling.workers.dev/#/components"><strong>Watch 51 components</strong></a>
   &nbsp; · &nbsp;
-  <a href="https://github.com/NiladriHazra/LiquidDroid/releases/download/v0.3.0/LiquidDroid-Gallery-arm64.apk">Gallery APK</a>
+  <a href="https://github.com/NiladriHazra/LiquidDroid/releases/download/v0.4.0/LiquidDroid-Gallery-arm64.apk">Gallery APK</a>
+  &nbsp; · &nbsp;
+  <a href="https://github.com/NiladriHazra/LiquidDroid/releases/download/v0.4.0/LiquidDroid-Gallery-zh-CN-arm64.apk">中文版 APK</a>
   &nbsp; · &nbsp;
   <a href="tools/android-viewer">Android emulator</a>
   &nbsp; · &nbsp;
-  <a href="https://github.com/NiladriHazra/LiquidDroid/releases/download/v0.3.0/LiquidDroid-Compose-arm64.zip">Android Studio starter</a>
+  <a href="https://github.com/NiladriHazra/LiquidDroid/releases/download/v0.4.0/LiquidDroid-Compose-arm64.zip">Android Studio starter</a>
   &nbsp; · &nbsp;
   <a href="https://liquiddroid-landing.klipeo-scheduling.workers.dev/#/tour">All 32 screens ↗</a>
 </p>
@@ -89,4 +93,4 @@ Rune used **55.6% less process CPU time** for the segmented control in the [0.1.
 
 ---
 
-[0.3.0 preview](https://github.com/NiladriHazra/LiquidDroid/releases/tag/v0.3.0) · [Components](docs/compose.md#choose-a-control) · [Build from source](docs/development.md#build-from-source) · [Architecture](docs/architecture.md) · [Agent guide](AGENTS.md) · [Apache 2.0](LICENSE) · [Notices](docs/development.md#licenses)
+[0.4.0 preview](https://github.com/NiladriHazra/LiquidDroid/releases/tag/v0.4.0) · [Components](docs/compose.md#choose-a-control) · [Build from source](docs/development.md#build-from-source) · [Architecture](docs/architecture.md) · [Agent guide](AGENTS.md) · [Apache 2.0](LICENSE) · [Notices](docs/development.md#licenses)
