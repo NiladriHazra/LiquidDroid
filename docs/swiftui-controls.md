@@ -7,7 +7,7 @@ Use this guide when the SwiftUI and Android apps implement the same feature. Rea
 1. Find the SwiftUI screen, its presented destinations and the owner of each binding. Check enabled, loading, error, destructive and empty states.
 2. Find the corresponding Android route and trace each event to its existing callback. Match stable identifiers first, then verify the screen and action. Repeated labels such as “Done” are weak evidence.
 3. Record the Swift file and line, Kotlin file and line, ID, existing callback, intended control and any uncertainty. Leave ambiguous matches for review. Never guess the target of a payment, delete, permission request or account change.
-4. Preview the [installer](https://github.com/NiladriHazra/LiquidDroid/blob/v0.3.0/docs/local-bundle.md) from the Android project root. Set `LD` to the extracted LiquidDroid bundle.
+4. Preview the [installer](https://github.com/NiladriHazra/LiquidDroid/blob/v0.4.0/docs/local-bundle.md) from the Android project root. Set `LD` to the extracted LiquidDroid bundle.
 
 ```sh
 python3 "$LD/adopt.py" --ios ../iOS --project . --module app --report ../private-plan.json
@@ -149,7 +149,7 @@ LiquidMenu(
 - Let controls handle their own gestures and haptics. Avoid a second clickable wrapper or pulse. Check drag cancellation, disabled controls, nested scrolling, and a vertical swipe that starts on a slider. Respect `GlassSettings(haptics = false)` and `reducedTransparency`. Honor the app’s motion preferences when adding transitions.
 - Verify TalkBack names, roles, values and focus order. Test large text, RTL, light and dark themes, rotation, process recreation, system Back and keyboard dismissal. Keep useful touch targets even when the visual is compact.
 - Compare the same data, locale, state and gesture on both platforms. Record mismatches in layout, transitions, accessibility and input. A matching ID establishes a test target. It cannot prove pixel or timing parity.
-- Compile the affected module and run its existing focused tests. Report each adapted call, each manual screen and anything unverified. The current bundle targets Android 12+ and arm64-v8a. Check the [installation requirements](https://github.com/NiladriHazra/LiquidDroid/blob/v0.3.0/docs/local-bundle.md) before changing an app’s device support.
+- Compile the affected module and run its existing focused tests. Report each adapted call, each manual screen and anything unverified. The current bundle targets Android 12+ and arm64-v8a. Check the [installation requirements](https://github.com/NiladriHazra/LiquidDroid/blob/v0.4.0/docs/local-bundle.md) before changing an app’s device support.
 
 ## Optional native Rune surface
 

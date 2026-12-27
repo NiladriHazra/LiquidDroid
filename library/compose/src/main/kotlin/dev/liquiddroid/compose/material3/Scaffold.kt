@@ -16,6 +16,7 @@ import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import dev.liquiddroid.compose.GlassControl
+import dev.liquiddroid.compose.LocalInPage
 import dev.liquiddroid.compose.LocalPageCapture
 import io.github.neoruaa.glasmio.core.LocalGlassAppearance
 import io.github.neoruaa.glasmio.glass.GlasmioBackdropProvider as GlassBackdropProvider
@@ -30,9 +31,6 @@ import io.github.neoruaa.glasmio.glass.trackBackdropPosition
 
 /** True inside a bar whose page scrolls beneath it, where a solid bar color would hide the glass. */
 internal val LocalOverContent = staticCompositionLocalOf { false }
-
-/** Only the outermost page of a screen is recorded for windows above it. */
-private val LocalInPage = staticCompositionLocalOf { false }
 
 /**
  * Import-compatible with Material's Scaffold. Bars and floating buttons sample the live body, and
