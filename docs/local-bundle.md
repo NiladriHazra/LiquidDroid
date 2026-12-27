@@ -1,6 +1,6 @@
 # Add glass to an Android app
 
-[Download LiquidDroid for Compose](https://github.com/NiladriHazra/LiquidDroid/releases/download/v0.3.0/LiquidDroid-Compose-arm64.zip) and extract it into an empty folder. The ZIP contains a small Android app and the libraries it uses. You can run it without cloning the library, installing Rust or building native code.
+[Download LiquidDroid for Compose](https://github.com/NiladriHazra/LiquidDroid/releases/download/v0.4.0/LiquidDroid-Compose-arm64.zip) and extract it into an empty folder. The ZIP contains a small Android app and the libraries it uses. You can run it without cloning the library, installing Rust or building native code.
 
 ## Try the starter
 
@@ -34,7 +34,7 @@ To preview locally, set `LD` to the extracted folder. Run this command from your
 python3 "$LD/adopt.py" --ios ../iOS --project . --module app --report ../private-plan.json
 ```
 
-Review the locations and actions. Use the same options with `--apply` in place of `--report ../private-plan.json`. The [paired example](https://github.com/NiladriHazra/LiquidDroid/tree/v0.3.0/examples/paired) covers IDs, styles, manual reviews and a calendar conversion. The ZIP includes these files under `examples/paired/`.
+Review the locations and actions. Use the same options with `--apply` in place of `--report ../private-plan.json`. The [paired example](https://github.com/NiladriHazra/LiquidDroid/tree/v0.4.0/examples/paired) covers IDs, styles, manual reviews and a calendar conversion. The ZIP includes these files under `examples/paired/`.
 
 ## Adopt controls across an app
 
@@ -64,9 +64,21 @@ The installer checks the package inventory, copies the local libraries to `vendo
 | Keep the activity root untouched | `--controls-only` |
 | Install without changing any source | `--setup-only` |
 
-The standard Material 3 button, tonal, outlined, text, elevated and four icon button variants, switches and value sliders have compatible adapters. A clean import can change once for the entire file. Mixed files use qualified calls so custom styling stays intact. Selecting a file or control type leaves the activity root alone.
+The standard Material 3 button, tonal, outlined, text, elevated and four icon button variants, switches and value sliders have compatible adapters. So do the parts that shape a screen: `Scaffold`, the four top app bars, `BottomAppBar`, `NavigationBar`, `NavigationRail`, `ModalDrawerSheet`, fixed tab rows, `ModalBottomSheet`, `AlertDialog`, `DropdownMenu`, the date and time picker dialogs, `SnackbarHost` and the floating action buttons. Chips, icon toggle buttons, single-choice segmented buttons and text fields are covered too. Text fields get a soft fill rather than glass, so typed text stays readable. A clean import can change once for the entire file. Mixed files use qualified calls so custom styling stays intact. Selecting a file or control type leaves the activity root alone.
 
-The scanner reads Kotlin syntax. It cannot resolve every name across a project. Check the diff, compile, and try the affected screens. A custom overload, app-specific design system, XML layout, picker, dialog, sheet or navigation bar needs a separate decision. For shared components, start in your design-system module so all callers inherit the change.
+The scanner reads Kotlin syntax. It cannot resolve every name across a project. Check the diff, compile, and try the affected screens. A custom overload, app-specific design system, XML layout, search bar, scrollable tab row, range slider or multiple-choice segmented row needs a separate decision. Material's own date and time pickers keep working inside the glass dialogs. For shared components, start in your design-system module so all callers inherit the change.
+
+Two things to know before you upgrade or convert. A file with star imports from both `androidx.compose.material3` and `dev.liquiddroid.compose.material3` now has two candidates for names such as `Scaffold`, so import the one you want by name. Bar, tab and segment labels are composed more than once, so keep effects such as analytics out of them. A call that passes its own `interactionSource` stays on Material, except for text fields.
+
+### Let pages scroll beneath the glass
+
+A bar looks like glass only when something passes behind it. If a list sits inside `Modifier.padding(innerPadding)`, move the padding into the list.
+
+```kotlin
+Scaffold(bottomBar = { AppBottomBar() }) { innerPadding ->
+    LazyColumn(contentPadding = innerPadding) { … }
+}
+```
 
 ### One shared host
 
@@ -159,7 +171,7 @@ Paste this into your mobile project after copying the folder.
 ## Setup details
 
 - The prebuilt example uses Gradle 9.6.0, Android Gradle Plugin 9.4.1 and Kotlin Compose 2.4.21. Check the example build file for the compile SDK minor version syntax.
-- The [settings script](https://github.com/NiladriHazra/LiquidDroid/blob/v0.3.0/scripts/liquiddroid.settings.gradle) registers the local Maven repository for exactly eight modules and creates a `liquiddroid` version catalog. Keep `google()` and `mavenCentral()`. Avoid a second catalog with that name or a different version of the same renderer.
+- The [settings script](https://github.com/NiladriHazra/LiquidDroid/blob/v0.4.0/scripts/liquiddroid.settings.gradle) registers the local Maven repository for exactly eight modules and creates a `liquiddroid` version catalog. Keep `google()` and `mavenCentral()`. Avoid a second catalog with that name or a different version of the same renderer.
 - This setup uses repositories declared in settings. If project-level repositories take precedence in your build, register the same local Maven directory there or use your team’s private mirror.
 - If your team manages repositories manually, mirror the `maven/` directory from the vendor folder to your private repository. Use the exact coordinate from `coordinate.txt`. Keep the source revision, transitive dependency versions and notices together.
 - For CI, restore the verified ZIP from your private artifact store before Gradle sync. To upgrade, replace `vendor/liquiddroid/` as a unit. The APK is a separate gallery app. The standalone AAR only supplies the Rune path.

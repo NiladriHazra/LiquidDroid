@@ -30,6 +30,10 @@ Install this exact APK on a dedicated test target and run the [device smoke test
 
 Extract the starter ZIP into a fresh directory and run `./gradlew assembleDebug lintDebug` there. Use its launcher to check that changing the theme in Compose, opening the native screen and returning preserves state. Test the signed gallery with `python3 scripts/device-smoke.py --serial "$ANDROID_SERIAL" --browse --output build/gallery-smoke` on a dedicated device. Disable Show FPS before the timed runs.
 
+## Chinese gallery
+
+The [`zh-cn`](https://github.com/NiladriHazra/LiquidDroid/tree/zh-cn) branch holds the Simplified Chinese gallery. Merge the release commit into it, build and sign the gallery there with the same identity, and publish the APK as `LiquidDroid-Gallery-zh-CN-arm64.apk`. It has the same app ID as the English gallery, so installing one replaces the other.
+
 ## Distribute
 
 Run `python3 -B scripts/verify-adoption.py --output build/adoption-check` in the LiquidDroid checkout. Choose a fresh output directory. This checks the preview, adapts an independent Material 3 project, confirms that a custom button stays intact and a second pass makes no edits, then builds and lints both apps.
@@ -40,8 +44,8 @@ Publish only the verified signed APK, the [local Maven bundle](local-bundle.md),
 
 ```sh
 cd build/deliverables
-shasum -a 256 LiquidDroid-Gallery-arm64.apk LiquidDroid-Liquid-arm64.aar \
-  LiquidDroid-Compose-arm64.zip LiquidDroid-Gallery.mp4 LiquidDroid-Verification-v0.3.0.zip > SHA256SUMS
+shasum -a 256 LiquidDroid-Gallery-arm64.apk LiquidDroid-Gallery-zh-CN-arm64.apk LiquidDroid-Liquid-arm64.aar \
+  LiquidDroid-Compose-arm64.zip LiquidDroid-Gallery.mp4 LiquidDroid-Verification-v0.4.0.zip > SHA256SUMS
 shasum -a 256 -c SHA256SUMS
 ```
 

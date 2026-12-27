@@ -1,6 +1,6 @@
 # Compose guide
 
-[Download the Android starter](https://github.com/NiladriHazra/LiquidDroid/releases/download/v0.3.0/LiquidDroid-Compose-arm64.zip) · [Install in an existing app](integration.md) · [Find a control](#choose-a-control) · [Browse the examples](#examples)
+[Download the Android starter](https://github.com/NiladriHazra/LiquidDroid/releases/download/v0.4.0/LiquidDroid-Compose-arm64.zip) · [Install in an existing app](integration.md) · [Find a control](#choose-a-control) · [Browse the examples](#examples)
 
 LiquidDroid supplies Kotlin composables for Android 12 and later. You own the state and callbacks. The release includes the renderer for `arm64-v8a` devices. Open the [starter activity](../examples/android/src/main/kotlin/dev/liquiddroid/starter/MainActivity.kt) to see a complete screen, a planning sheet and a Rune destination in one file.
 

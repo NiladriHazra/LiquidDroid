@@ -124,7 +124,93 @@ androidx.compose.material3.Button(go) {}"""
         self.assertEqual(["L3: adapted Run"], notes)
         self.assertEqual([], self.check(prefix + body, prefix + body, set()))
         notes = migrate(prefix + body)[1]
-        self.assertEqual(2, sum("manual integration" in n for n in notes))
+        self.assertEqual(1, sum("manual integration" in n for n in notes))
+        self.assertIn("L6: adapted NavigationBar", notes)
+
+    def test_a_screen_changes_only_its_imports(self):
+        names = ("Scaffold", "TopAppBar", "NavigationBar", "NavigationBarItem", "FloatingActionButton",
+                 "ModalBottomSheet", "AlertDialog", "DropdownMenu")
+        imports = "".join(f"import {MATERIAL}.{name}\n" for name in names)
+        body = """
+Scaffold(topBar = { TopAppBar(title = { Text("Trips") }, scrollBehavior = scroll) },
+    bottomBar = { NavigationBar { NavigationBarItem(on, ::go, { Icon(home) }, label = { Text("Home") }) } },
+    floatingActionButton = { FloatingActionButton(onClick = add) { Icon(plus) } }) { padding -> Page(padding) }
+ModalBottomSheet(onDismissRequest = close, sheetState = state) { Text("Next") }
+AlertDialog(onDismissRequest = close, confirmButton = { Text("Yes") }, title = { Text("Sure?") })
+DropdownMenu(open, close) { Text("Share") }
+"""
+        self.check(imports + body, imports.replace(MATERIAL, TARGET) + body)
+        self.check(f"import {MATERIAL}.Scaffold\nScaffold {{ Page(it) }}",
+                   f"import {TARGET}.Scaffold\nScaffold {{ Page(it) }}")
+
+    def test_a_screen_keeps_overloads_without_a_counterpart(self):
+        for name, call in (("TopAppBar", "TopAppBar(title = {}, subtitle = {})"),
+                           ("TopAppBar", "TopAppBar(title = {}) {}"),
+                           ("AlertDialog", "AlertDialog(onDismissRequest = close) { Custom() }"),
+                           ("Scaffold", "Scaffold(modifier)"),
+                           ("DropdownMenu", "DropdownMenu(open, close, content = {}) {}")):
+            with self.subTest(call=call):
+                source = f"import {MATERIAL}.{name}\n{call}"
+                self.check(source, source)
+
+    def test_segments_convert_only_without_multiple_choice(self):
+        names = ("SegmentedButton", "SingleChoiceSegmentedButtonRow")
+        imports = "".join(f"import {MATERIAL}.{name}\n" for name in names)
+        body = 'SingleChoiceSegmentedButtonRow { SegmentedButton(on, ::go, shape) { Text("Day") } }\n'
+        self.check(imports + body, imports.replace(MATERIAL, TARGET) + body)
+        many = f"import {MATERIAL}.MultiChoiceSegmentedButtonRow\n" + imports + body
+        many += 'MultiChoiceSegmentedButtonRow { SegmentedButton(on, ::go, shape) { Text("Day") } }'
+        self.check(many, many)
+
+    def test_row_items_get_an_import_because_a_package_name_cannot_call_them(self):
+        body = 'NavigationBar { NavigationBarItem(on, ::go, { Icon(home) }) }\n'
+        self.check(f"import {MATERIAL}.*\n" + body,
+                   f"import {MATERIAL}.*\nimport {TARGET}.NavigationBarItem\n" + body.replace(
+                       "NavigationBar {", f"{TARGET}.NavigationBar {{"))
+        mixed = body + "NavigationBarItem(on, ::go, { Icon(home) }, interactionSource = presses)\n"
+        for source in (f"import {MATERIAL}.*\n", f"import {MATERIAL}.NavigationBarItem\n"):
+            changed, notes = migrate(source + mixed, {"NavigationBarItem"})
+            self.assertEqual(source + mixed, changed)
+            self.assertTrue(any("mixed row items" in note for note in notes))
+
+    def test_state_holders_in_first_position_stay(self):
+        for name, call in (("TextField", "TextField(textFieldState, Modifier.fillMaxWidth())"),
+                           ("TextField", "TextField(draft, modifier)"),
+                           ("OutlinedTextField", "OutlinedTextField(rememberTextFieldState(), field)"),
+                           ("ModalDrawerSheet", "ModalDrawerSheet(drawerState) { Menu() }"),
+                           ("TopAppBar", "TopAppBar({ Title() }, { Subtitle() })")):
+            with self.subTest(call=call):
+                source = f"import {MATERIAL}.{name}\n{call}"
+                self.check(source, source)
+
+    def test_a_multiple_choice_helper_in_its_own_file_stays(self):
+        source = (f"import {MATERIAL}.MultiChoiceSegmentedButtonRowScope\nimport {MATERIAL}.SegmentedButton\n"
+                  'fun MultiChoiceSegmentedButtonRowScope.Day() { SegmentedButton(on, ::go, shape) { Text("Day") } }')
+        self.check(source, source)
+
+    def test_a_call_that_listens_for_presses_stays(self):
+        source = f"import {MATERIAL}.AssistChip\n"
+        call = "AssistChip(onClick = go, label = { Text(name) }, interactionSource = presses)"
+        self.check(source + call, source + call)
+        call = call.replace("presses", "null")
+        self.check(source + call, source.replace(MATERIAL, TARGET) + call)
+
+    def test_components_without_a_counterpart_are_listed(self):
+        for name in ("BasicAlertDialog", "Checkbox", "SecureTextField"):
+            source = f"import {MATERIAL}.{name}\n{name}(state)"
+            self.assertIn("manual integration", self.check(source, source)[0])
+
+    def test_a_field_with_its_own_colors_stays(self):
+        source = f"import {MATERIAL}.TextField\n"
+        self.check(source + "TextField(name, ::edit, label = { Text(title) })",
+                   source.replace(MATERIAL, TARGET) + "TextField(name, ::edit, label = { Text(title) })")
+        self.check(source + "TextField(name, ::edit, colors = brand)", source + "TextField(name, ::edit, colors = brand)")
+
+    def test_both_extended_floating_button_overloads(self):
+        source = f"import {MATERIAL}.ExtendedFloatingActionButton\n"
+        for call in ("ExtendedFloatingActionButton(onClick = add) { Text(name) }",
+                     "ExtendedFloatingActionButton(text = { Text(name) }, icon = { Icon(plus) }, onClick = add)"):
+            self.check(source + call, source.replace(MATERIAL, TARGET) + call)
 
     def test_reject_incomplete_source(self):
         for bad in ("Button({}) {", "/* unfinished", 'val x = "unfinished'):

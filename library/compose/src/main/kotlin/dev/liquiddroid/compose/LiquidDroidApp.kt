@@ -7,12 +7,17 @@ import androidx.compose.material3.LocalTextStyle
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.staticCompositionLocalOf
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalHapticFeedback
 import dev.liquiddroid.liquid.LocalRuneHapticsEnabled
+import io.github.neoruaa.glasmio.core.GlassColors
+import io.github.neoruaa.glasmio.core.LocalGlassColors
 import io.github.neoruaa.glasmio.glass.GlasmioBackdropProvider as GlassBackdropProvider
 import io.github.neoruaa.glasmio.glass.LocalGlassBackdrop
 import io.github.neoruaa.glasmio.glass.render.backdrops.rememberCanvasBackdrop
+import io.github.neoruaa.glasmio.glass.render.backdrops.rememberLayerBackdrop
 
 private val LocalAppHost = staticCompositionLocalOf { false }
 
@@ -61,6 +66,7 @@ public fun LiquidDroidApp(
     val textStyle = LocalTextStyle.current
     val selection = LocalTextSelectionColors.current
     val indication = LocalIndication.current
+    val page = rememberLayerBackdrop()
     val feedback = rememberLiquidTouchFeedback(
         strongHaptics && settings.haptics && LocalRuneHapticsEnabled.current,
     )
@@ -75,6 +81,9 @@ public fun LiquidDroidApp(
             ) {
                 CompositionLocalProvider(
                     LocalAppHost provides true,
+                    LocalGlassColors provides (if (preserveMaterialTheme) LocalGlassColors.current.tinted(colors.primary)
+                        else LocalGlassColors.current),
+                    LocalPageCapture provides remember(page) { PageCapture(page) },
                     LocalContentColor provides (if (preserveMaterialTheme) contentColor else LocalContentColor.current),
                     LocalTextStyle provides (if (preserveMaterialTheme) textStyle else LocalTextStyle.current),
                     LocalTextSelectionColors provides (if (preserveMaterialTheme) selection else LocalTextSelectionColors.current),
@@ -86,3 +95,7 @@ public fun LiquidDroidApp(
         }
     }
 }
+
+/** Glass keeps the app's own main color, with the translucency its filled controls use. */
+private fun GlassColors.tinted(primary: Color): GlassColors =
+    copy(accent = primary, prominentContainer = primary.copy(alpha = prominentContainer.alpha))
