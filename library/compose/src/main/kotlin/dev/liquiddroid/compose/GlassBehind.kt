@@ -2,11 +2,12 @@ package dev.liquiddroid.compose
 
 import androidx.compose.foundation.layout.Box
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
-import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Modifier
@@ -74,20 +75,22 @@ private object ContentSizedGlass : MultiContentMeasurePolicy {
 /**
  * The page on screen, for a sheet, dialog or menu that opens above it, wherever the app composes
  * that window. The [owner] records itself only while a window asks, so scrolling a page with
- * nothing open pays nothing for it. During a screen change the arriving page becomes the owner.
+ * nothing open pays nothing for it. During a screen change the arriving page becomes the owner, and
+ * when it leaves, the latest page still on screen takes over again.
  */
 @Stable
 internal class PageCapture(val backdrop: LayerBackdrop) {
     private var users by mutableIntStateOf(0)
 
-    var owner: Any? by mutableStateOf(null)
-        private set
+    private val pages = mutableStateListOf<Any>()
+
+    val owner: Any? get() = pages.lastOrNull()
 
     fun records(page: Any): Boolean = users > 0 && owner === page
 
-    fun claim(page: Any) { owner = page }
+    fun claim(page: Any) { pages += page }
 
-    fun leave(page: Any) { if (owner === page) owner = null }
+    fun leave(page: Any) { pages -= page }
 
     fun acquire() { users++ }
 
@@ -95,6 +98,9 @@ internal class PageCapture(val backdrop: LayerBackdrop) {
 }
 
 internal val LocalPageCapture = staticCompositionLocalOf<PageCapture?> { null }
+
+/** Only the outermost page of a screen is recorded. Layouts nested in it or in a window above it are not. */
+internal val LocalInPage = staticCompositionLocalOf { false }
 
 /**
  * Lets [content] sample the page beneath it, or the inherited source while no page is on screen.
@@ -107,5 +113,7 @@ internal fun OverPage(active: Boolean = true, content: @Composable () -> Unit) {
         page.acquire()
         onDispose { page.release() }
     }
-    GlassBackdropProvider(if (page?.owner == null) LocalGlassBackdrop.current else page.backdrop, content)
+    GlassBackdropProvider(if (page?.owner == null) LocalGlassBackdrop.current else page.backdrop) {
+        CompositionLocalProvider(LocalInPage provides true, content = content)
+    }
 }

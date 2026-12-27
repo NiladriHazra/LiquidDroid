@@ -37,6 +37,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.graphics.isSpecified
+import androidx.compose.ui.graphics.isUnspecified
 import androidx.compose.ui.layout.boundsInWindow
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.res.stringResource
@@ -53,7 +55,10 @@ import dev.liquiddroid.compose.OverPage
 
 private val PanelShape = ContinuousRoundedRectangle(32.dp)
 
-/** Import-compatible with Material's BottomAppBar. The actions float in one glass capsule. */
+/**
+ * Import-compatible with Material's BottomAppBar. The actions float in one glass capsule. A
+ * [contentColor] chosen for a custom [containerColor] is dropped with it, since the glass replaces that color.
+ */
 @Suppress("UNUSED_PARAMETER")
 @Composable
 public fun BottomAppBar(
@@ -67,7 +72,7 @@ public fun BottomAppBar(
 ): Unit = GlassControl {
     Box(modifier.fillMaxWidth().windowInsetsPadding(windowInsets).padding(horizontal = 16.dp, vertical = 8.dp)) {
         GlassBehind(CircleShape, GlassRecipe.RegularMedium) {
-            CompositionLocalProvider(LocalSharedPane provides true) {
+            BarContent(containerColor, contentColor) {
                 Row(
                     Modifier.fillMaxWidth().heightIn(min = 60.dp).padding(contentPadding),
                     horizontalArrangement = Arrangement.Start, verticalAlignment = Alignment.CenterVertically,
@@ -96,12 +101,18 @@ public fun BottomAppBar(
         horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically,
     ) {
         GlassBehind(CircleShape, GlassRecipe.RegularMedium, Modifier.weight(1f, fill = false)) {
-            CompositionLocalProvider(LocalSharedPane provides true) {
+            BarContent(containerColor, contentColor) {
                 Row(Modifier.heightIn(min = 56.dp).padding(contentPadding), verticalAlignment = Alignment.CenterVertically, content = actions)
             }
         }
         floatingActionButton?.invoke()
     }
+}
+
+@Composable
+private fun BarContent(containerColor: Color, contentColor: Color, content: @Composable () -> Unit) {
+    val color = if (containerColor.isUnspecified && contentColor.isSpecified) contentColor else LocalContentColor.current
+    CompositionLocalProvider(LocalSharedPane provides true, LocalContentColor provides color, content = content)
 }
 
 /** Import-compatible with Material's NavigationRail. Material's own rail items work inside unchanged. */

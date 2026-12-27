@@ -18,6 +18,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ProvideTextStyle
 import androidx.compose.material3.SegmentedButton as MaterialSegmentedButton
 import androidx.compose.material3.SegmentedButtonColors
+import androidx.compose.material3.SegmentedButtonDefaults
 import androidx.compose.material3.SingleChoiceSegmentedButtonRowScope
 import androidx.compose.material3.Tab as MaterialTab
 import androidx.compose.runtime.Composable
@@ -181,7 +182,15 @@ public fun SingleChoiceSegmentedButtonRowScope.SegmentedButton(
 ) {
     val choices = LocalChoices.current
     if (choices == null) {
-        MaterialSegmentedButton(selected, onClick, shape, modifier, enabled, icon = icon, label = label)
+        val palette = colors ?: SegmentedButtonDefaults.colors()
+        val edge = when {
+            enabled -> if (selected) palette.activeBorderColor else palette.inactiveBorderColor
+            else -> if (selected) palette.disabledActiveBorderColor else palette.disabledInactiveBorderColor
+        }
+        MaterialSegmentedButton(
+            selected, onClick, shape, modifier, enabled, palette, border ?: SegmentedButtonDefaults.borderStroke(edge),
+            contentPadding ?: SegmentedButtonDefaults.ContentPadding, interactionSource, icon, label,
+        )
         return
     }
     val content: @Composable () -> Unit = {

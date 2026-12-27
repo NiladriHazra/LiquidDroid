@@ -34,7 +34,7 @@ To preview locally, set `LD` to the extracted folder. Run this command from your
 python3 "$LD/adopt.py" --ios ../iOS --project . --module app --report ../private-plan.json
 ```
 
-Review the locations and actions. Use the same options with `--apply` in place of `--report ../private-plan.json`. The [paired example](https://github.com/NiladriHazra/LiquidDroid/tree/v0.3.0/examples/paired) covers IDs, styles, manual reviews and a calendar conversion. The ZIP includes these files under `examples/paired/`.
+Review the locations and actions. Use the same options with `--apply` in place of `--report ../private-plan.json`. The [paired example](https://github.com/NiladriHazra/LiquidDroid/tree/v0.4.0/examples/paired) covers IDs, styles, manual reviews and a calendar conversion. The ZIP includes these files under `examples/paired/`.
 
 ## Adopt controls across an app
 
