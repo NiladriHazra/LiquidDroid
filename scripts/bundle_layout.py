@@ -29,7 +29,7 @@ def starter_files() -> dict[str, Path]:
     files["README.md"] = ROOT / "docs/local-bundle.md"
     files["AGENTS.md"] = ROOT / "docs/agent-starter.md"
     for name in (
-        ".agents/skills/liquiddroid-port/SKILL.md", "docs/swiftui-controls.md",
+        ".agents/skills/liquid-glass/SKILL.md", ".agents/skills/liquiddroid-port/SKILL.md", "docs/swiftui-controls.md",
         "examples/paired/README.md", "examples/paired/ios/SettingsView.swift",
         "examples/paired/android/SettingsScreen.kt", "examples/paired/reviewed/ReviewedCalendar.kt",
     ):

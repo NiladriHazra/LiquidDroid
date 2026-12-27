@@ -47,6 +47,16 @@ Open a row to watch its four Android recordings. The tour includes Gallery 0.2 a
 
 ## Bring it to your app
 
+**One prompt for your whole Compose app.** Open your project in Claude Code, Codex or Cursor and paste:
+
+```text
+Make my app Liquid Glass with LiquidDroid. Follow https://raw.githubusercontent.com/NiladriHazra/LiquidDroid/main/.agents/skills/liquid-glass/SKILL.md
+```
+
+Your agent works on a separate branch, swaps the Material 3 components it can, builds the app and shows you before and after screenshots. It lists anything it leaves on Material. Your app needs Kotlin, Jetpack Compose and Android 12 or newer.
+
+Prefer to do it yourself?
+
 [**One control**](docs/local-bundle.md#one-control) · [**App-wide setup**](docs/local-bundle.md#adopt-controls-across-an-app) · [**Match a SwiftUI app**](docs/local-bundle.md#match-an-ios-app) · [**Rust & Rune**](docs/native.md) · [**Upgrade from 0.2**](docs/local-bundle.md#upgrade-from-02)
 
 Open the starter in Android Studio with JDK 21 and SDK 37.1. Run on **arm64 Android 12+**. We recommend [Android 15+](docs/performance.md#scope-and-limitations) for live backdrops. For older apps, try the [Android 8+ backdrop](library/portable/README.md).
