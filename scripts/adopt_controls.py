@@ -12,14 +12,116 @@ BUTTONS = frozenset({
     "Button", "FilledTonalButton", "ElevatedButton", "OutlinedButton", "TextButton",
     "IconButton", "FilledIconButton", "OutlinedIconButton", "FilledTonalIconButton",
 })
-CONTROLS = BUTTONS | {"Slider", "Switch"}
+
+
+class Screen(NamedTuple):
+    """A glass counterpart with Material's own parameter names and order."""
+    fields: tuple[str, ...]
+    required: frozenset[str]
+    trailing: str | None = None
+
+
+def _screen(fields, required, trailing=None):
+    return Screen(tuple(fields.split()), frozenset(required.split()), trailing)
+
+
+_BAR = "title modifier navigationIcon actions expandedHeight windowInsets colors scrollBehavior"
+_TALL_BAR = _BAR.replace("expandedHeight", "collapsedHeight expandedHeight")
+_FLOATING = "onClick modifier shape containerColor contentColor elevation interactionSource content"
+_TABS = "selectedTabIndex modifier containerColor contentColor tabs"
+_CHIP = "onClick label modifier enabled leadingIcon trailingIcon shape colors elevation border interactionSource"
+_FIELD = (
+    "value onValueChange modifier enabled readOnly textStyle label placeholder leadingIcon trailingIcon prefix "
+    "suffix supportingText isError visualTransformation keyboardOptions keyboardActions singleLine maxLines "
+    "minLines interactionSource")
+_TOGGLE = "checked onCheckedChange modifier enabled shape colors interactionSource content"
+SCREENS = {
+    "Scaffold": _screen(
+        "modifier topBar bottomBar snackbarHost floatingActionButton floatingActionButtonPosition "
+        "containerColor contentColor contentWindowInsets content", "content", "content"),
+    "TopAppBar": _screen(_BAR, "title"),
+    "CenterAlignedTopAppBar": _screen(_BAR, "title"),
+    "MediumTopAppBar": _screen(_TALL_BAR, "title"),
+    "LargeTopAppBar": _screen(_TALL_BAR, "title"),
+    "NavigationBar": _screen(
+        "modifier containerColor contentColor tonalElevation windowInsets content", "content", "content"),
+    "NavigationBarItem": _screen(
+        "selected onClick icon modifier enabled label alwaysShowLabel colors interactionSource",
+        "selected onClick icon"),
+    "ModalBottomSheet": _screen(
+        "onDismissRequest modifier sheetState sheetMaxWidth sheetGesturesEnabled shape containerColor "
+        "contentColor tonalElevation scrimColor dragHandle contentWindowInsets properties content",
+        "onDismissRequest content", "content"),
+    "AlertDialog": _screen(
+        "onDismissRequest confirmButton modifier dismissButton icon title text shape containerColor "
+        "iconContentColor titleContentColor textContentColor tonalElevation properties",
+        "onDismissRequest confirmButton"),
+    "DropdownMenu": _screen(
+        "expanded onDismissRequest modifier offset scrollState properties shape containerColor "
+        "tonalElevation shadowElevation border content", "expanded onDismissRequest content", "content"),
+    "FloatingActionButton": _screen(_FLOATING, "onClick content", "content"),
+    "SmallFloatingActionButton": _screen(_FLOATING, "onClick content", "content"),
+    "LargeFloatingActionButton": _screen(_FLOATING, "onClick content", "content"),
+    "ExtendedFloatingActionButton": _screen(_FLOATING, "onClick content", "content"),
+    "TabRow": _screen(_TABS, "selectedTabIndex tabs", "tabs"),
+    "PrimaryTabRow": _screen(_TABS, "selectedTabIndex tabs", "tabs"),
+    "SecondaryTabRow": _screen(_TABS, "selectedTabIndex tabs", "tabs"),
+    "Tab": _screen(
+        "selected onClick modifier enabled text icon selectedContentColor unselectedContentColor "
+        "interactionSource", "selected onClick"),
+    "LeadingIconTab": _screen(
+        "selected onClick text icon modifier enabled selectedContentColor unselectedContentColor "
+        "interactionSource", "selected onClick text icon"),
+    "AssistChip": _screen(_CHIP, "onClick label"),
+    "SuggestionChip": _screen(_CHIP.replace("leadingIcon trailingIcon", "icon"), "onClick label"),
+    "FilterChip": _screen("selected " + _CHIP, "selected onClick label"),
+    "InputChip": _screen("selected " + _CHIP.replace("leadingIcon", "leadingIcon avatar"), "selected onClick label"),
+    "IconToggleButton": _screen(
+        "checked onCheckedChange modifier enabled colors interactionSource shape content",
+        "checked onCheckedChange content", "content"),
+    "FilledIconToggleButton": _screen(_TOGGLE, "checked onCheckedChange content", "content"),
+    "FilledTonalIconToggleButton": _screen(_TOGGLE, "checked onCheckedChange content", "content"),
+    "OutlinedIconToggleButton": _screen(
+        _TOGGLE.replace("colors", "colors border"), "checked onCheckedChange content", "content"),
+    "BottomAppBar": _screen(
+        "modifier containerColor contentColor tonalElevation contentPadding windowInsets content",
+        "content", "content"),
+    "NavigationRail": _screen(
+        "modifier containerColor contentColor header windowInsets content", "content", "content"),
+    "ModalDrawerSheet": _screen(
+        "modifier drawerShape drawerContainerColor drawerContentColor drawerTonalElevation windowInsets "
+        "content", "content", "content"),
+    "SingleChoiceSegmentedButtonRow": _screen("modifier space content", "content", "content"),
+    "SegmentedButton": _screen(
+        "selected onClick shape modifier enabled colors border contentPadding interactionSource icon label",
+        "selected onClick shape label", "label"),
+    "TextField": _screen(_FIELD, "value onValueChange"),
+    "OutlinedTextField": _screen(_FIELD, "value onValueChange"),
+    "DatePickerDialog": _screen(
+        "onDismissRequest confirmButton modifier dismissButton properties content",
+        "onDismissRequest confirmButton content", "content"),
+    "TimePickerDialog": _screen(
+        "onDismissRequest confirmButton title modifier properties modeToggleButton dismissButton content",
+        "onDismissRequest confirmButton title content", "content"),
+    "SnackbarHost": _screen("hostState modifier snackbar", "hostState", "snackbar"),
+}
+# Second overloads that share a name.
+OVERLOADS = {
+    # The label and icon come separately.
+    "ExtendedFloatingActionButton": _screen(
+        "text icon onClick modifier expanded shape containerColor contentColor elevation interactionSource",
+        "text icon onClick"),
+    # The actions come apart from the floating button.
+    "BottomAppBar": _screen(
+        "actions modifier floatingActionButton containerColor contentColor tonalElevation contentPadding "
+        "windowInsets", "actions"),
+}
+CONTROLS = BUTTONS | {"Slider", "Switch"} | SCREENS.keys()
 MANUAL = frozenset({
-    "DatePicker", "DateRangePicker", "DatePickerDialog", "TimePicker", "TimeInput",
-    "BottomAppBar", "NavigationBar", "NavigationBarItem", "NavigationRail", "NavigationRailItem",
-    "TopAppBar", "CenterAlignedTopAppBar", "MediumTopAppBar", "LargeTopAppBar",
-    "ModalBottomSheet", "BottomSheetScaffold", "Scaffold", "AlertDialog", "DropdownMenu",
-    "DropdownMenuItem", "RangeSlider", "SegmentedButton", "SingleChoiceSegmentedButtonRow",
-    "MultiChoiceSegmentedButtonRow", "IconToggleButton", "FloatingActionButton", "SearchBar",
+    "DatePicker", "DateRangePicker", "TimePicker", "TimeInput",
+    "BottomSheetScaffold", "RangeSlider",
+    "MultiChoiceSegmentedButtonRow", "ScrollableTabRow", "PrimaryScrollableTabRow",
+    "SecondaryScrollableTabRow", "SearchBar", "DockedSearchBar",
 })
 # Star imports from unrelated components can also supply Button or Switch.
 SAFE_STARS = {
@@ -135,7 +237,37 @@ def _arguments(words, pairs, begin):
         yield words[start:end]
 
 
+def _unsupported_screen(screen, args, trailing):
+    values = []
+    for slot, arg in enumerate(args):
+        if not arg:
+            return "empty argument"
+        if arg[1:2] == ["="]:
+            key, value = arg[0], arg[2:]
+            if key not in screen.fields:
+                return f"unsupported {key}"
+        else:
+            if slot >= len(screen.fields):
+                return "custom positional argument"
+            key, value = screen.fields[slot], arg
+            if screen.fields[:slot] != tuple(values):
+                return "ambiguous argument order"
+        if not value or key in values:
+            return f"missing or repeated {key}"
+        values.append(key)
+    if trailing:
+        if not screen.trailing or screen.trailing in values:
+            return "unsupported trailing lambda"
+        values.append(screen.trailing)
+    return None if screen.required.issubset(values) else "unsupported overload"
+
+
 def _unsupported(control, args, trailing):
+    if control in SCREENS:
+        reason = _unsupported_screen(SCREENS[control], args, trailing)
+        if reason and control in OVERLOADS:
+            return _unsupported_screen(OVERLOADS[control], args, trailing) and reason
+        return reason
     button = control in BUTTONS
     fields = FIELDS.get(control, ("onClick", "modifier", "enabled", "content"))
     limit = 7 if control == "Slider" else 3
@@ -195,6 +327,9 @@ def migrate(source: str, only: set[str] | None = None, *,
         pairs = _pairs(words)
     except (ValueError, RecursionError) as error:
         return source, [f"L1: skipped file ({error})"]
+    if "MultiChoiceSegmentedButtonRow" in words:
+        # Both rows share one SegmentedButton import, and only single choice has a counterpart.
+        selected = selected - {"SegmentedButton", "SingleChoiceSegmentedButtonRow"}
     names, stars = _imports(words)
     shadowed = set()
     declarations = {"fun", "class", "val", "var", "interface", "object", "typealias"}
@@ -236,7 +371,8 @@ def migrate(source: str, only: set[str] | None = None, *,
                 reason = "ambiguous wildcard"
         else:
             continue
-        if control not in selected or (words[i + 1] == "{" and control not in MANUAL):
+        bare = words[i + 1] == "{"
+        if control not in selected or (bare and control not in SCREENS.keys() | MANUAL):
             continue
         if not qualified and name in shadowed:
             reason = "shadowed name"
@@ -244,12 +380,14 @@ def migrate(source: str, only: set[str] | None = None, *,
             reason = "shadowed target package"
         if control in MANUAL:
             reason = reason or "manual integration"
+        # Scaffold { … } has no argument list. Its body is the trailing lambda.
         opening = i + 1
-        after = pairs[opening] + 1
+        after = opening if bare else pairs[opening] + 1
         if words[after + 1:after + 3] == ["@", "{"]:
             after += 2
         trailing = words[after:after + 1] == ["{"]
-        reason = reason or _unsupported(control, list(_arguments(words, pairs, opening)), trailing)
+        args = [] if bare else list(_arguments(words, pairs, opening))
+        reason = reason or _unsupported(control, args, trailing)
         target = control if targets is None else targets[tokens[start].start]
         if target != control and (control not in BUTTONS or target not in BUTTONS or
                                   ("IconButton" in target) != ("IconButton" in control)):

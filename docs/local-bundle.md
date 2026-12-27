@@ -64,9 +64,19 @@ The installer checks the package inventory, copies the local libraries to `vendo
 | Keep the activity root untouched | `--controls-only` |
 | Install without changing any source | `--setup-only` |
 
-The standard Material 3 button, tonal, outlined, text, elevated and four icon button variants, switches and value sliders have compatible adapters. A clean import can change once for the entire file. Mixed files use qualified calls so custom styling stays intact. Selecting a file or control type leaves the activity root alone.
+The standard Material 3 button, tonal, outlined, text, elevated and four icon button variants, switches and value sliders have compatible adapters. So do the parts that shape a screen: `Scaffold`, the four top app bars, `BottomAppBar`, `NavigationBar`, `NavigationRail`, `ModalDrawerSheet`, fixed tab rows, `ModalBottomSheet`, `AlertDialog`, `DropdownMenu`, the date and time picker dialogs, `SnackbarHost` and the floating action buttons. Chips, icon toggle buttons, single-choice segmented buttons and text fields are covered too. Text fields get a soft fill rather than glass, so typed text stays readable. A clean import can change once for the entire file. Mixed files use qualified calls so custom styling stays intact. Selecting a file or control type leaves the activity root alone.
 
-The scanner reads Kotlin syntax. It cannot resolve every name across a project. Check the diff, compile, and try the affected screens. A custom overload, app-specific design system, XML layout, picker, dialog, sheet or navigation bar needs a separate decision. For shared components, start in your design-system module so all callers inherit the change.
+The scanner reads Kotlin syntax. It cannot resolve every name across a project. Check the diff, compile, and try the affected screens. A custom overload, app-specific design system, XML layout, search bar, scrollable tab row, range slider or multiple-choice segmented row needs a separate decision. Material's own date and time pickers keep working inside the glass dialogs. For shared components, start in your design-system module so all callers inherit the change.
+
+### Let pages scroll beneath the glass
+
+A bar looks like glass only when something passes behind it. If a list sits inside `Modifier.padding(innerPadding)`, move the padding into the list.
+
+```kotlin
+Scaffold(bottomBar = { AppBottomBar() }) { innerPadding ->
+    LazyColumn(contentPadding = innerPadding) { … }
+}
+```
 
 ### One shared host
 
