@@ -1,7 +1,10 @@
 //! Single-threaded Win32 message loop. Worker threads own no HWNDs or render state.
+mod backdrop;
 mod background;
+mod events;
 pub(super) mod surfaces;
 mod system;
+mod wake;
 use self::{background::Background, surfaces::*};
 use crate::{model::*, optics, paint::Resources, ui, wallpaper};
 use std::{
@@ -10,7 +13,7 @@ use std::{
     path::{Path, PathBuf},
     sync::mpsc,
     thread,
-    time::Instant,
+    time::{Duration, Instant},
 };
 use windows::{
     Win32::{
@@ -30,6 +33,8 @@ impl Drop for Apartment {
     }
 }
 struct Host {
+    live: Option<backdrop::Backdrops>,
+    composition_failed: bool,
     win: Windows,
     model: Model,
     fonts: Resources,
@@ -39,28 +44,28 @@ struct Host {
     drag: Option<Hit>,
     pointer: Option<usize>,
     fullscreen: bool,
-    previous_focus:Option<(isize,u32)>,
+    previous_focus: Option<(isize, u32)>,
     settings: PathBuf,
     saved: Prefs,
     background: Background,
     refraction: Option<mpsc::Receiver<Option<optics::Field>>>,
     painting: Option<mpsc::Receiver<Option<usize>>>,
     services: system::Services,
-    shortcuts: mpsc::Receiver<Vec<(String, PathBuf)>>,
+    shortcuts: Option<mpsc::Receiver<Vec<(String, PathBuf)>>>,
 }
 impl Host {
     fn read_backdrop(&mut self) {
         self.refraction = None;
         self.fonts.source(None, None);
         self.dirty = [true; 3];
-        if self.win.screen.left!=0 || self.win.screen.top!=0{return;}
-        let Some(path) = Background::source_path() else {
+        let screen = self.win.screen;
+        let Some(path) = Background::source_path(screen.left, screen.top) else {
             return;
         };
         let (tx, rx) = mpsc::channel();
         self.refraction = Some(rx);
-        let screen_width = unsafe { GetSystemMetrics(SM_CXSCREEN) } as f32;
-        let screen_height = unsafe { GetSystemMetrics(SM_CYSCREEN) } as f32;
+        let screen_width = (screen.right - screen.left).max(1) as f32;
+        let screen_height = (screen.bottom - screen.top).max(1) as f32;
         let ratio = (2048. / screen_width).min(1600. / screen_height).min(1.);
         let w = (screen_width * ratio).round() as u32;
         let h = (screen_height * ratio).round() as u32;
@@ -74,7 +79,7 @@ impl Host {
     }
     fn flush(&mut self) {
         if self.saved != self.model.prefs {
-            if fs::write(&self.settings, self.model.prefs.encode()).is_ok() {
+            if storage::replace(&self.settings, self.model.prefs.encode().as_bytes()).is_ok() {
                 self.saved = self.model.prefs;
             } else {
                 self.model.notify("Could not save preferences");
@@ -90,17 +95,27 @@ impl Host {
             }
             self.dirty[i] = false;
             if self.fullscreen
-                || (s==Surface::Bar&&!self.model.desktop())
+                || (s == Surface::Bar && !self.model.desktop())
                 || (s == Surface::Pop && self.model.visible_panel().is_none())
                 || (s == Surface::Dock && !self.model.dock_visible())
             {
-                if s==Surface::Pop && let Some((ptr,id))=self.previous_focus.take() {
-                    unsafe{
-                        let old=windows::Win32::Foundation::HWND(ptr as _);
-                        if id!=0 && system::identity(old)==id && GetForegroundWindow()==self.win.pop() && IsWindow(Some(old)).as_bool() && IsWindowVisible(old).as_bool(){
-                            let _=SetForegroundWindow(old);
+                if s == Surface::Pop
+                    && let Some((ptr, id)) = self.previous_focus.take()
+                {
+                    unsafe {
+                        let old = windows::Win32::Foundation::HWND(ptr as _);
+                        if id != 0
+                            && system::identity(old) == id
+                            && GetForegroundWindow() == self.win.pop()
+                            && IsWindow(Some(old)).as_bool()
+                            && IsWindowVisible(old).as_bool()
+                        {
+                            let _ = SetForegroundWindow(old);
                         }
                     }
+                }
+                if let Some(live) = &mut self.live {
+                    live.hide(i);
                 }
                 self.win.hide(i);
                 self.hits[i].clear();
@@ -119,6 +134,28 @@ impl Host {
                 &frame,
                 s == Surface::Pop && self.focus,
             )?;
+            if let Some(live) = &mut self.live
+                && !self.composition_failed
+                && live
+                    .present(
+                        i,
+                        self.win.handles[i],
+                        self.win.point(self.model.bounds(s)),
+                        &frame,
+                        self.win.scale,
+                    )
+                    .is_err()
+            {
+                // Keep the layered surface operational if a driver declines the
+                // brush or loses its target midway through an animation.
+                self.composition_failed = true;
+                for index in 0..3 {
+                    live.hide(index);
+                }
+                self.fonts.windows.clear();
+                self.dirty = [true; 3];
+                return self.paint();
+            }
             self.hits[i] = frame.hits;
         }
         self.focus = false;
@@ -134,9 +171,11 @@ impl Host {
             let _ = self.services.request.try_send(None);
         }
         self.focus = self.model.panel.is_some();
-        if self.focus{
-            let prev=unsafe{GetForegroundWindow()};
-            if !prev.is_invalid()&&!self.win.handles.contains(&prev){self.previous_focus=Some((prev.0 as isize,system::identity(prev)));}
+        if self.focus {
+            let prev = unsafe { GetForegroundWindow() };
+            if !prev.is_invalid() && !self.win.handles.contains(&prev) {
+                self.previous_focus = Some((prev.0 as isize, system::identity(prev)));
+            }
         }
     }
     fn apply(&mut self) {
@@ -159,16 +198,26 @@ impl Host {
     fn tick(&mut self) {
         self.fullscreen_check();
         if let Some(rx) = &self.refraction
-            && let Ok(field) = rx.try_recv()
+            && let Some(field) = match rx.try_recv() {
+                Ok(field) => Some(field),
+                Err(mpsc::TryRecvError::Disconnected) => Some(None),
+                Err(_) => None,
+            }
         {
             self.refraction = None;
-            let screen = unsafe {
-                (
-                    GetSystemMetrics(SM_CXSCREEN) as f32 / self.win.scale,
-                    GetSystemMetrics(SM_CYSCREEN) as f32 / self.win.scale,
-                )
-            };
-            self.fonts.source(field, Some(screen));
+            let screen = self.win.screen;
+            let dpi = self.win.scale;
+            self.fonts.source(
+                field,
+                Some((
+                    (screen.right - screen.left) as f32 / dpi,
+                    (screen.bottom - screen.top) as f32 / dpi,
+                )),
+            );
+            self.fonts.offset = (
+                (self.win.origin.x - screen.left) as f32 / dpi,
+                (self.win.origin.y - screen.top) as f32 / dpi,
+            );
             self.dirty = [true; 3];
         }
         let m = &mut self.model;
@@ -186,11 +235,19 @@ impl Host {
         }
         if !m.note.is_empty() && m.notice().is_empty() {
             m.note.clear();
-            self.dirty[0] = true;self.dirty[1]=true;
+            self.dirty[0] = true;
+            self.dirty[1] = true;
         }
-        if let Ok(apps) = self.shortcuts.try_recv() {
-            m.apps = apps;
-            self.dirty[2] = true;
+        if let Some(rx) = &self.shortcuts {
+            match rx.try_recv() {
+                Ok(apps) => {
+                    m.apps = apps;
+                    self.shortcuts = None;
+                    self.dirty[2] = true;
+                }
+                Err(mpsc::TryRecvError::Disconnected) => self.shortcuts = None,
+                Err(_) => (),
+            }
         }
         if m.panel == Some(Panel::Center) {
             if self.drag.is_none() {
@@ -206,6 +263,7 @@ impl Host {
             if refused {
                 m.notify("Player unavailable");
                 self.dirty[0] = true;
+                self.dirty[1] = true;
             }
             if m.status.media != media || m.status.network != network {
                 m.status.media = media;
@@ -214,7 +272,11 @@ impl Host {
             }
         }
         if let Some(rx) = &self.painting
-            && let Ok(index) = rx.try_recv()
+            && let Some(index) = match rx.try_recv() {
+                Ok(index) => Some(index),
+                Err(mpsc::TryRecvError::Disconnected) => Some(None),
+                Err(_) => None,
+            }
         {
             self.painting = None;
             if index.is_some_and(|i| self.background.apply(i)) {
@@ -231,7 +293,8 @@ impl Host {
     fn action(&mut self, a: Action, pct: u8) -> bool {
         use Action::*;
         let before = self.model.panel;
-        let old_mode=self.model.prefs.mode;
+        let old_mode = self.model.prefs.mode;
+        let was_solid = self.model.style().solid;
         if let Launch(app) = a {
             self.model.bounce = Some((app, self.model.time));
             self.model.aim(None);
@@ -289,17 +352,20 @@ impl Host {
                 self.model.notify("Action unavailable in Windows");
             }
         }
-        if self.model.prefs.mode!=old_mode{
+        if was_solid != self.model.style().solid {
+            self.effects();
+        }
+        if self.model.prefs.mode != old_mode {
             self.relayout(true);
         }
         if close {
-            self.previous_focus=None;
+            self.previous_focus = None;
             self.model.open(None);
         }
         if before != self.model.panel {
             self.refresh_panel();
         }
-        if self.model.prefs.reduce || !self.model.prefs.zoom {
+        if self.model.reduced() || !self.model.prefs.zoom {
             self.model.aim(None);
         }
         if self.drag.is_none() {
@@ -309,122 +375,256 @@ impl Host {
         true
     }
     fn cancel_pointer(&mut self) {
-        self.drag=None;self.model.cancel_input();self.pointer=None;
-        unsafe{if self.win.handles.contains(&GetCapture()){let _=ReleaseCapture();}}
-        self.flush();
-        self.dirty=[true;3];
-    }
-    fn fullscreen_check(&mut self){
-        let full=system::covers_screen(self.win.screen);
-        if full!=self.fullscreen{
-            self.fullscreen=full;
-            if full {self.model.open(None);self.model.settle();self.cancel_pointer();}
-            self.dirty=[true;3];
-        }
-    }
-    fn relayout(&mut self,force:bool) {
-        let previous=(self.model.w,self.model.h,self.win.scale,self.win.origin,self.win.screen);
-        match self.win.layout(self.model.desktop()) {
-            Ok((w,h))=>{self.model.w=w;self.model.h=h;}
-            Err(_)=>{
-                self.model.prefs.mode=Experience::Windows;
-                if let Ok((w,h))=self.win.layout(false){self.model.w=w;self.model.h=h;}
-                self.model.notify("Desktop unavailable. Quick tools active.");
+        self.drag = None;
+        self.model.cancel_input();
+        self.pointer = None;
+        unsafe {
+            if self.win.handles.contains(&GetCapture()) {
+                let _ = ReleaseCapture();
             }
         }
-        if force || previous!=(self.model.w,self.model.h,self.win.scale,self.win.origin,self.win.screen) {
+        self.flush();
+        self.dirty = [true; 3];
+    }
+    fn scene_changed(&mut self) {
+        self.fullscreen_check();
+        let visible = !self.fullscreen
+            && !self.model.style().solid
+            && !self.composition_failed
+            && self.live.is_some();
+        let windows = if visible {
+            events::coverage(self.win.screen, self.win.origin, self.win.scale)
+        } else {
+            vec![]
+        };
+        if windows != self.fonts.windows {
+            for surface in SURFACES {
+                let b = self.model.bounds(surface);
+                let overlaps = |items: &[Area]| {
+                    items
+                        .iter()
+                        .filter_map(|&w| crate::paint::intersection(b, w))
+                        .collect::<Vec<_>>()
+                };
+                if overlaps(&windows) != overlaps(&self.fonts.windows) {
+                    self.dirty[surface as usize] = true;
+                }
+            }
+            self.fonts.windows = windows;
+        }
+    }
+    fn effects(&mut self) {
+        let enabled = !self.model.style().solid && events::available();
+        if enabled && self.live.is_none() {
+            self.live = backdrop::Backdrops::new().ok();
+        }
+        self.composition_failed = !enabled || self.live.is_none();
+        if let Some(live) = &mut self.live {
+            for i in 0..3 {
+                live.hide(i);
+            }
+        }
+        self.scene_changed();
+        self.dirty = [true; 3];
+    }
+    fn fullscreen_check(&mut self) {
+        let full = system::covers_screen(self.win.screen);
+        if full != self.fullscreen {
+            self.fullscreen = full;
+            if full {
+                self.model.open(None);
+                self.model.settle();
+                self.cancel_pointer();
+            }
+            self.dirty = [true; 3];
+        }
+    }
+    fn relayout(&mut self, force: bool) {
+        let previous = (
+            self.model.w,
+            self.model.h,
+            self.win.scale,
+            self.win.origin,
+            self.win.screen,
+        );
+        match self.win.layout(self.model.desktop()) {
+            Ok((w, h)) => {
+                self.model.w = w;
+                self.model.h = h;
+            }
+            Err(_) => {
+                self.model.prefs.mode = Experience::Windows;
+                if let Ok((w, h)) = self.win.layout(false) {
+                    self.model.w = w;
+                    self.model.h = h;
+                }
+                self.model
+                    .notify("Desktop unavailable. Quick tools active.");
+            }
+        }
+        if force
+            || previous
+                != (
+                    self.model.w,
+                    self.model.h,
+                    self.win.scale,
+                    self.win.origin,
+                    self.win.screen,
+                )
+        {
             self.cancel_pointer();
             self.read_backdrop();
-            self.fullscreen_check();
+            self.effects();
         }
-        self.dirty=[true;3];
+        self.dirty = [true; 3];
     }
-    fn mouse(&mut self,msg:&MSG,i:usize)->bool{
-        let x=(msg.lParam.0 as i16)as f32/self.win.scale;
-        let y=((msg.lParam.0>>16)as i16)as f32/self.win.scale;
-        let surface=SURFACES[i];
-        if msg.message==MOUSE_LEAVE{
-            if self.pointer==Some(i){
-                self.pointer=None;self.model.hover=None;self.dirty[i]=true;self.model.aim(None);
+    fn mouse(&mut self, msg: &MSG, i: usize) -> bool {
+        let x = (msg.lParam.0 as i16) as f32 / self.win.scale;
+        let y = ((msg.lParam.0 >> 16) as i16) as f32 / self.win.scale;
+        let surface = SURFACES[i];
+        if msg.message == MOUSE_LEAVE {
+            if self.pointer == Some(i) {
+                self.pointer = None;
+                self.model.hover = None;
+                self.dirty[i] = true;
+                self.model.aim(None);
             }
             return true;
         }
-        if self.pointer!=Some(i){
-            if let Some(prev)=self.pointer{self.dirty[prev]=true;}
-            self.pointer=Some(i);
-            let mut tracker=TRACKMOUSEEVENT{cbSize:size_of::<TRACKMOUSEEVENT>()as u32,dwFlags:TME_LEAVE,hwndTrack:msg.hwnd,dwHoverTime:0};
-            unsafe{let _=TrackMouseEvent(&raw mut tracker);}
+        if self.pointer != Some(i) {
+            if let Some(prev) = self.pointer {
+                self.dirty[prev] = true;
+            }
+            self.pointer = Some(i);
+            let mut tracker = TRACKMOUSEEVENT {
+                cbSize: size_of::<TRACKMOUSEEVENT>() as u32,
+                dwFlags: TME_LEAVE,
+                hwndTrack: msg.hwnd,
+                dwHoverTime: 0,
+            };
+            unsafe {
+                let _ = TrackMouseEvent(&raw mut tracker);
+            }
         }
-        let target=hit(&self.hits[i],x,y);
-        let action=target.map(|(_,a)|a);
-        if self.model.hover!=action{self.model.hover=action;self.dirty[i]=true;}
-        self.model.aim((i==1).then_some((x,y)));
-        if msg.message==WM_LBUTTONUP{
-            let slide=self.drag.take();
-            let release=self.model.release(surface,action);
-            unsafe{let _=ReleaseCapture();}
-            self.dirty[i]=true;
-            if let Some((r,a))=slide{return self.action(a,r.percent(x));}
-            if let Some(a)=release{return self.action(a,0);}
-            self.flush();return true;
+        let target = hit(&self.hits[i], x, y);
+        let action = target.map(|(_, a)| a);
+        if self.model.hover != action {
+            self.model.hover = action;
+            self.dirty[i] = true;
         }
-        if let Some((r,cmd))=self.drag {
-            if unsafe{GetCapture()}!=msg.hwnd{self.cancel_pointer();}
-            else{return self.action(cmd,r.percent(x));}
+        self.model.aim((i == 1).then_some((x, y)));
+        if msg.message == WM_LBUTTONUP {
+            let slide = self.drag.take();
+            let release = self.model.release(surface, action);
+            unsafe {
+                let _ = ReleaseCapture();
+            }
+            self.dirty[i] = true;
+            if let Some((r, a)) = slide {
+                return self.action(a, r.percent(x));
+            }
+            if let Some(a) = release {
+                return self.action(a, 0);
+            }
+            self.flush();
+            return true;
         }
-        if msg.message==WM_LBUTTONDOWN && let Some((r,cmd))=target {
-            self.model.press(surface,(r,cmd));self.model.motion.spot=(x,y);self.dirty[i]=true;
-            unsafe{let _=SetCapture(msg.hwnd);}
-            if matches!(cmd,Action::Tint|Action::Volume){
-                self.drag=target;
-                return self.action(cmd,r.percent(x));
+        if let Some((r, cmd)) = self.drag {
+            if unsafe { GetCapture() } != msg.hwnd {
+                self.cancel_pointer();
+            } else {
+                return self.action(cmd, r.percent(x));
+            }
+        }
+        if msg.message == WM_LBUTTONDOWN
+            && let Some((r, cmd)) = target
+        {
+            self.model.press(surface, (r, cmd));
+            self.model.motion.spot = (x, y);
+            self.dirty[i] = true;
+            unsafe {
+                let _ = SetCapture(msg.hwnd);
+            }
+            if matches!(cmd, Action::Tint | Action::Volume) {
+                self.drag = target;
+                return self.action(cmd, r.percent(x));
             }
         }
         true
     }
-    fn key(&mut self,key:u16)->bool{
-        if self.model.panel.is_none(){return true;}
-        self.dirty[2]=true;
-        let list=matches!(self.model.panel,Some(Panel::Search|Panel::Windows));
-        match VIRTUAL_KEY(key){
-            VK_ESCAPE=>return self.action(Action::Dismiss,0),
-            VK_TAB=>self.model.focus_step(&self.hits[2],unsafe{GetKeyState(VK_SHIFT.0 as i32)<0}),
-            VK_UP|VK_DOWN if !list=>self.model.focus_step(&self.hits[2],key==VK_UP.0),
-            VK_LEFT|VK_RIGHT=>{
-                if let Some((a,v))=self.model.adjust(if key==VK_LEFT.0{-1}else{1}){return self.action(a,v);}
+    fn key(&mut self, key: u16) -> bool {
+        if self.model.panel.is_none() {
+            return true;
+        }
+        self.dirty[2] = true;
+        let list = matches!(self.model.panel, Some(Panel::Search | Panel::Windows));
+        match VIRTUAL_KEY(key) {
+            VK_ESCAPE => return self.action(Action::Dismiss, 0),
+            VK_TAB => self
+                .model
+                .focus_step(&self.hits[2], unsafe { GetKeyState(VK_SHIFT.0 as i32) < 0 }),
+            VK_UP | VK_DOWN if !list => self.model.focus_step(&self.hits[2], key == VK_UP.0),
+            VK_LEFT | VK_RIGHT => {
+                if let Some((a, v)) = self.model.adjust(if key == VK_LEFT.0 { -1 } else { 1 }) {
+                    return self.action(a, v);
+                }
             }
-            VK_UP|VK_DOWN|VK_NEXT|VK_PRIOR=>{
-                self.model.motion.focus=None;
-                self.model.select(match VIRTUAL_KEY(key){VK_UP=>-1,VK_DOWN=>1,VK_NEXT=>ROWS as i32,_=>-(ROWS as i32)});
+            VK_UP | VK_DOWN | VK_NEXT | VK_PRIOR => {
+                self.model.motion.focus = None;
+                self.model.select(match VIRTUAL_KEY(key) {
+                    VK_UP => -1,
+                    VK_DOWN => 1,
+                    VK_NEXT => ROWS as i32,
+                    _ => -(ROWS as i32),
+                });
             }
-            VK_RETURN|VK_SPACE if key!=VK_SPACE.0 || !list=>{
-                if let Some(a)=self.model.focused() && !matches!(a,Action::Volume|Action::Tint){return self.action(a,0);}
+            VK_RETURN | VK_SPACE if key != VK_SPACE.0 || !list => {
+                if let Some(a) = self.model.focused()
+                    && !matches!(a, Action::Volume | Action::Tint)
+                {
+                    return self.action(a, 0);
+                }
             }
-            _=>()
+            _ => (),
         }
         true
+    }
+    fn next_status(&self, poll: bool) -> Option<Duration> {
+        if self.refraction.is_some() || self.painting.is_some() || self.shortcuts.is_some() {
+            return Some(Duration::from_millis(180));
+        }
+        if poll
+            || self.fullscreen
+            || !self.model.note.is_empty()
+            || self.model.panel == Some(Panel::Center)
+        {
+            return Some(Duration::from_secs(1));
+        }
+        if self.model.desktop() && !self.fullscreen {
+            let time = unsafe { windows::Win32::System::SystemInformation::GetLocalTime() };
+            return Some(Duration::from_millis(
+                60_000 - u64::from(time.wSecond) * 1000 - u64::from(time.wMilliseconds) + 4,
+            ));
+        }
+        None
     }
     fn pump(&mut self) -> windows::core::Result<()> {
         let start = Instant::now();
         let bar = self.win.handles[0];
-        self.model.motion.dock=rune_motion::SpringTrack::at_rest(0.);
+        self.model.motion.dock = rune_motion::SpringTrack::at_rest(0.);
         self.model.show_dock(true);
         let mut fast = self.model.moving();
-        let mut msg = MSG::default();
-        self.fullscreen_check();
+        let mut wake = wake::Wake::new();
+        let watch = events::Watch::new(bar);
+        self.effects();
         self.paint()?;
         // All HWNDs and COM objects used here belong to this STA.
         unsafe {
-            if SetTimer(Some(bar), IDLE, 1000, None) == 0 || (fast && SetTimer(Some(bar),ANIM,16,None)==0) {
-                return Err(windows::core::Error::from_thread());
-            }
             loop {
-                let ok = GetMessageW(&mut msg, None, 0, 0).0;
-                if ok == 0 {
+                let poll = !watch.complete();
+                let msg = wake.next(start, bar, self.win.hz, fast, self.next_status(poll))?;
+                if msg.message == WM_QUIT {
                     break;
-                }
-                if ok < 0 {
-                    return Err(windows::core::Error::from_thread());
                 }
                 self.model.time = start.elapsed().as_secs_f64();
                 let index = self.win.handles.iter().position(|h| *h == msg.hwnd);
@@ -435,18 +635,44 @@ impl Host {
                         1 if !self.fullscreen => keep = self.action(Action::Open(Panel::Search), 0),
                         2 => break,
                         3 => {
-                            self.model.show_dock(self.model.motion.dock.target()==0.);
+                            self.model.show_dock(self.model.motion.dock.target() == 0.);
                             self.dirty[1] = true;
                         }
-                        4=>{self.win.select_pointer_screen();self.relayout(true);}
-                        5 if !self.fullscreen=>keep=self.action(Action::Open(if self.model.desktop(){Panel::Settings}else{Panel::Quick}),0),
+                        4 => {
+                            self.win.select_pointer_screen();
+                            self.relayout(true);
+                        }
+                        5 if !self.fullscreen => {
+                            keep = self.action(
+                                Action::Open(if self.model.desktop() {
+                                    Panel::Settings
+                                } else {
+                                    Panel::Quick
+                                }),
+                                0,
+                            )
+                        }
                         _ => (),
                     },
-                    WM_TIMER if msg.hwnd == bar && msg.wParam.0 == IDLE => self.tick(),
+                    WM_TIMER if msg.hwnd == bar && msg.wParam.0 == IDLE => {
+                        if poll || self.fullscreen {
+                            self.scene_changed();
+                        }
+                        self.tick();
+                    }
                     WM_TIMER if msg.hwnd == bar && msg.wParam.0 == ANIM => {
-                        self.dirty[1]=true;
-                        if self.model.pop_moving()||self.model.motion.exit.is_some(){self.dirty[2]=true;}
-                        if self.model.motion.contact.is_some_and(|(s,_)|s==Surface::Bar){self.dirty[0]=true;}
+                        self.dirty[1] = true;
+                        if self.model.pop_moving() || self.model.motion.exit.is_some() {
+                            self.dirty[2] = true;
+                        }
+                        if self
+                            .model
+                            .motion
+                            .contact
+                            .is_some_and(|(s, _)| s == Surface::Bar)
+                        {
+                            self.dirty[0] = true;
+                        }
                     }
                     WM_MOUSEMOVE | MOUSE_LEAVE | WM_LBUTTONDOWN | WM_LBUTTONUP
                         if index.is_some() =>
@@ -480,14 +706,34 @@ impl Host {
                         self.dirty = [true; 3];
                     }
                     PICTURE_CHANGED if msg.hwnd == bar => self.read_backdrop(),
-                    LOST if index.is_some() && self.model.motion.held.is_some() && GetCapture()!=msg.hwnd=>self.cancel_pointer(),
-                    EXPLORER if msg.hwnd==bar=>{self.win.reattach();self.relayout(true);}
-                    ACCESS if msg.hwnd==bar=>{
-                        self.model.sync_access(system::accessibility());
-                        self.dirty=[true;3];
+                    LOST if index.is_some()
+                        && self.model.motion.held.is_some()
+                        && GetCapture() != msg.hwnd =>
+                    {
+                        self.cancel_pointer()
                     }
-                    POSITION if index.is_some()=>self.relayout(false),
-                    FULLSCREEN if msg.hwnd==bar=>self.fullscreen_check(),
+                    EXPLORER if msg.hwnd == bar => {
+                        self.win.reattach();
+                        self.relayout(true);
+                    }
+                    ACCESS if msg.hwnd == bar => {
+                        self.tick();
+                        self.model.sync_access(system::accessibility());
+                        self.effects();
+                    }
+                    POSITION if index.is_some() => self.relayout(false),
+                    FULLSCREEN | events::SCENE if msg.hwnd == bar => {
+                        events::ack();
+                        self.scene_changed();
+                        if self.model.desktop() {
+                            let old = self.model.status.active.clone();
+                            let clock = self.model.status.clock.clone();
+                            system::refresh(&mut self.model.status);
+                            self.dirty[0] |=
+                                old != self.model.status.active || clock != self.model.status.clock;
+                            self.dirty[1] |= clock != self.model.status.clock;
+                        }
+                    }
                     _ => {
                         let _ = TranslateMessage(&msg);
                         DispatchMessageW(&msg);
@@ -497,15 +743,14 @@ impl Host {
                     break;
                 }
                 let animate = self.model.moving() && !self.fullscreen;
-                if animate != fast {
-                    if animate {
-                        SetTimer(Some(bar), ANIM, 16, None);
-                    } else {
-                        let _ = KillTimer(Some(bar), ANIM);
-                        self.model.motion.exit=None;
-                        self.dirty=[true;3];
-                    }
-                    fast = animate;
+                if fast && !animate {
+                    self.model.motion.exit = None;
+                    self.dirty = [true; 3];
+                }
+                fast = animate;
+                // Coalesce redundant motion input until the next display tick.
+                if msg.message == WM_MOUSEMOVE && fast && self.drag.is_none() {
+                    continue;
                 }
                 self.paint()?;
             }
@@ -530,9 +775,13 @@ pub fn run() -> Result<(), String> {
         .unwrap_or_default();
     let fonts = Resources::load()?;
     let mut win = Windows::new().map_err(|e| e.to_string())?;
-    let (width,height)=win.layout(saved.mode==Experience::Desktop).or_else(|_|{
-        saved.mode=Experience::Windows;win.layout(false)
-    }).map_err(|e|e.to_string())?;
+    let (width, height) = win
+        .layout(saved.mode == Experience::Desktop)
+        .or_else(|_| {
+            saved.mode = Experience::Windows;
+            win.layout(false)
+        })
+        .map_err(|e| e.to_string())?;
     let mut model = Model::new(width, height, saved);
     model.sync_access(system::accessibility());
     let background = Background::new(&dir);
@@ -544,7 +793,7 @@ pub fn run() -> Result<(), String> {
         model.notify("Previous session • restore your picture");
     }
     let bar = win.handles[0];
-    for (id, vk) in [(1, VK_SPACE), (2, VK_Q), (3, VK_D),(4,VK_M),(5,VK_G)] {
+    for (id, vk) in [(1, VK_SPACE), (2, VK_Q), (3, VK_D), (4, VK_M), (5, VK_G)] {
         if unsafe {
             RegisterHotKey(
                 Some(bar),
@@ -559,6 +808,8 @@ pub fn run() -> Result<(), String> {
         }
     }
     let mut host = Host {
+        live: None,
+        composition_failed: false,
         win,
         model,
         fonts,
@@ -568,14 +819,14 @@ pub fn run() -> Result<(), String> {
         drag: None,
         pointer: None,
         fullscreen: false,
-        previous_focus:None,
+        previous_focus: None,
         settings,
         saved,
         background,
         refraction: None,
         painting: None,
         services: system::services(),
-        shortcuts: system::shortcuts(),
+        shortcuts: Some(system::shortcuts()),
     };
     host.read_backdrop();
     let result = host.pump().map_err(|e| e.to_string());

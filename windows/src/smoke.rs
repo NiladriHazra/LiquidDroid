@@ -10,6 +10,11 @@ pub fn run(path: Option<&String>) -> Result<(), String> {
     let (w, h) = host.layout(false).map_err(map)?;
     let mut fonts = Resources::load()?;
     let mut report = format!("Win32. Work area {w} x {h}. Scale {}.\n", host.scale);
+    report.push_str(if crate::dynamics::using_blood() {
+        "Dock motion: Blood.\n"
+    } else {
+        "Dock motion: Rust.\n"
+    });
     for (mode, panel) in [
         (Experience::Windows, Panel::Quick),
         (Experience::Desktop, Panel::Center),

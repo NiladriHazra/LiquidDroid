@@ -345,6 +345,8 @@ dependencies = [
  "rune-motion",
  "tiny-skia",
  "windows",
+ "windows-core",
+ "windows-numerics",
 ]
 
 [[package]]

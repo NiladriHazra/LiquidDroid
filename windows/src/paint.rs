@@ -18,8 +18,9 @@ fn rgba((c, a): Ink) -> Color {
 }
 
 type Glyph = (Metrics, Vec<u8>);
-#[derive(PartialEq)]
+#[derive(Clone, PartialEq)]
 struct PlateKey {
+    live: bool,
     lenses: Vec<Lens>,
     origin: Area,
     desktop: (f32, f32),
@@ -62,6 +63,9 @@ impl<K: PartialEq> Cache<K> {
 }
 pub struct Resources {
     field: Option<Field>,
+    pub offset: (f32, f32),
+    // Rectangles in work-area points, from Win32 metadata only.
+    pub windows: Vec<Area>,
     screen: Option<(f32, f32)>,
     plates: Cache<PlateKey>,
     icons: Cache<(App, u32, String)>,
@@ -72,6 +76,7 @@ impl Resources {
     pub fn source(&mut self, field: Option<Field>, screen: Option<(f32, f32)>) {
         self.plates = Cache::new(12 << 20);
         self.screen = screen;
+        self.offset = (0., 0.);
         self.field = field;
     }
     pub fn load() -> Result<Self, String> {
@@ -99,6 +104,8 @@ impl Resources {
         };
         Ok(Self {
             field: None,
+            offset: (0., 0.),
+            windows: Vec::new(),
             screen: None,
             plates: Cache::new(12 << 20),
             icons: Cache::new(6 << 20),
@@ -116,11 +123,28 @@ impl Resources {
             .or_insert_with(|| face.rasterize(ch, size as f32 / 4.))
     }
 }
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Pane {
+    pub rect: Area,
+    pub radius: f32,
+    pub opacity: f32,
+}
+
+pub fn intersection(a: Area, b: Area) -> Option<Area> {
+    let x = a.x.max(b.x);
+    let y = a.y.max(b.y);
+    let w = (a.x + a.w).min(b.x + b.w) - x;
+    let h = (a.y + a.h).min(b.y + b.h) - y;
+    (w > 0. && h > 0.).then_some(area(x, y, w, h))
+}
 pub struct Frame {
+    #[cfg_attr(not(any(windows, test)), allow(dead_code))]
+    pub panes: Vec<Pane>,
     pub pixels: Pixmap,
     pub hits: Vec<Hit>,
 }
 pub struct Canvas<'a> {
+    pub panes: Vec<Pane>,
     pub pix: Pixmap,
     pub f: &'a mut Resources,
     pub scale: f32,
@@ -131,7 +155,7 @@ pub struct Canvas<'a> {
     pub origin: Area,
     pub desktop: (f32, f32),
     pub backdrop: Option<usize>,
-    contact: Option<(f32,f32,f32)>,
+    contact: Option<(f32, f32, f32)>,
 }
 impl<'a> Canvas<'a> {
     pub fn new(f: &'a mut Resources, m: &Model, s: Surface, scale: f32, sampled: bool) -> Self {
@@ -150,14 +174,15 @@ impl<'a> Canvas<'a> {
             scale,
             f,
             hits: vec![],
+            panes: vec![],
             fg,
             sub: alpha(fg, 185),
             prefs: m.style(),
             origin,
-            contact:m.motion.contact.and_then(|(source,(_,a))|{
-                let (x,y)=m.motion.spot;
-                let pressure=m.pressure(s,a);
-                (source==s && pressure>0.003 && !m.style().solid).then_some((x,y,pressure))
+            contact: m.motion.contact.and_then(|(source, (_, a))| {
+                let (x, y) = m.motion.spot;
+                let pressure = m.pressure(s, a);
+                (source == s && pressure > 0.003 && !m.style().solid).then_some((x, y, pressure))
             }),
             desktop: (m.w, m.h),
             backdrop: m.backdrop.filter(|_| sampled),
@@ -167,6 +192,7 @@ impl<'a> Canvas<'a> {
         Frame {
             pixels: self.pix,
             hits: self.hits,
+            panes: self.panes,
         }
     }
     pub fn touch(&mut self, r: Area, a: Action) {
@@ -210,9 +236,9 @@ impl<'a> Canvas<'a> {
         self.stroke(&rounded(r, rad), w, c);
     }
     pub fn gradient(&mut self, r: Area, rad: f32, colors: &[Ink], slant: f32) {
-        self.gradient_path(&rounded(r,rad),r,colors,slant);
+        self.gradient_path(&rounded(r, rad), r, colors, slant);
     }
-    pub fn gradient_path(&mut self, path:&Path,r:Area,colors:&[Ink],slant:f32){
+    pub fn gradient_path(&mut self, path: &Path, r: Area, colors: &[Ink], slant: f32) {
         let stops = colors
             .iter()
             .enumerate()
@@ -245,6 +271,7 @@ impl<'a> Canvas<'a> {
     }
     pub fn lenses(&mut self, lenses: Vec<Lens>) {
         let key = PlateKey {
+            live: false,
             lenses,
             origin: self.origin,
             desktop: self.desktop,
@@ -252,28 +279,99 @@ impl<'a> Canvas<'a> {
             scale: self.scale,
             prefs: self.prefs,
         };
-        let lit=self.contact.and_then(|(x,y,pressure)|{
-            let lens=key.lenses.iter().copied().find(|Lens(r,_,kind)| *kind!=Material::Bar&&r.contains(x,y))?;
-            Some((lens,x,y,pressure))
+        let lit = self.contact.and_then(|(x, y, pressure)| {
+            let lens = key
+                .lenses
+                .iter()
+                .copied()
+                .find(|Lens(r, _, kind)| *kind != Material::Bar && r.contains(x, y))?;
+            Some((lens, x, y, pressure))
         });
-        if let Some(image) = self.f.plates.get(&key) {
-            self.pix.data_mut().copy_from_slice(image.data());
-        } else {
-            let scene = Scene {
-                origin: self.origin,
-                size: self.f.screen.unwrap_or(self.desktop),
-                field: self.f.field.as_ref(),
-                prefs: self.prefs,
-                scale: self.scale,
-            };
-            for &lens in &key.lenses {
-                scene.paint(&mut self.pix, lens);
+        let areas: Vec<_> = self
+            .f
+            .windows
+            .iter()
+            .filter_map(|&window| {
+                if self.prefs.solid {
+                    return None;
+                }
+                let mut hit = intersection(window, self.origin)?;
+                hit.x -= self.origin.x;
+                hit.y -= self.origin.y;
+                Some(hit)
+            })
+            .collect();
+        for &Lens(rect, radius, _) in &key.lenses {
+            if areas.iter().any(|&a| intersection(a, rect).is_some()) {
+                self.panes.push(Pane {
+                    rect,
+                    radius,
+                    opacity: 1.,
+                });
             }
-            self.f.plates.insert(key, self.pix.clone());
         }
-        if let Some((lens,x,y,k))=lit{
-            crate::optics::illuminate(&mut self.pix,lens,self.scale,(x,y),k);
+        let full = self.panes.len() == key.lenses.len()
+            && areas
+                .iter()
+                .any(|&a| a.w >= self.origin.w - 0.01 && a.h >= self.origin.h - 0.01);
+        if !full {
+            self.ensure_plate(&key);
+            self.pix
+                .data_mut()
+                .copy_from_slice(self.f.plates.get(&key).unwrap().data());
         }
+        if !self.panes.is_empty() {
+            let live = PlateKey { live: true, ..key };
+            self.ensure_plate(&live);
+            let src = self.f.plates.get(&live).unwrap().data();
+            if full {
+                self.pix.data_mut().copy_from_slice(src);
+            } else {
+                // Both cached plates are aligned. Window motion only changes which
+                // spans are copied, so application movement never reruns the blur.
+                let width = self.pix.width() as usize;
+                let height = self.pix.height() as usize;
+                let dst = self.pix.data_mut();
+                for a in areas {
+                    let start = ((a.x * self.scale).round() as usize).min(width);
+                    let end = (((a.x + a.w) * self.scale).round() as usize).min(width);
+                    for y in (a.y * self.scale).round() as usize
+                        ..(((a.y + a.h) * self.scale).round() as usize).min(height)
+                    {
+                        let bytes = 4 * (width * y + start)..4 * (width * y + end);
+                        dst[bytes.clone()].copy_from_slice(&src[bytes]);
+                    }
+                }
+            }
+        }
+        if let Some((lens, x, y, k)) = lit {
+            crate::optics::illuminate(&mut self.pix, lens, self.scale, (x, y), k);
+        }
+    }
+    fn ensure_plate(&mut self, key: &PlateKey) {
+        if self.f.plates.get(key).is_some() {
+            return;
+        }
+        let mut plate = Pixmap::new(self.pix.width(), self.pix.height()).unwrap();
+        let scene = Scene {
+            origin: Area {
+                x: self.origin.x + self.f.offset.0,
+                y: self.origin.y + self.f.offset.1,
+                ..self.origin
+            },
+            size: self.f.screen.unwrap_or(self.desktop),
+            field: self.f.field.as_ref(),
+            prefs: self.prefs,
+            scale: self.scale,
+        };
+        for &lens in &key.lenses {
+            if key.live {
+                scene.live(&mut plate, lens);
+            } else {
+                scene.paint(&mut plate, lens);
+            }
+        }
+        self.f.plates.insert(key.clone(), plate);
     }
     pub fn launcher(&mut self, app: App, r: Area, status: &Status) {
         let size = (r.w * self.scale).round() as u32;

@@ -3,6 +3,32 @@
 use std::hint::black_box;
 use std::time::Instant;
 
+// Explicit opt-in keeps ordinary launches free of DLL loading and FFI overhead.
+// This bit publishes no data. The DLL itself is initialized once by runtime().
+#[cfg(feature = "blood")]
+static BLOOD_ENABLED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+pub(crate) fn using_blood() -> bool {
+    #[cfg(feature = "blood")]
+    return BLOOD_ENABLED.load(std::sync::atomic::Ordering::Relaxed);
+    #[cfg(not(feature = "blood"))]
+    false
+}
+
+pub(crate) fn enable_blood() -> Result<(), String> {
+    #[cfg(feature = "blood")]
+    {
+        let mut row = [-1.; 3];
+        if !from_blood(1., &mut row) || row != [0.5, 1., 0.5] {
+            return Err("Could not verify the bundled Blood library. Extract the full package or launch without --blood.".into());
+        }
+        BLOOD_ENABLED.store(true, std::sync::atomic::Ordering::Relaxed);
+        Ok(())
+    }
+    #[cfg(not(feature = "blood"))]
+    Err("This executable was built without Blood support.".into())
+}
+
 #[inline]
 fn rust(cursor: f32, out: &mut [f32]) {
     for (i, v) in out.iter_mut().enumerate() {
@@ -72,7 +98,7 @@ pub(crate) fn envelope(cursor: f32, out: &mut [f32]) {
         return;
     }
     #[cfg(feature = "blood")]
-    if out.len() <= 64 && from_blood(cursor, out) {
+    if using_blood() && out.len() <= 64 && from_blood(cursor, out) {
         return;
     }
     rust(cursor, out);
@@ -81,9 +107,8 @@ pub(crate) fn envelope(cursor: f32, out: &mut [f32]) {
 // Compare the same row of ten icons. Include all FFI/runtime costs, alternate
 // order each round and keep the cursor trace and allocation outside the timer.
 pub(crate) fn benchmark(path: Option<&String>) -> Result<(), String> {
-    if !cfg!(feature = "blood") {
-        return Err("Rebuild with --features blood for the paired timing test".into());
-    }
+    enable_blood()?;
+    debug_assert!(using_blood());
     let trace: Vec<f32> = (0..4096)
         .map(|i| (((i as f32) * 0.013).sin() * 6.) + 4.5)
         .collect();
@@ -92,10 +117,7 @@ pub(crate) fn benchmark(path: Option<&String>) -> Result<(), String> {
     let mut max_error = 0f32;
     for &x in &trace {
         rust(x, &mut expected);
-        #[cfg(feature = "blood")]
-        if !from_blood(x, &mut actual) {
-            return Err("Blood runtime or ABI unavailable".into());
-        }
+        envelope(x, &mut actual);
         for (a, b) in actual.into_iter().zip(expected) {
             max_error = max_error.max((a - b).abs());
             if !(0.0..=1.0).contains(&a) || max_error > 1e-6 {

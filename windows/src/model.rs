@@ -1,30 +1,36 @@
 use rune_motion::{Spring, SpringTrack};
 use std::path::PathBuf;
 
-
 mod motion;
+#[cfg(any(windows, test))]
+pub mod pacing;
+#[cfg(any(windows, test))]
+pub mod storage;
 pub use motion::*;
 
-pub const SETTINGS:&[(&str,&str)]=&[
-    ("Display and scaling","ms-settings:display"),
-    ("Sound and output","ms-settings:sound"),
-    ("Bluetooth devices","ms-settings:bluetooth"),
-    ("Wi-Fi networks","ms-settings:network-wifi"),
-    ("Network and internet","ms-settings:network-status"),
-    ("Taskbar","ms-settings:taskbar"),
-    ("Windows Update","ms-settings:windowsupdate"),
-    ("Storage","ms-settings:storagesense"),
-    ("Installed apps","ms-settings:appsfeatures"),
-    ("Printers and scanners","ms-settings:printers"),
-    ("Personalization","ms-settings:personalization"),
-    ("Themes","ms-settings:themes"),
-    ("Colors and transparency","ms-settings:colors"),
-    ("Visual effects and animations","ms-settings:easeofaccess-visualeffects"),
-    ("Accessibility","ms-settings:easeofaccess"),
-    ("Clipboard history","ms-settings:clipboard"),
-    ("Power and battery","ms-settings:powersleep"),
-    ("Notifications","ms-settings:notifications"),
-    ("About this PC","ms-settings:about"),
+pub const SETTINGS: &[(&str, &str)] = &[
+    ("Display and scaling", "ms-settings:display"),
+    ("Sound and output", "ms-settings:sound"),
+    ("Bluetooth devices", "ms-settings:bluetooth"),
+    ("Wi-Fi networks", "ms-settings:network-wifi"),
+    ("Network and internet", "ms-settings:network-status"),
+    ("Taskbar", "ms-settings:taskbar"),
+    ("Windows Update", "ms-settings:windowsupdate"),
+    ("Storage", "ms-settings:storagesense"),
+    ("Installed apps", "ms-settings:appsfeatures"),
+    ("Printers and scanners", "ms-settings:printers"),
+    ("Personalization", "ms-settings:personalization"),
+    ("Themes", "ms-settings:themes"),
+    ("Colors and transparency", "ms-settings:colors"),
+    (
+        "Visual effects and animations",
+        "ms-settings:easeofaccess-visualeffects",
+    ),
+    ("Accessibility", "ms-settings:easeofaccess"),
+    ("Clipboard history", "ms-settings:clipboard"),
+    ("Power and battery", "ms-settings:powersleep"),
+    ("Notifications", "ms-settings:notifications"),
+    ("About this PC", "ms-settings:about"),
 ];
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -160,8 +166,8 @@ pub struct Status {
 }
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Prefs {
-    pub mode:Experience,
-    pub follow:bool,
+    pub mode: Experience,
+    pub follow: bool,
     pub size: u8,
     pub tint: u8,
     pub zoom: bool,
@@ -177,8 +183,8 @@ pub struct Prefs {
 impl Default for Prefs {
     fn default() -> Self {
         Self {
-            mode:Experience::Windows,
-            follow:true,
+            mode: Experience::Windows,
+            follow: true,
             size: 52,
             tint: 40,
             zoom: true,
@@ -201,8 +207,8 @@ impl Prefs {
             self.size, self.tint, self.pins, self.wallpaper
         );
         for (key, b) in [
-            ("desktop",self.mode==Experience::Desktop),
-            ("follow",self.follow),
+            ("desktop", self.mode == Experience::Desktop),
+            ("follow", self.follow),
             ("zoom", self.zoom),
             ("reduce", self.reduce),
             ("light", self.light),
@@ -220,8 +226,8 @@ impl Prefs {
         let mut p = Self::default();
         for (k, v) in s.lines().filter_map(|l| l.split_once('=')) {
             match k {
-                "desktop" if v=="true"=>p.mode=Experience::Desktop,
-                "follow"=>p.follow=v.parse().unwrap_or(p.follow),
+                "desktop" if v == "true" => p.mode = Experience::Desktop,
+                "follow" => p.follow = v.parse().unwrap_or(p.follow),
                 "size" => p.size = v.parse().unwrap_or(p.size).clamp(36, 68),
                 "tint" => p.tint = v.parse().unwrap_or(p.tint).min(100),
                 "pins" => p.pins = (v.parse().unwrap_or(p.pins) & 0x7ff) | 2,
@@ -240,7 +246,7 @@ impl Prefs {
     }
     pub fn flag(&mut self, key: Toggle) -> &mut bool {
         match key {
-            Toggle::Follow=>&mut self.follow,
+            Toggle::Follow => &mut self.follow,
             Toggle::Zoom => &mut self.zoom,
             Toggle::Reduce => &mut self.reduce,
             Toggle::Light => &mut self.light,
@@ -289,7 +295,7 @@ pub const BAR: f32 = 32.;
 pub const ROWS: usize = 7;
 
 pub struct Model {
-    pub motion:Interaction,
+    pub motion: Interaction,
     pub w: f32,
     pub h: f32,
     pub prefs: Prefs,
@@ -311,7 +317,7 @@ pub struct Model {
 impl Model {
     pub fn new(w: f32, h: f32, prefs: Prefs) -> Self {
         Self {
-            motion:Interaction::default(),
+            motion: Interaction::default(),
             w,
             h,
             prefs,
@@ -373,7 +379,11 @@ impl Model {
                 .map(|(i, t)| (t.title.as_str(), Action::Window(i, WindowOp::Focus))),
         );
         if self.visible_panel() == Some(Panel::Search) {
-            list.extend(SETTINGS.iter().map(|&(title,uri)|(title,Action::System(uri))));
+            list.extend(
+                SETTINGS
+                    .iter()
+                    .map(|&(title, uri)| (title, Action::System(uri))),
+            );
             list.extend(
                 self.apps
                     .iter()
@@ -414,15 +424,15 @@ impl Model {
     pub fn act(&mut self, a: Action, pct: u8) -> Option<Action> {
         use Action::*;
         match a {
-            Mode(mode)=>{
-                if self.prefs.mode!=mode{
-                    self.prefs.mode=mode;
+            Mode(mode) => {
+                if self.prefs.mode != mode {
+                    self.prefs.mode = mode;
                     self.cancel_input();
-                    self.motion.dock=SpringTrack::at_rest(0.);
+                    self.motion.dock = SpringTrack::at_rest(0.);
                     self.show_dock(true);
                     self.open(None);
-                    self.motion.exit=None;
-                    self.motion.reveal=SpringTrack::at_rest(0.);
+                    self.motion.exit = None;
+                    self.motion.reveal = SpringTrack::at_rest(0.);
                 }
             }
             Dismiss => self.open(None),
@@ -430,10 +440,16 @@ impl Model {
             Launch(App::Search) => self.open(Some(Panel::Search)),
             Launch(App::Settings) => self.open(Some(Panel::Settings)),
             Switch(t) => {
-                if t==Toggle::Light{self.prefs.light=self.style().light;self.prefs.follow=false;}
+                if t == Toggle::Light {
+                    self.prefs.light = self.style().light;
+                    self.prefs.follow = false;
+                }
                 let b = self.prefs.flag(t);
                 *b = !*b;
-                if self.reduced(){self.settle();self.aim(None);}
+                if self.reduced() {
+                    self.settle();
+                    self.aim(None);
+                }
             }
             Size(d) => self.prefs.size = self.prefs.size.saturating_add_signed(d).clamp(36, 68),
             DockItem(i) if i < APPS.len() && i != 1 => self.prefs.pins ^= 1 << i,
@@ -456,8 +472,8 @@ impl Model {
     }
     pub fn bounds(&self, s: Surface) -> Area {
         match s {
-            Surface::Bar if !self.desktop()=>Area::default(),
-            Surface::Dock if !self.desktop()=>area(self.w-252., self.h-82.,252.,82.),
+            Surface::Bar if !self.desktop() => Area::default(),
+            Surface::Dock if !self.desktop() => area(self.w - 252., self.h - 82., 252., 82.),
             Surface::Bar => area(0., 0., self.w, BAR),
             Surface::Dock => {
                 let w = ((self.size() + 10.) * self.pins().count() as f32 + 128.)
@@ -467,8 +483,8 @@ impl Model {
             }
             Surface::Pop => {
                 let (x, w, h) = match self.visible_panel() {
-                    Some(Panel::Quick)=>(self.w-386.,386.,427.),
-                    Some(Panel::Preferences|Panel::System)=>(self.w-396.,396.,452.),
+                    Some(Panel::Quick) => (self.w - 386., 386., 427.),
+                    Some(Panel::Preferences | Panel::System) => (self.w - 396., 396., 452.),
                     Some(Panel::Search) => ((self.w - 556.) / 2., 556., 394.),
                     Some(Panel::Windows) => (156., 456., 366.),
                     Some(Panel::Go) => (94., 264., 254.),
@@ -489,10 +505,12 @@ impl Model {
                 } else {
                     BAR - 4.
                 };
-                let (x,y)=if !self.desktop() && self.visible_panel()!=Some(Panel::Search){
-                    (self.w-w,(self.h-h-73.).max(0.))
-                }else{(x,y)};
-                area(x.clamp(0.,(self.w-w).max(0.)).round(),y.round(),w,h)
+                let (x, y) = if !self.desktop() && self.visible_panel() != Some(Panel::Search) {
+                    (self.w - w, (self.h - h - 73.).max(0.))
+                } else {
+                    (x, y)
+                };
+                area(x.clamp(0., (self.w - w).max(0.)).round(), y.round(), w, h)
             }
         }
     }
@@ -503,7 +521,8 @@ impl Model {
         let left = (b.w - count.saturating_sub(1) as f32 * step) * 0.5;
         let mut target = [0.; APPS.len()];
         if let Some((x, y)) = pointer
-            && self.desktop() && self.prefs.zoom
+            && self.desktop()
+            && self.prefs.zoom
             && !self.reduced()
             && y > b.h - self.size() - 60.
         {
@@ -513,7 +532,7 @@ impl Model {
                 target[i] = z;
             }
         }
-        let reduce=self.reduced();
+        let reduce = self.reduced();
         for (track, t) in self.lifts.iter_mut().zip(target) {
             if (track.target() - t).abs() > 0.001 || reduce {
                 track.retarget(
@@ -526,9 +545,13 @@ impl Model {
         }
     }
     pub fn moving(&self) -> bool {
-        if self.reduced(){return false;}
-        self.motion.reveal.is_moving(self.time)||self.motion.dock.is_moving(self.time)||
-            self.motion.pressure.is_moving(self.time)||self.lifts.iter().any(|t| t.is_moving(self.time))
+        if self.reduced() {
+            return false;
+        }
+        self.motion.reveal.is_moving(self.time)
+            || self.motion.dock.is_moving(self.time)
+            || self.motion.pressure.is_moving(self.time)
+            || self.lifts.iter().any(|t| t.is_moving(self.time))
             || self
                 .bounce
                 .is_some_and(|(_, t)| self.time - t < 0.48 && !self.prefs.reduce)

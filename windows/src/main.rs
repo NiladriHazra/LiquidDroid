@@ -1,7 +1,5 @@
 #![cfg_attr(all(windows, not(debug_assertions)), windows_subsystem = "windows")]
 mod dynamics;
-#[cfg(windows)]
-mod smoke;
 mod icons;
 mod model;
 #[cfg(windows)]
@@ -9,11 +7,17 @@ mod native;
 mod optics;
 mod paint;
 mod preview;
+#[cfg(windows)]
+mod smoke;
 mod ui;
 mod wallpaper;
 
 fn main() -> Result<(), String> {
-    let args: Vec<_> = std::env::args().collect();
+    let mut args: Vec<_> = std::env::args().collect();
+    if args.get(1).is_some_and(|arg| arg == "--blood") {
+        dynamics::enable_blood()?;
+        args.remove(1);
+    }
     match args.get(1).map(String::as_str) {
         Some("--snapshot") => preview::snapshot(
             args.get(2).ok_or("Supply a PNG filename")?,

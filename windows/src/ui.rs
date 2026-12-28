@@ -7,9 +7,9 @@ use tiny_skia::{Pixmap, PixmapPaint, Transform};
 pub fn draw(f: &mut Resources, m: &Model, s: Surface, scale: f32, sampled: bool) -> Frame {
     let mut p = Canvas::new(f, m, s, scale, sampled);
     match s {
-        Surface::Bar if !m.desktop()=>(),
+        Surface::Bar if !m.desktop() => (),
         Surface::Bar => bar(&mut p, m),
-        Surface::Dock if !m.desktop()=>windows::shelf(&mut p,m),
+        Surface::Dock if !m.desktop() => windows::shelf(&mut p, m),
         Surface::Dock => dock(&mut p, m),
         Surface::Pop => {
             if let Some(panel) = m.visible_panel() {
@@ -19,7 +19,7 @@ pub fn draw(f: &mut Resources, m: &Model, s: Surface, scale: f32, sampled: bool)
                 }
                 match panel {
                     Panel::Center => center(&mut p, m),
-                    Panel::Quick => windows::quick(&mut p,m),
+                    Panel::Quick => windows::quick(&mut p, m),
                     Panel::Home | Panel::Go => menu(&mut p, m, panel),
                     Panel::Search | Panel::Windows => list(&mut p, m, panel),
                     _ => settings(&mut p, m, panel),
@@ -27,7 +27,7 @@ pub fn draw(f: &mut Resources, m: &Model, s: Surface, scale: f32, sampled: bool)
             }
         }
     }
-    presentation::feedback(&mut p,m,s);
+    presentation::feedback(&mut p, m, s);
     p.finish()
 }
 
@@ -150,9 +150,9 @@ fn dock(p: &mut Canvas, m: &Model) {
                 alpha(p.fg, 81),
             );
         }
-        let pressure=m.pressure(Surface::Dock,Launch(app));
-        let mut tile=r.inset(r.w*pressure*0.056);
-        tile.y+=3.*pressure;
+        let pressure = m.pressure(Surface::Dock, Launch(app));
+        let mut tile = r.inset(r.w * pressure * 0.056);
+        tile.y += 3. * pressure;
         p.launcher(app, tile, &m.status);
         let a = Launch(app);
         p.touch(
@@ -630,8 +630,8 @@ fn settings(p: &mut Canvas, m: &Model, panel: Panel) {
         Panel::Dock => "Dock",
         Panel::Wallpaper => "Wallpapers",
         Panel::Edit => "Edit Controls",
-        Panel::System=>"Windows settings",
-        Panel::Preferences=>"Appearance and motion",
+        Panel::System => "Windows settings",
+        Panel::Preferences => "Appearance and motion",
         _ => "Settings",
     };
     icon(
@@ -640,7 +640,9 @@ fn settings(p: &mut Canvas, m: &Model, panel: Panel) {
         42.,
         39.,
         Mark::Left,
-        Open(if panel==Panel::Settings && !m.desktop(){Panel::Quick}else if matches!(panel, Panel::Settings | Panel::Edit) {
+        Open(if panel == Panel::Settings && !m.desktop() {
+            Panel::Quick
+        } else if matches!(panel, Panel::Settings | Panel::Edit) {
             Panel::Center
         } else {
             Panel::Settings
@@ -649,8 +651,8 @@ fn settings(p: &mut Canvas, m: &Model, panel: Panel) {
     p.center(198., 39., title, 17., true, fg);
     icon(p, m, 353., 39., Mark::Close, Dismiss);
     match panel {
-        Panel::Settings=>windows::settings_home(p,m),
-        Panel::System=>windows::settings_pages(p,m),
+        Panel::Settings => windows::settings_home(p, m),
+        Panel::System => windows::settings_pages(p, m),
         Panel::Wallpaper => {
             for (i, name) in wallpaper::NAMES.into_iter().enumerate() {
                 let x = 34. + i as f32 * 112.;
@@ -791,13 +793,25 @@ fn settings(p: &mut Canvas, m: &Model, panel: Panel) {
         }
         _ => {
             for (i, (k, s, a)) in [
-                (Mark::Windows,"Follow Windows appearance",Switch(Toggle::Follow)),
+                (
+                    Mark::Windows,
+                    "Follow Windows appearance",
+                    Switch(Toggle::Follow),
+                ),
                 (Mark::Sun, "Light appearance", Switch(Toggle::Light)),
                 (Mark::Moon, "Reduce motion", Switch(Toggle::Reduce)),
                 (Mark::Drop, "Reduce transparency", Switch(Toggle::Solid)),
                 (Mark::Tune, "Edit Control Center", Open(Panel::Edit)),
-                (Mark::Screen,"Windows visual effects",System("ms-settings:easeofaccess-visualeffects")),
-                (Mark::Gear,"Colors and transparency",System("ms-settings:colors")),
+                (
+                    Mark::Screen,
+                    "Windows visual effects",
+                    System("ms-settings:easeofaccess-visualeffects"),
+                ),
+                (
+                    Mark::Gear,
+                    "Colors and transparency",
+                    System("ms-settings:colors"),
+                ),
             ]
             .into_iter()
             .enumerate()

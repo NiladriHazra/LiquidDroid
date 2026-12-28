@@ -2,7 +2,11 @@ LiquidDroid for Windows 11 · x64 preview
 
 Extract the whole folder. Run liquiddroid-desktop.exe as a regular user.
 This is an unsigned development build. No installer or startup task is needed.
-Keep liquid_motion.dll beside the executable for Blood motion.
+Normal launches use Rust and Rune. To try Blood for dock magnification,
+keep liquid_motion.dll beside the executable and run this in PowerShell
+from the extracted folder.
+
+.\liquiddroid-desktop.exe --blood
 
 Glass for Windows keeps Explorer and the taskbar. Open Settings to try
 the desktop layout with a top menu bar and a magnifying dock.

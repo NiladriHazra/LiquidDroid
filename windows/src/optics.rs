@@ -165,7 +165,15 @@ pub fn shift(distance: f32, bevel: f32, peak: f32) -> f32 {
     peak * t * t / (1. + (1. - t * t).max(0.).sqrt())
 }
 impl Scene<'_> {
-    pub fn paint(&self, pix: &mut Pixmap, Lens(r, radius, kind): Lens) {
+    pub fn paint(&self, pix: &mut Pixmap, lens: Lens) {
+        self.render(pix, lens, false);
+    }
+    /// The OS supplies the blurred scene underneath. Only the color veil,
+    /// caustics and highlights are drawn in software in these regions.
+    pub fn live(&self, pix: &mut Pixmap, lens: Lens) {
+        self.render(pix, lens, true);
+    }
+    fn render(&self, pix: &mut Pixmap, Lens(r, radius, kind): Lens, live: bool) {
         use Material::*;
         let w = r.w * 0.5;
         let h = r.h * 0.5;
@@ -214,7 +222,11 @@ impl Scene<'_> {
                 if kind == Bar {
                     // Tahoe-style menu lettering floats over the backdrop. A slight
                     // scrim preserves hit testing and legibility on brighter pictures.
-                    coverage(dst, [0.008, 0.018, 0.043], 0.34 - 0.13 * (py / r.h));
+                    coverage(
+                        dst,
+                        [0.008, 0.018, 0.043],
+                        (if live { 0.47 } else { 0.34 }) - 0.13 * (py / r.h),
+                    );
                     continue;
                 }
                 let depth = d.max(0.);
@@ -231,7 +243,28 @@ impl Scene<'_> {
                 let u = (self.origin.x + (px - nx * amount).clamp(r.x, r.x + r.w)) / self.size.0;
                 let v = (self.origin.y + (py - ny * amount).clamp(r.y, r.y + r.h)) / self.size.1;
                 let mut alpha = 1.;
-                let mut face = if let Some(field) = self.field {
+                let mut face = if live {
+                    let base = match kind {
+                        Clear => 0.10,
+                        Control => {
+                            if light {
+                                0.47
+                            } else {
+                                0.58
+                            }
+                        }
+                        Regular => {
+                            if light {
+                                0.49
+                            } else {
+                                0.61
+                            }
+                        }
+                        Bar => unreachable!(),
+                    };
+                    alpha = (base + 0.25 * tint - 0.16 * lip).clamp(0.08, 0.91);
+                    milk
+                } else if let Some(field) = self.field {
                     let mut rgb = field.sample(u, v, kind != Clear);
                     if kind == Clear || lip > 0.01 {
                         let alternate = field.sample(u, v, kind == Clear);
@@ -284,6 +317,28 @@ impl Scene<'_> {
                         .clamp(0., 1.);
                     milk
                 };
+                // Keep text-bearing faces within a readable luminance range.
+                // Preserve hue on the dark variant and let the rim reflect the
+                // scene freely. Clear dock glass carries illustrated icons.
+                if !live && matches!(kind, Regular | Control) {
+                    let body = 1. - lip;
+                    if self.field.is_some() {
+                        let l = face[0] * 0.2126 + face[1] * 0.7152 + face[2] * 0.0722;
+                        if !light && l > 0.39 {
+                            let k = body * (1. - 0.39 / l);
+                            for value in &mut face {
+                                *value *= 1. - k;
+                            }
+                        } else if light && l < 0.58 {
+                            let k = body * (0.58 - l) / (1. - l);
+                            for value in &mut face {
+                                *value += (1. - *value) * k;
+                            }
+                        }
+                    } else {
+                        alpha = alpha.max(body * if light { 0.70 } else { 0.78 });
+                    }
+                }
                 if kind != Bar {
                     let vertical = ny.abs();
                     let direct = ((vertical - 0.173648) / 0.826352).clamp(0., 1.);
@@ -306,7 +361,7 @@ impl Scene<'_> {
                     }
                     alpha += (1. - alpha) * glint;
                 }
-                if self.field.is_some() {
+                if !live && self.field.is_some() {
                     // Keep some direct transmission over foreground windows.
                     alpha = if kind == Clear {
                         0.80 + 0.20 * lip
@@ -322,33 +377,45 @@ impl Scene<'_> {
 
 // Restrict the moving point light to the pressed lens. Apply it to the fresh
 // composite before lettering so cached surfaces and text contrast are stable.
-pub fn illuminate(pix:&mut Pixmap,Lens(r,radius,_):Lens,scale:f32,(cx,cy):(f32,f32),pressure:f32){
-    let (w,h)=(r.w*0.5,r.h*0.5);
-    let radius=radius.min(w.min(h));
-    let stride=pix.width() as usize;
-    let reach=65.+pressure*19.;
-    let begin_x=((cx-reach).max(r.x)*scale) as usize;
-    let begin_y=((cy-reach).max(r.y)*scale) as usize;
-    let end_x=(((cx+reach).min(r.x+r.w)*scale).ceil() as usize).min(stride);
-    let end_y=(((cy+reach).min(r.y+r.h)*scale).ceil() as usize).min(pix.height() as usize);
-    let pixels=pix.data_mut().as_chunks_mut::<4>().0;
+pub fn illuminate(
+    pix: &mut Pixmap,
+    Lens(r, radius, _): Lens,
+    scale: f32,
+    (cx, cy): (f32, f32),
+    pressure: f32,
+) {
+    let (w, h) = (r.w * 0.5, r.h * 0.5);
+    let radius = radius.min(w.min(h));
+    let stride = pix.width() as usize;
+    let reach = 65. + pressure * 19.;
+    let begin_x = ((cx - reach).max(r.x) * scale) as usize;
+    let begin_y = ((cy - reach).max(r.y) * scale) as usize;
+    let end_x = (((cx + reach).min(r.x + r.w) * scale).ceil() as usize).min(stride);
+    let end_y = (((cy + reach).min(r.y + r.h) * scale).ceil() as usize).min(pix.height() as usize);
+    let pixels = pix.data_mut().as_chunks_mut::<4>().0;
     for j in begin_y..end_y {
-        let py=(j as f32+0.5)/scale;
-        for i in begin_x..end_x{
-            let px=(i as f32+0.5)/scale;
-            let dx=(cx-px)/reach;
-            let dy=(cy-py)/reach;
-            let falloff=(1.-dx*dx-dy*dy).max(0.);
-            if falloff==0.{continue}
-            let (depth,nx,ny)=sdf(px-r.x-w,py-r.y-h,w,h,radius);
-            if depth<0.{continue}
-            let rim=(1.-(depth-1.1).abs()*0.42).max(0.);
-            let specular=(-nx*dx-ny*dy).max(0.)*rim;
-            let intensity=pressure*falloff*falloff*(0.28+specular*1.6);
-            let pixel=&mut pixels[j*stride+i];
-            let alpha=pixel[3] as f32;
-            for c in &mut pixel[..3]{
-                *c=(*c as f32+(alpha-*c as f32)*intensity).min(alpha).round() as u8;
+        let py = (j as f32 + 0.5) / scale;
+        for i in begin_x..end_x {
+            let px = (i as f32 + 0.5) / scale;
+            let dx = (cx - px) / reach;
+            let dy = (cy - py) / reach;
+            let falloff = (1. - dx * dx - dy * dy).max(0.);
+            if falloff == 0. {
+                continue;
+            }
+            let (depth, nx, ny) = sdf(px - r.x - w, py - r.y - h, w, h, radius);
+            if depth < 0. {
+                continue;
+            }
+            let rim = (1. - (depth - 1.1).abs() * 0.42).max(0.);
+            let specular = (-nx * dx - ny * dy).max(0.) * rim;
+            let intensity = pressure * falloff * falloff * (0.28 + specular * 1.6);
+            let pixel = &mut pixels[j * stride + i];
+            let alpha = pixel[3] as f32;
+            for c in &mut pixel[..3] {
+                *c = (*c as f32 + (alpha - *c as f32) * intensity)
+                    .min(alpha)
+                    .round() as u8;
             }
         }
     }

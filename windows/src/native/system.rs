@@ -167,8 +167,12 @@ pub fn tasks() -> Vec<Task> {
 pub fn control(task: &Task, op: WindowOp) -> bool {
     let h = HWND(task.handle as _);
     unsafe {
-        if !IsWindow(Some(h)).as_bool() || !IsWindowVisible(h).as_bool() || identity(h) != task.pid || task.pid == std::process::id()
-            || caption(h)!=task.title || GetWindowLongPtrW(h,GWL_EXSTYLE) as u32 & WS_EX_TOOLWINDOW.0!=0
+        if !IsWindow(Some(h)).as_bool()
+            || !IsWindowVisible(h).as_bool()
+            || identity(h) != task.pid
+            || task.pid == std::process::id()
+            || caption(h) != task.title
+            || GetWindowLongPtrW(h, GWL_EXSTYLE) as u32 & WS_EX_TOOLWINDOW.0 != 0
         {
             return false;
         }
@@ -307,55 +311,137 @@ pub fn services() -> Services {
     }
 }
 
-pub fn covers_screen(screen:RECT)->bool{
-    unsafe{
-        let h=GetForegroundWindow();
-        if h.is_invalid()||h==GetShellWindow()||identity(h)==std::process::id()
-            || !IsWindowVisible(h).as_bool()||IsIconic(h).as_bool(){return false}
-        let mut buf=[0u16;100];
-        let n=GetClassNameW(h,&mut buf);
-        let class=String::from_utf16_lossy(&buf[..n as usize]);
-        if matches!(class.as_str(),"WorkerW"|"Progman"|"Shell_TrayWnd"|"Shell_SecondaryTrayWnd"|"MultitaskingViewFrame"){return false;}
-        let mut cloaked=0u32;
-        let _=DwmGetWindowAttribute(h,DWMWA_CLOAKED,(&raw mut cloaked).cast(),4);
-        let mut r=RECT::default();
-        if cloaked!=0||GetClientRect(h,&mut r).is_err(){return false;}
-        let mut origin=POINT::default();
-        if !windows::Win32::Graphics::Gdi::ClientToScreen(h,&mut origin).as_bool(){return false;}
-        let style=GetWindowLongPtrW(h,GWL_STYLE)as u32;
-        let framed=style&WS_CAPTION.0==WS_CAPTION.0 || (style&WS_THICKFRAME.0!=0 && style&WS_POPUP.0==0);
-        crate::model::covers_monitor([origin.x,origin.y,origin.x+r.right,origin.y+r.bottom],
-            [screen.left,screen.top,screen.right,screen.bottom],framed)
+pub fn covers_screen(screen: RECT) -> bool {
+    unsafe {
+        let h = GetForegroundWindow();
+        if h.is_invalid()
+            || h == GetShellWindow()
+            || identity(h) == std::process::id()
+            || !IsWindowVisible(h).as_bool()
+            || IsIconic(h).as_bool()
+        {
+            return false;
+        }
+        let mut buf = [0u16; 100];
+        let n = GetClassNameW(h, &mut buf);
+        let class = String::from_utf16_lossy(&buf[..n as usize]);
+        if matches!(
+            class.as_str(),
+            "WorkerW"
+                | "Progman"
+                | "Shell_TrayWnd"
+                | "Shell_SecondaryTrayWnd"
+                | "MultitaskingViewFrame"
+        ) {
+            return false;
+        }
+        let mut cloaked = 0u32;
+        let _ = DwmGetWindowAttribute(h, DWMWA_CLOAKED, (&raw mut cloaked).cast(), 4);
+        let mut r = RECT::default();
+        if cloaked != 0 || GetClientRect(h, &mut r).is_err() {
+            return false;
+        }
+        let mut origin = POINT::default();
+        if !windows::Win32::Graphics::Gdi::ClientToScreen(h, &mut origin).as_bool() {
+            return false;
+        }
+        let style = GetWindowLongPtrW(h, GWL_STYLE) as u32;
+        let framed = style & WS_CAPTION.0 == WS_CAPTION.0
+            || (style & WS_THICKFRAME.0 != 0 && style & WS_POPUP.0 == 0);
+        crate::model::covers_monitor(
+            [origin.x, origin.y, origin.x + r.right, origin.y + r.bottom],
+            [screen.left, screen.top, screen.right, screen.bottom],
+            framed,
+        )
     }
 }
 
 // Read-only user preference hints. Older builds and managed profiles may omit them.
-fn preference(key:PCWSTR)->Option<bool>{
-    #[link(name="advapi32")]
-    unsafe extern "system"{
-        fn RegGetValueW(root:isize,subkey:*const u16,value:*const u16,flags:u32,
-            ty:*mut u32,data:*mut u32,len:*mut u32)->i32;
+fn preference(key: PCWSTR) -> Option<bool> {
+    #[link(name = "advapi32")]
+    unsafe extern "system" {
+        fn RegGetValueW(
+            root: isize,
+            subkey: *const u16,
+            value: *const u16,
+            flags: u32,
+            ty: *mut u32,
+            data: *mut u32,
+            len: *mut u32,
+        ) -> i32;
     }
-    const CURRENT_USER:isize=0x80000001u32 as i32 as isize;
-    let path=w!("Software\\Microsoft\\Windows\\CurrentVersion\\Themes\\Personalize");
-    let mut v=0;let mut bytes=4;
-    let status=unsafe{RegGetValueW(CURRENT_USER,path.0,key.0,0x10,ptr::null_mut(),&raw mut v,&raw mut bytes)};
-    (status==0&&bytes==4).then_some(v!=0)
+    const CURRENT_USER: isize = 0x80000001u32 as i32 as isize;
+    let path = w!("Software\\Microsoft\\Windows\\CurrentVersion\\Themes\\Personalize");
+    let mut v = 0;
+    let mut bytes = 4;
+    let status = unsafe {
+        RegGetValueW(
+            CURRENT_USER,
+            path.0,
+            key.0,
+            0x10,
+            ptr::null_mut(),
+            &raw mut v,
+            &raw mut bytes,
+        )
+    };
+    (status == 0 && bytes == 4).then_some(v != 0)
 }
-pub fn accessibility()->Accessibility{
-    fn query(id:SYSTEM_PARAMETERS_INFO_ACTION)->Option<bool>{
-        let mut flag=0i32;
-        unsafe{SystemParametersInfoW(id,0,Some((&raw mut flag).cast()),SYSTEM_PARAMETERS_INFO_UPDATE_FLAGS(0)).ok()?;}
-        Some(flag!=0)
+pub fn accessibility() -> Accessibility {
+    fn query(id: SYSTEM_PARAMETERS_INFO_ACTION) -> Option<bool> {
+        let mut flag = 0i32;
+        unsafe {
+            SystemParametersInfoW(
+                id,
+                0,
+                Some((&raw mut flag).cast()),
+                SYSTEM_PARAMETERS_INFO_UPDATE_FLAGS(0),
+            )
+            .ok()?;
+        }
+        Some(flag != 0)
     }
     #[repr(C)]
-    struct Contrast{size:u32,flags:u32,scheme:*mut u16}
-    let mut hc=Contrast{size:std::mem::size_of::<Contrast>()as u32,flags:0,scheme:ptr::null_mut()};
-    let contrast=unsafe{SystemParametersInfoW(SPI_GETHIGHCONTRAST,hc.size,Some((&raw mut hc).cast()),SYSTEM_PARAMETERS_INFO_UPDATE_FLAGS(0)).is_ok()} && hc.flags&1!=0;
-    let dark=if contrast{
-        use windows::Win32::Graphics::Gdi::{GetSysColor,COLOR_WINDOW};
-        unsafe{(GetSysColor(COLOR_WINDOW)&0xff)<128}
-    }else{!preference(w!("AppsUseLightTheme")).unwrap_or(true)};
-    Accessibility{dark,contrast,reduce:!query(SPI_GETCLIENTAREAANIMATION).unwrap_or(true),
-        opaque:query(SPI_GETDISABLEOVERLAPPEDCONTENT).unwrap_or(false)||!preference(w!("EnableTransparency")).unwrap_or(true)}
+    struct Contrast {
+        size: u32,
+        flags: u32,
+        scheme: *mut u16,
+    }
+    let mut hc = Contrast {
+        size: std::mem::size_of::<Contrast>() as u32,
+        flags: 0,
+        scheme: ptr::null_mut(),
+    };
+    let contrast = unsafe {
+        SystemParametersInfoW(
+            SPI_GETHIGHCONTRAST,
+            hc.size,
+            Some((&raw mut hc).cast()),
+            SYSTEM_PARAMETERS_INFO_UPDATE_FLAGS(0),
+        )
+        .is_ok()
+    } && hc.flags & 1 != 0;
+    let dark = if contrast {
+        use windows::Win32::Graphics::Gdi::{COLOR_WINDOW, GetSysColor};
+        unsafe { (GetSysColor(COLOR_WINDOW) & 0xff) < 128 }
+    } else {
+        !preference(w!("AppsUseLightTheme")).unwrap_or(true)
+    };
+    let ui = windows::UI::ViewManagement::UISettings::new().ok();
+    let animations = ui
+        .as_ref()
+        .and_then(|s| s.AnimationsEnabled().ok())
+        .unwrap_or(true);
+    let transparency = ui
+        .as_ref()
+        .and_then(|s| s.AdvancedEffectsEnabled().ok())
+        .unwrap_or(true);
+    Accessibility {
+        dark,
+        contrast,
+        reduce: !animations || !query(SPI_GETCLIENTAREAANIMATION).unwrap_or(true),
+        opaque: !transparency
+            || query(SPI_GETDISABLEOVERLAPPEDCONTENT).unwrap_or(false)
+            || !preference(w!("EnableTransparency")).unwrap_or(true),
+    }
 }

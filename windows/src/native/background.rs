@@ -1,5 +1,6 @@
 //! Opt-in primary-monitor picture. Never replace a slideshow, blank wallpaper, or newer choice.
 use super::system::wide;
+use crate::model::storage;
 use std::{
     fs,
     path::{Path, PathBuf},
@@ -22,10 +23,14 @@ fn owned(s: PWSTR) -> Option<String> {
 struct Picture {
     api: IDesktopWallpaper,
     device: Vec<u16>,
+    id: String,
     current: PathBuf,
 }
 impl Picture {
     fn read() -> Option<Self> {
+        Self::read_at(0, 0)
+    }
+    fn read_at(left: i32, top: i32) -> Option<Self> {
         unsafe {
             let api: IDesktopWallpaper =
                 CoCreateInstance(&DesktopWallpaper, None, CLSCTX_ALL).ok()?;
@@ -36,8 +41,10 @@ impl Picture {
                 let id = owned(api.GetMonitorDevicePathAt(i).ok()?)?;
                 let device = wide(Path::new(&id));
                 let key = PCWSTR(device.as_ptr());
-                let rect = api.GetMonitorRECT(key).ok()?;
-                if rect.left != 0 || rect.top != 0 {
+                let Ok(rect) = api.GetMonitorRECT(key) else {
+                    continue;
+                };
+                if rect.left != left || rect.top != top {
                     continue;
                 }
                 let current = PathBuf::from(owned(api.GetWallpaper(key).ok()?)?);
@@ -47,6 +54,7 @@ impl Picture {
                 return Some(Self {
                     api,
                     device,
+                    id,
                     current,
                 });
             }
@@ -69,8 +77,8 @@ pub struct Background {
 impl Background {
     /// Resolve the Windows-selected file, never a desktop capture. Only the Fill
     /// mapping is known here. Unsupported layouts use the transparent fallback.
-    pub fn source_path() -> Option<PathBuf> {
-        let cur = Picture::read()?;
+    pub fn source_path(left: i32, top: i32) -> Option<PathBuf> {
+        let cur = Picture::read_at(left, top)?;
         if unsafe { cur.api.GetPosition().ok()? } != DWPOS_FILL {
             return None;
         }
@@ -90,17 +98,16 @@ impl Background {
         self.dir.join("previous-picture.txt")
     }
     pub fn pending(&self) -> bool {
-        self.receipt().exists()
+        self.receipt().is_file() && Picture::read().is_some_and(|p| self.prior(&p).is_some())
     }
     pub fn image(&self, i: usize) -> PathBuf {
         self.dir.join(format!("landscape-{i}.png"))
     }
     fn prior(&self, cur: &Picture) -> Option<PathBuf> {
         let text = fs::read_to_string(self.receipt()).ok()?;
-        let (prior, last) = text.split_once('\n')?;
-        let prior = PathBuf::from(prior);
-        (prior.is_absolute() && prior.is_file() && self.image(last.parse().ok()?) == cur.current)
-            .then_some(prior)
+        let current = (0..3).find(|i| self.image(*i) == cur.current)?;
+        let prior = PathBuf::from(storage::restore_path(&text, &cur.id, current)?);
+        (prior.is_absolute() && prior.is_file()).then_some(prior)
     }
     pub fn apply(&mut self, i: usize) -> bool {
         let Some(cur) = Picture::read() else {
@@ -111,17 +118,26 @@ impl Background {
         if cur.current == target || !target.is_file() {
             return false;
         }
+        let Some(path) = prev.to_str() else {
+            return false;
+        };
+        let outgoing = (0..3).find(|j| self.image(*j) == cur.current);
         let old = fs::read(self.receipt()).ok();
-        if fs::write(self.receipt(), format!("{}\n{i}", prev.display())).is_err() {
+        let journal = storage::receipt(path, &cur.id, i, outgoing);
+        if storage::replace(&self.receipt(), journal.as_bytes()).is_err() {
             return false;
         }
         if !cur.set(&target) {
             if let Some(bytes) = old {
-                let _ = fs::write(self.receipt(), bytes);
+                let _ = storage::replace(&self.receipt(), &bytes);
             } else {
                 let _ = fs::remove_file(self.receipt());
             }
             return false;
+        }
+        if outgoing.is_some() {
+            let committed = storage::receipt(path, &cur.id, i, None);
+            let _ = storage::replace(&self.receipt(), committed.as_bytes());
         }
         self.active = true;
         true

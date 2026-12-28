@@ -334,67 +334,158 @@ impl Canvas<'_> {
         match app {
             Files => {
                 // Separate the tab, two loose sheets, and the bowed front lip.
-                let mut tab=PathBuilder::new();
-                let x=|u:f32|r.x+u*s;let y=|v:f32|r.y+v*s;
-                tab.move_to(x(5.),y(33.));
-                tab.line_to(x(5.),y(14.));
-                tab.quad_to(x(5.),y(10.),x(10.),y(10.));
-                tab.line_to(x(19.),y(10.));
-                tab.cubic_to(x(25.),y(10.),x(22.),y(15.),x(30.),y(15.));
-                tab.line_to(x(42.),y(15.));
-                tab.quad_to(x(47.),y(15.),x(47.),y(20.));
-                tab.line_to(x(47.),y(33.));tab.close();
-                self.gradient_path(&tab.finish().unwrap(),b(5.,10.,42.,23.),&[(0xffdf62,255),(0xff9d07,255),(0xc06913,255)],0.12);
-                self.rect(b(9.,16.,18.,12.),2.5*s, (0xd3ecff,255));
-                self.rect(b(8.,18.,36.,17.),2.5*s, WHITE);
-                self.rect(b(5.,23.,42.,21.),5.*s,(0x071888,90));
-                self.gradient(b(4.5,21.,43.,21.),4.8*s,&[(0xfffca4,255),(0xffd23c,255),(0xffa70e,255)],0.08);
-                self.rim(b(5.,21.3,42.,20.),4.4*s,0.85*s,(0xfff2a8,155));
-                self.rect(b(20.,25.,12.,3.),1.5*s,(0xffa209,255));
-                self.rect(b(20.,27.,12.,1.),0.5*s,(0xfff7af,180));
+                let mut tab = PathBuilder::new();
+                let x = |u: f32| r.x + u * s;
+                let y = |v: f32| r.y + v * s;
+                tab.move_to(x(5.), y(33.));
+                tab.line_to(x(5.), y(14.));
+                tab.quad_to(x(5.), y(10.), x(10.), y(10.));
+                tab.line_to(x(19.), y(10.));
+                tab.cubic_to(x(25.), y(10.), x(22.), y(15.), x(30.), y(15.));
+                tab.line_to(x(42.), y(15.));
+                tab.quad_to(x(47.), y(15.), x(47.), y(20.));
+                tab.line_to(x(47.), y(33.));
+                tab.close();
+                self.gradient_path(
+                    &tab.finish().unwrap(),
+                    b(5., 10., 42., 23.),
+                    &[(0xffdf62, 255), (0xff9d07, 255), (0xc06913, 255)],
+                    0.12,
+                );
+                self.rect(b(9., 16., 18., 12.), 2.5 * s, (0xd3ecff, 255));
+                self.rect(b(8., 18., 36., 17.), 2.5 * s, WHITE);
+                self.rect(b(5., 23., 42., 21.), 5. * s, (0x071888, 90));
+                self.gradient(
+                    b(4.5, 21., 43., 21.),
+                    4.8 * s,
+                    &[(0xfffca4, 255), (0xffd23c, 255), (0xffa70e, 255)],
+                    0.08,
+                );
+                self.rim(b(5., 21.3, 42., 20.), 4.4 * s, 0.85 * s, (0xfff2a8, 155));
+                self.rect(b(20., 25., 12., 3.), 1.5 * s, (0xffa209, 255));
+                self.rect(b(20., 27., 12., 1.), 0.5 * s, (0xfff7af, 180));
             }
             Search => {
-                self.gradient(b(6.,8.,32.,32.),16.*s,&[(0x180870,140),(0x2e0870,240)],0.);
-                self.line(&[(cx+5.*s,cy+5.*s),(cx+16.*s,cy+16.*s)],6.*s,(0x270778,160));
-                self.line(&[(cx+6.*s,cy+4.*s),(cx+16.*s,cy+14.*s)],5.*s,WHITE);
-                self.gradient(b(6.,6.,32.,32.),16.*s,&[(0x9dffff,255),(0x567cff,255),(0xbd74ff,255)],0.34);
-                self.rim(b(7.,7.,30.,30.),15.*s,2.6*s,WHITE);
-                self.mark(Mark::Star,cx-4.*s,cy-4.*s,17.*s,WHITE);
-                self.dot(cx+2.*s,cy-11.*s,1.5*s,WHITE);
+                self.gradient(
+                    b(6., 8., 32., 32.),
+                    16. * s,
+                    &[(0x180870, 140), (0x2e0870, 240)],
+                    0.,
+                );
+                self.line(
+                    &[(cx + 5. * s, cy + 5. * s), (cx + 16. * s, cy + 16. * s)],
+                    6. * s,
+                    (0x270778, 160),
+                );
+                self.line(
+                    &[(cx + 6. * s, cy + 4. * s), (cx + 16. * s, cy + 14. * s)],
+                    5. * s,
+                    WHITE,
+                );
+                self.gradient(
+                    b(6., 6., 32., 32.),
+                    16. * s,
+                    &[(0x9dffff, 255), (0x567cff, 255), (0xbd74ff, 255)],
+                    0.34,
+                );
+                self.rim(b(7., 7., 30., 30.), 15. * s, 2.6 * s, WHITE);
+                self.mark(Mark::Star, cx - 4. * s, cy - 4. * s, 17. * s, WHITE);
+                self.dot(cx + 2. * s, cy - 11. * s, 1.5 * s, WHITE);
             }
             Web => {
                 // Thin illuminated meridians over an ocean gradient.
-                self.gradient(b(6.,7.,40.,40.),20.*s,&[(0x057cc4,255),(0x1c36bc,255)],0.);
-                self.gradient(b(6.,5.,40.,40.),20.*s,&[(0x7effff,255),(0x01b7f7,255),(0x174ded,255)],0.35);
-                self.rim(b(6.,5.,40.,40.),20.*s,2.1*s,WHITE);
-                for n in [-1.,1.] {
-                    let mut meridian=PathBuilder::new();
-                    meridian.move_to(cx,cy-21.*s);
-                    meridian.cubic_to(cx+15.*n*s,cy-17.*s,cx+15.*n*s,cy+15.*s,cx,cy+19.*s);
-                    self.stroke(&meridian.finish().unwrap(),1.9*s,alpha(WHITE,232));
+                self.gradient(
+                    b(6., 7., 40., 40.),
+                    20. * s,
+                    &[(0x057cc4, 255), (0x1c36bc, 255)],
+                    0.,
+                );
+                self.gradient(
+                    b(6., 5., 40., 40.),
+                    20. * s,
+                    &[(0x7effff, 255), (0x01b7f7, 255), (0x174ded, 255)],
+                    0.35,
+                );
+                self.rim(b(6., 5., 40., 40.), 20. * s, 2.1 * s, WHITE);
+                for n in [-1., 1.] {
+                    let mut meridian = PathBuilder::new();
+                    meridian.move_to(cx, cy - 21. * s);
+                    meridian.cubic_to(
+                        cx + 15. * n * s,
+                        cy - 17. * s,
+                        cx + 15. * n * s,
+                        cy + 15. * s,
+                        cx,
+                        cy + 19. * s,
+                    );
+                    self.stroke(&meridian.finish().unwrap(), 1.9 * s, alpha(WHITE, 232));
                 }
-                for j in [-1.,0.,1.] {
-                    let half=if j==0.{19.5}else{17.};
-                    self.line(&[(cx-half*s,cy+(j*9.-1.)*s),(cx+half*s,cy+(j*9.-1.)*s)],1.8*s,alpha(WHITE,225));
+                for j in [-1., 0., 1.] {
+                    let half = if j == 0. { 19.5 } else { 17. };
+                    self.line(
+                        &[
+                            (cx - half * s, cy + (j * 9. - 1.) * s),
+                            (cx + half * s, cy + (j * 9. - 1.) * s),
+                        ],
+                        1.8 * s,
+                        alpha(WHITE, 225),
+                    );
                 }
-                self.dot(cx+11.*s,cy+9.*s,8.*s,(0x1243c7,175));
-                self.gradient(b(29.,26.,16.,16.),8.*s,&[(0xff7954,255),(0xff184e,255)],0.3);
-                self.line(&[(cx+8.*s,cy+11.*s),(cx+14.*s,cy+5.*s)],1.8*s,WHITE);
-                self.line(&[(cx+8.*s,cy+5.*s),(cx+14.*s,cy+5.*s),(cx+14.*s,cy+11.*s)],1.8*s,WHITE);
+                self.dot(cx + 11. * s, cy + 9. * s, 8. * s, (0x1243c7, 175));
+                self.gradient(
+                    b(29., 26., 16., 16.),
+                    8. * s,
+                    &[(0xff7954, 255), (0xff184e, 255)],
+                    0.3,
+                );
+                self.line(
+                    &[(cx + 8. * s, cy + 11. * s), (cx + 14. * s, cy + 5. * s)],
+                    1.8 * s,
+                    WHITE,
+                );
+                self.line(
+                    &[
+                        (cx + 8. * s, cy + 5. * s),
+                        (cx + 14. * s, cy + 5. * s),
+                        (cx + 14. * s, cy + 11. * s),
+                    ],
+                    1.8 * s,
+                    WHITE,
+                );
             }
             Mail => {
-                self.rect(b(5.,15.,42.,28.),5.*s,(0x1043ba,160));
-                self.gradient(b(5.,12.,42.,28.),5.*s,&[(0xa5dfff,255),WHITE,(0xd4ecff,255)],0.2);
-                let mut fold=PathBuilder::new();
-                fold.move_to(cx-19.*s,cy+12.*s);
-                fold.line_to(cx,cy-2.*s);fold.line_to(cx+19.*s,cy+12.*s);
-                fold.line_to(cx+16.*s,cy+14.*s);fold.line_to(cx-16.*s,cy+14.*s);fold.close();
-                self.gradient_path(&fold.finish().unwrap(),b(7.,24.,38.,16.),&[(0x97c3ed,255),WHITE],0.);
-                let flap=[(cx-19.*s,cy-11.*s),(cx,cy+3.*s),(cx+19.*s,cy-11.*s)];
-                self.line(&flap,3.5*s,(0x2582eb,225));
-                let mut face=PathBuilder::new();
-                face.move_to(cx-19.*s,cy-12.*s);face.line_to(cx,cy+1.*s);face.line_to(cx+19.*s,cy-12.*s);face.close();
-                self.path(&face.finish().unwrap(),WHITE);
+                self.rect(b(5., 15., 42., 28.), 5. * s, (0x1043ba, 160));
+                self.gradient(
+                    b(5., 12., 42., 28.),
+                    5. * s,
+                    &[(0xa5dfff, 255), WHITE, (0xd4ecff, 255)],
+                    0.2,
+                );
+                let mut fold = PathBuilder::new();
+                fold.move_to(cx - 19. * s, cy + 12. * s);
+                fold.line_to(cx, cy - 2. * s);
+                fold.line_to(cx + 19. * s, cy + 12. * s);
+                fold.line_to(cx + 16. * s, cy + 14. * s);
+                fold.line_to(cx - 16. * s, cy + 14. * s);
+                fold.close();
+                self.gradient_path(
+                    &fold.finish().unwrap(),
+                    b(7., 24., 38., 16.),
+                    &[(0x97c3ed, 255), WHITE],
+                    0.,
+                );
+                let flap = [
+                    (cx - 19. * s, cy - 11. * s),
+                    (cx, cy + 3. * s),
+                    (cx + 19. * s, cy - 11. * s),
+                ];
+                self.line(&flap, 3.5 * s, (0x2582eb, 225));
+                let mut face = PathBuilder::new();
+                face.move_to(cx - 19. * s, cy - 12. * s);
+                face.line_to(cx, cy + 1. * s);
+                face.line_to(cx + 19. * s, cy - 12. * s);
+                face.close();
+                self.path(&face.finish().unwrap(), WHITE);
             }
             Calendar => {
                 self.center(
@@ -430,38 +521,87 @@ impl Canvas<'_> {
             }
             Paint => {
                 // Painter's color wheel and a diagonal brush with a metal ferrule.
-                for (i,c) in [0xff4a48,0xff9700,0xffc400,0x35c669,0x11cdbf,0x189bff,0x5558ef,0x9b41f6,0xee3b9f].iter().enumerate() {
-                    let angle=i as f32 * 0.57-0.33;
-                    let (a,t)=angle.sin_cos();
-                    let x=cx-2.*s-15.*s*a;
-                    let y=cy-2.*s-15.*s*t;
-                    self.dot(x,y+0.8*s,4.*s,(0x391d63,64));
-                    self.dot(x,y,4.*s,(*c,255));
-                    self.dot(x-1.1*s,y-1.4*s,s,alpha(WHITE,113));
+                for (i, c) in [
+                    0xff4a48, 0xff9700, 0xffc400, 0x35c669, 0x11cdbf, 0x189bff, 0x5558ef, 0x9b41f6,
+                    0xee3b9f,
+                ]
+                .iter()
+                .enumerate()
+                {
+                    let angle = i as f32 * 0.57 - 0.33;
+                    let (a, t) = angle.sin_cos();
+                    let x = cx - 2. * s - 15. * s * a;
+                    let y = cy - 2. * s - 15. * s * t;
+                    self.dot(x, y + 0.8 * s, 4. * s, (0x391d63, 64));
+                    self.dot(x, y, 4. * s, (*c, 255));
+                    self.dot(x - 1.1 * s, y - 1.4 * s, s, alpha(WHITE, 113));
                 }
-                let brush=|u:f32,v:f32|(r.x+u*s,r.y+v*s);
-                self.line(&[brush(21.,33.),brush(41.,10.)],5.3*s,alpha(BLACK,53));
-                self.line(&[brush(20.,32.),brush(40.,9.)],4.3*s,(0xc84f12,255));
-                self.line(&[brush(25.,25.),brush(39.,9.)],1.6*s,(0xffae56,255));
-                self.line(&[brush(20.,32.),brush(26.,25.)],5.5*s,(0x496184,255));
-                self.line(&[brush(19.,31.),brush(25.,24.)],2.1*s,(0xcbd3ea,255));
-                self.gradient(b(12.,30.,11.,11.),5.5*s,&[(0x465774,255),(0x111431,255)],0.3);
-                self.line(&[brush(12.,41.),brush(18.,37.)],3.7*s,(0x171837,255));
+                let brush = |u: f32, v: f32| (r.x + u * s, r.y + v * s);
+                self.line(
+                    &[brush(21., 33.), brush(41., 10.)],
+                    5.3 * s,
+                    alpha(BLACK, 53),
+                );
+                self.line(&[brush(20., 32.), brush(40., 9.)], 4.3 * s, (0xc84f12, 255));
+                self.line(&[brush(25., 25.), brush(39., 9.)], 1.6 * s, (0xffae56, 255));
+                self.line(
+                    &[brush(20., 32.), brush(26., 25.)],
+                    5.5 * s,
+                    (0x496184, 255),
+                );
+                self.line(
+                    &[brush(19., 31.), brush(25., 24.)],
+                    2.1 * s,
+                    (0xcbd3ea, 255),
+                );
+                self.gradient(
+                    b(12., 30., 11., 11.),
+                    5.5 * s,
+                    &[(0x465774, 255), (0x111431, 255)],
+                    0.3,
+                );
+                self.line(
+                    &[brush(12., 41.), brush(18., 37.)],
+                    3.7 * s,
+                    (0x171837, 255),
+                );
             }
             Calculator => {
-                self.gradient(b(6.,6.,40.,11.),3.*s,&[(0x101729,255),(0x252c3f,255)],0.);
-                self.rim(b(36.,8.5,4.,6.),1.6*s,1.2*s,WHITE);
+                self.gradient(
+                    b(6., 6., 40., 11.),
+                    3. * s,
+                    &[(0x101729, 255), (0x252c3f, 255)],
+                    0.,
+                );
+                self.rim(b(36., 8.5, 4., 6.), 1.6 * s, 1.2 * s, WHITE);
                 for i in 0..4 {
                     for j in 0..3 {
-                        let x=r.x+(11.+i as f32*10.)*s;
-                        let y=r.y+(23.+j as f32*9.5)*s;
-                        self.dot(x,y+s,3.8*s,alpha(BLACK,111));
-                        self.dot(x,y,3.8*s,if i==3{(0xff962c,255)}else if j==0{(0xcbd9ee,255)}else{(0x707e94,255)});
-                        if i==3 {
-                            for q in if j==2{&[-1.,1.][..]}else{&[0.][..]}{
-                                self.line(&[(x-2.*s,y+q*s),(x+2.*s,y+q*s)],s,WHITE);
+                        let x = r.x + (11. + i as f32 * 10.) * s;
+                        let y = r.y + (23. + j as f32 * 9.5) * s;
+                        self.dot(x, y + s, 3.8 * s, alpha(BLACK, 111));
+                        self.dot(
+                            x,
+                            y,
+                            3.8 * s,
+                            if i == 3 {
+                                (0xff962c, 255)
+                            } else if j == 0 {
+                                (0xcbd9ee, 255)
+                            } else {
+                                (0x707e94, 255)
+                            },
+                        );
+                        if i == 3 {
+                            for q in if j == 2 { &[-1., 1.][..] } else { &[0.][..] } {
+                                self.line(
+                                    &[(x - 2. * s, y + q * s), (x + 2. * s, y + q * s)],
+                                    s,
+                                    WHITE,
+                                );
                             }
-                            if j==1{self.line(&[(x,y-2.*s),(x,y+2.*s)],s,WHITE);}
+                            if j == 1 {
+                                self.line(&[(x, y - 2. * s), (x, y + 2. * s)], s, WHITE);
+                            }
                         }
                     }
                 }
@@ -494,34 +634,49 @@ impl Canvas<'_> {
                 self.mark(Mark::Gear, cx, cy, 34. * s, (0xe7eff8, 255));
             }
             Bin => {
-                self.gradient(b(12.,12.,28.,33.),6.*s,&[(0x7793b6,255),(0xdcefff,255),(0x7396c1,255)],0.45);
-                for i in [18.,23.,28.,33.] {
-                    self.rect(b(i,19.,2.,19.),s,alpha(WHITE,184));
+                self.gradient(
+                    b(12., 12., 28., 33.),
+                    6. * s,
+                    &[(0x7793b6, 255), (0xdcefff, 255), (0x7396c1, 255)],
+                    0.45,
+                );
+                for i in [18., 23., 28., 33.] {
+                    self.rect(b(i, 19., 2., 19.), s, alpha(WHITE, 184));
                 }
-                self.rim(b(12.,12.,28.,33.),6.*s,1.1*s,alpha(WHITE,245));
-                self.rim(b(21.,7.,10.,8.),3.*s,2.3*s,(0x537398,255));
-                self.gradient(b(9.,11.,34.,5.),2.*s,&[WHITE,(0x6684a8,255)],0.);
-                self.rim(b(9.,11.,34.,5.),2.*s,s,(0x557fa7,255));
+                self.rim(b(12., 12., 28., 33.), 6. * s, 1.1 * s, alpha(WHITE, 245));
+                self.rim(b(21., 7., 10., 8.), 3. * s, 2.3 * s, (0x537398, 255));
+                self.gradient(b(9., 11., 34., 5.), 2. * s, &[WHITE, (0x6684a8, 255)], 0.);
+                self.rim(b(9., 11., 34., 5.), 2. * s, s, (0x557fa7, 255));
             }
         }
         // Shade the curved edge once at each cached pixel size. Opposing
         // highlights follow the corner normals, leaving the pictogram clear.
-        let stride=self.pix.width() as usize;
-        for (i,pixel) in self.pix.data_mut().as_chunks_mut::<4>().0.iter_mut().enumerate(){
-            let x=(i%stride)as f32+0.5-cx;
-            let y=(i/stride)as f32+0.5-cy;
-            let (depth,nx,ny)=crate::optics::sdf(x/s,y/s,26.,26.,13.);
-            if depth<0.{continue}
-            let edge=(1.-(depth-0.9).abs()/1.33).max(0.);
-            let rim=(1.-depth/4.5).max(0.);
-            let light=(-0.65*nx-0.76*ny).clamp(-1.,1.);
-            let sky=(1.-((x/s+14.)/39.).powi(2)-((y/s+29.)/30.).powi(2)).max(0.);
-            let shine=0.23*sky+edge*(0.15+0.61*light.powi(6))+0.19*rim*light.max(0.);
-            let shadow=0.22*(1.-(depth-2.5).abs()/1.9).max(0.)*(-light).max(0.);
-            let a=pixel[3]as f32;
-            for channel in &mut pixel[..3]{
-                let v=*channel as f32;
-                *channel=(v*(1.-shadow)+(a-v)*shine.min(1.)).round()as u8;
+        let stride = self.pix.width() as usize;
+        for (i, pixel) in self
+            .pix
+            .data_mut()
+            .as_chunks_mut::<4>()
+            .0
+            .iter_mut()
+            .enumerate()
+        {
+            let x = (i % stride) as f32 + 0.5 - cx;
+            let y = (i / stride) as f32 + 0.5 - cy;
+            let (depth, nx, ny) = crate::optics::sdf(x / s, y / s, 26., 26., 13.);
+            if depth < 0. {
+                continue;
+            }
+            let edge = (1. - (depth - 0.9).abs() / 1.33).max(0.);
+            let rim = (1. - depth / 4.5).max(0.);
+            let light = (-0.65 * nx - 0.76 * ny).clamp(-1., 1.);
+            let sky = (1. - ((x / s + 14.) / 39.).powi(2) - ((y / s + 29.) / 30.).powi(2)).max(0.);
+            let shine =
+                0.23 * sky + edge * (0.15 + 0.61 * light.powi(6)) + 0.19 * rim * light.max(0.);
+            let shadow = 0.22 * (1. - (depth - 2.5).abs() / 1.9).max(0.) * (-light).max(0.);
+            let a = pixel[3] as f32;
+            for channel in &mut pixel[..3] {
+                let v = *channel as f32;
+                *channel = (v * (1. - shadow) + (a - v) * shine.min(1.)).round() as u8;
             }
         }
     }

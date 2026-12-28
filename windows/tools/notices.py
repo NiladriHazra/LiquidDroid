@@ -31,4 +31,3 @@ for pkg in sorted(meta["packages"], key=lambda p: p["name"]):
     else:
         print(f"Review notices for {name}")
 (dest/"packages.txt").write_text("\n".join(entries)+"\n", encoding="utf8")
-

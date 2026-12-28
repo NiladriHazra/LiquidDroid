@@ -16,6 +16,13 @@ try {
 } finally { Pop-Location }
 cargo test --locked
 cargo test --locked --features blood
+# Desktop composition may be unavailable on a hosted runner. Preserve the
+# observed result separately so a fallback cannot be confused with real blur.
+cargo test --locked --features blood native_backdrop_creation_and_teardown -- --nocapture 2>&1 |
+    Tee-Object -FilePath "$proof/composition.txt"
+if ($LASTEXITCODE -ne 0 -or !(Select-String -Path "$proof/composition.txt" -Pattern 'Native host brush|Compositor unavailable' -Quiet)) {
+    throw "No conclusive native backdrop result"
+}
 cargo build --locked --release --features blood
 Copy-Item "$build/liquiddroid-desktop.exe","$build/liquid_motion.dll","README.md","START-HERE.txt","../LICENSE" $dist
 python tools/notices.py "$dist/licenses"
@@ -32,7 +39,16 @@ function Invoke-DesktopProbe([string[]]$Parameters, [string]$Expected) {
     }
 }
 
-Invoke-DesktopProbe @("--smoke-windows","evidence/windows.txt") "evidence/windows.txt"
+# Rust must still launch if someone extracts only the application.
+Move-Item "$dist/liquid_motion.dll" "$dist/liquid_motion.dll.away"
+try {
+    Invoke-DesktopProbe @("--smoke-windows","evidence/windows.txt") "evidence/windows.txt"
+} finally { Move-Item "$dist/liquid_motion.dll.away" "$dist/liquid_motion.dll" }
+Invoke-DesktopProbe @("--blood","--smoke-windows","evidence/windows-blood.txt") "evidence/windows-blood.txt"
+if (!(Select-String -Path "$proof/windows.txt" -Pattern 'Dock motion: Rust' -Quiet) -or
+    !(Select-String -Path "$proof/windows-blood.txt" -Pattern 'Dock motion: Blood' -Quiet)) {
+    throw "Unexpected motion engine"
+}
 Invoke-DesktopProbe @("--bench-motion","evidence/motion.txt") "evidence/motion.txt"
 Invoke-DesktopProbe @("--bench","evidence/paint.txt") "evidence/paint.txt"
 foreach ($view in @("quick","modes","center","dark","search","press")) {
