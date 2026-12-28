@@ -3,7 +3,6 @@ $ErrorActionPreference = "Stop"
 $PSNativeCommandUseErrorActionPreference = $true
 $env:BLOOD_CPU = "x86-64"
 if (-not $env:BLOOD) { $env:BLOOD = (Get-Command blood.exe).Source }
-$compiler = (Get-Item $env:BLOOD).Directory
 $build = Join-Path $PWD 'target/release'
 $dist = Join-Path $PWD 'target/LiquidDroid-Windows-x64'
 $proof = Join-Path $dist 'evidence'
@@ -23,11 +22,22 @@ cargo test --locked --features blood native_backdrop_creation_and_teardown -- --
 if ($LASTEXITCODE -ne 0 -or !(Select-String -Path "$proof/composition.txt" -Pattern 'Native host brush|Compositor unavailable' -Quiet)) {
     throw "No conclusive native backdrop result"
 }
+if (!(Select-String -Path "$proof/composition.txt" -Pattern '512 COM Gaussian graph' -Quiet)) {
+    throw "Missing effect graph and region coverage"
+}
 cargo build --locked --release --features blood
+& mt.exe -nologo "-inputresource:$build/liquiddroid-desktop.exe;#1" "-out:$proof/application.manifest"
+$embedded = Get-Content -Raw -Path "$proof/application.manifest"
+foreach ($required in @('PerMonitorV2', '8e0f7a12-bfb3-4fe8-b9a5-48fd50a15a9a', 'asInvoker')) {
+    if ($embedded -notmatch $required) { throw "Manifest missing $required" }
+}
 Copy-Item "$build/liquiddroid-desktop.exe","$build/liquid_motion.dll","README.md","START-HERE.txt","../LICENSE" $dist
 python tools/notices.py "$dist/licenses"
 New-Item -ItemType Directory -Path "$dist/licenses/blood" -Force | Out-Null
-Get-ChildItem $compiler -File | Where-Object Name -Match 'LICENSE|NOTICE' | Copy-Item -Destination "$dist/licenses/blood"
+# The Windows SDK zip can place its notices outside the compiler folder.
+# Preserve the upstream notices pinned with the 0.0.25 motion package.
+Copy-Item "blood/notices/*" -Destination "$dist/licenses/blood"
+if (!(Test-Path "$dist/licenses/blood/LICENSE")) { throw "Missing Blood MIT license" }
 
 # Execute from the end-user layout. GUI-subsystem binaries need an explicit wait.
 function Invoke-DesktopProbe([string[]]$Parameters, [string]$Expected) {

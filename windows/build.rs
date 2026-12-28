@@ -2,6 +2,15 @@
 use std::{env, fs, path::PathBuf, process::Command};
 
 fn main() {
+    println!("cargo:rerun-if-changed=app.manifest");
+    if env::var("TARGET").unwrap().ends_with("-windows-msvc") {
+        // Set DPI awareness before the first HWND, COM object or test starts.
+        // MSVC supplies its default asInvoker UAC declaration.
+        let manifest =
+            PathBuf::from(env::var_os("CARGO_MANIFEST_DIR").unwrap()).join("app.manifest");
+        println!("cargo:rustc-link-arg=/MANIFEST:EMBED");
+        println!("cargo:rustc-link-arg=/MANIFESTINPUT:{}", manifest.display());
+    }
     println!("cargo:rerun-if-changed=blood/motion");
     println!("cargo:rerun-if-env-changed=BLOOD");
     println!("cargo:rerun-if-env-changed=BLOOD_CPU");

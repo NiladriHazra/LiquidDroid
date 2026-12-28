@@ -120,6 +120,10 @@ cargo run --locked --release -- --bench target/draw-times.txt
 
 For an isolated smoke run on a Windows test runner, use `cargo run --locked --release -- --smoke-windows target/native-smoke.txt`. It creates temporary layered windows, draws both modes, checks visibility, dimensions and teardown, and skips global hotkeys, appbar reservations, file preferences, app launches and wallpaper changes. This only exercises the native drawing surfaces.
 
+The composition probe prints the old `DwmIsCompositionEnabled` result for diagnosis and exercises the actual APIs regardless of that value. [Microsoft documents that manifest compatibility can make the old query report false](https://learn.microsoft.com/en-us/windows/win32/api/dwmapi/nf-dwmapi-dwmiscompositionenabled). On failure the probe reports the operation name and its HRESULT. Each target enables the host backdrop attribute and attaches the composition root before requesting its own effect brush.
+
+The same test filter also runs an independent stress test, even when the session lacks a compositor. It creates and releases 512 COM effect graphs, queries their input identity, typed properties and bounds errors, and checks 512 two-lens GDI masks at seven scales. This does not require a visible window. A successful stress test alone provides no evidence of live blur.
+
 To require the real composition path on a Windows 11 test desktop, run the following from PowerShell. This test creates a hidden host, instantiates the actual host brush and Direct2D effect, reshapes two clips, checks that the spare clip is hidden, and verifies HWND destruction. Without the environment flag it reports unavailable composition and permits the layered fallback. Even a successful hidden-target test cannot verify the appearance of a visible DWM frame.
 
 ```powershell
