@@ -15,6 +15,12 @@ try {
 } finally { Pop-Location }
 cargo test --locked
 cargo test --locked --features blood
+# Exercise the actual worker twice without setting volume, mute or an output device.
+cargo test --locked --features blood audio_worker_read_and_wake -- --ignored --nocapture 2>&1 |
+    Tee-Object -FilePath "$proof/audio.txt"
+if ($LASTEXITCODE -ne 0 -or @(Select-String -Path "$proof/audio.txt" -Pattern 'Audio worker read-only wake verified').Count -ne 2) {
+    throw "Missing Windows audio worker wake-ups"
+}
 # Desktop composition may be unavailable on a hosted runner. Preserve the
 # observed result separately so a fallback cannot be confused with real blur.
 cargo test --locked --features blood native_backdrop_creation_and_teardown -- --nocapture 2>&1 |

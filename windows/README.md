@@ -83,9 +83,12 @@ target/release/liquiddroid-desktop --snapshot - motion | \
 | `src/native/surfaces.rs` | Three small layered HWNDs, DPI-aware positioning, appbar registration, reusable top-down DIBs and BGRA presentation via UpdateLayeredWindow. No fullscreen invisible input surface. |
 | `src/native/backdrop.rs`, `backdrop/effect.rs` | Up to three non-activating compositor windows sit directly behind the matching layered HWNDs. Rounded clips use the same geometry, opacity and spring transforms as the controls. Window regions remove gaps from input. The UI thread owns one dispatcher queue, or borrows a pre-existing one, and releases its targets first. |
 | `src/native/events.rs`, `wake.rs`, `src/model/pacing.rs` | Out-of-process WinEvent notifications track foreground, location, minimization, visibility and cloaking. The wait loop combines input, display-rate frame deadlines and occasional status updates. |
-| `src/native/mod.rs`, `system.rs`, `background.rs` | Win32 message pump, hotkeys, ShellExecute, window identity checks, Core Audio, WinRT transport and network APIs, and guarded wallpaper restoration. Workers scan shortcuts, query media and generate wallpapers off the UI thread. |
+| `src/native/audio.rs` | A dedicated Core Audio worker sleeps between requests. Only one operation is in flight. Pending slider values coalesce between mute toggles. Replies wake the UI, and only the final confirmed value replaces the preview. |
+| `src/native/mod.rs`, `system.rs`, `background.rs` | Win32 message pump, hotkeys, ShellExecute, window identity checks, WinRT transport and network APIs, and guarded wallpaper restoration. Workers scan shortcuts, query media and generate wallpapers off the UI thread. |
 | `src/ui/presentation.rs` | Opening, closing, pressure and staggered tile transforms. The same transforms position hit regions. Each contact illuminates its own lens before text is drawn. |
 | `src/preview.rs` | Isolated sample data, interactive preview, PNG export and CPU drawing benchmark. |
+
+Moving either slider updates at most once per scheduled frame, with an immediate final value on release. Volume-only changes invalidate the panel. Window movement notifications coalesce until the next display deadline. The endpoint worker opens when Control Center needs sound controls. It checks the [default multimedia output](https://learn.microsoft.com/en-us/windows/win32/api/mmdeviceapi/nf-mmdeviceapi-immdeviceenumerator-getdefaultaudioendpoint) and reuses its interface while the [endpoint ID](https://learn.microsoft.com/en-us/windows/win32/api/mmdeviceapi/nf-mmdeviceapi-immdevice-getid) matches. A changed device gets a read-only refresh and any remaining commands for the previous output are discarded. A missing endpoint leaves the Windows sound settings link available. No changes are sent on startup, refresh or smoke runs. At normal exit the worker gets up to 150 ms to finish pending writes. An unresponsive driver can still miss the last change.
 
 The Windows host reads the selected monitor’s wallpaper file and offsets the sampled region by the work area origin. It decodes local drive-letter JPEG and PNG backgrounds up to 48 MiB, 12,288 pixels per side and a 160 MiB decoder allocation limit. It prepares the lens field on a worker at up to 2048 × 1600. Other wallpaper layouts, unavailable images and slideshows use an alpha-only fallback. Nothing captures other applications. The preview reads a known image so its result can differ from a Windows desktop.
 
@@ -117,6 +120,10 @@ cargo test --locked
 cargo check --locked --target x86_64-pc-windows-msvc
 cargo run --locked --release -- --bench target/draw-times.txt
 ```
+
+The five queue tests use fake command and reply channels, including a stalled receiver, 10,000 input samples, mute ordering and output changes. They run in the Windows test suite. To run only that logic on a Mac without compiling the Windows bindings or accessing hardware, use `rustc --edition 2024 --test src/native/audio.rs -o target/audio-tests && target/audio-tests` after creating `target`.
+
+CI separately runs `cargo test --locked --features blood audio_worker_read_and_wake -- --ignored --nocapture` on Windows. The test opens a real worker and checks two read-only requests, the thread message queue and delivery back to the UI thread. A runner with no output device must still wake the caller. The result in `evidence/audio.txt` distinguishes that case from an endpoint read. Neither test issues a system volume or mute change.
 
 For an isolated smoke run on a Windows test runner, use `cargo run --locked --release -- --smoke-windows target/native-smoke.txt`. It creates temporary layered windows, draws both modes, checks visibility, dimensions and teardown, and skips global hotkeys, appbar reservations, file preferences, app launches and wallpaper changes. This only exercises the native drawing surfaces.
 

@@ -1,4 +1,5 @@
 //! Single-threaded Win32 message loop. Worker threads own no HWNDs or render state.
+mod audio;
 mod backdrop;
 mod background;
 mod events;
@@ -42,6 +43,8 @@ struct Host {
     dirty: [bool; 3],
     focus: bool,
     drag: Option<Hit>,
+    pending_slide: Option<u8>,
+    audio: Option<audio::Audio>,
     pointer: Option<usize>,
     fullscreen: bool,
     previous_focus: Option<(isize, u32)>,
@@ -167,7 +170,7 @@ impl Host {
             self.model.select(0);
         }
         if self.model.panel == Some(Panel::Center) {
-            self.model.status.volume = system::audio(None, 0).ok();
+            self.read_audio();
             let _ = self.services.request.try_send(None);
         }
         self.focus = self.model.panel.is_some();
@@ -177,6 +180,95 @@ impl Host {
                 self.previous_focus = Some((prev.0 as isize, system::identity(prev)));
             }
         }
+    }
+    fn read_audio(&mut self) {
+        if !self.model.prefs.sound || self.drag.is_some() {
+            return;
+        }
+        if self.audio.is_none() {
+            self.audio = audio::Audio::open();
+        }
+        if !self
+            .audio
+            .as_mut()
+            .is_some_and(|a| a.submit(audio::Intent::Read))
+        {
+            self.audio = None;
+            self.model.status.volume = None;
+            self.dirty[2] = true;
+        }
+    }
+    fn audio_reply(&mut self) {
+        let Some(audio) = self.audio.as_mut() else {
+            return;
+        };
+        let writing = audio.writing();
+        let Some(reply) = audio.poll() else { return };
+        let changed = !matches!(reply, audio::Reply::Current(_));
+        if changed
+            && (matches!(self.drag, Some((_, Action::Volume)))
+                || matches!(
+                    self.model.motion.held,
+                    Some((_, (_, Action::Volume | Action::Mute)))
+                ))
+        {
+            self.cancel_pointer();
+        }
+        if changed && matches!(self.model.motion.focus, Some(Action::Volume | Action::Mute)) {
+            self.model.motion.focus = None;
+        }
+        if changed && writing {
+            self.model.notify(if reply == audio::Reply::Unavailable {
+                "Audio output unavailable"
+            } else {
+                "Audio output changed"
+            });
+            self.dirty[0] = true;
+            self.dirty[1] = true;
+        }
+        let levels = match reply {
+            audio::Reply::Current(_)
+                if matches!(self.drag, Some((_, Action::Volume)))
+                    && self.pending_slide.is_some() =>
+            {
+                return;
+            }
+            audio::Reply::Current(v) | audio::Reply::Replaced(v) => Some(v),
+            audio::Reply::Unavailable => None,
+        };
+        if self.model.status.volume != levels {
+            self.model.status.volume = levels;
+            self.dirty[2] |= self.model.panel == Some(Panel::Center);
+        }
+    }
+    fn change_audio(&mut self, a: Action, pct: u8) {
+        let Some((level, muted)) = self.model.status.volume else {
+            return;
+        };
+        // Multiple physical pixels can map to the same integer level. Keep
+        // the explicit release sample, even when the driver quantizes a value.
+        if a == Action::Volume && self.drag.is_some() && level == pct {
+            return;
+        }
+        let (intent, preview) = if a == Action::Mute {
+            (audio::Intent::Toggle, (level, !muted))
+        } else {
+            (audio::Intent::Set(pct), (pct, muted))
+        };
+        if self
+            .audio
+            .as_mut()
+            .is_some_and(|audio| audio.submit(intent))
+        {
+            self.model.status.volume = Some(preview);
+        } else {
+            self.audio = None;
+            self.model.status.volume = None;
+            self.model.notify("Audio output unavailable");
+            self.dirty[0] = true;
+            self.dirty[1] = true;
+        }
+        self.dirty[2] = true;
     }
     fn apply(&mut self) {
         if self.painting.is_some() {
@@ -196,6 +288,11 @@ impl Host {
         });
     }
     fn tick(&mut self) {
+        // A status tick also recovers a lost wake in a saturated message queue.
+        self.audio_reply();
+        if self.model.panel == Some(Panel::Center) {
+            self.read_audio();
+        }
         self.fullscreen_check();
         if let Some(rx) = &self.refraction
             && let Some(field) = match rx.try_recv() {
@@ -250,13 +347,6 @@ impl Host {
             }
         }
         if m.panel == Some(Panel::Center) {
-            if self.drag.is_none() {
-                let audio = system::audio(None, 0).ok();
-                if m.status.volume != audio {
-                    m.status.volume = audio;
-                    self.dirty[2] = true;
-                }
-            }
             let _ = self.services.request.try_send(None);
         }
         while let Ok((media, network, refused)) = self.services.replies.try_recv() {
@@ -318,8 +408,8 @@ impl Host {
                     ok
                 }
                 Mute | Volume => {
-                    self.model.status.volume = system::audio(Some(cmd), pct).ok();
-                    self.model.status.volume.is_some()
+                    self.change_audio(cmd, pct);
+                    return true;
                 }
                 Player(op) => self.services.request.try_send(Some(op)).is_ok(),
                 Window(i, op) => {
@@ -363,6 +453,9 @@ impl Host {
             self.model.open(None);
         }
         if before != self.model.panel {
+            if self.drag.is_some() {
+                self.cancel_pointer();
+            }
             self.refresh_panel();
         }
         if self.model.reduced() || !self.model.prefs.zoom {
@@ -376,6 +469,7 @@ impl Host {
     }
     fn cancel_pointer(&mut self) {
         self.drag = None;
+        self.pending_slide = None;
         self.model.cancel_input();
         self.pointer = None;
         unsafe {
@@ -385,6 +479,16 @@ impl Host {
         }
         self.flush();
         self.dirty = [true; 3];
+    }
+    fn update_scene(&mut self) {
+        self.scene_changed();
+        if self.model.desktop() && !self.fullscreen {
+            let old = self.model.status.active.clone();
+            let clock = self.model.status.clock.clone();
+            system::refresh(&mut self.model.status);
+            self.dirty[0] |= old != self.model.status.active || clock != self.model.status.clock;
+            self.dirty[1] |= clock != self.model.status.clock;
+        }
     }
     fn scene_changed(&mut self) {
         self.fullscreen_check();
@@ -441,6 +545,7 @@ impl Host {
     }
     fn relayout(&mut self, force: bool) {
         let previous = (
+            self.model.desktop(),
             self.model.w,
             self.model.h,
             self.win.scale,
@@ -465,6 +570,7 @@ impl Host {
         if force
             || previous
                 != (
+                    self.model.desktop(),
                     self.model.w,
                     self.model.h,
                     self.win.scale,
@@ -476,7 +582,6 @@ impl Host {
             self.read_backdrop();
             self.effects();
         }
-        self.dirty = [true; 3];
     }
     fn mouse(&mut self, msg: &MSG, i: usize) -> bool {
         let x = (msg.lParam.0 as i16) as f32 / self.win.scale;
@@ -514,7 +619,12 @@ impl Host {
         }
         self.model.aim((i == 1).then_some((x, y)));
         if msg.message == WM_LBUTTONUP {
+            if self.drag.is_some() && unsafe { GetCapture() } != msg.hwnd {
+                self.cancel_pointer();
+                return true;
+            }
             let slide = self.drag.take();
+            self.pending_slide = None;
             let release = self.model.release(surface, action);
             unsafe {
                 let _ = ReleaseCapture();
@@ -529,11 +639,14 @@ impl Host {
             self.flush();
             return true;
         }
-        if let Some((r, cmd)) = self.drag {
+        if let Some((r, _)) = self.drag {
             if unsafe { GetCapture() } != msg.hwnd {
                 self.cancel_pointer();
             } else {
-                return self.action(cmd, r.percent(x));
+                // Coalesce raw pointer reports until the next display tick. Mouse-up
+                // always sends its own exact value, even between frames.
+                self.pending_slide = Some(r.percent(x));
+                return true;
             }
         }
         if msg.message == WM_LBUTTONDOWN
@@ -597,6 +710,7 @@ impl Host {
             || self.fullscreen
             || !self.model.note.is_empty()
             || self.model.panel == Some(Panel::Center)
+            || self.audio.as_ref().is_some_and(audio::Audio::writing)
         {
             return Some(Duration::from_secs(1));
         }
@@ -614,6 +728,7 @@ impl Host {
         self.model.motion.dock = rune_motion::SpringTrack::at_rest(0.);
         self.model.show_dock(true);
         let mut fast = self.model.moving();
+        let mut scene_pending = false;
         let mut wake = wake::Wake::new();
         let watch = events::Watch::new(bar);
         self.effects();
@@ -622,7 +737,13 @@ impl Host {
         unsafe {
             loop {
                 let poll = !watch.complete();
-                let msg = wake.next(start, bar, self.win.hz, fast, self.next_status(poll))?;
+                let msg = wake.next(
+                    start,
+                    bar,
+                    self.win.hz,
+                    fast || self.pending_slide.is_some() || scene_pending,
+                    self.next_status(poll),
+                )?;
                 if msg.message == WM_QUIT {
                     break;
                 }
@@ -654,6 +775,7 @@ impl Host {
                         }
                         _ => (),
                     },
+                    audio::READY if msg.hwnd.is_invalid() => self.audio_reply(),
                     WM_TIMER if msg.hwnd == bar && msg.wParam.0 == IDLE => {
                         if poll || self.fullscreen {
                             self.scene_changed();
@@ -661,7 +783,21 @@ impl Host {
                         self.tick();
                     }
                     WM_TIMER if msg.hwnd == bar && msg.wParam.0 == ANIM => {
-                        self.dirty[1] = true;
+                        if scene_pending {
+                            scene_pending = false;
+                            events::ack();
+                            self.update_scene();
+                        }
+                        if let Some(pct) = self.pending_slide.take()
+                            && let Some((_, action)) = self.drag
+                        {
+                            if GetCapture() != self.win.pop() {
+                                self.cancel_pointer();
+                            } else {
+                                keep = self.action(action, pct);
+                            }
+                        }
+                        self.dirty[1] |= fast;
                         if self.model.pop_moving() || self.model.motion.exit.is_some() {
                             self.dirty[2] = true;
                         }
@@ -688,7 +824,16 @@ impl Host {
                         self.dirty[2] = true;
                     }
                     WM_KEYDOWN if msg.hwnd == self.win.pop() => {
-                        keep = self.key(msg.wParam.0 as u16);
+                        let key = msg.wParam.0 as u16;
+                        // Keep arrow-key repetition for adjustment. Toggle mute
+                        // only once per physical Space/Enter press.
+                        let repeat = msg.lParam.0 & (1 << 30) != 0;
+                        if !(repeat
+                            && matches!(VIRTUAL_KEY(key), VK_RETURN | VK_SPACE)
+                            && self.model.motion.focus == Some(Action::Mute))
+                        {
+                            keep = self.key(key);
+                        }
                         let _ = TranslateMessage(&msg);
                     }
                     WM_CHAR if msg.hwnd == self.win.pop() => {
@@ -722,18 +867,10 @@ impl Host {
                         self.effects();
                     }
                     POSITION if index.is_some() => self.relayout(false),
-                    FULLSCREEN | events::SCENE if msg.hwnd == bar => {
-                        events::ack();
-                        self.scene_changed();
-                        if self.model.desktop() {
-                            let old = self.model.status.active.clone();
-                            let clock = self.model.status.clock.clone();
-                            system::refresh(&mut self.model.status);
-                            self.dirty[0] |=
-                                old != self.model.status.active || clock != self.model.status.clock;
-                            self.dirty[1] |= clock != self.model.status.clock;
-                        }
-                    }
+                    FULLSCREEN if msg.hwnd == bar => self.update_scene(),
+                    // Keep WinEvents coalesced until the frame that actually
+                    // enumerates top-level windows, including during a drag.
+                    events::SCENE if msg.hwnd == bar => scene_pending = true,
                     _ => {
                         let _ = TranslateMessage(&msg);
                         DispatchMessageW(&msg);
@@ -749,7 +886,7 @@ impl Host {
                 }
                 fast = animate;
                 // Coalesce redundant motion input until the next display tick.
-                if msg.message == WM_MOUSEMOVE && fast && self.drag.is_none() {
+                if msg.message == WM_MOUSEMOVE && (fast || self.pending_slide.is_some()) {
                     continue;
                 }
                 self.paint()?;
@@ -817,6 +954,8 @@ pub fn run() -> Result<(), String> {
         dirty: [true; 3],
         focus: false,
         drag: None,
+        pending_slide: None,
+        audio: None,
         pointer: None,
         fullscreen: false,
         previous_focus: None,

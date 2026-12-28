@@ -17,8 +17,7 @@ use windows::{
     Win32::{
         Foundation::*,
         Graphics::Dwm::*,
-        Media::Audio::{Endpoints::IAudioEndpointVolume, *},
-        System::{Com::*, Power::*, SystemInformation::*, WinRT::*},
+        System::{Power::*, SystemInformation::*, WinRT::*},
         UI::{Shell::ShellExecuteW, WindowsAndMessaging::*},
     },
     core::{BOOL, PCWSTR, Result, w},
@@ -232,25 +231,6 @@ pub fn refresh(status: &mut Status) {
                 .take(18)
                 .collect();
         }
-    }
-}
-pub fn audio(action: Option<Action>, percent: u8) -> Result<(u8, bool)> {
-    unsafe {
-        let devices: IMMDeviceEnumerator = CoCreateInstance(&MMDeviceEnumerator, None, CLSCTX_ALL)?;
-        let volume: IAudioEndpointVolume = devices
-            .GetDefaultAudioEndpoint(eRender, eMultimedia)?
-            .Activate(CLSCTX_ALL, None)?;
-        match action {
-            Some(Action::Volume) => {
-                volume.SetMasterVolumeLevelScalar(percent as f32 / 100., ptr::null())?
-            }
-            Some(Action::Mute) => volume.SetMute(!volume.GetMute()?.as_bool(), ptr::null())?,
-            _ => (),
-        }
-        Ok((
-            (volume.GetMasterVolumeLevelScalar()? * 100.).round() as u8,
-            volume.GetMute()?.as_bool(),
-        ))
     }
 }
 fn music(manager: &Sessions, op: Option<MediaOp>) -> Result<Media> {

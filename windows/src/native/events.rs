@@ -38,9 +38,10 @@ unsafe extern "system" fn changed(
         return;
     }
     unsafe {
-        if event == EVENT_OBJECT_LOCATIONCHANGE
-            && (!IsWindowVisible(hwnd).as_bool()
-                || GetWindowLongPtrW(hwnd, GWL_STYLE) as u32 & WS_CHILD.0 != 0)
+        // Only top-level windows can change the area behind our surfaces.
+        if (event == EVENT_OBJECT_LOCATIONCHANGE && !IsWindowVisible(hwnd).as_bool())
+            || (event != EVENT_OBJECT_DESTROY
+                && GetWindowLongPtrW(hwnd, GWL_STYLE) as u32 & WS_CHILD.0 != 0)
         {
             return;
         }

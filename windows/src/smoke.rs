@@ -34,7 +34,15 @@ pub fn run(path: Option<&String>) -> Result<(), String> {
         for s in [Surface::Dock, Surface::Pop] {
             let bounds = m.bounds(s);
             let frame = ui::draw(&mut fonts, &m, s, host.scale, false);
-            if frame.hits.is_empty() || frame.pixels.data().chunks_exact(4).all(|p| p[3] == 0) {
+            if frame.hits.is_empty()
+                || frame
+                    .pixels
+                    .data()
+                    .as_chunks::<4>()
+                    .0
+                    .iter()
+                    .all(|p| p[3] == 0)
+            {
                 return Err("Empty native drawing or missing controls".into());
             }
             host.present(s, bounds, &frame, false).map_err(map)?;
