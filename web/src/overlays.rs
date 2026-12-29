@@ -33,9 +33,9 @@ impl Studio {
         let title = match id {
             "alert" => {
                 if d.picked {
-                    "Reset complete"
+                    "Photo deleted"
                 } else {
-                    "Reset preset"
+                    "Delete photo"
                 }
             }
             "sheet" => "Recording details",
@@ -75,13 +75,14 @@ impl Studio {
         let t = d.modal.progress();
         let a = b.anchor(cx, "show");
         let overlay = match id {
-            "alert" => g.alert(
+            "alert" => g.alert_with_role(
                 b,
                 t,
-                "Reset preset?",
-                "The original audio settings will be restored.",
-                "Reset",
+                "Delete photo?",
+                "This removes the photo from your sample album.",
+                "Delete",
                 "Cancel",
+                Emphasis::Destructive,
                 |s: &mut Studio, yes| {
                     s.demo.picked = yes;
                     dismiss(s);

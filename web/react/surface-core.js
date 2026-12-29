@@ -429,10 +429,12 @@ export function mountGlassSurface(element, initial = {}) {
     const options = model.settings()
     const fallback = options.appearance === 'system' ? media[3].matches :
       options.appearance ? options.appearance === 'dark' : model.inheritedLight
-    const dark = options.adaptive === false ? fallback : polarity(photo, p, w, h, model.ink() ?? fallback)
+    const dark = options.adaptive === false ? fallback : polarity(photo, p, w, h, model.ink() ?? fallback, settings.brightness)
     const tint = focusInk(dark, options)
     p.color = tint.color
-    p.alpha = tint.alpha
+    const auto = !options.tint || options.tint === 'auto'
+    const variation = photo && auto && options.adaptive !== false ? p.variation || 0 : 0
+    p.alpha = Math.min(1, tint.alpha + options.tintOpacity * .35 * variation)
     model.adapt(dark, !!photo || opaque())
   }
 
@@ -644,6 +646,9 @@ export function mountGlassSurface(element, initial = {}) {
   listen(element,'pointerleave',leave)
   listen(win,'pointerup',releasePress)
   listen(win,'pointercancel',leave)
+  listen(element,'lostpointercapture',event => { if (event.target === element) leave() })
+  listen(doc,'visibilitychange',() => { if (doc.hidden) leave() })
+  listen(win,'pagehide',leave)
   listen(win,'blur',leave)
 
   const runtime = {

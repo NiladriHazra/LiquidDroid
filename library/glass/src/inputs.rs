@@ -168,7 +168,7 @@ impl Glass {
             .reduced_motion(self.reduced_motion)
             .haptics(true)
             .on_edit(access)
-            .build(&self.kit())
+            .build(&self.wheel_kit())
     }
     pub fn picker<S: 'static, T: Clone + PartialEq + 'static>(
         self,
@@ -196,7 +196,7 @@ impl Glass {
             .indicator(style)
             .on_edit(access)
             .on_change(change)
-            .build(&self.kit())
+            .build(&self.wheel_kit())
     }
 
     pub fn color_well<S: 'static>(

@@ -125,6 +125,19 @@ def check(page, address, picture):
     page.get_by_role("button", name="Saved").focus()
     page.keyboard.press("Home")
     wait("() => document.querySelector('.readout').textContent === 'Explore'")
+    # A drag interrupted by a parent taking capture must spring back even
+    # if the original surface never receives pointerup.
+    js("pill.current.addEventListener('gotpointercapture',e=>window.pid=e.pointerId,{once:true})")
+    page.mouse.move(box["x"] + 50, center)
+    page.mouse.down()
+    page.mouse.move(box["x"] + 470, center, steps=5)
+    wait("x=>window.pid!=null && lensX()>x+180", arg=x0)
+    assert js("lensX()") < x0+280
+    js("pill.current.releasePointerCapture(pid)")
+    page.mouse.move(box["x"] + 480, center)
+    wait("x=>Math.abs(lensX()-x)<.25 && pill.current.style.getPropertyValue('--glass-press')==='0'",arg=x0)
+    page.mouse.up()
+    assert page.locator(".readout").text_content() == "Explore"
     # Increasing the gap beyond the merge radius must separate the bridge.
     js("document.querySelector('.controls').style.columnGap = '32px'")
     wait("() => bridgeAlpha() === 0")

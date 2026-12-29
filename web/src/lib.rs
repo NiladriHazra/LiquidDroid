@@ -61,7 +61,9 @@ struct Demo {
     wheel: WheelPickerState,
     year: WheelPickerState,
     year_value: usize,
+    alpha: f32,
     color: Hsv,
+    preview_color: Option<Hsv>,
     search: TextEdit,
     edit: TextEdit,
     sort: SortableState,
@@ -87,7 +89,9 @@ impl Demo {
             sheet: Default::default(),
             page: Default::default(),
             value: 0.62,
-            selected: if id == "month-year" {
+            selected: if id == "color" {
+                1
+            } else if id == "month-year" {
                 today.month() as usize - 1
             } else {
                 0
@@ -105,7 +109,9 @@ impl Demo {
             }),
             year: WheelPickerState::at((today.year() - 2000).clamp(0, 100) as usize),
             year_value: today.year().clamp(2000, 2100) as usize,
+            alpha: 1.,
             color: Hsv::from_srgb8([41, 169, 255]),
+            preview_color: None,
             search: TextEdit::new(""),
             edit: TextEdit::new("Evening walk"),
             sort: SortableState::new(),

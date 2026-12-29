@@ -469,7 +469,7 @@ impl Studio {
                 card(g, w, content)
             }
             "calendar" | "month-year" | "date" | "time" | "date-time" | "timer" | "countdown"
-            | "wheel" | "color-well" | "color" => self.pickers(g, w),
+            | "wheel" | "color-well" | "color" => self.pickers(g, w, height),
             "editor" | "search" | "swipe" | "reorder" | "message" | "progress" | "unavailable" => {
                 self.lists(g, w)
             }

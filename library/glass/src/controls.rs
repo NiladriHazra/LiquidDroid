@@ -366,6 +366,68 @@ impl<S: 'static> crate::Controls<'_, S> {
         }
     }
 
+    /// Color channels use the same drag and spring driver as a standard
+    /// slider, but the rail shows every reachable color, even past the thumb.
+    #[cfg(target_arch = "wasm32")]
+    pub fn color_channel(
+        &self,
+        key: &str,
+        name: &str,
+        width: f32,
+        value: f32,
+        ends: [Color; 2],
+        alpha: bool,
+        change: impl Fn(&mut S, f32, bool) + 'static,
+    ) -> El {
+        let g = self.glass;
+        let (motion, pose) = self.driver(key, LensProfile::Slider);
+        let lift = pose.map_or(0., |p| p.lift);
+        let (tw, th) = LensProfile::Slider.extent(28., 24., lift);
+        let w = width.max(48.);
+        let travel = w - 28.;
+        let x = 14. + travel * value;
+        let mut track = el()
+            .absolute(0., 16.)
+            .size(w, 16.)
+            .clip_rounded(8.)
+            .a11y_hidden();
+        if alpha {
+            track = track.fill(Color::srgb(0xe2e3e6));
+            for i in 0..(w / 8.).ceil() as usize {
+                track = track.child(
+                    el().absolute(i as f32 * 8., (i % 2) as f32 * 8.)
+                        .size(8., 8.)
+                        .fill(Color::srgb(0x999ba1)),
+                );
+            }
+        }
+        let ramp = el()
+            .size(w, 16.)
+            .linear_gradient(std::f32::consts::FRAC_PI_2, [(0., ends[0]), (1., ends[1])]);
+        let lens = el()
+            .key(format!("{key}-thumb"))
+            .absolute(x - tw / 2., 24. - th / 2.);
+        let visual = el().size(w, 48.).child(track.child(ramp)).child(g.thumb(
+            lens,
+            tw,
+            th,
+            lift,
+            Color::WHITE,
+            LensProfile::Slider,
+        ));
+        let text = if alpha {
+            format!("{:.0}%", value * 100.)
+        } else {
+            format!("{:.0}", value * 255.)
+        };
+        let slider = Slider::new(key, value)
+            .knob_size(28.)
+            .label(name)
+            .value_text(text)
+            .content(visual);
+        bind_slider(motion, slider, value, travel, 1. / 255., g.rtl, change)
+    }
+
     pub fn slider(
         &self,
         key: &str,

@@ -71,7 +71,7 @@ def exercise(page, url):
     # The host must only see its own value, including when a run is interrupted.
     for component, initial in [
         ("segments", 1), ("tab-host", 2), ("scaffold", 3), ("switch", True),
-        ("slider", .5), ("volume-slider", .25), ("adaptive-slider", .5),
+        ("slider", .5), ("volume-slider", .25), ("adaptive-slider", .5), ("color", "#808080"),
     ]:
         page.evaluate("([id,value])=>control.show(id,{value})", [component, initial])
         wait_value(initial, component)

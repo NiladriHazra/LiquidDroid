@@ -283,6 +283,21 @@ impl Glass {
     pub fn accent(self) -> Color {
         Color::srgb(if self.dark { 0x78bdff } else { 0x0066db })
     }
+    /// Wheel bands sit over translucent glass. Rune estimates contrast against
+    /// an opaque base, so use the primary foreground for the selected stop.
+    pub fn wheel_kit(self) -> Kit {
+        let kit = self.kit();
+        #[cfg(target_arch = "wasm32")]
+        {
+            let mut kit = kit;
+            kit.c.text_accent = self.ink();
+            kit.c.text_muted = self.ink().alpha(0.82);
+            kit
+        }
+        #[cfg(not(target_arch = "wasm32"))]
+        kit
+    }
+
     pub fn kit(self) -> Kit {
         let mut k = Kit::neutral(self.dark);
         k.c.bg_accent = self.accent();

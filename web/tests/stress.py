@@ -1,0 +1,44 @@
+"""Measure the public canvas mount against a running gallery, one renderer at a time."""
+
+import argparse
+import json
+from playwright.sync_api import sync_playwright
+
+parser = argparse.ArgumentParser(description=__doc__)
+parser.add_argument("--url", required=True)
+parser.add_argument("--renderer", choices=["auto", "cpu"], default="auto")
+parser.add_argument("--frames", type=int, default=24)
+args = parser.parse_args()
+
+with sync_playwright() as pw:
+    browser = pw.chromium.launch(channel="chrome")
+    page = browser.new_page(viewport={"width": 820, "height": 690}, device_scale_factor=1.5)
+    errors = []
+    page.on("pageerror", lambda error: errors.append(str(error)))
+    page.route("**/lab.html", lambda route: route.fulfill(
+        content_type="text/html",
+        body='<div style="width:390px"><canvas style="display:block;width:100%;height:500px"></canvas></div>',
+    ))
+    page.goto(args.url.rstrip("/") + "/lab.html")
+    ids = page.evaluate("""async renderer => {
+        const {mount,controlReplay} = await import('./liquiddroid/index.js')
+        const {catalog} = await import('./catalog.js')
+        window.control = await mount(document.querySelector('canvas'), {
+            renderer, component:'dock', followPointer:true,
+            onChange:(value,id) => { window.readyScene = id }
+        })
+        window.replay = controlReplay
+        return catalog.map(item => item.id)
+    }""", args.renderer)
+    # Exercise the animated spectrum first, before switching to other controls.
+    for key in sorted(ids, key=lambda item: item != "color"):
+        page.evaluate("id => {window.readyScene = null; control.show(id)}", key)
+        page.wait_for_function("id => window.readyScene === id", arg=key)
+        result = page.evaluate("""([id, frames]) => control.measure({
+            frames, workload: replay(id) ? 'control' : 'backdrop'
+        })""", [key, max(120, args.frames) if key == "color" else args.frames])
+        print(json.dumps({"component": key, **result}), flush=True)
+    page.evaluate("control.close()")
+    browser.close()
+    if errors:
+        raise RuntimeError(errors)

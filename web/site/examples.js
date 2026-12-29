@@ -29,13 +29,13 @@ export const instructions = {
   countdown: 'Start a one-minute countdown. Pause, resume or reset at any point.',
   wheel: 'Spin through the weather options and let the wheel settle on one.',
   'color-well': 'Open the swatch and choose a new accent color.',
-  color: 'Drag through the spectrum to choose an accent. The hex value updates below.',
+  color: 'Pick a swatch, drag through the spectrum, or adjust RGB and opacity.',
   toolbar: 'Try the recording actions in a compact glass toolbar.',
   dock: 'Tap a tab or drag the glass lens across the dock to switch destinations.',
   'tab-host': 'Move between four collections with the dock or open Search.',
   scaffold: 'Scroll the recordings and switch tabs while the navigation stays in reach.',
   list: 'Scroll the field recordings and choose a track.',
-  alert: 'Reset the audio preset or cancel the change from a confirmation dialog.',
+  alert: 'Confirm or cancel deleting a sample photo. Your files stay untouched.',
   sheet: 'Open the recording details and drag the sheet to change its height.',
   menu: 'Choose a sort order from the floating menu.',
   'menu-item': 'Open the recording menu to pick an action.',
@@ -69,6 +69,7 @@ const labels = {
 labels['tab-host']=labels.scaffold=labels.dock
 
 export function caption(value,id) {
+  if (id==='alert') return value?'Deleted':'In album'
   if (typeof value==='boolean') return value?'On':'Off'
   if (id==='stepper') return value===1?'1 copy':value+' copies'
   if (id==='timer' || id==='countdown') return [Math.floor(value/60),value%60].map(v=>String(v).padStart(2,'0')).join(':')
@@ -128,7 +129,7 @@ export function rustFile(id) {
 // Some examples share a dispatch arm. Show the operation, not the list of IDs.
 export function rustLine(text,id){
   const anchors={menu:'let mut entries = options',list:'fn scaffold(',scaffold:'fn scaffold(',refresh:'fn scaffold(',
-    alert:'g.alert(',popover:'g.popover(',actions:'g.action_sheet(',sheet:'g.bottom_sheet(',select:'"select" =>',
+    alert:'g.alert_with_role(',popover:'g.popover(',actions:'g.action_sheet(',sheet:'g.bottom_sheet(',select:'"select" =>',
     'menu-item':'if id == "menu-item"','menu-separator':'if id == "menu-separator"'}
   return text.split('\n').findIndex(line=>anchors[id]
     ?line.includes(anchors[id])

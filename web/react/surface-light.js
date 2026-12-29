@@ -170,19 +170,26 @@ export function illuminate(field, source, frame, settings, x, y, pressure, opaqu
 
 // One small central luminance probe per piece. Hysteresis prevents the text
 // from switching polarity repeatedly as it moves across fine photo detail.
-export function polarity(source, piece, w, h, previous) {
+export function polarity(source, piece, w, h, previous, brightness = 1) {
   if (!source) return previous
-  let sum = 0, weight = 0
+  let sum = 0, squares = 0, weight = 0
   const dx = (source.width-w)/2, dy = (source.height-h)/2
   for (let v=1; v<6; v++) for (let u=1; u<10; u++) {
     const x = clamp(Math.floor(dx+piece.x+piece.w*u/10), 0, source.width-1)
     const y = clamp(Math.floor(dy+piece.y+piece.h*v/6), 0, source.height-1)
     const i = (y*source.width+x)*4, p = source.data
     if (!p[i+3]) continue
-    sum += p[i]*.213 + p[i+1]*.715 + p[i+2]*.072
+    const level = Math.min(255,(p[i]*.213 + p[i+1]*.715 + p[i+2]*.072)*brightness)
+    sum += level
+    squares += level*level
     weight++
   }
-  return weight ? sum/weight < (previous ? 149 : 131) : previous
+  if (!weight) return previous
+  const mean = sum/weight
+  // Mixed backgrounds need a denser coat than a uniform sky of equal
+  // brightness. Use the same probes for both contrast and ink polarity.
+  piece.variation = unit(Math.sqrt(Math.max(0,squares/weight-mean*mean))/88)
+  return mean < (previous ? 149 : 131)
 }
 
 // DOM pixels remain in the compositor. Feed it the same ray offsets used by

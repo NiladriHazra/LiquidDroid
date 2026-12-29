@@ -76,7 +76,7 @@ export function createLens(host, initial, surface) {
   const oldTouch = host.style.touchAction
   if (!oldTouch) host.style.touchAction = 'pan-y pinch-zoom'
   let closed = false, frame = 0, lastTime = 0, selected = state.value ?? 0
-  let pointer, dragged = false, downX = 0, preview = null, suppressClick = false
+  let pointer, dragged = false, downX = 0, dragX = 0, preview = null, suppressClick = false
   let model, items = [], direction = 1, box, values, extents, field, chip, signature
   let position = [], velocity = [0,0,0,0,0], held = false
   let sourceListener
@@ -138,13 +138,21 @@ export function createLens(host, initial, surface) {
   function target() {
     if (tabs()) {
       if (!items.length) return
-      const index = preview ?? selected
+      const index = clamp(preview ?? selected,0,items.length-1)
       const a = extents[Math.floor(index)], b = extents[Math.ceil(index)]
       if (!a || !b) return
       const t = index - Math.floor(index)
       const between = key => a[key] + (b[key]-a[key])*t
       const w = Math.max(1,between('w')-2*inset()), h = Math.max(1,between('h')-2*inset())
-      return [between('x')+inset()+w/2,between('y')+inset()+h/2,w,h,Number(held)]
+      let center = between('x')+inset()+w/2
+      // Give the end stops a little travel without ever stretching the lens
+      // to match the pointer's distance outside the track.
+      if (dragged && (index === 0 || index === items.length-1) &&
+          !motion.matches && !transparency.matches && !model?.settings().reducedMotion && !model?.settings().opaque) {
+        const reach = Math.min(12,w*.14)*(model?.settings().elasticity ?? 1)
+        center += reach*Math.tanh((dragX-box.left-center)/Math.max(w*.6,1))
+      }
+      return [center,between('y')+inset()+h/2,w,h,Number(held)]
     }
     const h = state.height || Math.max(8,box.height - 2*inset())
     const w = state.width || (state.control === 'switch' ? h : h*1.25)
@@ -248,17 +256,19 @@ export function createLens(host, initial, surface) {
     const pressure = options.interactive === false || calm ? 0 : unit(position[4])
     const speed = unit(Math.abs(velocity[0]) / Math.max(500,w*10))
     const pull = speed*.135*elasticity
-    const sx = 1 + pull + pressure*.065*elasticity
-    const sy = 1 - pull*.57 + pressure*.13*elasticity
+    const sx = 1 + pull + pressure*.095*elasticity
+    const sy = 1 - pull*.57 + pressure*.22*elasticity
     const color = state.tint && state.tint !== 'auto' ? state.tint : '#ffffff'
     const selectedAlpha = state.control === 'segments' ? .54 : model?.ink() ? .5 : .32
-    const alpha = tabs() ? selectedAlpha : 1-pressure*.79
+    const alpha = tabs() ? selectedAlpha*(1-.66*pressure) : 1-pressure*.79
     body.style.width = px(w)
     body.style.height = px(h)
     body.style.transform = 'translate3d('+px(x-w/2)+','+px(y-h/2)+',0) scale('+sx+','+sy+')'
     body.style.background = color+Math.round(clamp(alpha,0,1)*255).toString(16).padStart(2,'0')
     body.style.boxShadow = '0 2px '+px(3+7*pressure)+' rgba(0,8,24,'+(.07+.16*pressure)+')'
-    tint.style.boxShadow = 'inset 0 1px 1px rgba(255,255,255,'+(.27+.56*pressure)+'),'+
+    tint.style.boxShadow = 'inset 0 0 0 1px rgba(8,18,35,'+(.32*pressure)+'),'+
+      'inset 0 0 5px rgba(8,18,35,'+(.48*pressure)+'),'+
+      'inset 0 1px 1px rgba(255,255,255,'+(.27+.34*pressure)+'),'+
       'inset 0 -1px 1px rgba(255,255,255,'+(.15+.39*pressure)+')'
     tint.style.background = 'linear-gradient(145deg,rgba(255,255,255,'+(.09+.21*pressure)+'),transparent 70%)'
     glassAt(x,y,w,h,pressure,optics)
@@ -280,8 +290,9 @@ export function createLens(host, initial, surface) {
     remove.push(() => node.removeEventListener(type,fn,capture))
   }
   function cancel() {
-    if (pointer != null && host.hasPointerCapture?.(pointer)) host.releasePointerCapture(pointer)
+    const id = pointer
     pointer = null
+    if (id != null && host.hasPointerCapture?.(id)) host.releasePointerCapture(id)
     held = dragged = false
     preview = null
     request()
@@ -305,7 +316,8 @@ export function createLens(host, initial, surface) {
       host.setPointerCapture?.(pointer)
     }
     if (!dragged) return
-    preview = at(event.clientX)
+    dragX = event.clientX
+    preview = at(dragX)
     if (state.control === 'slider') commit(preview)
     request()
   })
@@ -347,6 +359,13 @@ export function createLens(host, initial, surface) {
     commit(next)
     if (tabs()) items[selected]?.focus({ preventScroll:true })
   })
+  // Touch may transfer implicit capture from a child button to this host.
+  // Only a loss on the host itself ends the drag in that case.
+  on(host,'lostpointercapture',event => {
+    if (event.target === host && pointer === event.pointerId) cancel()
+  })
+  on(doc,'visibilitychange',() => { if (doc.hidden) cancel() })
+  on(win,'pagehide',cancel)
   on(win,'pointercancel',event => { if (pointer === event.pointerId) cancel() })
   on(win,'blur',cancel)
   on(motion,'change',request)

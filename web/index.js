@@ -128,6 +128,7 @@ register(['switch'],'toggle the switch',
   (phase,original)=>Number(Math.floor(phase*4)%2 ? original : !original))
 register(['slider','volume-slider'],'sweep the slider',
   phase=>.5-.47*Math.cos(phase*2*Math.PI))
+register(['color'],'sweep hue, saturation and brightness',phase=>phase)
 register(['adaptive-slider'],'step through light levels',
   phase=>Math.round(5-5*Math.cos(phase*2*Math.PI))/10)
 export function controlReplay(id) {
@@ -273,7 +274,8 @@ export async function mount(canvas, options={}) {
       replaying=false
       cancelRun=undefined
       if(!closed) {
-        if(replay) surface.set_number(Number(original))
+        if(replay && scene==='color') surface.preview_color(undefined)
+        else if(replay) surface.set_number(Number(original))
         else moveTo(position)
       }
     }
@@ -305,7 +307,8 @@ export async function mount(canvas, options={}) {
           if(i>=0 && i<frames) {
             const value=replay.at(i/frames,original)
             if(value!==previousValue) {
-              surface.set_number(value)
+              if(scene==='color') surface.preview_color(value)
+              else surface.set_number(value)
               previousValue=value
               changes++
             }

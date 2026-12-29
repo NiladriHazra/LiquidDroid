@@ -9,7 +9,10 @@ def exercise(page, url, pictures):
     errors = []
     page.on("pageerror", lambda error: errors.append(str(error)[:200]))
     page.on("response", lambda r: errors.append(f"{r.status} {r.url}") if r.status >= 400 else None)
-    page.goto(url, wait_until="domcontentloaded")
+    page.goto(url.split("#")[0], wait_until="domcontentloaded")
+    # The initial HTML surface loads without Rune. Select a canvas control.
+    page.wait_for_selector("#playground [data-glass-lens]")
+    page.evaluate("location.hash='/dock'")
     page.wait_for_selector("#scene.ready", timeout=70000)
     stage = page.locator("#stage")
     page.locator("#scene").evaluate("c=>window.testCanvas=c")

@@ -52,7 +52,12 @@ impl Demo {
             }
             "color" | "color-well" => {
                 let [r, g, b] = self.color.to_srgb8();
-                Text(format!("#{r:02x}{g:02x}{b:02x}"))
+                let a = (self.alpha * 255.).round() as u8;
+                if a == 255 {
+                    Text(format!("#{r:02x}{g:02x}{b:02x}"))
+                } else {
+                    Text(format!("#{r:02x}{g:02x}{b:02x}{a:02x}"))
+                }
             }
             "search" => Text(self.search.text.clone()),
             "editor" => Text(self.edit.text.clone()),
@@ -226,17 +231,32 @@ impl Surface {
             true
         });
     }
+    /// A benchmark pose is separate from the binding. Round-tripping through
+    /// RGB loses the selected hue at zero saturation, even for a cancelled run.
+    pub fn preview_color(&self, phase: Option<f32>) {
+        self.app.update(move |s, _| {
+            if s.demo.id == "color" {
+                s.demo.preview_color = phase.map(|t| {
+                    let (y, x) = (std::f32::consts::TAU * t).sin_cos();
+                    Hsv::new(360. * t, 0.5 + 0.45 * x, 0.55 + 0.4 * y)
+                });
+            }
+        });
+    }
+
     pub fn set_text(&self, value: String) {
         self.app.update(move |s, _| match s.demo.id.as_str() {
             "search" => s.demo.search = TextEdit::new(value),
             "editor" => s.demo.edit = TextEdit::new(value),
             "color" | "color-well" => {
-                if let Some(rgb) = value
+                let rgba = s.demo.id == "color" && value.len() == 9;
+                if let Some(bits) = value
                     .strip_prefix('#')
-                    .filter(|v| v.len() == 6)
+                    .filter(|v| v.len() == 6 || rgba)
                     .and_then(|v| u32::from_str_radix(v, 16).ok())
                 {
-                    let [_, r, g, b] = rgb.to_be_bytes();
+                    let [r, g, b, a] = if rgba { bits } else { bits << 8 | 255 }.to_be_bytes();
+                    s.demo.alpha = a as f32 / 255.;
                     s.demo.color = Hsv::from_srgb8([r, g, b]);
                 }
             }

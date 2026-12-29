@@ -149,6 +149,14 @@ impl Glass {
                 item.role("menuitem")
             };
             if action.enabled {
+                // The Web preview has no native menu highlight animation.
+                // Use the same Rune press spring as buttons, inside the row.
+                #[cfg(target_arch = "wasm32")]
+                if !self.reduced_motion {
+                    item = item
+                        .press_scale_xy(0.97, 0.94)
+                        .press_motion(rune::tok::motion::SNAPPY, rune::tok::motion::PLAYFUL);
+                }
                 let f = cb.clone();
                 item = item
                     .press_fill(self.ink().alpha(0.12))

@@ -64,7 +64,7 @@ export function Preferences() {
 | Wallpaper host, portable backdrop, icon, segments, select, menu | Integer from 0 to 2 |
 | Dock, tab host, scaffold, page control | Integer from 0 to 3 |
 | Wheel picker | Integer from 0 to 5 |
-| Color picker, color well | Hex string such as `#29a9ff` |
+| Color picker, color well | Hex string such as `#29a9ff`. The picker also accepts and returns `#RRGGBBAA` for translucent colors. |
 | Text editor, search | String |
 
 Other scenes manage their own state and report edits through `onChange`. Calendar and date emit `YYYY-MM-DD`, month and year emits `YYYY-MM`, time emits `HH:mm`, and date and time emits `YYYY-MM-DDTHH:mm` in local time. Timer and countdown report seconds. The declarations identify the emitted type for each component.
