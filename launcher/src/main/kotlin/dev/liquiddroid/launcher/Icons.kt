@@ -31,9 +31,13 @@ internal fun AppIcon(
     val treatment = style.styling.icon(app.installation, style.finish)
     val native = treatment == IconTreatment.Android
     val color = treatment == IconTreatment.ColorGlass
-    val art = key(app.installation, app.id, native, color) {
-        produceState(cache[app, native, color], app.info, cache) { value = cache.load(app, native, color) }
-    }.value
+    // A package change can replace art without changing the activity id.
+    // Recheck the cache when Android refreshes LauncherActivityInfo.
+    val art = key(app.info, app.installation, native, color, cache) {
+        cache[app, native, color] ?: produceState<Artwork?>(null) {
+            value = cache.load(app, native, color)
+        }.value
+    }
     val glass = !native && treatment != IconTreatment.Original
     val shape = RoundedCornerShape(26)
     val surface = when (treatment) {

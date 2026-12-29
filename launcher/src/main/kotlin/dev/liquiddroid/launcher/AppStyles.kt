@@ -57,7 +57,8 @@ internal fun StyleChoices(home: Home, choose: () -> Unit) {
              else if (count == 1) "1 app selected" else "$count apps selected",
              color = Accent, fontSize = 14.sp, modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite })
     }
-    Text("“Follows Home” apps can read their own setting and style their screens. Full launcher enables all supporting apps. Selected apps only enables those you choose.",
+    Text(if (styling.full) "All apps marked Follows Home can apply glass to their own screens."
+        else "Only selected apps marked Follows Home can change inside. Android keeps its own system screens.",
         color = Mist, fontSize = 14.sp, lineHeight = 19.sp, modifier = Modifier.padding(top = 10.dp))
     if (!styling.full || styling.selected.isNotEmpty()) {
         MenuItem("Reset app choices", Glyph.Minus) { reset = true }
@@ -132,11 +133,11 @@ internal fun AppStylePicker(home: Home, close: () -> Unit) {
             }
             if (matches.isEmpty() && host.apps != null && !host.error) item {
                 Text(when {
-                query.isNotBlank() -> "No matching apps"
-                filter == AppFilter.Compatible -> "No installed apps support Follows Home. You can still style their icons."
-                filter == AppFilter.Chosen -> "Select apps in All apps to see them here."
-                else -> "No launchable apps available"
-            },
+                    query.isNotBlank() -> "No matching apps"
+                    filter == AppFilter.Compatible -> "No installed apps support Follows Home. You can still style their icons."
+                    filter == AppFilter.Chosen -> "Select apps in All apps to see them here."
+                    else -> "No launchable apps available"
+                },
                     color = Mist, modifier = Modifier.padding(vertical = 18.dp))
             }
             items(matches, key = { it.installation }) { app ->

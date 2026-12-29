@@ -11,6 +11,11 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.positionInRoot
+import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.round
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.IntSize
 import androidx.core.graphics.createBitmap
@@ -76,5 +81,21 @@ internal fun Modifier.wallpaper(bitmap: Bitmap?) = drawWithCache {
     val image = bitmap?.asImageBitmap()
     onDrawBehind {
         if (image != null) drawImage(image, dstSize = IntSize(size.width.roundToInt(), size.height.roundToInt()))
+    }
+}
+
+// The settings sample is a window onto the same wallpaper and shares
+// Home's shader. No second full-size surface is captured for the preview.
+internal data class WallpaperFrame(val image: ImageBitmap, val window: IntSize)
+internal val LocalWallpaperFrame = staticCompositionLocalOf<WallpaperFrame?> { null }
+
+@Composable
+internal fun Modifier.wallpaperPreview(): Modifier {
+    val frame = LocalWallpaperFrame.current ?: return this
+    val position = remember { mutableStateOf(IntOffset.Zero) }
+    return onGloballyPositioned { position.value = it.positionInRoot().round() }.drawWithCache {
+        onDrawBehind {
+            drawImage(frame.image, dstOffset = -position.value, dstSize = frame.window)
+        }
     }
 }

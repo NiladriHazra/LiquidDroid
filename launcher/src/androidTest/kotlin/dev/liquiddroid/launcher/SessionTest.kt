@@ -192,6 +192,21 @@ class SessionTest {
                 scenario.onActivity { it.store.customize(it.store.style.copy(tools = tools)) }
             }
             click("Done")
+            visible("Home brightness")
+            val originalPanel = host.store.style
+            try {
+                scenario.onActivity {
+                    it.store.customize(originalPanel.copy(tools = listOf(Tool.Notifications), showPlayer = false))
+                }
+                click("Notifications")
+                visible("System settings")
+                visible("Done")
+                capture("notification-settings")
+                click("Done")
+                visible("Close Control Center")
+            } finally {
+                scenario.onActivity { it.store.customize(originalPanel) }
+            }
             val before = bounds("Dismiss controls")
             swipe(host, before.exactCenterX(), before.exactCenterY(), before.exactCenterX(),
                 before.exactCenterY() - 220 * dm.density, cancel = true)
@@ -204,6 +219,23 @@ class SessionTest {
     }
 
     @Test fun styleChoices() {
+        if (Build.VERSION.SDK_INT >= 33) {
+            // Exercise the actual shader without the renderer's fallback. A
+            // malformed AGSL program must fail rather than pass as a gradient.
+            val sample = Bitmap.createBitmap(128, 128, Bitmap.Config.ARGB_8888)
+            val glass = Lenses(sample, androidx.compose.ui.unit.IntSize(128, 128))
+            val node = android.graphics.RenderNode("Liquid Home lens")
+            val canvas = node.beginRecording(96, 96)
+            try {
+                for (theme in GlassTheme.entries) {
+                    glass.render(canvas, androidx.compose.ui.geometry.Offset.Zero, 96f, 96f, 24f,
+                        .55f, Illumination(), 1f, .36f, theme)
+                }
+            } finally {
+                node.endRecording()
+            }
+            assertTrue(node.hasDisplayList())
+        }
         ActivityScenario.launch(HomeActivity::class.java).use { scenario ->
             lateinit var host: HomeActivity
             scenario.onActivity { host = it }

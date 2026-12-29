@@ -273,15 +273,19 @@ internal fun LiquidHome(host: HomeActivity) {
     BackHandler(host.isHome || pager.currentPage != 0 || home.settings || home.editing ||
         home.controls > 0f || home.menu != null) { home.back() }
 
-    MaterialTheme(colorScheme = darkColorScheme(primary = Accent, surface = Slate, onSurface = Color.White)) {
+    val picture = remember(wall, window) { wall?.let { WallpaperFrame(it.asImageBitmap(), window) } }
+    // The shared AGSL lens already reads the wallpaper. Keep the portable
+    // backdrop only on versions and devices that need a separate source.
+    val useBackdrop = style.styling.full && !style.solid && lens == null
+    MaterialTheme(colorScheme = darkColorScheme(primary = Color(style.theme.accent), surface = Slate, onSurface = Color.White)) {
         CompositionLocalProvider(
             LocalStyle provides style, LocalLagoon provides lagoon,
-            LocalGlass provides (if (style.styling.full) backdrop else null),
+            LocalGlass provides (if (useBackdrop) backdrop else null), LocalWallpaperFrame provides picture,
             LocalLight provides light, LocalOptics provides lens,
             LocalLaunch provides if (launch == null || style.quiet) null else LaunchLift(launch.id, zoom.asState())
         ) {
             Box(Modifier.fillMaxSize().background(Slate).onSizeChanged { window = it }.illuminate(light).editDrag(home, window.width)) {
-                Box(Modifier.fillMaxSize().then(if (style.styling.full) Modifier.runeSource(backdrop) else Modifier).wallpaper(wall))
+                Box(Modifier.fillMaxSize().then(if (useBackdrop) Modifier.runeSource(backdrop) else Modifier).wallpaper(wall))
                 val apps = host.apps
                 val appMap = remember(apps) { apps.orEmpty().associateBy { it.id } }
                 val covered = home.settings || home.controls > 0 || home.menu != null

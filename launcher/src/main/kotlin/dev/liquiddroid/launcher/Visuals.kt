@@ -50,6 +50,7 @@ internal fun Modifier.landscape(sky: Sky): Modifier {
 internal fun Modifier.glass(shape: Shape, dark: Boolean = false): Modifier {
     val style = LocalStyle.current
     if (!style.styling.full) return background(Color(0xFF344763), shape)
+    if (LocalOptics.current != null && shape == CircleShape) return crystal(.5f, if (dark) .92f else .26f)
     val tint = if (dark) Color.Black.copy(.17f + .12f * style.strength)
         else Color.White.copy(.095f + style.strength * .19f)
     return runeGlass(

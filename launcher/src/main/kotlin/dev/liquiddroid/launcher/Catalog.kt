@@ -70,13 +70,18 @@ internal data class Artwork(val full: ImageBitmap, val symbol: ImageBitmap?, val
 internal class IconCache(private val pixels: Int) {
     private val cache = LruCache<String, Artwork>(64)
     private val workers = Dispatchers.IO.limitedParallelism(2)
-    fun clear() = cache.evictAll()
+    @Volatile private var generation = 0L
+    fun clear() = synchronized(cache) {
+        generation++
+        cache.evictAll()
+    }
     private fun key(app: App, native: Boolean, color: Boolean) =
         "${app.installation}:${app.id}:$native:$color"
     operator fun get(app: App, native: Boolean, color: Boolean): Artwork? = cache[key(app, native, color)]
 
     suspend fun load(app: App, native: Boolean, color: Boolean = false): Artwork? = withContext(workers) {
         val key = key(app, native, color)
+        val request = generation
         cache[key] ?: runCatching {
             val icon = if (native) app.info.getBadgedIcon(0) else app.info.getIcon(0)
             val full = createBitmap(pixels, pixels)
@@ -120,7 +125,11 @@ internal class IconCache(private val pixels: Int) {
             } else {
                 icon.paint(canvas, (pixels * .045f).toInt())
             }
-            Artwork(full.asImageBitmap(), symbol?.asImageBitmap(), monochrome).also { cache.put(key, it) }
+            val art = Artwork(full.asImageBitmap(), symbol?.asImageBitmap(), monochrome)
+            synchronized(cache) {
+                if (request == generation) cache.put(key, art)
+            }
+            art
         }.getOrNull()
     }
 

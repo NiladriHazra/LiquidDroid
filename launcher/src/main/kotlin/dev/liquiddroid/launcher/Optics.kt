@@ -137,7 +137,7 @@ internal fun rememberOptics(wall: Bitmap?, window: IntSize): Optics? {
 // After preparation the UI thread owns the shader. Android snapshots each
 // set of uniforms when recording the draw, including during horizontal paging.
 @RequiresApi(33)
-private class Lenses(wall: Bitmap, window: IntSize) : Optics {
+internal class Lenses(wall: Bitmap, window: IntSize) : Optics {
     private val shader = RuntimeShader(LENS_SOURCE).apply {
         setInputShader("wall", BitmapShader(wall, Shader.TileMode.CLAMP, Shader.TileMode.CLAMP).apply {
             setFilterMode(BitmapShader.FILTER_MODE_LINEAR)
