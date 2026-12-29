@@ -25,7 +25,22 @@ try {
     if (!$exit.WaitForExit(15000) -or !$child.WaitForExit(5000) -or $child.ExitCode -ne 0 -or $exit.ExitCode -ne 0) {
         throw 'Preview did not shut down cleanly.'
     }
+    # Check the same parent/child handshake used before takeover. Only
+    # the preview child is started here. No replacement shortcuts or UI.
+    $supervisor=Start-Process -FilePath $Executable -ArgumentList '--guard-preview' -PassThru
+    try {
+        Start-Sleep -Seconds 3
+        if ($supervisor.HasExited) { throw 'Supervised preview ended early.' }
+        $finish=Start-Process -FilePath $Executable -ArgumentList '--quit' -PassThru
+        if (!$finish.WaitForExit(15000) -or !$supervisor.WaitForExit(5000) -or $supervisor.ExitCode -ne 0 -or $finish.ExitCode -ne 0) {
+            throw 'Recovery parent did not observe preview exit.'
+        }
+        if (Test-Path "$env:LIQUIDDROID_SHELL_HOME/taskbar.txt") { throw 'Supervised preview took ownership of the taskbar.' }
+    } finally {
+        if (!$supervisor.HasExited) { $supervisor.Kill($true) }
+    }
     @(
+        'Recovery parent handoff and supervised preview exit verified.'
         'Hosted Windows x64 shell preview. No taskbar or key takeover.'
         ('Wall ms {0:F2}. Shell process CPU ms {1:F2}. Percent of one logical CPU {2:F3}.' -f $elapsed,$used,($used*100/$elapsed))
         ('End working set MiB {0:F2}. Handles {1}.' -f $working,$handles)

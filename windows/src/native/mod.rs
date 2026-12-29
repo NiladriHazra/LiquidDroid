@@ -265,6 +265,14 @@ impl Dialog {
         }
         value
     }
+    fn can_keep(&self, desired: i32, current: Option<i32>) -> bool {
+        self.deadline.is_some()
+            && current == Some(desired)
+            && self
+                .active
+                .as_ref()
+                .is_some_and(|s| s.change.applied == desired)
+    }
     fn update(&mut self) {
         let h = self.hwnd;
         let current = self.active.is_some();
@@ -275,7 +283,7 @@ impl Dialog {
             .active
             .as_ref()
             .is_some_and(|s| s.change.original == desired);
-        let keep = self.deadline.is_some() && same;
+        let keep = self.can_keep(desired, value);
         let change = self.access.effects && value.is_some() && !same && !original;
         let hint = if original {
             "Choose Restore to return to this window’s original backdrop."
@@ -430,7 +438,7 @@ impl Dialog {
             .get(message(h, WINDOWS, CB_GETCURSEL, 0) as usize)
             .ok_or("Select a window.")?;
         if Target::identify(target.handle()) != Some(*target)
-            || backdrop::title(target.handle()) != *name
+            || (self.active.is_none() && backdrop::title(target.handle()) != *name)
         {
             return Err("The window changed. Refresh the list and select it again.".into());
         }
@@ -667,6 +675,11 @@ impl Dialog {
                     if !self.validate_active() {
                         return 1;
                     }
+                    let value = self.read_current();
+                    if !self.can_keep(MATERIALS[self.option()].1, value) {
+                        self.update();
+                        return 1;
+                    }
                     self.stop_trial();
                     self.update();
                     note(
@@ -786,12 +799,33 @@ fn probe_controls(h: HWND) -> Result<(), String> {
             return Err(format!("Native switch failed at {i}"));
         }
         if i == 0 {
+            // A competing material is never an invitation to keep our trial.
+            DIALOG.with(|c| {
+                let state = c.borrow();
+                let dialog = state.as_ref().unwrap();
+                let other = options[1].1.1;
+                if dialog.can_keep(other, Some(other))
+                    || dialog.can_keep(*desired, Some(other))
+                    || !dialog.can_keep(*desired, Some(*desired))
+                {
+                    return Err("Keep did not match the owned material".to_string());
+                }
+                Ok(())
+            })?;
             click(TRIAL);
             if trial() || t.read()? != *desired {
                 return Err("Keep failed".into());
             }
+            // Many real windows rename themselves while a document is edited.
+            unsafe { SetWindowTextW(h, w!("Changed document title")) }
+                .map_err(|e| e.to_string())?;
         }
     }
+    DIALOG.with(|c| {
+        let state = c.borrow();
+        let title = &state.as_ref().unwrap().targets[0].1;
+        unsafe { SetWindowTextW(h, &HSTRING::from(title.as_str())) }.map_err(|e| e.to_string())
+    })?;
     click(RESTORE);
     if trial() || t.read()? != original || t.owner() != 0 {
         return Err("Restore after comparison failed".into());

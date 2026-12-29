@@ -60,9 +60,14 @@ fn print_client(h: HWND, name: &str) -> Result<(), String> {
         let _ = DeleteDC(dc);
         data
     };
-    if bytes.chunks_exact(4).filter(|p| p[1] > 160).count() < (size as usize / 12)
-        || bytes.chunks_exact(4).filter(|p| p[1] < 90).count() < 150
-    {
+    // A dark contrast theme can invert both the face and the lettering.
+    // Compare the print with the same system brush used to initialize it.
+    let [r, g, b, _] = unsafe { GetSysColor(COLOR_BTNFACE) }.to_le_bytes();
+    let painted = bytes
+        .chunks_exact(4)
+        .filter(|p| p[0].abs_diff(b).max(p[1].abs_diff(g)).max(p[2].abs_diff(r)) > 48)
+        .count();
+    if painted < (size as usize / 800).max(150) {
         return Err("WM_PRINT did not paint the dialog".into());
     }
     let mut bmp = b"BM".to_vec();

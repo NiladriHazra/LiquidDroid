@@ -640,6 +640,23 @@
 +            }
 +        }
 +    }
+--- a/crates/platform/examples/probe.rs
++++ b/crates/platform/examples/probe.rs
+@@ -118,13 +118 @@
+-            "tray" => {
+-                let (tx, rx) = std::sync::mpsc::channel();
+-                tray::start(std::sync::Arc::new(move |e| {
+-                    let _ = tx.send(e);
+-                }));
+-                wait(3000);
+-                tray::stop();
+-                let last = rx.try_iter().filter_map(|e| if let tray::Event::Icons(v) = e { Some(v) } else { None }).last().unwrap_or_default();
+-                for i in last {
+-                    let exe = util::process_path(tray::owner_pid(&i)).unwrap_or_default();
+-                    println!("{} uid={} hidden={} of windows={} picture={}", exe.rsplit('\\').next().unwrap_or(""), i.uid, i.hidden, i.of_windows(), i.image.is_some());
+-                }
+-            }
++            "tray" => println!("Explorer owns the Windows notification area."),
 --- a/crates/platform/src/audio.rs
 +++ b/crates/platform/src/audio.rs
 @@ -51,16 +50,0 @@
@@ -909,7 +926,7 @@
 -    }
 -}
 -
-@@ -126,10 +86,70 @@
+@@ -126,10 +86,73 @@
 -/// It is being given back, so nobody may hide it again.
 -static RETURNED: AtomicBool = AtomicBool::new(false);
 -
@@ -981,7 +998,10 @@
 +    Some(u32::from_le_bytes(raw.try_into().ok()?)).filter(|id| *id != 0)
 +}
 +pub fn restore() {
-+    let Some(session) = receipt() else {return};
++    if let Some(session)=receipt() {restore_session(session);}
++}
++pub fn restore_session(session:u32) {
++    if receipt()!=Some(session) {return;}
 +    ACTIVE.store(false, SeqCst);
 +    let bars = explorer_bars();
 +    if bars.is_empty() { return; }
@@ -990,7 +1010,7 @@
 +        std::thread::sleep(Duration::from_millis(25));
 +        if bars.iter().all(|&h| release_bar(h, session)) {
 +            if receipt() == Some(session) { let _ = std::fs::remove_file(note()); }
-@@ -138,86 +158,10 @@
+@@ -138,86 +161,10 @@
 -        RETURNED.store(false, SeqCst);
 -        // Out of sight first: that needs no answer.
 -        cover();
@@ -1087,7 +1107,7 @@
 +    }
 +}
 +
-@@ -288,0 +233,49 @@
+@@ -288,0 +236,49 @@
 +
 +    #[test]
 +    fn liquid_ownership_keeps_preview_above_the_taskbar() {
@@ -1380,13 +1400,38 @@
 +        if !self.st.cfg.bar.order.contains(&Island::ScreenTime) { return; }
 --- a/crates/shell/src/guard.rs
 +++ b/crates/shell/src/guard.rs
-@@ -14,13 +14,18 @@
+@@ -4 +3,0 @@
+-use std::os::windows::process::CommandExt;
+@@ -14,4 +13,16 @@
 -fn spawn(how: &str, pid: u32) {
 -    if let Ok(exe) = std::env::current_exe() {
 -        // Its own process group, so closing a console does not take it along.
 -        let _ = Command::new(exe).args([how, &pid.to_string()]).creation_flags(CREATE_NEW_PROCESS_GROUP.0 | DETACHED_PROCESS.0).spawn();
--    }
--}
++// The original launcher stays as the recovery parent. The visible shell
++// is its ordinary child. Closing that child's process tree cannot also
++// terminate the parent. There is no service, respawn or launch at login.
++pub fn supervise(preview: bool) -> std::io::Result<()> {
++    use std::io::Write;
++    use std::process::Stdio;
++    let mut shell = Command::new(std::env::current_exe()?)
++        .arg(if preview { "--preview-child" } else { "--session" })
++        .stdin(Stdio::piped()).spawn()?;
++    let pid=shell.id();
++    let mut pipe=shell.stdin.take().unwrap();
++    pipe.write_all(b"OK")?;
++    let result=shell.wait()?;
++    if preview {
++        if !result.success() { return Err(std::io::Error::other("Supervised preview failed")); }
++        return Ok(());
+@@ -18,0 +30,7 @@
++    for _ in 0..30 {
++        if !taskbar::hidden() { break; }
++        taskbar::restore_session(pid);
++        if !taskbar::hidden() { break; }
++        std::thread::sleep(Duration::from_secs(1));
++    }
++    Ok(())
+@@ -20,52 +38,4 @@
 -pub fn start() {
 -    spawn("--guard", std::process::id());
 -}
@@ -1394,27 +1439,10 @@
 -/// "End process tree" in Task Manager does not reach it.
 -pub fn detach(pid: u32) {
 -    spawn("--watch", pid);
-+// The helper must open its parent before the first change to Explorer.
-+pub fn start() -> bool {
-+    use std::io::Read;
-+    use std::process::Stdio;
-+    let Ok(exe) = std::env::current_exe() else {return false};
-+    let Ok(mut child) = Command::new(exe)
-+        .args(["--watch", &std::process::id().to_string()])
-+        .creation_flags(CREATE_NO_WINDOW.0)
-+        .stdout(Stdio::piped()).spawn() else {return false};
-+    let pipe = child.stdout.take();
-+    let (tx, rx) = std::sync::mpsc::sync_channel(1);
-+    std::thread::spawn(move || {
-+        let mut hello = [0;2];
-+        let _ = tx.send(pipe.is_some_and(|mut s| s.read_exact(&mut hello).is_ok() && &hello == b"OK"));
-+    });
-+    if rx.recv_timeout(Duration::from_secs(4)) == Ok(true) { return true; }
-+    let _ = child.kill();
-+    false
-@@ -29 +33,0 @@
+-}
+-
 -/// The guard itself.
-@@ -31,15 +35,11 @@
+-pub fn watch(pid: u32) {
 -    let code = unsafe {
 -        let Ok(p) = OpenProcess(PROCESS_SYNCHRONIZE | PROCESS_QUERY_LIMITED_INFORMATION, false, pid) else {
 -            return taskbar::restore();
@@ -1430,18 +1458,7 @@
 -    };
 -    // The next copy may be there already. It looks after the taskbar itself.
 -    if !running() {
-+    use std::io::Write;
-+    unsafe {
-+        let Ok(p)=OpenProcess(PROCESS_SYNCHRONIZE, false, pid) else {return};
-+        let mut out=std::io::stdout().lock();
-+        if out.write_all(b"OK").and_then(|_|out.flush()).is_err() {let _=CloseHandle(p);return;}
-+        drop(out);
-+        let _=WaitForSingleObject(p,INFINITE);
-+        let _=CloseHandle(p);
-+    }
-+    for _ in 0..60 {
-+        if running() || !taskbar::hidden() { return; }
-@@ -47,24 +47,2 @@
+-        taskbar::restore();
 -    }
 -    let second = Duration::from_secs(1);
 -    std::thread::sleep(second * 2);
@@ -1466,10 +1483,16 @@
 -            std::thread::sleep(second * 2);
 -            taskbar::settle();
 -        }
-+        if !taskbar::hidden() { return; }
-+        std::thread::sleep(Duration::from_secs(1));
-@@ -77 +55 @@
+-    }
++pub fn ready() -> bool {
++    use std::io::Read;
++    let mut hello=[0;2];
++    std::io::stdin().read_exact(&mut hello).is_ok() && &hello==b"OK"
+@@ -77,4 +47 @@
 -    HSTRING::from(format!("Local\\SmoothShell-{id:016x}"))
+-}
+-fn running() -> bool {
+-    unsafe { OpenMutexW(SYNCHRONIZATION_SYNCHRONIZE, false, &name()).map(|m| CloseHandle(m)).is_ok() }
 +    HSTRING::from(format!("Local\\LiquidDroidShell-{id:016x}"))
 --- a/crates/shell/src/input.rs
 +++ b/crates/shell/src/input.rs
@@ -1514,10 +1537,17 @@
 -            std::process::exit(1);
 -        }
 -    };
-@@ -59 +46,11 @@
+@@ -59 +46,18 @@
 -        "" | "--try" => run(first == "--try"),
 +        "" | "--try" => run(true),
-+        "--replace" => {
++        "--replace" | "--guard-preview" => {
++            if guard::supervise(first=="--guard-preview").is_err() {
++                if first=="--guard-preview" { std::process::exit(3); }
++                install::failed(&windows::core::Error::new(windows::Win32::Foundation::E_FAIL,"Recovery could not start. Windows was left alone."));
++            }
++        }
++        "--preview-child" if guard::ready() => run(true),
++        "--session" if guard::ready() => {
 +            use windows::{core::w, Win32::UI::WindowsAndMessaging::*};
 +            if unsafe { MessageBoxW(None,
 +                w!("Use LiquidDroid Shell for this session?\n\nThe Windows taskbar and tray will be hidden. The Windows key, Alt+Tab and volume keys will use LiquidDroid, subject to your settings. Explorer stays running.\n\nPress Ctrl+Alt+Q, right-click the bar and choose Quit, or choose Restore Windows in the LiquidDroid window. If a preview is open, it will close first."),
@@ -1527,44 +1557,43 @@
 +            }
 +            run(false);
 +        }
-@@ -66 +62,0 @@
+@@ -66,6 +70 @@
 -        "--guard" => guard::detach(arg(1).parse().unwrap_or(0)),
-@@ -68,4 +64 @@
+-        "--watch" => guard::watch(arg(1).parse().unwrap_or(0)),
 -        "--handover" => update::hand_over(arg(1).parse().unwrap_or(0), arg(2), &args[3.min(args.len())..]),
 -        "--restore" => taskbar::restore(),
 -        "--quit" => {
 -            // Come back only when it is gone, so that whatever follows can start a new one.
 +        "--restore" | "--quit" => {
-@@ -73 +66 @@
+@@ -73 +72 @@
 -                guard::ended(pid, Duration::from_secs(10));
 +                if !guard::ended(pid, Duration::from_secs(6)) { return; }
-@@ -74,0 +68 @@
+@@ -74,0 +74 @@
 +            taskbar::restore();
-@@ -76,3 +69,0 @@
+@@ -76,3 +75,0 @@
 -        "--install" => end(install::install()),
 -        "--uninstall" => end(install::uninstall()),
 -        "--claude-statusline" => install::claude_line(),
-@@ -92 +83 @@
+@@ -92 +89 @@
 -        match win::call(win::Call::Show) {
 +        match win::call(if trial {win::Call::Preview} else {win::Call::Show}) {
-@@ -99,2 +90,5 @@
+@@ -99,7 +96,5 @@
 -    let screens = var("SMOOTH_SCREEN").map_or(0, |s| s.split(',').filter_map(|n| n.trim().parse::<u32>().ok()).filter(|n| *n < 32).fold(0, |bits, n| bits | 1 << n));
 -    let how = app::Run { trial, hands_off: var("SMOOTH_TEST").is_some(), screens };
+-    if !trial {
+-        // A copy that did not end properly may have left the taskbar hidden.
+-        taskbar::give_back(PATIENCE);
+-        guard::start();
+-    }
 +    let screens = var("LIQUIDDROID_SCREEN").map_or(0, |s| s.split(',').filter_map(|n| n.trim().parse::<u32>().ok()).filter(|n| *n < 32).fold(0, |bits, n| bits | 1 << n));
 +    let how = app::Run { trial, hands_off: var("LIQUIDDROID_TEST").is_some(), screens };
-+    if trial && how.hands_off && var("RUNNER_ENVIRONMENT").as_deref()==Some("github-hosted") && !guard::start() {
-+        std::process::exit(3);
-+    }
-@@ -104 +98,4 @@
--        guard::start();
-+        if !guard::start() {
-+            install::failed(&windows::core::Error::new(windows::Win32::Foundation::E_FAIL, "Recovery could not start. Windows was left alone."));
-+            return;
-+        }
-@@ -115 +112 @@
++    // We own the instance mutex. Even a preview must retire a stale
++    // replacement receipt if it starts before the prior guard wakes.
++    if taskbar::hidden() { taskbar::give_back(PATIENCE); }
+@@ -115 +110 @@
 -            taskbar::give_back(PATIENCE);
 +            if !trial { taskbar::give_back(PATIENCE); }
-@@ -120 +117 @@
+@@ -120 +115 @@
 -            taskbar::give_back(PATIENCE);
 +            if !trial { taskbar::give_back(PATIENCE); }
 --- a/crates/shell/src/overlay.rs

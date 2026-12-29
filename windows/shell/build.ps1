@@ -9,6 +9,7 @@ New-Item -ItemType Directory -Path $proof -Force | Out-Null
 cargo test --locked --release -p smooth-motion -p smooth-shapes
 cargo test --locked --release -p smooth-compose -p smooth-platform liquid_
 cargo build --locked --release -p smooth-shell
+cargo build --locked --release -p smooth-platform --example probe
 $exe = Join-Path $shell 'liquiddroid-shell.exe'
 Copy-Item 'target/release/liquiddroid-shell.exe' $exe
 Copy-Item "$Distribution/liquid_motion.dll" $shell
