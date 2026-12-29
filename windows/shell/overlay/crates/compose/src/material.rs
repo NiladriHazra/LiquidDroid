@@ -3,9 +3,9 @@
 //! Put the flat part in a monitor texture. Only the curved band needs a
 //! separate image. Text never enters either pass. All coordinates here
 //! are physical pixels including on displays to the left of the primary.
-use crate::{Bitmap, liquid::sample};
-use smooth_shapes::Rect;
+use crate::{liquid::sample, Bitmap};
 use smooth_shapes::color::{Color, Palette};
+use smooth_shapes::Rect;
 use std::rc::Rc;
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -265,19 +265,16 @@ fn liquid_rays_match_the_android_rolloff_and_land_on_the_original_image() {
             rim.bgra[(rim.h as usize / 2 * rim.w as usize + rim.w as usize / 2) * 4 + 3],
             0
         );
-        assert!(
-            rim.bgra
-                .chunks_exact(4)
-                .all(|p| p[..3].iter().all(|&c| c <= p[3]))
-        );
-        assert!(
-            Optic { dpi: 0., ..lens }
-                .bend(Image {
-                    source: &wall,
-                    extent: (1., 1.)
-                })
-                .is_none()
-        );
+        assert!(rim
+            .bgra
+            .chunks_exact(4)
+            .all(|p| p[..3].iter().all(|&c| c <= p[3])));
+        assert!(Optic { dpi: 0., ..lens }
+            .bend(Image {
+                source: &wall,
+                extent: (1., 1.)
+            })
+            .is_none());
     }
 }
 

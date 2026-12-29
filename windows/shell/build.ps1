@@ -36,7 +36,8 @@ foreach ($view in @('bar','home','quick','start','switcher')) {
 if ($Night -and $Lagoon -and $Reference) {
     Invoke-ShellFrame scene desktop dark $Night 1.25 @('regular')
     Invoke-ShellFrame scene day light $Lagoon 1.25 @('regular')
-    Invoke-ShellFrame quick control dark $Night 2 @('regular')
+    Invoke-ShellFrame quick control dark $Night 2 @('regular',"`"exercise=$proof/interaction.csv`"")
+    Get-Content "$proof/interaction.csv"
     Invoke-ShellFrame home today dark $Night 2 @('regular')
     Invoke-ShellFrame quick coast light $Lagoon 2 @('clear')
     Invoke-ShellFrame settings-look look dark $Night 1.5 @('regular')

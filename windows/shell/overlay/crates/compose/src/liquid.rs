@@ -1,8 +1,8 @@
 //! LiquidDroid optical profile, GPL-3.0-only. Derived from the project's
 //! Android Optics.kt. One texture per display scale, never a repaint loop.
 use std::sync::OnceLock;
+use windows::core::{s, HSTRING};
 use windows::Win32::System::LibraryLoader::*;
-use windows::core::{HSTRING, s};
 
 const N: usize = 257;
 type Table = [f32; 4 * N];
@@ -92,7 +92,9 @@ pub fn edge(w: u32, h: u32, r: f32, dpi: f32) -> Vec<u8> {
             (i as u32 / w) as f32 + 0.5 - b,
         );
         let (u, v) = (x.abs() - a + r, y.abs() - b + r);
-        if u.max(v) < r - band - 1. {
+        // On a diagonal both axes can be inside the straight cutoff
+        // while the length of the vector still intersects the curved lip.
+        if u.min(v) <= 0. && u.max(v) < r - band - 1. {
             continue;
         }
         let len = (u.max(0.).powi(2) + v.max(0.).powi(2)).sqrt().max(0.0001);
@@ -126,10 +128,21 @@ fn liquid_bevel_does_not_wash_out_content() {
         assert!(px(n / 2, (dpi * 0.5) as u32) > 80);
         assert_eq!(px(n / 2, n / 2), 0);
         assert_eq!(px(0, 0), 0);
-        assert!(
-            image
-                .chunks_exact(4)
-                .all(|p| p[0] <= p[3] && p[1] <= p[3] && p[2] <= p[3])
-        );
+        assert!(image
+            .chunks_exact(4)
+            .all(|p| p[0] <= p[3] && p[1] <= p[3] && p[2] <= p[3]));
+    }
+}
+
+#[test]
+fn liquid_bevel_does_not_cut_a_square_into_a_broad_corner() {
+    let w = 400;
+    for dpi in [1., 1.25, 1.5, 2.] {
+        let r = 32. * dpi;
+        let edge = edge(w, w, r, dpi);
+        let x = ((32. - 31.3 / 2_f32.sqrt()) * dpi) as usize;
+        let at = (x * w as usize + x) * 4;
+        // This is precisely the diagonal excluded by the old axial shortcut.
+        assert!(edge[at + 3] > 10, "diagonal at {dpi}x");
     }
 }

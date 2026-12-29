@@ -1,9 +1,9 @@
 //! Local control optics. Backdrop comes from the same display-local map
 //! as the parent. A well catches light below, a pressable cap from above.
 //! The independent cached relief contains no text or user interaction data.
-use crate::Bitmap;
 use crate::liquid::sample;
-use crate::material::{Finish, Image, Optic, gloss};
+use crate::material::{gloss, Finish, Image, Optic};
+use crate::Bitmap;
 use smooth_shapes::Rect;
 use std::cell::RefCell;
 use std::collections::VecDeque;

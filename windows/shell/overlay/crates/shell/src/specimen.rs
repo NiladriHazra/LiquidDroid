@@ -3,7 +3,7 @@
 //! files explicitly supplied by the test harness.
 use super::*;
 use smooth_compose::material::{Finish, Image, Optic};
-use smooth_compose::{Align, lens::Light};
+use smooth_compose::{lens::Light, Align};
 
 pub(super) fn finish(st: &State) -> Finish {
     use smooth_core::config::Glass;
