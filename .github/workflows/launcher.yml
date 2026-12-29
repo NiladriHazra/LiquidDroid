@@ -41,7 +41,7 @@ jobs:
           echo "$JAVA_HOME_21_X64/bin" >> "$GITHUB_PATH"
           "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-37.0" "build-tools;37.0.0"
       - name: Build both debug APKs, run unit tests and lint
-        run: ./launcher/gradlew --no-daemon assembleDebug assembleDebugAndroidTest testDebugUnitTest lintDebug
+        run: ./launcher/gradlew --no-daemon -PappearanceProbes :assembleDebug :assembleDebugAndroidTest :testDebugUnitTest :lintDebug :probe:assembleDebug
       - name: Exercise launcher gestures and playback on a disposable Android 15 phone
         if: github.event_name == 'workflow_dispatch'
         timeout-minutes: 12
@@ -76,3 +76,4 @@ jobs:
           trap 'kill "$emulator_pid" 2>/dev/null || true' EXIT
           python3 -B launcher/verify_device.py --serial "$serial" --avd "$name" --install
           python3 -B launcher/smoke.py --serial "$serial" --avd "$name"
+          python3 -B launcher/verify_appearance.py --serial "$serial" --avd "$name"

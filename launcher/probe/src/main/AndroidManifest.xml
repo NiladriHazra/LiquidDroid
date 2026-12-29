@@ -1,0 +1,15 @@
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <queries>
+        <provider android:authorities="dev.liquiddroid.launcher.appearance" />
+    </queries>
+    <application android:allowBackup="false" android:label="Appearance probe">
+        <meta-data android:name="dev.liquiddroid.FOLLOW_HOME_STYLE" android:value="${follows}" />
+        <activity android:name="android.app.Activity" android:enabled="${launcher}" android:exported="true">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity>
+    </application>
+    <instrumentation android:name="dev.liquiddroid.probe.Probe" android:targetPackage="${applicationId}" />
+</manifest>
