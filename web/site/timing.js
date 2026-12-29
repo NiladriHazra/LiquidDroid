@@ -1,3 +1,4 @@
+import {download} from './download.js'
 import {controlReplay} from './liquiddroid/index.js'
 
 const $=selector=>document.querySelector(selector)
@@ -44,11 +45,7 @@ function show(result) {
   $('#results').hidden=false
   $('#download').onclick=()=>{
     const file=new Blob([JSON.stringify(result,null,2)+'\n'],{type:'application/json'})
-    const a=document.createElement('a')
-    a.href=URL.createObjectURL(file)
-    a.download='liquiddroid-'+result.component+'-'+result.workload+'-timing.json'
-    a.click()
-    setTimeout(()=>URL.revokeObjectURL(a.href),3000)
+    download(file,'liquiddroid-'+result.component+'-'+result.workload+'-timing.json')
   }
 }
 

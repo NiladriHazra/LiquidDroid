@@ -1,3 +1,4 @@
+import {download as saveFile} from './download.js'
 import {inspector,glassDefaults,drawMeter} from './controls.js'
 import {mountGlassSurface} from './liquiddroid/surface-core.js'
 import {surfaceItem,artworkFiles,reactExample,domExample,aiExample} from './snippets.js'
@@ -62,7 +63,7 @@ function paintSurface(){
   container.style.backgroundPosition=position.map(v=>v*100+'%').join(' ')
   bar.style.color=settings.appearance==='dark'?'white':'#111'
   bar.style.textShadow=settings.appearance==='dark'?'0 1px 4px #0007':'none'
-  bar.querySelector('span').textContent=artworkName()
+  bar.querySelector('[aria-live]').textContent=artworkName()
   const values={...settings,radius:37,backdrop:pendingArt,backdropRoot:container,backdropPosition:position}
   if(glass)glass.update(values)
   else glass=mountGlassSurface(bar,values)
@@ -248,14 +249,7 @@ $('#install-copy').onclick=()=>copy(installCommand,'Install command copied')
 $('#prompt').onclick=()=>copy(aiExample(current,settings,artwork,pan,componentURL(),
   new URL('./liquiddroid-web.tgz',location.href).href),'Instructions and React code copied')
 function saveExample(text,name){
-  const url=URL.createObjectURL(new Blob([text],{type:'text/plain;charset=utf-8'}))
-  const a=make('a','')
-  a.href=url
-  a.download=name
-  document.body.append(a)
-  a.click()
-  a.remove()
-  setTimeout(()=>URL.revokeObjectURL(url),1500)
+  saveFile(new Blob([text],{type:'text/plain;charset=utf-8'}),name)
 }
 async function writeCode() {
   const rev=++sourceRevision
