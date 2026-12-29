@@ -81,7 +81,9 @@ internal enum class GlassTheme(val label: String, val accent: Long, val transmis
     Iris("Iris", 0xffdeb0ff, .26f),
     Ember("Ember", 0xffffc181, .23f)
 }
-internal enum class Sky { Lagoon, Dusk, Alpine, Ink }
+internal enum class Sky(val file: String = "lagoon.jpg") {
+    Pearl("rune_pearl_light.png"), Midnight("rune_pearl_dark.png"), Lagoon, Dusk, Alpine, Ink
+}
 
 internal enum class Tool(val title: String) {
     Network("Internet"), Bluetooth("Bluetooth"), Camera("Camera"), Alarm("Alarms"),
@@ -100,7 +102,8 @@ internal fun <T> List<T>.reorder(from: Int, to: Int): List<T> =
 internal data class Preferences(
     val styling: Styling = Styling(),
     val finish: Finish = Finish.Clear,
-    val sky: Sky = Sky.Lagoon,
+    val sky: Sky = Sky.Pearl,
+    val iconPack: String? = null,
     val strength: Float = .55f,
     val large: Boolean = false,
     val labels: Boolean = true,

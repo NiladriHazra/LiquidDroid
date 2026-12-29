@@ -317,6 +317,49 @@ class SessionTest {
         }
     }
 
+    @Test fun installedPack() {
+        val owner = "dev.liquiddroid.probe.first"
+        val pm = device.targetContext.packageManager
+        val info = installedPacks(pm).singleOrNull { it.name == owner }
+        org.junit.Assume.assumeNotNull(info)
+        val selected = requireNotNull(info)
+        ActivityScenario.launch(HomeActivity::class.java).use { scenario ->
+            lateinit var host: HomeActivity
+            scenario.onActivity { host = it }
+            visible("Search App Library")
+            click("Home settings")
+            click("Icon source · App icons")
+            click(owner)
+            await("pack selection") { host.store.style.iconPack == selected.key }
+            visible("2 matching shortcuts. Unsupported artwork keeps the app icon.")
+            click("Done")
+            visible("Search App Library")
+            val apps = requireNotNull(host.apps)
+            val pack = requireNotNull(IconPack.open(pm, selected, apps.map { it.id }.toSet()))
+            val first = apps.single { it.packageName == owner }
+            val second = apps.single { it.packageName == "dev.liquiddroid.probe.second" }
+            val plain = apps.single { it.packageName == "dev.liquiddroid.probe.plain" }
+            assertTrue(pack.maps(first.id))
+            assertFalse(pack.maps(plain.id))
+            assertNull("No XML drawable inflation", pack.image(second.id, 96))
+            assertNull("No foreign resource references", pack.image(plain.id, 96))
+            val cache = IconCache(96)
+            kotlinx.coroutines.runBlocking {
+                fun pixels(art: Artwork?) = requireNotNull(art).full.asAndroidBitmap()
+                val native = pixels(cache.load(first, true))
+                val fallback = pixels(cache.load(second, false))
+                repeat(8) {
+                    val packed = pixels(cache.load(first, false, pack = pack))
+                    assertEquals(Color.rgb(16, 152, 136), packed.getPixel(48, 48))
+                    assertTrue(native.sameAs(pixels(cache.load(first, true, pack = pack))))
+                    assertTrue(fallback.sameAs(pixels(cache.load(second, false, pack = pack))))
+                    assertFalse(packed.sameAs(pixels(cache.load(first, false))))
+                }
+            }
+            report("pack installed, selected and decoded. Native and unsupported fallbacks preserved over 8 cycles.")
+        }
+    }
+
     @Test fun controllerCallbacks() = exercise(ui = false)
     @Test fun silentSession() = exercise(ui = true)
 

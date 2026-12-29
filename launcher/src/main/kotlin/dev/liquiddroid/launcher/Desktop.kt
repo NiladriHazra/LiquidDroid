@@ -112,6 +112,7 @@ internal fun Dock(home: Home, apps: Map<String, App>, m: HomeMetrics) {
                 if (page < home.layout.pageCount) GlassButton("Next page", Glyph.Right) { home.go(page + 1) }
                 Pill("Done", true) { home.finishEdit() }
             } else {
+                Spacer(Modifier.weight(1f))
                 Box(Modifier.heightIn(min = 48.dp).widthIn(min = 82.dp)
                     .semantics {
                         contentDescription = "Search App Library, page ${page + 1} of ${home.layout.pageCount}"
@@ -141,14 +142,17 @@ internal fun Dock(home: Home, apps: Map<String, App>, m: HomeMetrics) {
                         }
                     }
                 }
+                Box(Modifier.weight(1f), Alignment.CenterEnd) {
+                    GlassButton("Home settings", Glyph.Settings) { home.settings = true }
+                }
             }
         }
         val tray = home.style.dock
-    val surface = when (tray) {
-        DockShape.Floating -> Modifier
-        else -> Modifier.crystal(tray.corner, .29f)
-    }
-    Row(Modifier.fillMaxWidth().height(m.dock).then(surface)
+        val surface = when (tray) {
+            DockShape.Floating -> Modifier
+            else -> Modifier.crystal(tray.corner, .29f)
+        }
+        Row(Modifier.fillMaxWidth().height(m.dock).then(surface)
             .padding(horizontal = m.width * .015f), verticalAlignment = Alignment.CenterVertically) {
             for (slot in dockSlots) {
                 Cell(home, -1, slot, apps[home.layout.cells[slot]], m.icon, Modifier.weight(1f).fillMaxHeight())

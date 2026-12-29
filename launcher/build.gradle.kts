@@ -15,7 +15,8 @@ android {
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
     buildFeatures { compose = true }
-    // Use the same official Lagoon photo as the LiquidDroid gallery.
+    // Only the two checked-in Rune Pearl wallpapers and the original Lagoon photo.
+    sourceSets["main"].assets.directories.add("../gallery/art")
     sourceSets["main"].assets.directories.add("../library/glass/assets")
     // Compile the standalone Rune backdrop directly. No root build or shared outputs.
     sourceSets["main"].kotlin.directories.add("../library/portable/src/main/kotlin")

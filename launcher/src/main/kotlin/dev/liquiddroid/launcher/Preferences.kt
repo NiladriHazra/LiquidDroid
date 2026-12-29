@@ -53,14 +53,18 @@ internal fun PreferencesScreen(home: Home) {
                 if (!pinPreview) StylePreview(home, intensity)
                 Section("LiquidDroid style")
                 StyleChoices(home) { choosing = true }
+                Section("Icon pack")
+                PackPicker(home)
                 Section("Glass theme")
                 ThemePicker(style.theme) { save(style.copy(theme = it)) }
                 Section("Wallpaper")
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                val previews = Sky.entries.map { it.file }.distinct().associateWith { rememberPhoto(it, miniature = true) }
+                Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).selectableGroup(),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                     Sky.entries.forEach { sky ->
                         val active = sky == style.sky
                         val shape = RoundedCornerShape(17.dp)
-                        Box(Modifier.weight(1f).height(63.dp).clip(shape).landscape(sky)
+                        Box(Modifier.width(57.dp).height(76.dp).clip(shape).landscape(sky, previews[sky.file])
                             .border(if (active) 2.dp else 1.dp, if (active) Color.White else Frost, shape)
                             .semantics { contentDescription = sky.name }
                             .selectable(active, role = Role.RadioButton) { save(style.copy(sky = sky)) },
@@ -69,10 +73,10 @@ internal fun PreferencesScreen(home: Home) {
                         }
                     }
                 }
-                Section(if (style.styling.full) "Icon pack" else "Selected icon pack")
+                Section(if (style.styling.full) "Icon finish" else "Selected icon finish")
                 val packs = Finish.entries.filter { style.styling.full || it != Finish.Original }
                 val shown = if (style.finish in packs) style.finish else Finish.Clear
-                Choices("Icon pack", packs, shown, { it.label }) { save(style.copy(finish = it)) }
+                Choices("Icon finish", packs, shown, { it.label }) { save(style.copy(finish = it)) }
                 Text(when (shown) {
                     Finish.Clear -> "Soft white symbols on clear glass."
                     Finish.ColorGlass -> "Keep each app’s colors on a clear lens."

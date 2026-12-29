@@ -39,7 +39,8 @@ internal class Store(context: Context) {
             dock = named(getString("dockShape", null), DockShape.Tray),
             controls = named(getString("controlLayout", null), ControlLayout.Tiles),
             showPlayer = getBoolean("showPlayer", true),
-            sky = named(getString("sky", null), Sky.Lagoon),
+            sky = named(getString("sky", null), Sky.Pearl),
+            iconPack = getString("iconPack", null),
             strength = getFloat("strength", .55f).coerceIn(0f, 1f),
             large = getBoolean("large", false),
             labels = getBoolean("labels", true),
@@ -75,6 +76,7 @@ internal class Store(context: Context) {
                 putStringSet("glassApps", next.styling.selected)
             }
             putString("finish", next.finish.name)
+            putString("iconPack", next.iconPack)
             putString("sky", next.sky.name)
             putString("glassTheme", next.theme.name)
             putString("dockShape", next.dock.name)

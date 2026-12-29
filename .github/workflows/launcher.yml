@@ -9,6 +9,7 @@ on:
       - 'library/portable/src/main/kotlin/**'
       - 'library/glass/src/dynamics.rs'
       - 'library/glass/assets/**'
+      - 'gallery/art/**'
       - 'rust-toolchain.toml'
       - '.github/workflows/launcher.yml'
   workflow_dispatch:
@@ -88,6 +89,10 @@ jobs:
           "$tools/aapt2" dump badging "$apk" > "$RUNNER_TEMP/launcher-package.txt"
           grep -F "package: name='dev.liquiddroid.launcher'" "$RUNNER_TEMP/launcher-package.txt"
           grep -Fx 'application-debuggable' "$RUNNER_TEMP/launcher-package.txt"
+          unzip -Z1 "$apk" > "$RUNNER_TEMP/launcher-files.txt"
+          for file in rune_pearl_dark.png rune_pearl_light.png lagoon.jpg; do
+            grep -Fx "assets/$file" "$RUNNER_TEMP/launcher-files.txt"
+          done
           sha256sum "$apk"
       - name: Retain only the disposable runner's debug APK for one day
         if: github.event_name == 'workflow_dispatch'

@@ -203,8 +203,9 @@ internal fun LiquidHome(host: HomeActivity) {
     val style = host.store.style
     val backdrop = rememberRuneBackdrop()
     var window by remember { mutableStateOf(IntSize.Zero) }
-    val lagoon = rememberLagoon()
-    val wall = rememberWallpaper(style.sky, window, lagoon)
+    val photo = rememberPhoto(style.sky.file)
+    val wall = rememberWallpaper(style.sky, window, photo)
+    val pack = rememberIconPack(host, style.iconPack)
     val hasGlass = style.styling.hasGlass && !style.solid
     val lens = rememberOptics(if (hasGlass) wall else null, window)
     val light = rememberLight(host, style.quiet || !hasGlass)
@@ -279,7 +280,7 @@ internal fun LiquidHome(host: HomeActivity) {
     val useBackdrop = style.styling.full && !style.solid && lens == null
     MaterialTheme(colorScheme = darkColorScheme(primary = Color(style.theme.accent), surface = Slate, onSurface = Color.White)) {
         CompositionLocalProvider(
-            LocalStyle provides style, LocalLagoon provides lagoon,
+            LocalStyle provides style, LocalIconPack provides pack,
             LocalGlass provides (if (useBackdrop) backdrop else null), LocalWallpaperFrame provides picture,
             LocalLight provides light, LocalOptics provides lens,
             LocalLaunch provides if (launch == null || style.quiet) null else LaunchLift(launch.id, zoom.asState())

@@ -56,6 +56,8 @@ class HomeActivity : ComponentActivity() {
         private set
     internal var apps by mutableStateOf<List<App>?>(null)
         private set
+    internal var packs by mutableStateOf<List<PackInfo>?>(null)
+        private set
     internal var error by mutableStateOf(false)
         private set
     internal var isHome by mutableStateOf(false)
@@ -149,6 +151,7 @@ class HomeActivity : ComponentActivity() {
                     list to if (seed && list.isNotEmpty()) initialLayout(list, packageManager) else null
                 }.getOrNull() ?: (null to null)
             }
+            packs = withContext(Dispatchers.IO) { installedPacks(packageManager) }
             error = loaded == null
             if (initial != null && store.layout == null) store.arrange(initial)
             if (loaded != null) {

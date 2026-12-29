@@ -23,22 +23,25 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import kotlin.math.roundToInt
 
-// One decode per Home, shared by the actual surface, lens and appearance previews.
-internal val LocalLagoon = staticCompositionLocalOf<Bitmap?> { null }
-
+// Decode one working image for the selected wallpaper. Only the settings screen
+// asks for other sources, at thumbnail resolution. Never substitute a different scene.
 @Composable
-internal fun rememberLagoon(): Bitmap? {
+internal fun rememberPhoto(file: String, miniature: Boolean = false): Bitmap? {
     val assets = LocalContext.current.assets
-    val image by produceState<Bitmap?>(null, assets) {
-        value = withContext(Dispatchers.IO) {
-            try {
-                assets.open("lagoon.jpg").use { BitmapFactory.decodeStream(it) }
-            } catch (_: java.io.IOException) {
-                null // Slate remains legible if a damaged install cannot read the asset.
+    return key(file, miniature) {
+        produceState<Bitmap?>(null, assets) {
+            value = withContext(Dispatchers.IO) {
+                val options = BitmapFactory.Options().apply {
+                    inSampleSize = if (miniature) 8 else if (file == "lagoon.jpg") 1 else 2
+                }
+                try {
+                    assets.open(file).use { BitmapFactory.decodeStream(it, null, options) }
+                } catch (_: java.io.IOException) {
+                    null
+                }
             }
-        }
+        }.value
     }
-    return image
 }
 
 private fun backdrop(photo: Bitmap, sky: Sky, w: Int, h: Int): Bitmap {
@@ -49,7 +52,7 @@ private fun backdrop(photo: Bitmap, sky: Sky, w: Int, h: Int): Bitmap {
     val paint = Paint(Paint.FILTER_BITMAP_FLAG)
     val tones = ColorMatrix()
     when (sky) {
-        Sky.Lagoon -> Unit
+        Sky.Pearl, Sky.Midnight, Sky.Lagoon -> Unit
         Sky.Dusk -> tones.setScale(1.08f, .74f, .86f, 1f)
         Sky.Alpine -> tones.setScale(.68f, .98f, .88f, 1f)
         Sky.Ink -> tones.setSaturation(.06f)
@@ -58,14 +61,19 @@ private fun backdrop(photo: Bitmap, sky: Sky, w: Int, h: Int): Bitmap {
     Canvas(image).apply {
         drawBitmap(photo, null, RectF(x, y, w - x, h - y), paint)
         // Neutral attenuation behind white labels, including bright water and sand.
-        drawColor(if (sky == Sky.Ink) 0x99000000.toInt() else 0x59000000)
+        drawColor(when (sky) {
+            Sky.Midnight -> 0x08000000
+            Sky.Ink -> 0x99000000.toInt()
+            else -> 0x59000000
+        })
     }
     return image
 }
 
 @Composable
-internal fun rememberWallpaper(sky: Sky, window: IntSize, photo: Bitmap? = LocalLagoon.current): Bitmap? {
+internal fun rememberWallpaper(sky: Sky, window: IntSize, photo: Bitmap?): Bitmap? {
     val wall by produceState<Bitmap?>(null, sky, window, photo) {
+        // Keep the last frame during decode so rapid changes never flash a blank surface.
         if (photo != null && window.width > 0 && window.height > 0) {
             value = withContext(Dispatchers.Default) {
                 val scale = (1120f / maxOf(window.width, window.height)).coerceAtMost(1f)

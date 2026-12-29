@@ -41,9 +41,9 @@ internal val LocalStyle = compositionLocalOf { Preferences() }
 internal val LocalGlass = staticCompositionLocalOf<RuneBackdrop?> { null }
 
 @Composable
-internal fun Modifier.landscape(sky: Sky): Modifier {
+internal fun Modifier.landscape(sky: Sky, photo: android.graphics.Bitmap?): Modifier {
     var size by remember { mutableStateOf(IntSize.Zero) }
-    return onSizeChanged { size = it }.wallpaper(rememberWallpaper(sky, size))
+    return onSizeChanged { size = it }.wallpaper(rememberWallpaper(sky, size, photo))
 }
 
 @Composable

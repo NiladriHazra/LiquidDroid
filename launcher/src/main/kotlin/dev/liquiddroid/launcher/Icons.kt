@@ -33,9 +33,10 @@ internal fun AppIcon(
     val color = treatment == IconTreatment.ColorGlass
     // A package change can replace art without changing the activity id.
     // Recheck the cache when Android refreshes LauncherActivityInfo.
-    val art = key(app.info, app.installation, native, color, cache) {
-        cache[app, native, color] ?: produceState<Artwork?>(null) {
-            value = cache.load(app, native, color)
+    val pack = LocalIconPack.current?.takeIf { !native && it.maps(app.id) }
+    val art = key(app.info, app.installation, native, color, cache, pack) {
+        cache[app, native, color, pack] ?: produceState<Artwork?>(null) {
+            value = cache.load(app, native, color, pack)
         }.value
     }
     val glass = !native && treatment != IconTreatment.Original

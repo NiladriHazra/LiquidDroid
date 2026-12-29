@@ -75,63 +75,78 @@ internal class IconCache(private val pixels: Int) {
         generation++
         cache.evictAll()
     }
-    private fun key(app: App, native: Boolean, color: Boolean) =
-        "${app.installation}:${app.id}:$native:$color"
-    operator fun get(app: App, native: Boolean, color: Boolean): Artwork? = cache[key(app, native, color)]
+    private fun key(app: App, native: Boolean, color: Boolean, pack: IconPack?) =
+        "${app.installation}:${app.id}:$native:$color:${pack?.info?.key}:${pack?.info?.updated}"
 
-    suspend fun load(app: App, native: Boolean, color: Boolean = false): Artwork? = withContext(workers) {
-        val key = key(app, native, color)
-        val request = generation
-        cache[key] ?: runCatching {
-            val icon = if (native) app.info.getBadgedIcon(0) else app.info.getIcon(0)
-            val full = createBitmap(pixels, pixels)
-            val canvas = Canvas(full)
-            var symbol: Bitmap? = null
-            var monochrome = false
-            if (native) {
-                // Draw the complete Android drawable, including its mask and profile badge.
-                icon.paint(canvas, 0)
-            } else if (icon is AdaptiveIconDrawable) {
-                // Preserve the safe zone when removing Android's device-specific outer mask.
-                val inset = -(pixels * AdaptiveIconDrawable.getExtraInsetFraction()).toInt()
-                icon.background?.paint(canvas, inset)
-                icon.foreground?.paint(canvas, inset)
-                val themeLayer = if (!color && Build.VERSION.SDK_INT >= 33) icon.monochrome else null
-                monochrome = themeLayer != null
-                val glyph = themeLayer ?: icon.foreground
-                if (glyph != null) {
-                    symbol = createBitmap(pixels, pixels)
-                    glyph.paint(Canvas(symbol), inset)
-                    // Some legacy adaptive icons put a complete opaque tile in the foreground.
-                    // Alpha-tinting that layer would turn it into a blank square.
-                    if ((symbol.getPixel(0, 0) ushr 24) > 245 &&
-                        (symbol.getPixel(pixels - 1, pixels - 1) ushr 24) > 245) {
-                        symbol = null
-                        monochrome = false
-                    } else if (!monochrome) {
-                        // Adaptive foregrounds can include a long translucent drop shadow
-                        // intended to end at the manufacturer's mask. Keep the solid emblem.
-                        val rgba = IntArray(pixels * pixels)
-                        symbol.getPixels(rgba, 0, pixels, 0, 0, pixels, pixels)
-                        if (rgba.count { (it ushr 24) > 200 } > rgba.size / 30) {
-                            for (i in rgba.indices) {
-                                val opacity = (((rgba[i] ushr 24) - 60) * 255 / 195).coerceIn(0, 255)
-                                rgba[i] = (rgba[i] and 0xffffff) or (opacity shl 24)
-                            }
-                            symbol.setPixels(rgba, 0, pixels, 0, 0, pixels, pixels)
+    operator fun get(app: App, native: Boolean, color: Boolean, pack: IconPack?): Artwork? =
+        cache[key(app, native, color, pack)]
+
+    suspend fun load(app: App, native: Boolean, color: Boolean = false, pack: IconPack? = null): Artwork? =
+        withContext(workers) {
+            val source = pack.takeUnless { native }
+            val key = key(app, native, color, source)
+            val request = generation
+            cache[key] ?: (source?.image(app.id, pixels)?.let { packed ->
+                // Center without stretching a rectangular resource or altering the original APK.
+                val bitmap = createBitmap(pixels, pixels)
+                val scale = pixels.toFloat() / maxOf(packed.width, packed.height)
+                val x = (pixels - packed.width * scale) * .5f
+                val y = (pixels - packed.height * scale) * .5f
+                Canvas(bitmap).drawBitmap(packed, null, android.graphics.RectF(x, y, pixels - x, pixels - y),
+                    android.graphics.Paint(android.graphics.Paint.FILTER_BITMAP_FLAG))
+                Artwork(bitmap.asImageBitmap(), null, false)
+            } ?: original(app, native, color))?.also { art ->
+                synchronized(cache) {
+                    if (request == generation) cache.put(key, art)
+                }
+            }
+        }
+
+    private fun original(app: App, native: Boolean, color: Boolean) = runCatching {
+        val icon = if (native) app.info.getBadgedIcon(0) else app.info.getIcon(0)
+        val full = createBitmap(pixels, pixels)
+        val canvas = Canvas(full)
+        var symbol: Bitmap? = null
+        var monochrome = false
+        if (native) {
+            // Draw the complete Android drawable, including its mask and profile badge.
+            icon.paint(canvas, 0)
+        } else if (icon is AdaptiveIconDrawable) {
+            // Preserve the safe zone when removing Android's device-specific outer mask.
+            val inset = -(pixels * AdaptiveIconDrawable.getExtraInsetFraction()).toInt()
+            icon.background?.paint(canvas, inset)
+            icon.foreground?.paint(canvas, inset)
+            val themeLayer = if (!color && Build.VERSION.SDK_INT >= 33) icon.monochrome else null
+            monochrome = themeLayer != null
+            val glyph = themeLayer ?: icon.foreground
+            if (glyph != null) {
+                symbol = createBitmap(pixels, pixels)
+                glyph.paint(Canvas(symbol), inset)
+                // Some legacy adaptive icons put a complete opaque tile in the foreground.
+                // Alpha-tinting that layer would turn it into a blank square.
+                if ((symbol.getPixel(0, 0) ushr 24) > 245 &&
+                    (symbol.getPixel(pixels - 1, pixels - 1) ushr 24) > 245) {
+                    symbol = null
+                    monochrome = false
+                } else if (!monochrome) {
+                    // Adaptive foregrounds can include a long translucent drop shadow
+                    // intended to end at the manufacturer's mask. Keep the solid emblem.
+                    val rgba = IntArray(pixels * pixels)
+                    symbol.getPixels(rgba, 0, pixels, 0, 0, pixels, pixels)
+                    if (rgba.count { (it ushr 24) > 200 } > rgba.size / 30) {
+                        for (i in rgba.indices) {
+                            val opacity = (((rgba[i] ushr 24) - 60) * 255 / 195).coerceIn(0, 255)
+                            rgba[i] = (rgba[i] and 0xffffff) or (opacity shl 24)
                         }
+                        symbol.setPixels(rgba, 0, pixels, 0, 0, pixels, pixels)
                     }
                 }
-            } else {
-                icon.paint(canvas, (pixels * .045f).toInt())
             }
-            val art = Artwork(full.asImageBitmap(), symbol?.asImageBitmap(), monochrome)
-            synchronized(cache) {
-                if (request == generation) cache.put(key, art)
-            }
-            art
-        }.getOrNull()
-    }
+        } else {
+            icon.paint(canvas, (pixels * .045f).toInt())
+        }
+        Artwork(full.asImageBitmap(), symbol?.asImageBitmap(), monochrome)
+    }.getOrNull()
 
     private fun Drawable.paint(canvas: Canvas, inset: Int) {
         setBounds(inset, inset, pixels - inset, pixels - inset)
