@@ -47,7 +47,7 @@ impl Default for Interaction {
 
 impl Model {
     pub fn desktop(&self) -> bool {
-        self.prefs.mode == Experience::Desktop
+        self.prefs.mode == Experience::Desktop && !self.reservation.pending()
     }
     pub fn reduced(&self) -> bool {
         self.prefs.reduce || self.motion.access.reduce

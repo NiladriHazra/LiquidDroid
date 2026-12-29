@@ -1,5 +1,8 @@
 //! Three independent top-level layered windows. Only redraw a surface on damage.
-use super::system::wide;
+use super::{
+    appbar::{AppBar, shell},
+    system::wide,
+};
 use crate::{
     model::{Area, BAR, Surface},
     paint::Frame,
@@ -24,6 +27,7 @@ pub const PICTURE_CHANGED: u32 = WM_APP + 6;
 pub const EXPLORER: u32 = WM_APP + 7;
 pub const ACCESS: u32 = WM_APP + 8;
 pub const LOST: u32 = WM_APP + 9;
+pub const DISPLAY: u32 = WM_APP + 10;
 thread_local! {static CREATED:u32=unsafe{RegisterWindowMessageW(w!("TaskbarCreated"))};}
 const CLASS: PCWSTR = w!("LiquidDroid.Desktop.Surface.v1");
 unsafe extern "system" fn proc(h: HWND, msg: u32, w: WPARAM, l: LPARAM) -> LRESULT {
@@ -40,7 +44,8 @@ unsafe extern "system" fn proc(h: HWND, msg: u32, w: WPARAM, l: LPARAM) -> LRESU
             | WM_POWERBROADCAST
             | WM_DWMCOLORIZATIONCOLORCHANGED
             | WM_SETTINGCHANGE => ACCESS,
-            WM_DPICHANGED | WM_DISPLAYCHANGE => POSITION,
+            WM_DPICHANGED => POSITION,
+            WM_DISPLAYCHANGE => DISPLAY,
             WM_TIMECHANGE => super::events::SCENE,
             WM_ACTIVATE if w.0 & 65535 == WA_INACTIVE as usize => DISMISS,
             APPBAR if w.0 as u32 == ABN_POSCHANGED => POSITION,
@@ -147,9 +152,7 @@ pub struct Windows {
     pub origin: POINT,
     pub scale: f32,
     buffers: [Option<Buffer>; 3],
-    appbar: APPBARDATA,
-    registered: bool,
-    committed: Option<RECT>,
+    appbar: AppBar,
     monitor: HMONITOR,
     pub screen: RECT,
     pub hz: u32,
@@ -172,11 +175,9 @@ impl Windows {
             let mut win = Self {
                 handles: [HWND::default(); 3],
                 buffers: [None, None, None],
-                appbar: APPBARDATA::default(),
+                appbar: AppBar::default(),
                 origin: POINT::default(),
                 scale: 1.,
-                registered: false,
-                committed: None,
                 screen: RECT::default(),
                 hz: 60,
                 monitor: MonitorFromPoint(POINT::default(), MONITOR_DEFAULTTOPRIMARY),
@@ -205,19 +206,8 @@ impl Windows {
                     None,
                 )?;
             }
-            win.appbar = APPBARDATA {
-                cbSize: size_of::<APPBARDATA>() as u32,
-                hWnd: win.handles[0],
-                uCallbackMessage: APPBAR,
-                uEdge: ABE_TOP,
-                ..Default::default()
-            };
             Ok(win)
         }
-    }
-    pub fn reattach(&mut self) {
-        self.registered = false;
-        self.committed = None;
     }
     pub fn select_pointer_screen(&mut self) {
         let mut pt = POINT::default();
@@ -228,14 +218,8 @@ impl Windows {
             }
         }
     }
-    fn detach(&mut self) {
-        if self.registered {
-            unsafe {
-                SHAppBarMessage(ABM_REMOVE, &raw mut self.appbar);
-            }
-            self.registered = false;
-            self.committed = None;
-        }
+    pub fn detach(&mut self) {
+        self.appbar.detach(self.handles[0], shell);
     }
     pub fn layout(&mut self, desktop: bool) -> Result<(f32, f32)> {
         // Recompute from the monitor's signed virtual-screen coordinates, never
@@ -281,12 +265,7 @@ impl Windows {
                 xdpi = GetDpiForWindow(self.handles[0]).max(96);
             }
             let width = (work.right - work.left).max(1);
-            let height = (work.bottom - work.top).max(1)
-                + if self.registered {
-                    self.appbar.rc.bottom - self.appbar.rc.top
-                } else {
-                    0
-                };
+            let height = (work.bottom - work.top).max(1) + self.appbar.height();
             self.scale = (xdpi as f32 / 96.)
                 .min(width as f32 / 740.)
                 .min(height as f32 / 600.);
@@ -294,29 +273,14 @@ impl Windows {
                 return Err(windows::core::Error::from(E_FAIL));
             }
             if desktop {
-                if !self.registered {
-                    self.registered = SHAppBarMessage(ABM_NEW, &raw mut self.appbar) != 0;
-                    if !self.registered {
-                        return Err(windows::core::Error::from(E_FAIL));
-                    }
-                }
                 let bar_height = (self.scale * BAR).round() as i32;
-                self.appbar.rc = RECT {
-                    bottom: self.screen.top + bar_height,
-                    ..self.screen
-                };
-                SHAppBarMessage(ABM_QUERYPOS, &raw mut self.appbar);
-                self.appbar.rc.bottom = self.appbar.rc.top + bar_height;
-                let candidate = self.appbar.rc;
-                if self.committed != Some(candidate) {
-                    SHAppBarMessage(ABM_SETPOS, &raw mut self.appbar);
-                    self.committed = Some(self.appbar.rc);
-                }
-                work.top = self.appbar.rc.top;
-                work.left = self.appbar.rc.left;
-                work.right = self.appbar.rc.right;
-            } else {
-                self.committed = None;
+                let strip = self
+                    .appbar
+                    .reserve(self.handles[0], self.screen, bar_height, shell)
+                    .ok_or_else(|| windows::core::Error::from(E_FAIL))?;
+                work.top = strip.top;
+                work.left = strip.left;
+                work.right = strip.right;
             }
             self.origin = POINT {
                 x: work.left,
@@ -377,15 +341,32 @@ impl Windows {
 }
 impl Drop for Windows {
     fn drop(&mut self) {
+        self.detach();
         unsafe {
-            if self.registered {
-                SHAppBarMessage(ABM_REMOVE, &raw mut self.appbar);
-            }
             for h in self.handles {
                 if !h.is_invalid() {
                     let _ = DestroyWindow(h);
                 }
             }
+        }
+    }
+}
+
+#[test]
+fn explorer_and_display_changes_reach_the_owned_menu_window() {
+    // Deliver the registered message only to our own hidden window. Never
+    // broadcast it, restart Explorer or reserve a work area in a test.
+    let host = Windows::new().unwrap();
+    let hwnd = host.handles[0];
+    unsafe {
+        let taskbar = RegisterWindowMessageW(w!("TaskbarCreated"));
+        assert_ne!(taskbar, 0);
+        for (message, event) in [(taskbar, EXPLORER), (WM_DISPLAYCHANGE, DISPLAY)] {
+            SendMessageW(hwnd, message, None, None);
+            let mut reply = MSG::default();
+            assert!(PeekMessageW(&mut reply, Some(hwnd), event, event, PM_REMOVE).as_bool());
+            assert_eq!(reply.hwnd, hwnd);
+            assert_eq!(reply.message, event);
         }
     }
 }
