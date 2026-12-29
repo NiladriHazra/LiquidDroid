@@ -4,7 +4,7 @@ Liquid Home is an Android 10+ launcher for the current user. It shows installed 
 
 ## Build
 
-Use JDK 21 and the Android SDK with Platform 37, Build Tools 37.0.0 and Platform Tools. Set `JAVA_HOME` and `ANDROID_HOME`, then run these commands from the repository root.
+Use JDK 21 and the Android SDK with Platform 37 (`platforms;android-37.0`), Build Tools 37.0.0 and Platform Tools. Set `JAVA_HOME` and `ANDROID_HOME`, then run these commands from the repository root.
 
 ```sh
 ./launcher/gradlew assembleDebug assembleDebugAndroidTest testDebugUnitTest lintDebug
