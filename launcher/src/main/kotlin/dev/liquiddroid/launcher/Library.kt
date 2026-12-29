@@ -115,7 +115,7 @@ internal fun Library(home: Home) {
                         onLongClickLabel = "App options", onLongClick = { home.menu = app })
                         .padding(vertical = 7.dp, horizontal = 6.dp), verticalAlignment = Alignment.CenterVertically) {
                         Box(Modifier.onGloballyPositioned { bounds.value = it.boundsInRoot() }) {
-                            AppIcon(app, 49.dp, host.icons, preview = true)
+                            AppIcon(app, 49.dp, host.icons)
                         }
                         Text(app.name, modifier = Modifier.weight(1f).padding(horizontal = 14.dp),
                             color = Color.White, fontSize = 17.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
@@ -217,6 +217,11 @@ internal fun AppMenu(home: Home, app: App) {
                 GlassButton("Close", Glyph.Close) { home.menu = null }
             }
             Spacer(Modifier.height(12.dp))
+            if (app.followsHome) {
+                val enabled = home.style.styling.full || app.installation in home.style.styling.selected
+                Text(if (enabled) "Follows Home inside the app" else "Can follow Home inside the app",
+                    color = Accent, fontSize = 14.sp, modifier = Modifier.padding(bottom = 6.dp))
+            }
             MenuItem("Open", Glyph.Right) { home.menu = null; home.host.launchApp(app) }
             MenuItem("Move to a position", Glyph.Edit) { home.edit(app.id) }
             if (slot == null || slot < 0) {
@@ -242,6 +247,7 @@ internal fun AppMenu(home: Home, app: App) {
                     home.menu = null
                 }
             }
+            MenuItem("Notification settings", Glyph.Notifications) { home.menu = null; home.host.notifications(app) }
             MenuItem("App info", Glyph.Settings) { home.menu = null; home.host.details(app) }
         }
     }

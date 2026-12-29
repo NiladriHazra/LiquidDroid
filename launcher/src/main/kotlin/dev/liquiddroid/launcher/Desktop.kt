@@ -143,7 +143,12 @@ internal fun Dock(home: Home, apps: Map<String, App>, m: HomeMetrics) {
                 }
             }
         }
-        Row(Modifier.fillMaxWidth().height(m.dock).crystal(.37f, .18f)
+        val tray = home.style.dock
+    val surface = when (tray) {
+        DockShape.Floating -> Modifier
+        else -> Modifier.crystal(tray.corner, .29f)
+    }
+    Row(Modifier.fillMaxWidth().height(m.dock).then(surface)
             .padding(horizontal = m.width * .015f), verticalAlignment = Alignment.CenterVertically) {
             for (slot in dockSlots) {
                 Cell(home, -1, slot, apps[home.layout.cells[slot]], m.icon, Modifier.weight(1f).fillMaxHeight())

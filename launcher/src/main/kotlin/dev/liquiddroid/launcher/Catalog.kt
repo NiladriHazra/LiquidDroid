@@ -71,11 +71,12 @@ internal class IconCache(private val pixels: Int) {
     private val cache = LruCache<String, Artwork>(64)
     private val workers = Dispatchers.IO.limitedParallelism(2)
     fun clear() = cache.evictAll()
-    private fun key(app: App, native: Boolean) = "${app.installation}:${app.id}:$native"
-    operator fun get(app: App, native: Boolean): Artwork? = cache[key(app, native)]
+    private fun key(app: App, native: Boolean, color: Boolean) =
+        "${app.installation}:${app.id}:$native:$color"
+    operator fun get(app: App, native: Boolean, color: Boolean): Artwork? = cache[key(app, native, color)]
 
-    suspend fun load(app: App, native: Boolean): Artwork? = withContext(workers) {
-        val key = key(app, native)
+    suspend fun load(app: App, native: Boolean, color: Boolean = false): Artwork? = withContext(workers) {
+        val key = key(app, native, color)
         cache[key] ?: runCatching {
             val icon = if (native) app.info.getBadgedIcon(0) else app.info.getIcon(0)
             val full = createBitmap(pixels, pixels)
@@ -90,7 +91,7 @@ internal class IconCache(private val pixels: Int) {
                 val inset = -(pixels * AdaptiveIconDrawable.getExtraInsetFraction()).toInt()
                 icon.background?.paint(canvas, inset)
                 icon.foreground?.paint(canvas, inset)
-                val themeLayer = if (Build.VERSION.SDK_INT >= 33) icon.monochrome else null
+                val themeLayer = if (!color && Build.VERSION.SDK_INT >= 33) icon.monochrome else null
                 monochrome = themeLayer != null
                 val glyph = themeLayer ?: icon.foreground
                 if (glyph != null) {

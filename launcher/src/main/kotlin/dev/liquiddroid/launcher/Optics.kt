@@ -12,6 +12,8 @@ import android.hardware.SensorEventListener
 import android.hardware.SensorManager
 import android.os.Build
 import android.util.Log
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import androidx.annotation.RequiresApi
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
@@ -109,25 +111,31 @@ internal fun Modifier.illuminate(light: Illumination): Modifier {
 internal interface Optics {
     fun render(
         canvas: android.graphics.Canvas, position: Offset, width: Float, height: Float,
-        radius: Float, power: Float, light: Illumination, density: Float, depth: Float
+        radius: Float, power: Float, light: Illumination, density: Float, depth: Float, theme: GlassTheme
     )
 }
 
 @Composable
-internal fun rememberOptics(wall: Bitmap?, window: IntSize): Optics? =
-    remember(wall, window) {
-        if (Build.VERSION.SDK_INT >= 33 && wall != null && window.width > 0 && window.height > 0) {
-            try {
-                Lenses(wall, window)
-            } catch (error: IllegalArgumentException) {
-                Log.w("LiquidHome", "Lens shader unavailable, using translucent surfaces", error)
-                null
+internal fun rememberOptics(wall: Bitmap?, window: IntSize): Optics? {
+    if (Build.VERSION.SDK_INT < 33 || wall == null || window.width <= 0 || window.height <= 0) return null
+    // Parsing and compiling AGSL can be expensive on a cold start. The
+    // fallback remains usable while a new shared lens is being prepared.
+    return key(wall, window) {
+        produceState<Optics?>(null) {
+            value = withContext(Dispatchers.Default) {
+                try {
+                    Lenses(wall, window)
+                } catch (error: IllegalArgumentException) {
+                    Log.w("LiquidHome", "Lens unavailable, using translucent surfaces", error)
+                    null
+                }
             }
-        } else null
+        }.value
     }
+}
 
-// One compiled shader on the UI thread. Android snapshots each set of uniforms when recording
-// its draw. Coordinates refer to the actual wallpaper at this cell, even during horizontal paging.
+// After preparation the UI thread owns the shader. Android snapshots each
+// set of uniforms when recording the draw, including during horizontal paging.
 @RequiresApi(33)
 private class Lenses(wall: Bitmap, window: IntSize) : Optics {
     private val shader = RuntimeShader(LENS_SOURCE).apply {
@@ -139,10 +147,12 @@ private class Lenses(wall: Bitmap, window: IntSize) : Optics {
     private val paint = Paint(Paint.ANTI_ALIAS_FLAG)
     override fun render(
         canvas: android.graphics.Canvas, position: Offset, width: Float, height: Float,
-        radius: Float, power: Float, light: Illumination, density: Float, depth: Float
+        radius: Float, power: Float, light: Illumination, density: Float, depth: Float, theme: GlassTheme
     ) {
         val energy = light.energy.value
         val relative = if (energy > .005f && light.touch.isSpecified) light.touch - position else Offset.Zero
+        val tint = Color(theme.accent)
+        shader.setFloatUniform("tint", tint.red, tint.green, tint.blue, theme.transmission)
         shader.setFloatUniform("origin", position.x, position.y)
         shader.setFloatUniform("extent", width / 2f, height / 2f)
         shader.setFloatUniform("lens", radius, power, density, depth)
@@ -159,7 +169,7 @@ private class Lenses(wall: Bitmap, window: IntSize) : Optics {
 private const val LENS_SOURCE = """
 uniform shader wall;
 uniform float2 pixel, origin, extent, tilt;
-uniform float4 lens;
+uniform float4 lens, tint;
 uniform float3 pointer;
 half4 main(float2 uv) {
     float r = lens.x;
@@ -169,10 +179,17 @@ half4 main(float2 uv) {
     float2 p = uv - extent;
     float2 q = abs(p) - extent + r;
     float2 e = max(q, float2(0.0));
-    float d = r - (length(e) + min(max(q.x,q.y),0.0));
-    float2 n = sign(p) * e / max(length(e),0.001);
+    // Blend circular shoulders into the flatter face over a wider arc.
+    // Keep capsules circular at the ends.
+    float curve = 0.31 * (1.0 - smoothstep(0.68, 0.98, r / min(extent.x, extent.y)));
+    float euclid = max(length(e), 0.001);
+    float quartic = max(sqrt(length(e * e)), 0.001);
+    float d = r - (mix(euclid, quartic, curve) + min(max(q.x,q.y),0.0));
+    float2 a = e / quartic;
+    float2 slope = mix(e / euclid, a * a * a, curve);
+    float2 n = sign(p) * slope / max(length(slope), 0.001);
     // Circular sag profile, with maximum curvature around the outer edge.
-    float u = 1.0 - clamp(d / min(14.0 * dp, r * 0.84), 0.0, 1.0);
+    float u = 1.0 - clamp(d / max(0.5, min((9.0 + power * 9.0) * dp, r * 0.92)), 0.0, 1.0);
     float lip = u * u / (1.0 + sqrt(max(0.0, 1.0 - u * u)));
     float2 rel = (pointer.xy - uv) / dp;
     float touch = pointer.z * (1.0 - smoothstep(0.0,135.0,length(rel)));
@@ -182,8 +199,8 @@ half4 main(float2 uv) {
     float spec = pow(abs(reflected), 4.0);
     float focus = max(0.0, 1.0 - abs(d / dp - 0.67) * 1.34);
     float rim = exp(-max(d,0.0) / (dp * 1.48));
-    float2 bend = n * (lip * (4.5 + 7.6 * power) * dp + touch * dp);
-    float2 sampleAt = (origin + uv - bend - p * 0.045) * pixel;
+    float2 bend = n * (lip * (5.0 + 12.0 * power) * dp + touch * dp);
+    float2 sampleAt = (origin + uv - bend - p * (0.026 + power * 0.058)) * pixel;
     float2 b = pixel * dp * (1.25 + 1.65 * depth);
     // One sample across the flat face. Reserve the four neighboring samples and spectral
     // pair for the curved lip. Most of the dock and player stay on the cheap path.
@@ -197,14 +214,21 @@ half4 main(float2 uv) {
     }
     float y = dot(c,float3(0.213,0.715,0.072));
     float v = clamp(uv.y / (2.0 * extent.y), 0.0, 1.0);
-    float mist = (0.033 + 0.084 * power + 0.16 * (1.0 - v) * (1.0 - v)) * (1.0 - 0.40 * depth);
+    float mist = (0.015 + 0.060 * power + 0.195 * (1.0 - v) * (1.0 - v)) * (1.0 - 0.46 * depth);
+    c = mix(float3(y), c, 1.09);
+    c = mix(c, tint.rgb * (0.38 + 0.68 * y), tint.a);
     c = mix(c, float3(1.0), mist) * (1.0 - depth * 0.19 - (0.29 + depth * 0.70) * max(0.0, y - 0.44));
     float shade = (0.06 + 0.046 * power) * lip * (1.0 - spec);
     float glow = (0.15 * lip + 0.32 * rim + 0.60 * focus) *
         (0.11 + spec * 0.74 + 0.19 * abs(n.y)) * (0.48 + power * 0.86);
     float inner = (0.05 + 0.11 * power) * lip * max(-reflected, 0.0);
-    float shine = glow + inner + 0.13 * touch + rim * touch * 0.37;
-    c = mix(c * (1.0 - shade), float3(1.0), clamp(shine, 0.0, 0.96));
+    // A concentrated return on the opposite wall gives thickness to the
+    // lip. The bright and shadowed bands travel together as the light moves.
+    float band = max(0.0, 1.0 - abs(d / dp - (1.6 + 1.8 * power)) * 0.52);
+    float caustic = band * band * max(-reflected, 0.0) * (0.09 + 0.18 * power);
+    float shine = glow + inner + caustic + 0.13 * touch + rim * touch * 0.37;
+    float3 reflection = mix(float3(1.0), tint.rgb, tint.a * 0.76);
+    c = mix(c * (1.0 - shade), reflection, clamp(shine, 0.0, 0.96));
     float alpha = smoothstep(-0.5,0.5,d);
     return half4(c * alpha, alpha);
 }
@@ -225,15 +249,19 @@ internal fun Modifier.crystal(
     return onGloballyPositioned { origin.value = it.positionInRoot() }.drawWithCache {
         val radius = size.minDimension * corner
         val round = androidx.compose.ui.geometry.CornerRadius(radius)
-        val rim = Brush.linearGradient(listOf(Color.White.copy(.72f), Color.Transparent, Color.White.copy(.41f)))
-        val frost = Brush.verticalGradient(listOf(Color.White.copy(.32f), Color.White.copy(.13f)))
+        val hue = Color(style.theme.accent)
+        val rim = Brush.linearGradient(0f to Color.White.copy(.92f), .34f to hue.copy(.20f),
+            .65f to Color.White.copy(.07f), 1f to Color.White.copy(.8f))
+        val frost = Brush.verticalGradient(0f to hue.copy(.28f + style.strength * .14f),
+            .32f to hue.copy(.11f), .75f to Slate.copy(.19f + depth * .18f),
+            1f to hue.copy(.21f))
         val stroke = Stroke(1.dp.toPx())
         onDrawWithContent {
             val native = drawContext.canvas.nativeCanvas
             if (style.solid) {
                 drawRoundRect(Slate, cornerRadius = round)
             } else if (!preview && lens != null && native.isHardwareAccelerated) {
-                lens.render(native, origin.value, size.width, size.height, radius, style.strength, light, density, depth)
+                lens.render(native, origin.value, size.width, size.height, radius, style.strength, light, density, depth, style.theme)
             } else {
                 drawRoundRect(frost, cornerRadius = round)
                 drawRoundRect(rim, cornerRadius = round, style = stroke)

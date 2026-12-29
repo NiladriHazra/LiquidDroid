@@ -53,7 +53,7 @@ internal fun StyleChoices(home: Home, choose: () -> Unit) {
     }
     if (!styling.full) {
         MenuItem("Choose apps", Glyph.Plus, choose)
-        Text(if (count == 0) "No apps selected. All icons use Android artwork."
+        Text(if (count == 0) "Select an app to try glass on its icon."
              else if (count == 1) "1 app selected" else "$count apps selected",
              color = Accent, fontSize = 14.sp, modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite })
     }
@@ -79,14 +79,18 @@ internal fun AppStylePicker(home: Home, close: () -> Unit) {
     val styling = home.style.styling
     val apps = remember(host.apps) { host.apps.orEmpty().distinctBy { it.packageName } }
     var query by rememberSaveable { mutableStateOf("") }
-    val matches = remember(apps, query) {
+    var filter by rememberSaveable { mutableStateOf(AppFilter.All) }
+    val matches = remember(apps, query, filter, styling.selected) {
         val term = query.trim()
-        apps.filter { it.name.contains(term, true) || it.packageName.contains(term, true) }
+        apps.filter {
+            filter.accepts(it.followsHome, it.installation in styling.selected) &&
+                (it.name.contains(term, true) || it.packageName.contains(term, true))
+        }
     }
     val count = apps.count { it.installation in styling.selected }
     val focus = LocalFocusManager.current
     val list = rememberLazyListState()
-    LaunchedEffect(query) { list.scrollToItem(0) }
+    LaunchedEffect(query, filter) { list.scrollToItem(0) }
     BackHandler { close() }
     Column(Modifier.fillMaxSize().blockBackground().background(Slate).safeDrawingPadding()
         .padding(horizontal = 20.dp).semantics { paneTitle = "Choose apps" },
@@ -105,12 +109,19 @@ internal fun AppStylePicker(home: Home, close: () -> Unit) {
             trailingIcon = {
                 if (query.isNotEmpty()) GlassButton("Clear search", Glyph.Close) { query = "" }
             })
+        Spacer(Modifier.height(12.dp))
+        Box(Modifier.widthIn(max = 600.dp).fillMaxWidth()) {
+            Choices("Filter installed apps", AppFilter.entries, filter, { it.title }) {
+                filter = it
+                focus.clearFocus()
+            }
+        }
         LazyColumn(Modifier.widthIn(max = 600.dp).fillMaxWidth().weight(1f), list,
             contentPadding = PaddingValues(vertical = 12.dp)) {
             item {
                 Text("$count selected · Current profile", color = Accent, fontSize = 15.sp,
                     modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite })
-                Text("Changes save immediately and apply to every launcher icon for each app.",
+                Text("Changes save immediately. Follows Home apps can also apply glass inside their screens. Other choices affect icons only.",
                     color = Mist, fontSize = 14.sp, lineHeight = 19.sp, modifier = Modifier.padding(vertical = 8.dp))
             }
             if (host.error || host.apps == null) item {
@@ -120,20 +131,27 @@ internal fun AppStylePicker(home: Home, close: () -> Unit) {
                 } else Text("Loading apps…", color = Mist)
             }
             if (matches.isEmpty() && host.apps != null && !host.error) item {
-                Text(if (query.isBlank()) "No launchable apps available" else "No matching apps",
+                Text(when {
+                query.isNotBlank() -> "No matching apps"
+                filter == AppFilter.Compatible -> "No installed apps support Follows Home. You can still style their icons."
+                filter == AppFilter.Chosen -> "Select apps in All apps to see them here."
+                else -> "No launchable apps available"
+            },
                     color = Mist, modifier = Modifier.padding(vertical = 18.dp))
             }
             items(matches, key = { it.installation }) { app ->
                 val selected = app.installation in styling.selected
-                Row(Modifier.fillMaxWidth().heightIn(min = 64.dp)
+                Row(Modifier.fillMaxWidth().heightIn(min = 68.dp).clip(RoundedCornerShape(18.dp))
+                    .background(if (selected) Color(home.style.theme.accent).copy(.11f) else Color.Transparent)
                     .toggleable(selected, role = Role.Checkbox) { checked ->
                         home.store.styleApps(home.style.styling.select(app.installation, checked))
-                    }.padding(vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-                    AppIcon(app, 44.dp, host.icons, preview = true)
+                    }.padding(vertical = 8.dp, horizontal = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                    AppIcon(app, 45.dp, host.icons)
                     Column(Modifier.weight(1f).padding(horizontal = 12.dp)) {
                         Text(app.name, fontSize = 17.sp, color = Color.White,
                             maxLines = 2, overflow = TextOverflow.Ellipsis)
-                        if (app.followsHome) Text("Follows Home", color = Accent, fontSize = 13.sp)
+                        Text(if (app.followsHome) "Follows Home · Icon and app" else "Icon only",
+                            color = if (app.followsHome) Accent else Mist, fontSize = 13.sp)
                         Text(app.packageName, fontSize = 13.sp, color = Mist,
                             maxLines = 1, overflow = TextOverflow.Ellipsis)
                     }

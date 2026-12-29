@@ -92,7 +92,6 @@ internal class Home(
         activeDrag = null
         if (open) {
             focusSearch = false
-            host.readSliders()
         } else {
             editingTools = false
             expandedPlayer = false
@@ -191,6 +190,13 @@ internal class Home(
     }
 }
 
+@Composable
+internal fun StartingHome() {
+    Box(Modifier.fillMaxSize().background(Slate), Alignment.Center) {
+        CircularProgressIndicator(color = Accent)
+    }
+}
+
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 internal fun LiquidHome(host: HomeActivity) {
@@ -203,6 +209,28 @@ internal fun LiquidHome(host: HomeActivity) {
     val lens = rememberOptics(if (hasGlass) wall else null, window)
     val light = rememberLight(host, style.quiet || !hasGlass)
     val scope = rememberCoroutineScope()
+    val launch = host.launch
+    val zoom = remember { Animatable(0f) }
+    LaunchedEffect(launch, style.quiet) {
+        when {
+            launch == null || style.quiet -> {
+                zoom.snapTo(0f)
+                if (launch != null) host.finishLaunch(launch)
+            }
+            launch.returning -> {
+                zoom.snapTo(1f)
+                zoom.animateTo(0f, spring(.75f, 470f))
+                host.finishLaunch(launch)
+            }
+            else -> {
+                // Android has already accepted the request. Never delay a launch
+                // for decoration, or hold a zoomed page if the caller stays visible.
+                zoom.animateTo(1f, spring(.83f, 865f))
+                zoom.animateTo(0f, spring(.80f, 410f))
+                host.finishLaunch(launch)
+            }
+        }
+    }
     val density = LocalDensity.current
     val blur = remember(density, style.solid, style.quiet, style.styling.full) {
         if (android.os.Build.VERSION.SDK_INT >= 31 && !style.solid && !style.quiet && style.styling.full)
@@ -249,7 +277,8 @@ internal fun LiquidHome(host: HomeActivity) {
         CompositionLocalProvider(
             LocalStyle provides style, LocalLagoon provides lagoon,
             LocalGlass provides (if (style.styling.full) backdrop else null),
-            LocalLight provides light, LocalOptics provides lens
+            LocalLight provides light, LocalOptics provides lens,
+            LocalLaunch provides if (launch == null || style.quiet) null else LaunchLift(launch.id, zoom.asState())
         ) {
             Box(Modifier.fillMaxSize().background(Slate).onSizeChanged { window = it }.illuminate(light).editDrag(home, window.width)) {
                 Box(Modifier.fillMaxSize().then(if (style.styling.full) Modifier.runeSource(backdrop) else Modifier).wallpaper(wall))
@@ -265,7 +294,13 @@ internal fun LiquidHome(host: HomeActivity) {
                             renderEffect = blur?.get((home.controls * 8f).toInt().coerceIn(0, 8))
                             alpha = 1f - home.controls * (if (blur == null) 1f else .66f)
                             if (!style.quiet) {
-                                scaleX = 1f - home.controls * .06f
+                                if (launch != null) {
+                                    transformOrigin = TransformOrigin(
+                                        (launch.x / size.width.coerceAtLeast(1f)).coerceIn(0f, 1f),
+                                        (launch.y / size.height.coerceAtLeast(1f)).coerceIn(0f, 1f)
+                                    )
+                                } else transformOrigin = TransformOrigin.Center
+                                scaleX = 1f - home.controls * .06f + zoom.value * .098f
                                 scaleY = scaleX
                             }
                         }

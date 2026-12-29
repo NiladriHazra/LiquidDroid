@@ -43,4 +43,34 @@ class StyleScopeTest {
         assertEquals(plain.select(dialer, true), both.withoutPackage("org.example.maps"))
         assertTrue(Styling().selected.isEmpty())
     }
+
+    @Test fun glassPacksNeverOverrideAnUnselectedAndroidIcon() {
+        val choice = plain.select(maps, true)
+        for (pack in Finish.entries) {
+            assertEquals(IconTreatment.Android, choice.icon(dialer, pack))
+            assertTrue(choice.icon(maps, pack) != IconTreatment.Android)
+        }
+        assertEquals(IconTreatment.Tinted, choice.icon(maps, Finish.Tinted))
+        assertEquals(IconTreatment.ColorGlass, choice.icon(maps, Finish.ColorGlass))
+        assertEquals(IconTreatment.Clear, choice.icon(maps, Finish.Original))
+    }
+
+    @Test fun filterSeparatesSupportingAppsFromOrdinaryIconsAndCurrentSelection() {
+        for (compatible in listOf(false, true)) for (chosen in listOf(false, true)) {
+            assertTrue(AppFilter.All.accepts(compatible, chosen))
+            assertEquals(compatible, AppFilter.Compatible.accepts(compatible, chosen))
+            assertEquals(chosen, AppFilter.Chosen.accepts(compatible, chosen))
+        }
+    }
+
+    @Test fun panelAndThemeEditsDoNotChangeIconScope() {
+        val original = Preferences(styling = plain.select(maps, true))
+        for (theme in GlassTheme.entries) for (dock in DockShape.entries) {
+            val next = original.copy(theme = theme, dock = dock, controls = ControlLayout.Compact,
+                tools = listOf(Tool.Notifications), showPlayer = false)
+            assertEquals(original.styling, next.styling)
+            assertEquals(IconTreatment.Android, next.styling.icon(dialer, next.finish))
+        }
+        assertTrue(Tool.Notifications in defaultTools)
+    }
 }

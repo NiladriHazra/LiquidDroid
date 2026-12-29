@@ -1,11 +1,21 @@
 package dev.liquiddroid.launcher
 
 internal enum class StyleScope(val title: String, val explanation: String) {
-    Full("Full launcher", "Style Home, the dock, App Library, settings and Control Center with LiquidDroid."),
-    Selected("Selected apps only", "Give chosen app icons clear glass. Keep other Android icons and use plain launcher controls.")
+    Full("Full launcher", "Glass across Home and inside apps that follow Home."),
+    Selected("Selected apps only", "Choose icons and compatible apps. Keep other icons and controls plain.")
 }
 
-internal enum class IconTreatment { Clear, Original, Android }
+internal enum class IconTreatment { Clear, ColorGlass, Tinted, Original, Android }
+
+internal enum class AppFilter(val title: String) {
+    All("All apps"), Compatible("Follows Home"), Chosen("Selected");
+
+    fun accepts(followsHome: Boolean, selected: Boolean) = when (this) {
+        All -> true
+        Compatible -> followsHome
+        Chosen -> selected
+    }
+}
 
 // Shared by every launchable activity of this package in the current Android user.
 // Updates preserve the first install time. A reinstall needs a fresh choice.
@@ -21,6 +31,8 @@ internal data class Styling(
     fun icon(key: String, finish: Finish) = when {
         !full && key !in selected -> IconTreatment.Android
         full && finish == Finish.Original -> IconTreatment.Original
+        finish == Finish.ColorGlass -> IconTreatment.ColorGlass
+        finish == Finish.Tinted -> IconTreatment.Tinted
         else -> IconTreatment.Clear
     }
 

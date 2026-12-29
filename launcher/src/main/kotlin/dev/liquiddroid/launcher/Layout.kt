@@ -66,7 +66,21 @@ internal data class Layout(val cells: Map<Int, String>) {
     }
 }
 
-internal enum class Finish(val label: String) { Clear("Clear"), Original("Original color") }
+internal enum class Finish(val label: String) {
+    Clear("Clear"), ColorGlass("Color glass"), Tinted("Tinted"), Original("Original color")
+}
+internal enum class DockShape(val label: String, val corner: Float) {
+    Tray("Tray", .37f), Capsule("Capsule", .5f), Floating("Floating", 0f)
+}
+internal enum class ControlLayout(val label: String, val columns: Int) {
+    Tiles("Tiles", 3), Compact("Compact", 4)
+}
+internal enum class GlassTheme(val label: String, val accent: Long, val transmission: Float) {
+    Crystal("Crystal", 0xffe5f6ff, .025f),
+    Ocean("Ocean", 0xff7deaff, .23f),
+    Iris("Iris", 0xffdeb0ff, .26f),
+    Ember("Ember", 0xffffc181, .23f)
+}
 internal enum class Sky { Lagoon, Dusk, Alpine, Ink }
 
 internal enum class Tool(val title: String) {
@@ -77,7 +91,7 @@ internal enum class Tool(val title: String) {
     Home("Home apps"), Wifi("Wi-Fi")
 }
 
-internal val defaultTools = Tool.entries.take(8)
+internal val defaultTools = Tool.entries.take(8) + Tool.Notifications
 
 internal fun <T> List<T>.reorder(from: Int, to: Int): List<T> =
     if (from !in indices || to !in indices || from == to) this
@@ -93,5 +107,9 @@ internal data class Preferences(
     val solid: Boolean = false,
     val quiet: Boolean = false,
     val widgets: Boolean = true,
-    val tools: List<Tool> = defaultTools
+    val tools: List<Tool> = defaultTools,
+    val theme: GlassTheme = GlassTheme.Crystal,
+    val dock: DockShape = DockShape.Tray,
+    val controls: ControlLayout = ControlLayout.Tiles,
+    val showPlayer: Boolean = true
 )

@@ -15,6 +15,10 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.repeatOnLifecycle
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.zIndex
@@ -37,11 +41,19 @@ import kotlin.math.roundToInt
 @Composable
 internal fun ControlCenter(home: Home) {
     val host = home.host
-    ObserveMusic(host.sessions)
-    LaunchedEffect(host) {
-        while (true) {
-            host.readSliders()
-            delay(1000)
+    var notifications by rememberSaveable { mutableStateOf(false) }
+    val lifecycle = LocalLifecycleOwner.current.lifecycle
+    if (notifications) {
+        NotificationSettings(home) { notifications = false }
+        return
+    }
+    if (home.style.showPlayer && !home.editingTools) ObserveMusic(host.sessions)
+    LaunchedEffect(host, lifecycle) {
+        lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
+            while (true) {
+                host.readSliders()
+                delay(1000)
+            }
         }
     }
     val dragHandle = Modifier.controlHandle(home)
@@ -88,8 +100,10 @@ internal fun ControlCenter(home: Home) {
                 horizontalAlignment = Alignment.CenterHorizontally
             ) {
                 if (!editing) {
-                    MusicPanel(home)
-                    Spacer(Modifier.height(14.dp))
+                    if (style.showPlayer) {
+                        MusicPanel(home)
+                        Spacer(Modifier.height(14.dp))
+                    }
                     Level("Home brightness", host.brightness, Glyph.Display, .08f, host::adjustLight)
                     Spacer(Modifier.height(10.dp))
                     if (host.fixedVolume) {
@@ -109,8 +123,16 @@ internal fun ControlCenter(home: Home) {
                         color = Mist, fontSize = 15.sp, lineHeight = 21.sp,
                         modifier = Modifier.padding(bottom = 12.dp))
                 }
-                ToolGrid(home)
+                ToolGrid(home) { notifications = true }
                 if (editing) {
+                    Text("Panel layout", color = Color.White, fontWeight = FontWeight.Medium, fontSize = 19.sp,
+                        modifier = Modifier.fillMaxWidth().padding(top = 20.dp, bottom = 8.dp))
+                    Choices("Panel layout", ControlLayout.entries, style.controls, { it.label }) {
+                        home.store.customize(style.copy(controls = it))
+                    }
+                    Toggle("Show Now Playing", style.showPlayer) {
+                        home.store.customize(style.copy(showPlayer = it))
+                    }
                     Text("Add a control", color = Color.White, fontWeight = FontWeight.Medium, fontSize = 19.sp,
                         modifier = Modifier.fillMaxWidth().padding(top = 20.dp, bottom = 8.dp))
                     Tool.entries.filter { it !in style.tools }.forEach { tool ->
@@ -118,7 +140,9 @@ internal fun ControlCenter(home: Home) {
                             home.store.customize(style.copy(tools = style.tools + tool))
                         }
                     }
-                    Pill("Reset controls") { home.store.customize(style.copy(tools = defaultTools)) }
+                    Pill("Reset controls") {
+                        home.store.customize(style.copy(tools = defaultTools, controls = ControlLayout.Tiles, showPlayer = true))
+                    }
                 } else {
                     Text("Shortcuts open Android panels and apps.", color = Mist, fontSize = 13.sp,
                         textAlign = TextAlign.Center, modifier = Modifier.padding(top = 20.dp))
@@ -189,7 +213,7 @@ private fun Level(title: String, value: Float, glyph: Glyph, min: Float = 0f, ch
 }
 
 @Composable
-private fun ToolGrid(home: Home) {
+private fun ToolGrid(home: Home, notifications: () -> Unit) {
     val style = home.style
     val editing = home.editingTools
     val tools = style.tools
@@ -204,7 +228,7 @@ private fun ToolGrid(home: Home) {
         picked = null
         target = null
     }
-    val columns = if (editing) 2 else 4
+    val columns = if (editing) 2 else style.controls.columns
     Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         tools.chunked(columns).forEachIndexed { row, entries ->
             Row(Modifier.fillMaxWidth().zIndex(if (grab != null && entries.any { it == picked }) 1f else 0f),
@@ -213,15 +237,31 @@ private fun ToolGrid(home: Home) {
                     val index = row * columns + col
                     val glyph = Glyph.valueOf(tool.name)
                     if (!editing) {
+                        val tile = style.controls == ControlLayout.Tiles
+                        val iconColor = if (!style.styling.full) Color.White else when (tool) {
+                            Tool.Network, Tool.Wifi, Tool.Bluetooth -> Color(0xffaeeaff)
+                            Tool.Battery, Tool.Location -> Color(0xffafffd6)
+                            Tool.Camera, Tool.Display, Tool.Alarm -> Color(0xffffdf9f)
+                            Tool.Notifications, Tool.Calendar -> Color(0xffffc5d5)
+                            else -> Color(style.theme.accent)
+                        }
+                        val tileSurface = if (tile) Modifier.crystal(.28f, .95f) else Modifier
                         Column(
-                            Modifier.weight(1f).press { home.host.open(tool) },
-                            horizontalAlignment = Alignment.CenterHorizontally
+                            Modifier.weight(1f).press {
+                                if (tool == Tool.Notifications) notifications() else home.host.open(tool)
+                            }.then(tileSurface).heightIn(min = if (tile) 82.dp else 74.dp)
+                                .padding(vertical = if (tile) 10.dp else 2.dp),
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.Center
                         ) {
-                            Box(Modifier.size(66.dp).crystal(.5f, .86f), Alignment.Center) {
-                                Symbol(glyph, 27.dp, Color.White)
+                            val shape = if (tile) Modifier.size(33.dp)
+                                else Modifier.size(54.dp).crystal(.33f, .85f)
+                            Box(shape, Alignment.Center) {
+                                Symbol(glyph, 25.dp, iconColor)
                             }
                             Text(tool.title, color = Color.White, textAlign = TextAlign.Center,
-                                fontSize = 12.sp, lineHeight = 15.sp, modifier = Modifier.padding(top = 6.dp))
+                                fontSize = if (tile) 13.sp else 12.sp, lineHeight = 16.sp,
+                                fontWeight = FontWeight.Medium, modifier = Modifier.padding(top = 6.dp))
                         }
                     } else {
                         val shape = RoundedCornerShape(21.dp)

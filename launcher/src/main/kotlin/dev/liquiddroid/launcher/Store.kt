@@ -35,6 +35,10 @@ internal class Store(context: Context) {
         Preferences(
             styling = readStyling(),
             finish = named(getString("finish", null), Finish.Clear),
+            theme = named(getString("glassTheme", null), GlassTheme.Crystal),
+            dock = named(getString("dockShape", null), DockShape.Tray),
+            controls = named(getString("controlLayout", null), ControlLayout.Tiles),
+            showPlayer = getBoolean("showPlayer", true),
             sky = named(getString("sky", null), Sky.Lagoon),
             strength = getFloat("strength", .55f).coerceIn(0f, 1f),
             large = getBoolean("large", false),
@@ -72,6 +76,10 @@ internal class Store(context: Context) {
             }
             putString("finish", next.finish.name)
             putString("sky", next.sky.name)
+            putString("glassTheme", next.theme.name)
+            putString("dockShape", next.dock.name)
+            putString("controlLayout", next.controls.name)
+            putBoolean("showPlayer", next.showPlayer)
             remove("tint")
             putFloat("strength", next.strength)
             putBoolean("large", next.large)

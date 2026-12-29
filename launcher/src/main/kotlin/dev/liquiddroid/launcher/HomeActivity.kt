@@ -9,6 +9,8 @@ import android.content.pm.LauncherApps
 import android.media.AudioManager
 import android.net.Uri
 import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
 import android.os.Process
 import android.os.UserHandle
 import android.provider.AlarmClock
@@ -27,7 +29,10 @@ import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.lifecycleScope
+import androidx.lifecycle.repeatOnLifecycle
+import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
@@ -46,7 +51,9 @@ class HomeActivity : ComponentActivity() {
         }, unavailable = ::note)
     }
     internal val store by lazy { Store(this) }
-    private val effects by lazy { SystemEffects(this, store) }
+    private var ready by mutableStateOf(false)
+    internal var launch by mutableStateOf<AppLaunch?>(null)
+        private set
     internal var apps by mutableStateOf<List<App>?>(null)
         private set
     internal var error by mutableStateOf(false)
@@ -61,10 +68,18 @@ class HomeActivity : ComponentActivity() {
         private set
     internal var volume by mutableFloatStateOf(0f)
         private set
-    internal val fixedVolume get() = sound.isVolumeFixed
+    internal var fixedVolume by mutableStateOf(false)
+        private set
+    private var levelsGeneration = 0
     private var refreshJob: Job? = null
     private val request = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) {
-        isHome = roles.isRoleHeld(RoleManager.ROLE_HOME)
+        refreshRole()
+    }
+
+    private fun refreshRole() {
+        lifecycleScope.launch {
+            isHome = withContext(Dispatchers.IO) { roles.isRoleHeld(RoleManager.ROLE_HOME) }
+        }
     }
 
     private val packages = object : LauncherApps.Callback() {
@@ -87,8 +102,23 @@ class HomeActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge(SystemBarStyle.dark(0), SystemBarStyle.dark(0))
-        launcher.registerCallback(packages)
-        setContent { LiquidHome(this) }
+        // Show the window before waiting for disk or system-server work.
+        // Package callbacks are delivered on main only after Store is ready.
+        setContent { if (ready) LiquidHome(this) else StartingHome() }
+        lifecycleScope.launch {
+            val effects = withContext(Dispatchers.IO) { SystemEffects(this@HomeActivity, store) }
+            ready = true
+            launch(Dispatchers.IO) {
+                launcher.registerCallback(packages, Handler(Looper.getMainLooper()))
+                try {
+                    awaitCancellation()
+                } finally {
+                    launcher.unregisterCallback(packages)
+                }
+            }
+            if (lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) refresh()
+            lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) { effects.observe() }
+        }
     }
 
     override fun onNewIntent(intent: Intent) {
@@ -97,26 +127,15 @@ class HomeActivity : ComponentActivity() {
         if (intent.hasCategory(Intent.CATEGORY_HOME)) homePress++
     }
 
-    override fun onStart() {
-        super.onStart()
-        effects.start()
-    }
-
-    override fun onStop() {
-        effects.stop()
-        super.onStop()
-    }
-
     override fun onResume() {
         super.onResume()
-        isHome = roles.isRoleHeld(RoleManager.ROLE_HOME)
-        readSliders()
-        refresh()
+        launch = launch?.copy(returning = true)
+        refreshRole()
+        if (ready) refresh()
     }
 
-    override fun onDestroy() {
-        launcher.unregisterCallback(packages)
-        super.onDestroy()
+    internal fun finishLaunch(value: AppLaunch) {
+        if (launch === value) launch = null
     }
 
     internal fun refresh(wait: Long = 0) {
@@ -155,8 +174,9 @@ class HomeActivity : ComponentActivity() {
     }
 
     internal fun launchApp(app: App, icon: Rect? = null) {
-        val native = store.style.styling.icon(app.installation, store.style.finish) == IconTreatment.Android
-        val bounds = icon?.takeIf { !it.isEmpty && !store.style.quiet && !native }?.let {
+        val style = store.style
+        val native = style.styling.icon(app.installation, style.finish) == IconTreatment.Android
+        val bounds = icon?.takeIf { !it.isEmpty && !style.quiet && !native }?.let {
             android.graphics.Rect(it.left.roundToInt(), it.top.roundToInt(), it.right.roundToInt(), it.bottom.roundToInt())
         }
         val options = bounds?.let {
@@ -164,11 +184,17 @@ class HomeActivity : ComponentActivity() {
         }
         try {
             launcher.startMainActivity(app.info.componentName, Process.myUserHandle(), bounds, options)
+            if (bounds != null) launch = AppLaunch(app.id, bounds.exactCenterX(), bounds.exactCenterY())
         } catch (_: RuntimeException) {
             note("This app is unavailable")
             refresh()
         }
     }
+
+    internal fun notifications(app: App) = send(
+        Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).putExtra(Settings.EXTRA_APP_PACKAGE, app.packageName),
+        Settings.ACTION_SETTINGS
+    )
 
     internal fun details(app: App) = send(
         Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.fromParts("package", app.info.componentName.packageName, null))
@@ -217,15 +243,22 @@ class HomeActivity : ComponentActivity() {
 
     private val maxVolume by lazy { sound.getStreamMaxVolume(AudioManager.STREAM_MUSIC).coerceAtLeast(1) }
 
-    internal fun readSliders() {
-        volume = sound.getStreamVolume(AudioManager.STREAM_MUSIC).toFloat() / maxVolume
-        if (!overridesBrightness) {
-            brightness = (Settings.System.getInt(contentResolver, Settings.System.SCREEN_BRIGHTNESS, 128) / 255f)
-                .coerceIn(.08f, 1f)
+    // Only the visible controls need these Binder calls. Discard an old
+    // response if the user moved a slider while the read was running.
+    internal suspend fun readSliders() {
+        val revision = levelsGeneration
+        val (fixed, current, light) = withContext(Dispatchers.IO) {
+            Triple(sound.isVolumeFixed, sound.getStreamVolume(AudioManager.STREAM_MUSIC).toFloat() / maxVolume,
+                Settings.System.getInt(contentResolver, Settings.System.SCREEN_BRIGHTNESS, 128) / 255f)
         }
+        fixedVolume = fixed
+        if (revision != levelsGeneration) return
+        volume = current
+        if (!overridesBrightness) brightness = light.coerceIn(.08f, 1f)
     }
 
     internal fun adjustVolume(value: Float) {
+        levelsGeneration++
         val index = (maxVolume * value).roundToInt()
         if ((volume * maxVolume).roundToInt() == index) return
         try {
@@ -239,11 +272,12 @@ class HomeActivity : ComponentActivity() {
     }
 
     internal fun adjustLight(value: Float?) {
+        levelsGeneration++
         overridesBrightness = value != null
         window.attributes = window.attributes.apply {
             screenBrightness = value?.coerceIn(.08f, 1f) ?: WindowManager.LayoutParams.BRIGHTNESS_OVERRIDE_NONE
         }
-        if (value == null) readSliders() else brightness = value.coerceIn(.08f, 1f)
+        if (value == null) lifecycleScope.launch { readSliders() } else brightness = value.coerceIn(.08f, 1f)
     }
 
     internal fun note(text: String) = Toast.makeText(this, text, Toast.LENGTH_SHORT).show()

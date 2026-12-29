@@ -3,6 +3,7 @@ package dev.liquiddroid.launcher
 import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -15,6 +16,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.semantics.*
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -44,21 +46,11 @@ internal fun PreferencesScreen(home: Home) {
         }
         Column(Modifier.widthIn(max = 600.dp).fillMaxWidth().verticalScroll(scroll)
             .padding(bottom = 26.dp)) {
-            Box(Modifier.fillMaxWidth().height(121.dp).clip(RoundedCornerShape(28.dp))
-                .landscape(style.sky), Alignment.Center) {
-                Row(Modifier.fillMaxWidth(.91f).crystal(.39f, preview = true)
-                    .padding(vertical = 12.dp), horizontalArrangement = Arrangement.SpaceEvenly) {
-                    val examples = remember(host.apps, style.styling) {
-                        host.apps.orEmpty().distinctBy { it.packageName }
-                            .sortedBy { !style.styling.full && it.installation !in style.styling.selected }.take(4)
-                    }
-                    examples.forEach {
-                        AppIcon(it, if (style.large) 58.dp else 50.dp, host.icons, preview = true)
-                    }
-                }
-            }
+            StylePreview(home)
             Section("LiquidDroid style")
             StyleChoices(home) { choosing = true }
+            Section("Glass theme")
+            ThemePicker(style.theme) { save(style.copy(theme = it)) }
             Section("Wallpaper")
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 Sky.entries.forEach { sky ->
@@ -73,24 +65,23 @@ internal fun PreferencesScreen(home: Home) {
                     }
                 }
             }
-            Section("App icons")
-            if (style.styling.full) {
-                Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
-                    horizontalArrangement = Arrangement.spacedBy(5.dp)) {
-                    Finish.entries.forEach { finish ->
-                        val active = finish == style.finish
-                        Box(Modifier.heightIn(min = 48.dp).clip(CircleShape)
-                            .background(if (active) Color.White else Frost)
-                            .selectable(active, role = Role.RadioButton) { save(style.copy(finish = finish)) }
-                            .padding(horizontal = 13.dp), Alignment.Center) {
-                            Text(finish.label, fontSize = 14.sp, color = if (active) Slate else Color.White)
-                        }
-                    }
-                }
-            }
+            Section(if (style.styling.full) "Icon pack" else "Selected icon pack")
+            val packs = Finish.entries.filter { style.styling.full || it != Finish.Original }
+            val shown = if (style.finish in packs) style.finish else Finish.Clear
+            Choices("Icon pack", packs, shown, { it.label }) { save(style.copy(finish = it)) }
+            Text(when (shown) {
+                Finish.Clear -> "Soft white symbols on clear glass."
+                Finish.ColorGlass -> "Keep each app’s colors on a clear lens."
+                Finish.Tinted -> "Tint symbols with the glass theme."
+                Finish.Original -> "Keep the colors and background of each app."
+            }, color = Mist, fontSize = 14.sp, modifier = Modifier.padding(top = 6.dp))
+            Section("Dock")
+            Choices("Dock shape", DockShape.entries, style.dock, { it.label }) { save(style.copy(dock = it)) }
             Text("Glass intensity", color = Mist, modifier = Modifier.padding(top = 18.dp))
-            Slider(style.strength, { save(style.copy(strength = it)) },
-                Modifier.semantics { contentDescription = "Glass intensity" })
+            var intensity by remember(style.strength) { mutableFloatStateOf(style.strength) }
+            Slider(intensity, { intensity = it },
+                Modifier.semantics { contentDescription = "Glass intensity" },
+                onValueChangeFinished = { save(home.style.copy(strength = intensity)) })
             Toggle("Large icons", style.large) { save(style.copy(large = it)) }
             Toggle("Show app names", style.labels) { save(style.copy(labels = it)) }
             Toggle("Clock and date", style.widgets) { save(style.copy(widgets = it)) }
@@ -140,10 +131,71 @@ private fun SystemEffect(name: String) {
 }
 
 @Composable
-private fun Toggle(title: String, value: Boolean, change: (Boolean) -> Unit) {
+internal fun Toggle(title: String, value: Boolean, change: (Boolean) -> Unit) {
     Row(Modifier.fillMaxWidth().heightIn(min = 54.dp).toggleable(value, role = Role.Switch, onValueChange = change),
         verticalAlignment = Alignment.CenterVertically) {
         Text(title, modifier = Modifier.weight(1f), color = Color.White, fontSize = 16.sp)
         Switch(value, onCheckedChange = null)
+    }
+}
+
+
+@Composable
+private fun StylePreview(home: Home) {
+    val style = home.style
+    val examples = remember(home.host.apps, style.styling) {
+        home.host.apps.orEmpty().distinctBy { it.packageName }
+            .sortedBy { !style.styling.full && it.installation !in style.styling.selected }.take(4)
+    }
+    Box(Modifier.fillMaxWidth().height(116.dp).clip(RoundedCornerShape(28.dp))
+        .landscape(style.sky), Alignment.Center) {
+        val tray = if (style.dock == DockShape.Floating) Modifier
+            else Modifier.crystal(style.dock.corner, .29f, preview = true)
+        Row(Modifier.fillMaxWidth(.91f).then(tray).padding(vertical = 12.dp),
+            horizontalArrangement = Arrangement.SpaceEvenly) {
+            examples.forEach {
+                AppIcon(it, if (style.large) 58.dp else 50.dp, home.host.icons, preview = true, inDock = true)
+            }
+        }
+    }
+}
+
+@Composable
+private fun ThemePicker(selected: GlassTheme, choose: (GlassTheme) -> Unit) {
+    Row(Modifier.fillMaxWidth().selectableGroup(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        GlassTheme.entries.forEach { theme ->
+            val on = selected == theme
+            val hue = Color(theme.accent)
+            Column(Modifier.weight(1f).clip(RoundedCornerShape(16.dp))
+                .selectable(on, role = Role.RadioButton) { choose(theme) }.padding(vertical = 6.dp),
+                horizontalAlignment = Alignment.CenterHorizontally) {
+                Box(Modifier.size(43.dp).background(Brush.linearGradient(
+                    listOf(Color.White, hue, hue.copy(.27f), hue)), CircleShape)
+                    .border(if (on) 2.dp else .6.dp, if (on) Color.White else Mist.copy(.4f), CircleShape),
+                    Alignment.Center) {
+                    if (on) Symbol(Glyph.Check, 21.dp, Slate)
+                }
+                Text(theme.label, color = if (on) Color.White else Mist, fontSize = 13.sp,
+                    modifier = Modifier.padding(top = 6.dp))
+            }
+        }
+    }
+}
+
+@Composable
+internal fun <T> Choices(
+    title: String, options: List<T>, current: T, name: (T) -> String, select: (T) -> Unit
+) {
+    Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).selectableGroup()
+        .semantics { contentDescription = title }, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+        options.forEach { option ->
+            val active = option == current
+            Box(Modifier.heightIn(min = 48.dp).clip(CircleShape)
+                .background(if (active) Color.White else Frost)
+                .selectable(active, role = Role.RadioButton) { select(option) }
+                .padding(horizontal = 13.dp, vertical = 7.dp), Alignment.Center) {
+                Text(name(option), fontSize = 14.sp, color = if (active) Slate else Color.White)
+            }
+        }
     }
 }

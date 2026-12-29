@@ -244,6 +244,13 @@ class SessionTest {
                 assertEquals(IconTreatment.Android, restored.icon(other.installation, Finish.Clear))
                 actionOwner(first.packageName) { it.isCheckable && checked(it) }
                 capture("selected-apps")
+                click("Selected")
+                actionOwner(first.packageName) { it.isCheckable && checked(it) }
+                click("Follows Home")
+                if (apps.none { it.followsHome }) {
+                    visible("No installed apps support Follows Home. You can still style their icons.")
+                }
+                click("All apps")
                 click("Done")
                 click("Full launcher")
                 await("restore full scope") { host.store.style.styling.full }
@@ -255,6 +262,22 @@ class SessionTest {
                 assertEquals(layout, host.store.layout)
                 click("Done")
                 visible("Search App Library")
+                val appearance = host.store.style
+                try {
+                    scenario.onActivity {
+                        it.store.customize(appearance.copy(theme = GlassTheme.Iris, dock = DockShape.Capsule,
+                            controls = ControlLayout.Compact, showPlayer = false, finish = Finish.ColorGlass))
+                    }
+                    assertEquals(GlassTheme.Iris, Store(host).style.theme)
+                    assertEquals(DockShape.Capsule, Store(host).style.dock)
+                    assertEquals(ControlLayout.Compact, Store(host).style.controls)
+                    assertEquals(Finish.ColorGlass, Store(host).style.finish)
+                    assertFalse(Store(host).style.showPlayer)
+                    assertEquals(layout, host.store.layout)
+                    capture("color-glass")
+                } finally {
+                    scenario.onActivity { it.store.customize(appearance) }
+                }
             } finally {
                 scenario.onActivity { it.store.styleApps(original) }
             }

@@ -19,6 +19,10 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlin.math.roundToInt
 
+internal data class AppLaunch(val id: String, val x: Float, val y: Float, val returning: Boolean = false)
+internal data class LaunchLift(val id: String, val progress: State<Float>)
+internal val LocalLaunch = compositionLocalOf<LaunchLift?> { null }
+
 @Composable
 internal fun AppIcon(
     app: App, size: Dp, cache: IconCache, style: Preferences = LocalStyle.current,
@@ -26,21 +30,28 @@ internal fun AppIcon(
 ) {
     val treatment = style.styling.icon(app.installation, style.finish)
     val native = treatment == IconTreatment.Android
-    val art = key(app.installation, app.id, native) {
-        produceState(cache[app, native], app.info, cache) { value = cache.load(app, native) }
+    val color = treatment == IconTreatment.ColorGlass
+    val art = key(app.installation, app.id, native, color) {
+        produceState(cache[app, native, color], app.info, cache) { value = cache.load(app, native, color) }
     }.value
-    val clear = treatment == IconTreatment.Clear
-    val shape = RoundedCornerShape(25)
+    val glass = !native && treatment != IconTreatment.Original
+    val shape = RoundedCornerShape(26)
     val surface = when (treatment) {
         IconTreatment.Android -> Modifier
-        IconTreatment.Clear -> Modifier.crystal(.25f, if (inDock) .36f else .04f, preview, icon = true)
+        IconTreatment.Clear, IconTreatment.ColorGlass, IconTreatment.Tinted ->
+            Modifier.crystal(.265f, if (inDock) .38f else .10f, preview, icon = true)
         IconTreatment.Original -> Modifier.shadow(2.dp, shape).clip(shape)
     }
-    Box(Modifier.size(size).then(surface), Alignment.Center) {
+    val opening = LocalLaunch.current
+    val lift = if (opening?.id == app.id && !preview && !native && !style.quiet) Modifier.graphicsLayer {
+        scaleX = 1f + opening.progress.value * .19f
+        scaleY = scaleX
+    } else Modifier
+    Box(Modifier.size(size).then(lift).then(surface), Alignment.Center) {
         if (art == null) {
             Text(app.name.take(1), color = Color.White, fontSize = 22.sp, fontWeight = FontWeight.Medium)
-        } else if (clear) {
-            Box(Modifier.fillMaxSize().clip(shape)) { GlyphLayer(art) }
+        } else if (glass) {
+            Box(Modifier.fillMaxSize().clip(shape)) { GlyphLayer(art, treatment, Color(style.theme.accent)) }
         } else {
             Canvas(Modifier.fillMaxSize()) {
                 val side = this.size.width.roundToInt()
@@ -51,17 +62,26 @@ internal fun AppIcon(
 }
 
 @Composable
-private fun GlyphLayer(art: Artwork) {
+private fun GlyphLayer(art: Artwork, treatment: IconTreatment, accent: Color) {
     val light = LocalLight.current
+    val color = treatment == IconTreatment.ColorGlass
+    val tinted = treatment == IconTreatment.Tinted
     val symbol = art.symbol ?: art.full
     // Preserve interior detail in adaptive foregrounds without a dedicated monochrome resource.
-    val shade = remember(art) {
-        if (art.monochrome) ColorFilter.tint(Color.White)
+    val shade = remember(art, treatment, accent) {
+        if (color) null
+        else if (art.monochrome) ColorFilter.tint(if (tinted) accent else Color.White)
         else ColorFilter.colorMatrix(ColorMatrix().apply {
             setToSaturation(0f)
             for (row in 0..2) {
                 for (col in 0..2) this[row, col] = this[row, col] * .59f
-                this[row, 4] = 104f
+                val hue = if (!tinted) 1f else when (row) {
+                    0 -> accent.red
+                    1 -> accent.green
+                    else -> accent.blue
+                }
+                this[row, 4] = 104f * hue
+                if (tinted) for (col in 0..2) this[row, col] = this[row, col] * hue
             }
         })
     }
@@ -72,19 +92,25 @@ private fun GlyphLayer(art: Artwork) {
         .66f to Color.White.copy(.62f), 1f to Color.White.copy(.86f)
     ) }
     Canvas(Modifier.fillMaxSize().graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }) {
-        val side = size.width.roundToInt()
+        // Non-adaptive icons may already be opaque squares. Leave clear
+        // material around their edges instead of obscuring the whole lens.
+        val opaqueTile = art.symbol == null
+        val side = (size.width * if (opaqueTile) .72f else 1f).roundToInt()
         val target = IntSize(side, side)
         val tilt = light.tilt
         val step = .82.dp.toPx()
-        translate(tilt.x * step, step * (1.6f + tilt.y)) {
-            drawImage(symbol, dstSize = target, colorFilter = shadow, alpha = .22f)
-        }
-        if (art.symbol != null) {
-            translate(-step * (.32f - tilt.x), -step) {
-                drawImage(symbol, dstSize = target, colorFilter = highlight, alpha = .75f)
+        val inset = (size.width - side) / 2f
+        translate(inset, inset) {
+            translate(tilt.x * step, step * (1.6f + tilt.y)) {
+                drawImage(symbol, dstSize = target, colorFilter = shadow, alpha = .28f)
             }
+            if (!opaqueTile) {
+                translate(-step * (.32f - tilt.x), -step) {
+                    drawImage(symbol, dstSize = target, colorFilter = highlight, alpha = if (color) .3f else .75f)
+                }
+            }
+            drawImage(symbol, dstSize = target, colorFilter = shade, filterQuality = FilterQuality.Medium)
         }
-        drawImage(symbol, dstSize = target, colorFilter = shade, filterQuality = FilterQuality.Medium)
         // The mask also modulates the composited shadow, never the wallpaper under the icon.
         drawRect(shine, blendMode = BlendMode.DstIn)
     }
