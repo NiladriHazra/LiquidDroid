@@ -1,13 +1,71 @@
-use crate::material::{Button, Light};
+use crate::{
+    lens::{HEIGHT, Sample, WIDTH},
+    material::{Button, Light},
+};
 use windows::Win32::{
     Foundation::*,
-    Graphics::Gdi::*,
-    UI::{Controls::*, HiDpi::GetDpiForWindow},
+    Graphics::{Gdi::*, Imaging::*},
+    System::Com::{CLSCTX_INPROC_SERVER, CoCreateInstance},
+    UI::{Controls::*, HiDpi::GetDpiForWindow, Shell::SHCreateMemStream},
 };
 
-pub fn paint(item: &DRAWITEMSTRUCT, light: &Light, time: f64, effects: bool) {
+// Decode only a horizontal slice of the original gallery art. The dialog's
+// apartment is initialized before WM_INITDIALOG. No handles survive this call.
+pub fn pearl() -> Option<Sample> {
+    let art = include_bytes!("../../../gallery/art/rune_pearl_light.png");
+    unsafe {
+        let factory: IWICImagingFactory =
+            CoCreateInstance(&CLSID_WICImagingFactory, None, CLSCTX_INPROC_SERVER).ok()?;
+        let stream = SHCreateMemStream(Some(art))?;
+        let decoder = factory
+            .CreateDecoderFromStream(&stream, std::ptr::null(), WICDecodeMetadataCacheOnDemand)
+            .ok()?;
+        let frame = decoder.GetFrame(0).ok()?;
+        let pixels = WICConvertBitmapSource(&GUID_WICPixelFormat32bppBGR, &frame).ok()?;
+        let crop = WICRect {
+            X: 0,
+            Y: 514,
+            Width: WIDTH as i32,
+            Height: HEIGHT as i32,
+        };
+        let mut source = vec![0; WIDTH * HEIGHT * 4];
+        pixels
+            .CopyPixels(&crop, (4 * WIDTH) as u32, &mut source)
+            .ok()?;
+        Some(Sample::new(source))
+    }
+}
+
+#[test]
+fn wic_decodes_the_embedded_pearl_without_a_file_or_capture() {
+    use windows::Win32::System::WinRT::{RO_INIT_SINGLETHREADED, RoInitialize, RoUninitialize};
+    unsafe { RoInitialize(RO_INIT_SINGLETHREADED).unwrap() };
+    let sample = pearl();
+    unsafe { RoUninitialize() };
+    let mut sample = sample.expect("Cannot read the packaged Pearl image");
+    let regular = sample.paint(0., 504, 74, false);
+    sample.select(1., true, false);
+    let clear = sample.paint(1., 504, 74, false);
+    assert_ne!(regular.colors, clear.colors);
+    // The strip contains bright and dark bands at both resting positions.
+    assert!(clear.colors.iter().any(|c| c & 255 > 175));
+    assert!(clear.colors.iter().any(|c| c & 255 < 75));
+}
+
+pub fn paint(
+    item: &DRAWITEMSTRUCT,
+    light: &Light,
+    time: f64,
+    effects: bool,
+    sample: Option<&Sample>,
+) {
     let dc = item.hDC;
     let mut r = item.rcItem;
+    let mut text = if item.CtlID == super::SAMPLE as u32 {
+        "Sample unavailable"
+    } else {
+        "Apply"
+    };
     let (w, h) = (r.right - r.left, r.bottom - r.top);
     let selected = item.itemState.0 & ODS_SELECTED.0 != 0;
     let disabled = item.itemState.0 & ODS_DISABLED.0 != 0;
@@ -15,15 +73,23 @@ pub fn paint(item: &DRAWITEMSTRUCT, light: &Light, time: f64, effects: bool) {
     unsafe {
         let old = SaveDC(dc);
         if effects && !disabled && (1..=4096).contains(&w) && (1..=1024).contains(&h) {
-            let bits = Button {
-                width: w as usize,
-                height: h as usize,
-                dpi: GetDpiForWindow(item.hwndItem),
-                face: GetSysColor(COLOR_BTNFACE),
-                accent: GetSysColor(COLOR_HIGHLIGHT),
-                pressed: selected,
-            }
-            .paint(light, time);
+            let bits = if let Some(sample) = sample {
+                let image = sample.paint(time, w as usize, h as usize, selected);
+                text = if sample.clear { "Clear" } else { "Regular" };
+                r.left = item.rcItem.left + image.label_x - w / 7;
+                r.right = item.rcItem.left + image.label_x + w / 7;
+                image.colors
+            } else {
+                Button {
+                    width: w as usize,
+                    height: h as usize,
+                    dpi: GetDpiForWindow(item.hwndItem),
+                    face: GetSysColor(COLOR_BTNFACE),
+                    accent: GetSysColor(COLOR_HIGHLIGHT),
+                    pressed: selected,
+                }
+                .paint(light, time)
+            };
             let info = BITMAPINFO {
                 bmiHeader: BITMAPINFOHEADER {
                     biSize: size_of::<BITMAPINFOHEADER>() as u32,
@@ -38,8 +104,8 @@ pub fn paint(item: &DRAWITEMSTRUCT, light: &Light, time: f64, effects: bool) {
             };
             StretchDIBits(
                 dc,
-                r.left,
-                r.top,
+                item.rcItem.left,
+                item.rcItem.top,
                 w,
                 h,
                 0,
@@ -64,15 +130,19 @@ pub fn paint(item: &DRAWITEMSTRUCT, light: &Light, time: f64, effects: bool) {
         SetBkMode(dc, TRANSPARENT);
         SetTextColor(
             dc,
-            COLORREF(GetSysColor(if disabled {
-                COLOR_GRAYTEXT
+            if sample.is_some() && effects && !disabled {
+                COLORREF(0x00252220)
             } else {
-                COLOR_BTNTEXT
-            })),
+                COLORREF(GetSysColor(if disabled {
+                    COLOR_GRAYTEXT
+                } else {
+                    COLOR_BTNTEXT
+                }))
+            },
         );
         DrawTextW(
             dc,
-            &mut "Apply".encode_utf16().collect::<Vec<_>>(),
+            &mut text.encode_utf16().collect::<Vec<_>>(),
             &mut r,
             DT_CENTER | DT_VCENTER | DT_SINGLELINE,
         );

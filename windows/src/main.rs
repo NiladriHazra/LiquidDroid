@@ -1,6 +1,8 @@
 #![cfg_attr(all(windows, not(debug_assertions)), windows_subsystem = "windows")]
 mod dynamics;
 #[cfg(any(windows, test))]
+mod lens;
+#[cfg(any(windows, test))]
 mod material;
 #[cfg(windows)]
 mod native;

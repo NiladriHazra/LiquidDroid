@@ -17,8 +17,11 @@ A successful readback confirms the requested [DWM backdrop type](https://learn.m
 
 1. Extract the x64 package and run `liquiddroid-glass.exe` as a regular user on Windows 11 build 22621 or newer. No installation or elevation is required. The CI package is unsigned.
 2. Start with **This window** or choose an open, captioned application window. **Refresh** reloads the list. Titles stay in memory and are never sent to a service.
-3. Choose **Acrylic**, **Mica** or **Mica Alt** and press **Apply**. Only Apply requests a change. Windows may reject an unsupported or protected window. Do not elevate to work around a refusal.
-4. **Restore**, **Close**, Escape and the normal close button attempt to restore the previous value. Restore before selecting a different window. LiquidDroid leaves the current material intact if it differs from the one it applied. It cannot detect a change away from and back to that value.
+3. Choose **Acrylic**, **Mica** or **Mica Alt**. The dialog shows the backdrop Windows reported when you selected the window. Choose **Try for 15 s** for a timed comparison or **Apply** to keep the request until you restore or close. Windows can reject protected or unsupported windows. Do not elevate to work around a refusal.
+4. During a trial, **Restore** ends it immediately and **Keep until close** cancels the countdown. Otherwise the dialog attempts restoration on its first timer tick after 15 seconds. A busy or suspended dialog may respond later.
+5. **Restore**, **Close**, Escape and the normal close button attempt to restore the previous value. Restore before selecting a different window. LiquidDroid leaves a different current material intact. It cannot detect a change away from and back to the value it applied.
+
+**Compare the glass in LiquidDroid** by clicking the Pearl sample or pressing Space while it has focus. Its Regular and Clear lenses use a local Rust renderer, a velocity-preserving Rune spring and an animated reflection. They change only this sample. They are separate from the three Windows backdrop choices. The Windows Imaging Component decodes the project's [Pearl artwork](../gallery/art/rune_pearl_light.png) from the executable. No desktop capture is involved.
 
 The personalization buttons open [Windows Settings](https://learn.microsoft.com/en-us/windows/apps/develop/launch/launch-settings). Windows owns any changes you make there. Turn off **Personalization → Colors → Transparency effects** to reverse an opt-in made on that page. LiquidDroid never writes global personalization settings.
 
@@ -30,7 +33,7 @@ The utility reads [DWMWA_SYSTEMBACKDROP_TYPE](https://learn.microsoft.com/en-us/
 
 A temporary [window property](https://learn.microsoft.com/en-us/windows/win32/api/winuser/nf-winuser-setpropw) identifies the specific window lifetime. Restoration checks the process, thread, HWND, property and current material. A helper process sleeps on an anonymous pipe and can restore the previous value if the main process disappears. It never monitors other windows or writes a startup entry. Recovery is best effort. If both processes are killed or the app blocks restoration, close and reopen the affected window. No persisted configuration is needed.
 
-The dialog uses native window controls, system fonts, keyboard navigation and per-monitor DPI. Its **Apply** button uses a small LiquidDroid treatment drawn from Windows system colors. Rune moves its highlight only while changing the material selection. Reduced motion skips animation. High contrast, disabled transparency and battery saver suppress the custom effect and block new requests. Changes in these preferences trigger an attempt to restore an active session.
+The dialog uses native window controls, system fonts, keyboard navigation and per-monitor DPI. Its **Apply** button uses a small LiquidDroid treatment drawn from Windows system colors. Rune animates the highlight when the material selection changes and the sample when it is pressed. Both settle without an idle animation timer. Reduced motion skips animation. High contrast, disabled transparency and battery saver suppress the custom effect and block new requests. Changes in these preferences trigger an attempt to restore an active session.
 
 ## Build and verify
 
@@ -43,7 +46,7 @@ cargo build --locked --release
 .\target\release\liquiddroid-glass.exe
 ```
 
-The optional Blood 0.0.25 package computes ten light samples for the button. Set `BLOOD` to the compiler path, use `cargo build --locked --release --features blood` and keep `liquid_motion.dll` beside the executable. Pass `--blood` to opt in. Without that flag the executable uses Rust and does not load the DLL. The optional compiler and runtime notices are in `blood/notices`. The Windows workflow verifies the archive checksum and includes dependency licenses in the CI package.
+The optional Blood 0.0.25 package computes ten light samples for the Apply button and interactive sample. Set `BLOOD` to the compiler path, use `cargo build --locked --release --features blood` and keep `liquid_motion.dll` beside the executable. Pass `--blood` to opt in. Without that flag the executable uses Rust and does not load the DLL. The optional compiler and runtime notices are in `blood/notices`. The Windows workflow verifies the archive checksum and includes dependency licenses in the CI package.
 
 On an isolated Windows test host, `cargo run --locked --release -- --smoke-windows evidence.txt` opens a separate disposable instance and targets only its own test HWND. The probe verifies native control creation, cross-process DWM attribute readback for each offered material, competing requests, explicit restoration, recovery after pipe disconnect and teardown. It never enumerates personal windows or changes global settings.
 

@@ -7,6 +7,10 @@ Select a window and choose Acrylic, Mica or Mica Alt. Apply changes only that
 window's DWM backdrop. Try “This window” first. An app's opaque title bar or
 client area can hide the effect. Restore before trying another window.
 
+Try for 15 s requests a temporary backdrop and attempts to restore it when
+the countdown ends. Keep until close cancels the countdown. Click the Pearl
+sample to compare two custom glass lenses inside LiquidDroid only.
+
 Restore or close the dialog to try to return to the original backdrop.
 A different current material is left alone. If restoration fails, reopen
 the affected window. The recovery helper exits with the session.

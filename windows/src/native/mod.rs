@@ -2,11 +2,16 @@
 pub(super) mod backdrop;
 mod button;
 use crate::{
+    lens::Sample,
     material::Light,
     session::{Restore, Target},
 };
 use backdrop::Session;
-use std::{cell::RefCell, io::Write, time::Instant};
+use std::{
+    cell::RefCell,
+    io::Write,
+    time::{Duration, Instant},
+};
 use windows::{
     UI::ViewManagement::UISettings,
     Win32::{
@@ -33,6 +38,10 @@ const MATERIAL: i32 = 112;
 const APPLY: i32 = 113;
 const RESTORE: i32 = 114;
 const STATUS: i32 = 115;
+const SAMPLE: i32 = 119;
+const TRIAL: i32 = 120;
+const CURRENT: i32 = 121;
+const TRIAL_TIMER: usize = 4;
 pub(super) const MATERIALS: [(&str, i32); 3] = [
     ("Acrylic", DWMSBT_TRANSIENTWINDOW.0),
     ("Mica", DWMSBT_MAINWINDOW.0),
@@ -91,6 +100,8 @@ struct Dialog {
     hwnd: HWND,
     start: Instant,
     light: Light,
+    sample: Option<Sample>,
+    deadline: Option<Instant>,
     access: Access,
     targets: Vec<(Target, String)>,
     active: Option<Session>,
@@ -147,11 +158,46 @@ impl Dialog {
             }
         }
         message(h, WINDOWS, CB_SETCURSEL, 0);
+        self.read_current();
+    }
+    fn read_current(&self) {
+        let index = message(self.hwnd, WINDOWS, CB_GETCURSEL, 0) as usize;
+        let value = self.targets.get(index).and_then(|(t, _)| t.read().ok());
+        let name = match value {
+            Some(0) => "Automatic",
+            Some(1) => "None",
+            Some(id) => MATERIALS
+                .iter()
+                .find(|m| m.1 == id)
+                .map_or("Unknown", |m| m.0),
+            None => "Unavailable",
+        };
+        unsafe {
+            let _ = SetDlgItemTextW(
+                self.hwnd,
+                CURRENT,
+                &HSTRING::from(format!("Windows reports: {name}")),
+            );
+        }
     }
     fn update(&mut self) {
         let h = self.hwnd;
         let current = self.active.is_some();
+        let trial = self.deadline.is_some();
+        unsafe {
+            let _ = SetDlgItemTextW(
+                h,
+                TRIAL,
+                if trial {
+                    w!("&Keep until close")
+                } else {
+                    w!("Try for &15 s")
+                },
+            );
+        }
         for (id, enabled) in [
+            (SAMPLE, self.access.effects && self.sample.is_some()),
+            (TRIAL, self.access.effects && (trial || !current)),
             (RESTORE, current),
             (APPLY, !current && self.access.effects),
             (REFRESH, !current),
@@ -173,9 +219,11 @@ impl Dialog {
         self.repaint();
     }
     fn repaint(&self) {
-        if let Ok(b) = unsafe { GetDlgItem(Some(self.hwnd), APPLY) } {
-            unsafe {
-                let _ = InvalidateRect(Some(b), None, false);
+        for id in [APPLY, SAMPLE] {
+            if let Ok(b) = unsafe { GetDlgItem(Some(self.hwnd), id) } {
+                unsafe {
+                    let _ = InvalidateRect(Some(b), None, false);
+                }
             }
         }
     }
@@ -196,14 +244,45 @@ impl Dialog {
     fn move_light(&mut self) {
         let t = self.start.elapsed().as_secs_f64();
         self.light.select(t, self.option(), !self.access.animate);
-        if self.light.moving(t) {
+        if !self.access.animate
+            && let Some(sample) = &mut self.sample
+        {
+            sample.select(t, sample.clear, false);
+        }
+        self.animate(t);
+    }
+    fn moving(&self, t: f64) -> bool {
+        self.light.moving(t) || self.sample.as_ref().is_some_and(|s| s.moving(t))
+    }
+    fn animate(&self, t: f64) {
+        if self.moving(t) {
             unsafe {
                 SetTimer(Some(self.hwnd), 1, 16, None);
             }
         }
         self.repaint();
     }
-    fn apply(&mut self) -> Result<(), String> {
+    fn toggle_sample(&mut self) {
+        if self.access.effects
+            && let Some(sample) = &mut self.sample
+        {
+            let now = self.start.elapsed().as_secs_f64();
+            sample.select(now, !sample.clear, self.access.animate);
+            unsafe {
+                let _ = SetDlgItemTextW(
+                    self.hwnd,
+                    SAMPLE,
+                    if sample.clear {
+                        w!("Clear glass sample")
+                    } else {
+                        w!("Regular glass sample")
+                    },
+                );
+            }
+            self.animate(now);
+        }
+    }
+    fn apply(&mut self, timed: bool) -> Result<(), String> {
         if self.active.is_some() || self.probe {
             return Ok(());
         }
@@ -223,7 +302,25 @@ impl Dialog {
             return Err("The window changed. Refresh the list and select it again.".into());
         }
         let (label, value) = *MATERIALS.get(self.option()).ok_or("Choose a material.")?;
-        self.active = Some(Session::begin(*target, value)?);
+        // Never start a timed request if we cannot schedule its restoration.
+        let deadline = Instant::now() + Duration::from_secs(15);
+        if timed && unsafe { SetTimer(Some(h), TRIAL_TIMER, 1000, None) } == 0 {
+            return Err("Could not schedule automatic restoration. No change made.".into());
+        }
+        let request = Session::begin(*target, value);
+        self.active = Some(request.inspect_err(|_| {
+            if timed {
+                self.stop_trial();
+            }
+        })?);
+        self.read_current();
+        if timed {
+            self.deadline = Some(deadline);
+            self.update();
+            self.tick();
+            self.focus_control(TRIAL);
+            return Ok(());
+        }
         note(
             h,
             &format!(
@@ -234,10 +331,42 @@ impl Dialog {
         self.focus_control(RESTORE);
         Ok(())
     }
+    fn stop_trial(&mut self) {
+        self.deadline = None;
+        unsafe {
+            let _ = KillTimer(Some(self.hwnd), TRIAL_TIMER);
+        }
+    }
+    fn tick(&mut self) {
+        let Some(deadline) = self.deadline else {
+            return;
+        };
+        let left = crate::session::seconds_left(deadline, Instant::now());
+        if left == 0 {
+            if let Err(e) = self.undo() {
+                note(
+                    self.hwnd,
+                    &format!("Automatic restore failed. Use Restore to retry. {e}"),
+                );
+            }
+        } else {
+            note(
+                self.hwnd,
+                &format!(
+                    "Restoring in {left} s. Keep until close cancels the countdown. Restore ends the trial now."
+                ),
+            );
+        }
+    }
     fn undo(&mut self) -> Result<(), String> {
+        if self.deadline.is_some() {
+            self.stop_trial();
+            self.update();
+        }
         if let Some(session) = self.active.as_mut() {
             let result = session.restore()?;
             self.active = None;
+            self.read_current();
             note(
                 self.hwnd,
                 match result {
@@ -307,8 +436,19 @@ impl Dialog {
             }
             WM_COMMAND => match (w.0 & 65535) as i32 {
                 2 => self.close(),
-                APPLY => {
-                    if let Err(e) = self.apply() {
+                SAMPLE => self.toggle_sample(),
+                TRIAL if self.deadline.is_some() => {
+                    self.stop_trial();
+                    self.update();
+                    note(
+                        h,
+                        "Kept until close. Choose Restore to end the session sooner.",
+                    );
+                    self.focus_control(RESTORE);
+                }
+                APPLY | TRIAL => {
+                    if let Err(e) = self.apply((w.0 & 65535) as i32 == TRIAL) {
+                        self.read_current();
                         note(h, &e)
                     }
                 }
@@ -320,6 +460,7 @@ impl Dialog {
                     }
                 }
                 REFRESH => self.refresh(),
+                WINDOWS if (w.0 >> 16) as u32 == CBN_SELCHANGE => self.read_current(),
                 MATERIAL if (w.0 >> 16) as u32 == CBN_SELCHANGE => self.move_light(),
                 116 => open_settings(h, w!("ms-settings:personalization-colors")),
                 117 => open_settings(h, w!("ms-settings:taskbar")),
@@ -327,8 +468,9 @@ impl Dialog {
                 _ => return 0,
             },
             WM_TIMER if w.0 == 2 && self.probe => self.close(),
+            WM_TIMER if w.0 == TRIAL_TIMER => self.tick(),
             WM_TIMER if w.0 == 1 => {
-                if !self.light.moving(self.start.elapsed().as_secs_f64()) {
+                if !self.moving(self.start.elapsed().as_secs_f64()) {
                     unsafe {
                         let _ = KillTimer(Some(h), 1);
                     }
@@ -358,21 +500,23 @@ impl Dialog {
 }
 
 unsafe extern "system" fn proc(h: HWND, msg: u32, w: WPARAM, l: LPARAM) -> isize {
-    if msg == WM_DRAWITEM && w.0 == APPLY as usize && l.0 != 0 {
+    if msg == WM_DRAWITEM && matches!(w.0 as i32, APPLY | SAMPLE) && l.0 != 0 {
         // WM_DRAWITEM supplies a valid, borrowed DRAWITEMSTRUCT for this callback.
         let item = unsafe { &*(l.0 as *const DRAWITEMSTRUCT) };
         DIALOG.with(|cell| {
             if let Ok(dialog) = cell.try_borrow()
                 && let Some(d) = dialog.as_ref()
             {
+                let sample = w.0 == SAMPLE as usize;
                 button::paint(
                     item,
                     &d.light,
                     d.start.elapsed().as_secs_f64(),
-                    d.access.effects,
+                    d.access.effects && (!sample || d.sample.is_some()),
+                    if sample { d.sample.as_ref() } else { None },
                 );
             } else {
-                button::paint(item, &Light::default(), 0., false);
+                button::paint(item, &Light::default(), 0., false, None);
             }
         });
         return 1;
@@ -387,6 +531,8 @@ unsafe extern "system" fn proc(h: HWND, msg: u32, w: WPARAM, l: LPARAM) -> isize
                 hwnd: h,
                 start: Instant::now(),
                 light: Light::default(),
+                sample: button::pearl(),
+                deadline: None,
                 access: accessibility(),
                 targets: vec![],
                 active: None,
