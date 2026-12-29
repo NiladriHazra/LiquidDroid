@@ -31,7 +31,10 @@ pub fn run(path: Option<&String>) -> Result<(), String> {
         );
         m.open(Some(panel));
         m.time = 1.;
-        for s in [Surface::Dock, Surface::Pop] {
+        for s in SURFACES {
+            if s == Surface::Bar && !m.desktop() {
+                continue;
+            }
             let bounds = m.bounds(s);
             let frame = ui::draw(&mut fonts, &m, s, host.scale, false);
             if frame.hits.is_empty()

@@ -1,5 +1,7 @@
 name: Windows glass
 on:
+  pull_request:
+    paths: ['windows/**', 'rust-toolchain.toml', '.github/workflows/windows-glass.yml']
   push:
     branches: [codex/windows-liquid-glass]
     paths: ['windows/**', 'rust-toolchain.toml', '.github/workflows/windows-glass.yml']

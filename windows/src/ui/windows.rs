@@ -113,14 +113,18 @@ pub(super) fn quick(p: &mut Canvas, m: &Model) {
         p,
         m,
         area(32., 372., 193., 29.),
-        "Switch to Glass desktop",
+        if m.reservation.pending() {
+            "Retry Glass desktop"
+        } else {
+            "Switch to Glass desktop"
+        },
         Mode(Experience::Desktop),
         false,
     );
     pill(p, m, area(239., 372., 115., 29.), "Quit", Exit, false);
 }
 pub(super) fn settings_home(p: &mut Canvas, m: &Model) {
-    let selected = m.desktop();
+    let selected = m.prefs.mode == Experience::Desktop;
     for (i, title, desc, mode) in [
         (
             0,
@@ -131,7 +135,11 @@ pub(super) fn settings_home(p: &mut Canvas, m: &Model) {
         (
             1,
             "Glass desktop",
-            "Add the menu bar and animated dock",
+            if m.reservation.pending() {
+                "Menu bar unavailable. Select to retry."
+            } else {
+                "Add the menu bar and animated dock"
+            },
             Experience::Desktop,
         ),
     ] {

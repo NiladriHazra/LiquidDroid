@@ -1,4 +1,5 @@
 //! Single-threaded Win32 message loop. Worker threads own no HWNDs or render state.
+mod appbar;
 mod audio;
 mod backdrop;
 mod background;
@@ -384,6 +385,7 @@ impl Host {
         use Action::*;
         let before = self.model.panel;
         let old_mode = self.model.prefs.mode;
+        let was_waiting = self.model.reservation.pending();
         let was_solid = self.model.style().solid;
         if let Launch(app) = a {
             self.model.bounce = Some((app, self.model.time));
@@ -445,7 +447,9 @@ impl Host {
         if was_solid != self.model.style().solid {
             self.effects();
         }
-        if self.model.prefs.mode != old_mode {
+        if self.model.prefs.mode != old_mode
+            || (was_waiting && matches!(a, Mode(Experience::Desktop)))
+        {
             self.relayout(true);
         }
         if close {
@@ -552,21 +556,12 @@ impl Host {
             self.win.origin,
             self.win.screen,
         );
-        match self.win.layout(self.model.desktop()) {
-            Ok((w, h)) => {
-                self.model.w = w;
-                self.model.h = h;
-            }
-            Err(_) => {
-                self.model.prefs.mode = Experience::Windows;
-                if let Ok((w, h)) = self.win.layout(false) {
-                    self.model.w = w;
-                    self.model.h = h;
-                }
-                self.model
-                    .notify("Desktop unavailable. Quick tools active.");
-            }
+        if force {
+            self.model.reservation = Reservation::default();
         }
+        // During a display transition even the primary work area can be absent.
+        // Retain the previous logical bounds until the next display notification.
+        let _ = arrange(&mut self.win, &mut self.model);
         if force
             || previous
                 != (
@@ -722,6 +717,12 @@ impl Host {
         }
         None
     }
+    fn retry_in(&self) -> Option<Duration> {
+        if self.drag.is_some() || self.model.motion.held.is_some() {
+            return None;
+        }
+        self.model.reservation.wait(Instant::now())
+    }
     fn pump(&mut self) -> windows::core::Result<()> {
         let start = Instant::now();
         let bar = self.win.handles[0];
@@ -742,7 +743,10 @@ impl Host {
                     bar,
                     self.win.hz,
                     fast || self.pending_slide.is_some() || scene_pending,
-                    self.next_status(poll),
+                    self.next_status(poll)
+                        .into_iter()
+                        .chain(self.retry_in())
+                        .min(),
                 )?;
                 if msg.message == WM_QUIT {
                     break;
@@ -777,6 +781,9 @@ impl Host {
                     },
                     audio::READY if msg.hwnd.is_invalid() => self.audio_reply(),
                     WM_TIMER if msg.hwnd == bar && msg.wParam.0 == IDLE => {
+                        if self.retry_in() == Some(Duration::ZERO) {
+                            self.relayout(false);
+                        }
                         if poll || self.fullscreen {
                             self.scene_changed();
                         }
@@ -858,9 +865,10 @@ impl Host {
                         self.cancel_pointer()
                     }
                     EXPLORER if msg.hwnd == bar => {
-                        self.win.reattach();
-                        self.relayout(true);
+                        self.win.detach();
+                        self.relayout(self.model.reservation.pending());
                     }
+                    DISPLAY if msg.hwnd == bar => self.relayout(self.model.reservation.pending()),
                     ACCESS if msg.hwnd == bar => {
                         self.tick();
                         self.model.sync_access(system::accessibility());
@@ -897,6 +905,21 @@ impl Host {
     }
 }
 
+fn arrange(win: &mut Windows, model: &mut Model) -> windows::core::Result<()> {
+    let waiting = model.reservation.pending();
+    (model.w, model.h) = model.reservation.place(
+        model.prefs.mode == Experience::Desktop,
+        Instant::now(),
+        |desktop| win.layout(desktop),
+    )?;
+    if !waiting && model.reservation.pending() {
+        model.notify("Menu bar unavailable. Quick tools active.");
+    } else if waiting && model.desktop() {
+        model.notify("Glass desktop restored");
+    }
+    Ok(())
+}
+
 pub fn run() -> Result<(), String> {
     unsafe {
         RoInitialize(RO_INIT_SINGLETHREADED).map_err(|e| e.to_string())?;
@@ -907,19 +930,13 @@ pub fn run() -> Result<(), String> {
     }
     let dir = system::data_dir()?;
     let settings = dir.join("preferences.txt");
-    let mut saved = fs::read_to_string(&settings)
+    let saved = fs::read_to_string(&settings)
         .map(|s| Prefs::parse(&s))
         .unwrap_or_default();
     let fonts = Resources::load()?;
     let mut win = Windows::new().map_err(|e| e.to_string())?;
-    let (width, height) = win
-        .layout(saved.mode == Experience::Desktop)
-        .or_else(|_| {
-            saved.mode = Experience::Windows;
-            win.layout(false)
-        })
-        .map_err(|e| e.to_string())?;
-    let mut model = Model::new(width, height, saved);
+    let mut model = Model::new(0., 0., saved);
+    arrange(&mut win, &mut model).map_err(|e| e.to_string())?;
     model.sync_access(system::accessibility());
     let background = Background::new(&dir);
     model.can_restore = background.pending();

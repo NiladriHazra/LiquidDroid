@@ -4,9 +4,11 @@ use std::path::PathBuf;
 mod motion;
 #[cfg(any(windows, test))]
 pub mod pacing;
+mod reservation;
 #[cfg(any(windows, test))]
 pub mod storage;
 pub use motion::*;
+pub use reservation::Reservation;
 
 pub const SETTINGS: &[(&str, &str)] = &[
     ("Display and scaling", "ms-settings:display"),
@@ -299,6 +301,7 @@ pub struct Model {
     pub w: f32,
     pub h: f32,
     pub prefs: Prefs,
+    pub reservation: Reservation,
     pub status: Status,
     pub panel: Option<Panel>,
     pub hover: Option<Action>,
@@ -321,6 +324,7 @@ impl Model {
             w,
             h,
             prefs,
+            reservation: Reservation::default(),
             status: Status::default(),
             panel: None,
             hover: None,
@@ -425,7 +429,8 @@ impl Model {
         use Action::*;
         match a {
             Mode(mode) => {
-                if self.prefs.mode != mode {
+                if self.prefs.mode != mode || self.reservation.pending() {
+                    self.reservation = Reservation::default();
                     self.prefs.mode = mode;
                     self.cancel_input();
                     self.motion.dock = SpringTrack::at_rest(0.);

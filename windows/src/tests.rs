@@ -316,6 +316,69 @@ fn windows_default_mode_leaves_work_area_and_preserves_dock_customization() {
 }
 
 #[test]
+fn explorer_outage_keeps_customizations_and_recovers_the_selected_mode() {
+    use std::time::{Duration, Instant};
+    let mut m = model();
+    m.act(Action::DockItem(4), 0);
+    let saved = m.prefs;
+    let now = Instant::now();
+    let reject = |desktop: bool| if desktop { Err(()) } else { Ok(()) };
+    m.reservation.place(true, now, reject).unwrap();
+    assert!(!m.desktop());
+    assert_eq!(m.bounds(Surface::Bar), Area::default());
+    assert_eq!(m.bounds(Surface::Dock).w, 252.);
+    assert_eq!(Prefs::parse(&m.prefs.encode()), saved);
+    let delay = m.reservation.wait(now).unwrap();
+    assert_eq!(delay, Duration::from_millis(250));
+    let mut requests = Vec::new();
+    for t in 1..250 {
+        m.reservation
+            .place(true, now + Duration::from_millis(t), |desktop| {
+                requests.push(desktop);
+                Ok::<_, ()>(())
+            })
+            .unwrap();
+    }
+    assert_eq!(requests, [false; 249]);
+    m.reservation
+        .place(true, now + delay, |desktop| {
+            assert!(desktop);
+            Ok::<_, ()>(())
+        })
+        .unwrap();
+    assert!(m.desktop());
+    assert_eq!(m.prefs, saved);
+    assert_eq!(m.reservation.wait(now), None);
+}
+
+#[test]
+fn unavailable_desktop_stops_retrying_until_explicitly_requested_or_cancelled() {
+    use std::time::{Duration, Instant};
+    let mut m = model();
+    let mut now = Instant::now();
+    let reject = |desktop: bool| if desktop { Err(()) } else { Ok(()) };
+    for ms in [250, 500, 1000, 2000, 4000] {
+        m.reservation.place(true, now, reject).unwrap();
+        assert_eq!(m.reservation.wait(now), Some(Duration::from_millis(ms)));
+        now += Duration::from_millis(ms);
+    }
+    m.reservation.place(true, now, reject).unwrap();
+    assert!(m.reservation.pending());
+    assert_eq!(m.reservation.wait(now), None);
+    let later = now + Duration::from_secs(3600);
+    assert_eq!(m.reservation.place(true, later, Ok::<_, ()>), Ok(false));
+    m.act(Action::Mode(Experience::Desktop), 0);
+    assert!(!m.reservation.pending());
+    m.reservation.place(true, later, reject).unwrap();
+    assert!(m.reservation.wait(later).is_some());
+    m.act(Action::Mode(Experience::Windows), 0);
+    assert_eq!(m.reservation.wait(later), None);
+    assert!(!m.reservation.pending());
+    assert_eq!(m.prefs.mode, Experience::Windows);
+    assert_eq!(m.reservation.place(false, later, Ok::<_, ()>), Ok(false));
+}
+
+#[test]
 fn reversing_a_panel_preserves_velocity_and_collapse_finishes() {
     let mut m = model();
     m.open(Some(Panel::Center));
