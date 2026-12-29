@@ -27,25 +27,19 @@ def check_skins(page, options):
     assert page.locator('.choices label svg[aria-hidden="true"]').count() == 20
 
     def verify_icons(expected):
-        if not options.cpu:
-            return
-        # Sample the actual backing beneath each accessible app button.
-        # This catches stale plates, a misplaced dock or a mismatched bit.
-        until(page, """([names,expected]) => {
-          const c=document.querySelector('#home'), box=c.getBoundingClientRect()
-          const host=c.previousElementSibling, layer=host?.shadowRoot?.querySelector('canvas')
-          if (!layer) return false
-          if (!expected.length) return host.style.display==='none'
-          const ctx=layer.getContext('2d')
-          const buttons=[...document.querySelectorAll('.screen button')]
-          return names.every(name=>{
-            const b=buttons.find(e=>e.textContent===name)?.getBoundingClientRect()
-            if (!b) return false
-            const x=(b.left-box.left+b.width/2)*layer.width/box.width
-            const y=(b.top-box.top+b.width/2)*layer.height/box.height
-            return (ctx.getImageData(x,y,1,1).data[3]>100)===expected.includes(name)
+        # Verify actual refracted canvas coverage, not a matching CSS class.
+        until(page, """expected => {
+          const icons=[...document.querySelectorAll('.app .plate')]
+          if (!icons.length) return !expected.length && !document.querySelector('#home [data-liquid-surface]')
+          if (icons.length !== 20) return false
+          return icons.every(icon => {
+            const layer=icon.querySelector('[data-liquid-surface=refracted] canvas')
+            const want=expected.includes(icon.closest('.app').dataset.open)
+            if (!layer) return !want && !icon.querySelector('canvas')
+            const alpha=layer.getContext('2d').getImageData(layer.width/2, layer.height/2, 1, 1).data[3]
+            return want && layer.width > 30 && alpha > 100
           })
-        }""", arg=[names, expected])
+        }""", arg=expected)
 
     def open_picker():
         page.locator("#choose").click()
@@ -104,6 +98,70 @@ def check_skins(page, options):
     verify_icons(names)
 
 
+def check_personalization(page):
+    """A compatible app, an icon-only app and the dock follow different rules."""
+    page.set_viewport_size({"width": 1200, "height": 864})
+    choose = page.locator("#choose")
+
+    def change(name, value):
+        option = page.locator(f'[data-options="{name}"] [value="{value}"]')
+        option.click()
+        assert option.get_attribute("aria-pressed") == "true"
+
+    change("pack", "color")
+    page.locator(".plate.color [data-liquid-surface=refracted]").first.wait_for(state="attached")
+    change("dock", "floating")
+    assert page.locator(".dock.floating > [data-liquid-surface]").count() == 0
+    change("dock", "capsule")
+    page.locator(".dock.capsule > [data-liquid-surface=refracted]").wait_for(state="attached")
+    change("glass", "ocean")
+    change("wall", "ink")
+    page.locator('#wall[src$="ink.png"]').wait_for()
+    change("pack", "tinted")
+    page.locator(".plate.tinted").first.wait_for()
+    page.locator('[data-open="Lists"]').tap()
+    page.locator(".checklist [data-liquid-surface=refracted]").wait_for(state="attached")
+    page.locator('.checklist input[value="Pasta"]').tap()
+    assert page.locator("progress").get_attribute("value") == "3"
+    page.locator('.scopes [value="selected"]').check()
+    assert page.locator(".checklist [data-liquid-surface]").count() == 0
+    assert page.locator('.checklist input[value="Pasta"]').is_checked()
+    choose.click()
+    page.locator('[data-show="follows"]').click()
+    assert page.locator(".choices label:visible").count() == 1
+    page.locator('.choices [value="Lists"]').check()
+    page.locator('[data-show="all"]').click()
+    page.locator('.choices [value="Messages"]').check()
+    page.locator('[data-show="selected"]').click()
+    assert page.locator(".choices label:visible").count() == 2
+    page.locator("#done").click()
+    page.locator(".checklist [data-liquid-surface=refracted]").wait_for(state="attached")
+    assert page.locator('.checklist input[value="Pasta"]').is_checked()
+    page.locator("[data-list]").click()
+    assert page.locator(".checklist input:checked").count() == 6
+    page.keyboard.press("Escape")
+    assert page.locator(".plate.tinted").count() == 2
+    page.locator('[data-open="Messages"]').tap()
+    assert page.locator(".sample").is_visible()
+    assert page.locator("#home [data-liquid-surface]").count() == 0
+    page.keyboard.press("Escape")
+    page.locator('.scopes [value="full"]').check()
+    page.locator(".status-trigger").tap()
+    page.locator('[data-level="Brightness"] [data-glass-lens]').wait_for(state="attached")
+    page.locator('[data-level="Brightness"]').press("ArrowRight")
+    assert page.locator('[data-level="Brightness"]').get_attribute("aria-valuetext") == "81%"
+    page.locator("[data-layout]").click()
+    assert page.locator(".tools.compact").is_visible()
+    page.reload()
+    page.wait_for_selector(".loading[hidden]", state="attached")
+    assert page.locator(".dock.capsule .plate.tinted").count() == 4
+    page.locator('[data-page="Control Center"]').click()
+    assert page.locator(".tools.compact").is_visible()
+    page.set_viewport_size({"width": 320, "height": 710})
+    assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
+    assert page.locator(".device").bounding_box()["height"] < 710
+
+
 def exercise(page, options):
     errors, wasm = [], []
     page.on("pageerror", lambda exc: errors.append(str(exc)[:240]))
@@ -159,6 +217,11 @@ def exercise(page, options):
         page.wait_for_timeout(700)
         check("Home")
     # A swipe beginning on a clock/calendar widget must not open that widget.
+    drag(point(.21, .12), point(.21, .5))
+    check("App Search")
+    page.keyboard.press("Escape")
+    check("Home")
+    page.wait_for_timeout(500)
     drag(point(.8, .12), point(.8, .56))
     check("Control Center")
     page.wait_for_timeout(700)
@@ -175,13 +238,14 @@ def exercise(page, options):
     drag(point(.39, .9), point(.39, .56))
     check("App Search")
     page.wait_for_timeout(650)
-    # Rune replaces the mirrored textbox with its native IME field on focus.
+    # The search field remains keyboard-accessible during gesture handoff.
     page.mouse.click(*point(.52, .095))
     page.keyboard.type("notes", delay=40)
     screen.get_by_role("button", name="Calendar", exact=True).wait_for(state="detached")
     page.keyboard.press("Enter")
     until(page, "document.querySelector('#hint').textContent.startsWith('Notes')")
-    page.mouse.click(*target("button", "Return home"))
+    # Let the newly opened app settle before targeting its moving close button.
+    screen.get_by_role("button", name="Return home").click()
     check("Home")
     page.locator('[data-page="App Search"]').click()
     check("App Search")
@@ -201,7 +265,9 @@ def exercise(page, options):
         check(title)
     page.set_viewport_size({"width": 844, "height": 390})
     check("Home")
+    assert not wasm, "DOM Home must not load the standalone Rune bundle"
     # Also exercise the public binding without the page's minute timer.
+    page.emulate_media(reduced_motion="reduce", contrast="no-preference")
     page.evaluate("""async () => {
         const host = document.createElement('aside')
         host.style.cssText='position:fixed;top:0;left:0;width:300px;height:650px'
@@ -217,6 +283,30 @@ def exercise(page, options):
     }""")
     page.locator("aside").get_by_role("button", name=re.compile("Clock widget, 21:58")).wait_for(state="attached")
     page.locator("aside").get_by_role("button", name=re.compile("February 29")).wait_for(state="attached")
+    if options.cpu:
+        # Keep covering the separate canvas renderer, including its app mask
+        # and pixel alignment. These names and bit positions match launcher.rs.
+        backing = """full => {
+          const canvas=document.querySelector('aside canvas')
+          const rect=canvas.getBoundingClientRect()
+          const layer=canvas.previousElementSibling?.shadowRoot?.querySelector('canvas')
+          const buttons=[...document.querySelectorAll('aside button')]
+          const selected=['Calendar','Weather','Timer','Music','Settings']
+          return layer && [...selected,'Glass','Messages','Search','Library','Clock'].every(name=>{
+            const b=buttons.find(e=>e.textContent===name)?.getBoundingClientRect()
+            if (!b) return false
+            const x=(b.left-rect.left+b.width/2)*layer.width/rect.width
+            const y=(b.top-rect.top+b.width/2)*layer.height/rect.height
+            const lit=layer.getContext('2d').getImageData(x,y,1,1).data[3]>100
+            return lit===(full || selected.includes(name))
+          })
+        }"""
+        until(page, backing, True)
+        page.evaluate("api.launcherSkin(false,1 | 1 << 6 | 1 << 9 | 1 << 17 | 1 << 19)")
+        until(page, backing, False)
+        page.evaluate("api.launcherSkin(false,0)")
+        until(page, "document.querySelector('aside canvas').previousElementSibling?.style.display==='none'")
+        page.evaluate("api.launcherSkin(true,0)")
     page.evaluate("api.setValue(1)")
     until(page, "changes.at(-1)?.[0]==='Control Center'")
     page.wait_for_timeout(500)
@@ -231,8 +321,9 @@ def exercise(page, options):
     page.evaluate("api.close();document.querySelector('aside').remove()")
     assert len(wasm) == 1, wasm
     check_skins(page, options)
+    check_personalization(page)
     assert not errors, errors
-    print("Liquid Home gestures, search, keyboard, contrast, rotation, clock, idle, skin and persistence checks passed.")
+    print("Liquid Home gestures, search, keyboard, contrast, rotation, clock, idle, skin, Lists, dock and persistence checks passed.")
 
 
 if __name__ == "__main__":
