@@ -521,16 +521,31 @@ def share_theme(source: str) -> tuple[str, list[str]]:
                 return True
         return False
 
-    if uses_host(words, app_hosts):
-        return source, []
     if any(word in {"dev", "setContent"} and i and words[i - 1] in {"fun", "class", "val", "var", "as"}
            for i, word in enumerate(words)):
         return source, []
-    edits, messages = [], []
-    wrapper = "dev.liquiddroid.compose.LiquidDroidApp"
+    # An app host in a sibling activity only wraps that activity. A host in a
+    # shared helper outside any root could wrap them all, so stay conservative.
+    roots = []
+    outside = 0
     for i in range(1, len(words) - 2):
         if words[i:i + 2] != ["setContent", "{"] or words[i - 1] in {".", "fun"}:
             continue
+        if i < outside:
+            # Both replacements would use offsets into the original source.
+            line = source.count("\n", 0, tokens[i].start) + 1
+            return source, [f"L{line}: skipped app host (nested setContent)"]
+        if uses_host(words[outside:i], app_hosts):
+            return source, []
+        outside = pairs[i + 1] + 1
+        if not uses_host(words[i + 2:outside], app_hosts):
+            roots.append(i)
+    if uses_host(words[outside:], app_hosts):
+        return source, []
+
+    edits, messages = [], []
+    wrapper = "dev.liquiddroid.compose.LiquidDroidApp"
+    for i in roots:
         theme = i + 2
         body = theme + 1
         if words[body:body + 1] == ["("]:
