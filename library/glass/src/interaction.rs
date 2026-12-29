@@ -66,6 +66,41 @@ impl ControlMotion {
     pub fn cancel(&mut self) {
         *self = Self::default();
     }
+    /// Move the same thumb as a tap when the host changes a switch binding.
+    /// Call once on a change, then advance with the existing poll callback.
+    /// No input, haptics or change events are generated.
+    pub fn switch_value(&mut self, key: &str, from: bool, to: bool) {
+        let x = |v: bool| {
+            if v {
+                crate::controls::SWITCH_TRAVEL
+            } else {
+                0.
+            }
+        };
+        self.release_value(key, LensProfile::Switch, x(from), x(to));
+    }
+    /// Move the selection of an equal-width segment row after an external
+    /// value change. Positions are in the control's logical coordinate space.
+    pub fn segment_value(&mut self, key: &str, width: f32, count: usize, from: usize, to: usize) {
+        if count == 0 || !width.is_finite() || width <= 0. {
+            return;
+        }
+        let cell = width.max(1.) / count as f32;
+        let x = |i: usize| (i.min(count - 1) as f32) * cell;
+        self.release_value(key, LensProfile::Segment, x(from), x(to));
+    }
+    fn release_value(&mut self, key: &str, profile: LensProfile, from: f32, to: f32) {
+        if from == to || self.down {
+            return;
+        }
+        // Use the gesture release path so a second update during motion
+        // retargets the live spring with its current velocity.
+        Driver {
+            binding: Some((Rc::from(key), |state: &mut Self| state)),
+            profile,
+        }
+        .release(self, from, to);
+    }
     pub fn preview(&self, key: &str, reduced: bool) -> Option<LensPose> {
         (self.focus.as_deref() == Some(key)).then(|| self.lens.pose(reduced))
     }
@@ -201,5 +236,42 @@ impl<S: 'static> Driver<S> {
             }
             tx.wake_after(std::time::Duration::ZERO);
         })
+    }
+}
+
+#[cfg(test)]
+mod value_tests {
+    use super::*;
+
+    #[test]
+    fn switch_binding_reverses_a_moving_thumb_without_a_jump() {
+        let mut motion = ControlMotion::default();
+        motion.switch_value("audio", false, false);
+        assert!(!motion.tick(0., false));
+        motion.switch_value("audio", false, true);
+        assert!(motion.tick(0.033, false));
+        let mid = motion.preview("audio", false).unwrap().center;
+        assert!(mid > 0. && mid < crate::controls::SWITCH_TRAVEL);
+        motion.switch_value("audio", true, false);
+        assert_eq!(motion.preview("audio", false).unwrap().center, mid);
+        for _ in 0..120 {
+            motion.tick(1. / 60., false);
+        }
+        assert!(motion.preview("audio", false).is_none());
+        assert!(!motion.tick(0.1, false));
+    }
+
+    #[test]
+    fn segment_updates_validate_geometry_and_honor_reduced_motion() {
+        let mut motion = ControlMotion::default();
+        motion.segment_value("period", f32::NAN, 3, 1, 2);
+        motion.segment_value("period", 96., 0, 1, 2);
+        assert!(!motion.tick(0., false));
+        motion.segment_value("period", 300., 3, 1, 2);
+        assert_eq!(motion.preview("period", false).unwrap().center, 100.);
+        assert_eq!(motion.preview("period", true).unwrap().center, 200.);
+        assert!(motion.tick(0., true));
+        assert!(!motion.tick(0., true));
+        assert!(motion.preview("period", false).is_none());
     }
 }
