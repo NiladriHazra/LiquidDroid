@@ -1,0 +1,67 @@
+name: Windows backdrop stress
+on:
+  pull_request:
+    paths:
+      - 'windows/tools/bench/**'
+      - 'windows/src/native/backdrop.rs'
+      - 'windows/src/session.rs'
+      - 'windows/Cargo.*'
+      - 'rust-toolchain.toml'
+      - '.github/workflows/windows-stress.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: windows-stress-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  dwm:
+    name: Windows x64 DWM stress
+    runs-on: windows-2025
+    timeout-minutes: 10
+    env:
+      CARGO_INCREMENTAL: '0'
+      CARGO_TERM_COLOR: never
+    defaults:
+      run:
+        working-directory: windows/tools/bench
+        shell: pwsh
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          sparse-checkout: |
+            windows/src
+            windows/tools/bench
+      - name: Check the isolated harness and production core
+        run: |
+          $ErrorActionPreference = "Stop"
+          $PSNativeCommandUseErrorActionPreference = $true
+          rustup toolchain install 1.99.1 --profile minimal --no-self-update
+          rustc -Vv
+          cargo test --locked --release
+      - name: Exercise native window changes, races and recovery
+        run: |
+          $ErrorActionPreference = "Stop"
+          $PSNativeCommandUseErrorActionPreference = $true
+          cargo run --locked --release -- --stress
+          $rows = @(Import-Csv evidence/cycles.csv)
+          if ($rows.Count -ne 120) { throw "Incomplete native stress run" }
+          foreach ($name in @('Acrylic', 'Mica', 'Mica Alt')) {
+            if (@($rows | Where-Object material -eq $name).Count -ne 40) {
+              throw "Incomplete samples for $name"
+            }
+          }
+          Get-Content evidence/summary.md >> $env:GITHUB_STEP_SUMMARY
+      - name: Retain timings and checks only
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: Windows-DWM-stress
+          path: |
+            windows/tools/bench/evidence/cycles.csv
+            windows/tools/bench/evidence/summary.md
+          if-no-files-found: error
+          retention-days: 14
