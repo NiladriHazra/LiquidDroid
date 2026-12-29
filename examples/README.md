@@ -2,6 +2,10 @@
 
 [Download the Android Studio starter](https://github.com/NiladriHazra/LiquidDroid/releases/download/v0.4.0/LiquidDroid-Compose-arm64.zip) and open the extracted folder. Use JDK 21, Android SDK 37.1 and an Android 12 or newer arm64 phone or emulator. The ZIP includes the Gradle wrapper, lagoon photo and prebuilt libraries. The `android/` directory here supplies the source files used to assemble it.
 
+## Follow Liquid Home in your own app
+
+[Daypack](home-style/README.md) is a separate Compose example. Its packing list follows the launcher’s choice between Material and LiquidDroid while keeping your draft and current screen. It uses Material when the launcher is unavailable.
+
 ## Match an iOS screen
 
 The [paired settings screen](paired/README.md) shows the SwiftUI source, existing Android controls, a reviewed calendar bridge and the commands to inspect the result. The [Android capture](../docs/images/paired.png) shows the two callback counters after testing both actions.

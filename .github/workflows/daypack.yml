@@ -1,0 +1,75 @@
+name: Daypack consumer
+
+on:
+  pull_request:
+    paths:
+      - 'examples/home-style/**'
+      - '.github/workflows/daypack.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: daypack-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  consumer:
+    name: Build and exercise the Compose consumer
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          submodules: false
+      - name: Install the SDK and verified Compose release
+        run: |
+          echo "JAVA_HOME=$JAVA_HOME_21_X64" >> "$GITHUB_ENV"
+          echo "$JAVA_HOME_21_X64/bin" >> "$GITHUB_PATH"
+          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-37.1" "build-tools;37.0.0"
+          ./examples/home-style/prepare.sh
+      - name: Build the app and instrumentation from the published libraries
+        run: |
+          ./gradlew --no-daemon -p examples/home-style -PdaypackEmulator assembleDebug assembleDebugAndroidTest
+          if [[ -f launcher/src/main/kotlin/dev/liquiddroid/launcher/AppearanceProvider.kt ]]; then
+            "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-37.0"
+            ./launcher/gradlew --no-daemon assembleDebug
+          fi
+      - name: Exercise both styles on a disposable API 35 emulator
+        timeout-minutes: 10
+        run: |
+          set -euo pipefail
+          export PATH="$ANDROID_HOME/cmdline-tools/latest/bin:$ANDROID_HOME/platform-tools:$ANDROID_HOME/emulator:$PATH"
+          export ANDROID_AVD_HOME="$RUNNER_TEMP/daypack-avd"
+          mkdir "$ANDROID_AVD_HOME"
+          image="system-images;android-35;google_apis;x86_64"
+          sdkmanager "emulator" "$image" > "$RUNNER_TEMP/daypack-sdk.log"
+          if [[ ! -w /dev/kvm ]]; then sudo setfacl -m "u:$(id -un):rw" /dev/kvm; fi
+          echo no | avdmanager create avd -n DaypackCi -k "$image" -d pixel_4
+          emulator -avd DaypackCi -port 5586 -accel on -cores 2 -memory 2560 -gpu swiftshader \
+            -no-boot-anim -no-window -no-snapshot -no-audio -no-metrics -camera-front none -camera-back none \
+            > "$RUNNER_TEMP/daypack-emulator.log" 2>&1 &
+          emulator_pid=$!
+          trap 'kill "$emulator_pid" 2>/dev/null || true' EXIT
+          device() { adb -s emulator-5586 "$@"; }
+          timeout 150 adb -s emulator-5586 wait-for-device
+          until [[ "$(device shell getprop sys.boot_completed | tr -d '\r')" == 1 ]]; do sleep 2; done
+          [[ "$(device emu avd name | head -1 | tr -d '\r')" == DaypackCi ]]
+          [[ "$(device shell getprop ro.kernel.qemu | tr -d '\r')" == 1 ]]
+          device install -t --no-streaming examples/home-style/build/outputs/apk/debug/*.apk
+          device install -t --no-streaming examples/home-style/build/outputs/apk/androidTest/debug/*.apk
+          app=dev.liquiddroid.daypack
+          device shell am start -W -n "$app/.MainActivity"
+          device shell dumpsys window windows | grep -E 'mCurrentFocus=.*dev\.liquiddroid\.daypack/' || \
+            device shell dumpsys window | grep -E 'mCurrentFocus=.*dev\.liquiddroid\.daypack/'
+          tests() {
+            device shell am instrument -w "$@" "$app.test/androidx.test.runner.AndroidJUnitRunner" | tee "$RUNNER_TEMP/test.log"
+            grep -Eq '^OK \([1-9][0-9]* tests?\)' "$RUNNER_TEMP/test.log"
+          }
+          tests -e expectHome absent
+          if [[ -f launcher/src/main/kotlin/dev/liquiddroid/launcher/AppearanceProvider.kt ]]; then
+            device install -t --no-streaming launcher/build/outputs/apk/debug/*.apk
+            tests -e expectHome full -e class "$app.ConsumerTest"
+          fi
