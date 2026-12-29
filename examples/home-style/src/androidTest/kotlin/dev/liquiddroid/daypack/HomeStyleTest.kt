@@ -10,6 +10,8 @@ import android.net.Uri
 import android.os.Bundle
 import android.os.Looper
 import androidx.activity.ComponentActivity
+import androidx.compose.ui.graphics.asAndroidBitmap
+import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.text.TextRange
@@ -73,13 +75,19 @@ class HomeStyleTest {
         ui.onNodeWithTag("trip").performTextReplacement("Hill walk")
         ui.onNodeWithTag("trip").performTextInputSelection(TextRange(1, 4))
         ui.onNodeWithText("Expect rain").performScrollTo().performClick().assertIsOn()
+        fun selection() = ui.onNodeWithTag("trip").fetchSemanticsNode().config[SemanticsProperties.TextSelectionRange]
+        val before = selection()
+        val materialAction = ui.onNodeWithText("View list").performScrollTo().captureToImage().asAndroidBitmap()
         assertEquals(1, calls.get())
 
         requested.set(true)
         resume()
         awaitMode("glass")
         ui.onNodeWithTag("trip").assert(hasText("Hill walk"))
+        assertEquals(before, selection())
         ui.onNodeWithText("Expect rain").assertIsOn()
+        val glassAction = ui.onNodeWithText("View list").performScrollTo().captureToImage().asAndroidBitmap()
+        assertFalse("Both styles drew the same action", materialAction.sameAs(glassAction))
         ui.onNodeWithText("View list").performScrollTo().performClick()
         ui.onNodeWithText("Rain jacket").performScrollTo().performClick().assertIsOn()
         assertEquals(2, calls.get())
