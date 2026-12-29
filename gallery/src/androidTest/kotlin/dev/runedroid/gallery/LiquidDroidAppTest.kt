@@ -39,6 +39,7 @@ import dev.liquiddroid.compose.LiquidButton
 import dev.liquiddroid.compose.LiquidGlassHost
 import dev.liquiddroid.compose.LiquidSwitch
 import dev.liquiddroid.compose.LiquidDroidApp
+import dev.liquiddroid.compose.material3.Scaffold
 import dev.liquiddroid.liquid.LocalRuneHapticsEnabled
 import io.github.neoruaa.glasmio.glass.LocalBlurBackdrop
 import io.github.neoruaa.glasmio.glass.LocalGlassBackdrop
@@ -48,6 +49,7 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotSame
 import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
+import org.junit.Assume.assumeTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -84,6 +86,54 @@ class LiquidDroidAppTest {
         ui.runOnIdle {
             assertEquals(true to true, received.last())
             assertEquals(baseline, unrelated)
+        }
+    }
+
+    @Test fun scaffoldSlotsKeepStateWhileTheSurfaceAndTransparencyChange() {
+        var reduced by mutableStateOf(false)
+        var color by mutableStateOf(Color.White)
+        val identities = arrayOfNulls<Any>(4)
+        val surfaces = arrayOfNulls<Any>(4)
+        var inherited: Any? = null
+        var sampling = false
+        @Composable fun Slot(index: Int) {
+            val identity = remember { Any() }
+            val surface = LocalGlassBackdrop.current
+            val blur = LocalBlurBackdrop.current
+            SideEffect {
+                assertSame(surface, blur)
+                identities[index] = identity
+                surfaces[index] = surface
+            }
+            Box(Modifier.size(12.dp))
+        }
+        ui.setContent {
+            LiquidDroidApp(settings = GlassSettings(reducedTransparency = reduced)) {
+                val parent = LocalGlassBackdrop.current
+                val enabled = LocalGlassAppearance.current.usesBackdrop
+                SideEffect { inherited = parent; sampling = enabled }
+                Scaffold(
+                    containerColor = color,
+                    topBar = { Slot(0) }, bottomBar = { Slot(1) },
+                    snackbarHost = { Slot(2) }, floatingActionButton = { Slot(3) },
+                ) { Box(Modifier.fillMaxSize()) }
+            }
+        }
+        val initial = ui.runOnIdle { identities.copyOf() }
+        assumeTrue("A system preference already disables glass sampling", sampling)
+        assertTrue(initial.all { it != null })
+        val first = surfaces.first()
+        ui.runOnIdle { color = Color.Black.copy(alpha = .6f) }
+        ui.runOnIdle { assertNotSame(first, surfaces.first()) }
+        for (next in listOf(true, false, true, false)) {
+            ui.runOnIdle { reduced = next }
+            ui.runOnIdle {
+                assertEquals(!next, sampling)
+                for (i in initial.indices) {
+                    assertSame(initial[i], identities[i])
+                    if (next) assertSame(inherited, surfaces[i]) else assertNotSame(inherited, surfaces[i])
+                }
+            }
         }
     }
 
