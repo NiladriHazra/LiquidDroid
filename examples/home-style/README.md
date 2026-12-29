@@ -10,6 +10,12 @@ Daypack is a small Compose packing list that opts in to Liquid Home. Edit the tr
 
 The [original starter](../android) and its Rune and visit-planner demos stay separate. This example makes no app the default launcher.
 
+## What to look for
+
+Open **Daypack** from the app library. The custom backpack adapts to the launcher mask. On Android 13 and newer it also supplies a monochrome layer for themed icons and Liquid Home’s Clear appearance. The active presentation appears beside the wordmark. Both full and selected Home settings can enable Liquid Glass. Daypack receives one Boolean, so it cannot identify which scope the user chose or read another app’s setting.
+
+Turn on **Return after sunset**. The sky, shore and reflected light in the lake change together. On supported glass renderers the water is visible inside **View list**. Material keeps an opaque action over the same scene. **Expect rain** adds ripples and a jacket to the checklist. In glass mode, drag a thumb or activate the whole row with a tap, keyboard or accessibility action. The list shows packed progress. **Edit trip** returns to the draft. The weather illustration has no continuous animation.
+
 ## Build from this repository
 
 Use JDK 21 and Android SDK 37.1. From the repository root, run the following once to download the [published Compose bundle](https://github.com/NiladriHazra/LiquidDroid/releases/tag/v0.4.0), verify its pinned SHA-256 and extract only its vendor directory. This standalone consumer uses the repository Gradle wrapper with prebuilt libraries. It needs neither a source build nor Rust.
@@ -42,4 +48,4 @@ Install a Liquid Home build with its appearance provider on the same emulator. L
 
 For a manual transition, type a name, enable **Expect rain**, open the list and check **Rain jacket**. Change the selection in Liquid Home and return to the same Daypack task. Check that the list, checked jacket and edited name survive. Use **Edit trip** to verify the draft.
 
-The [consumer workflow](../../.github/workflows/daypack.yml) runs the real app without a launcher provider and then with Liquid Home's full and selected-only settings. On the disposable emulator a launcher instrumentation fixture switches from the full style to an empty selection, then selects this installation of Daypack and restores the default. The consumer cannot write to the provider. Controlled resume checks separately cover delayed replies, draft selection, navigation, checklist state and the change in the rendered button. No screenshots are exported. These checks do not measure battery use or visual parity with another platform.
+The [consumer workflow](../../.github/workflows/daypack.yml) runs the real app without a launcher provider and then with Liquid Home's full and selected-only settings. On the disposable emulator a launcher instrumentation fixture switches from the full style to an empty selection, then selects this installation of Daypack and restores the default. The consumer cannot write to the provider. Controlled resume checks separately cover delayed replies, draft selection, navigation, checklist state and the change in the rendered button. The rendering checks draw the installed foreground and monochrome resources into Android’s [adaptive icon safe zone](https://developer.android.com/develop/ui/views/launch/icon_design_adaptive). They compare the same button before and after sunset using the mean absolute difference of 8-bit RGB channels in two interior strips, excluding its text, corners and rim. The opaque control is the baseline. The test also exercises repeated thumb drags, reversal and cancellation. No screenshots are exported. These checks do not measure battery use or visual parity with another platform.

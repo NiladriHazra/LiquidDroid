@@ -4,6 +4,8 @@
     </queries>
     <application
         android:label="Daypack"
+        android:icon="@mipmap/daypack"
+        android:roundIcon="@mipmap/daypack"
         android:allowBackup="false"
         android:supportsRtl="true"
         android:theme="@android:style/Theme.Material.Light.NoActionBar">

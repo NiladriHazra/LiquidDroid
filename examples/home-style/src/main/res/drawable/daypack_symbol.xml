@@ -1,0 +1,11 @@
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp" android:height="108dp"
+    android:viewportWidth="108" android:viewportHeight="108">
+    <!-- Real cutouts preserve the loop, flap, clasp and zip when Android supplies one tint. -->
+    <path android:pathData="M45,37 V35 C45,23 63,23 63,35 V37" android:strokeColor="#FFFFFF"
+        android:strokeWidth="4.5" android:fillColor="#00000000" />
+    <path android:fillColor="#FFFFFF" android:fillType="evenOdd" android:pathData="
+        M34,48 C30,37 39,33 54,33 C69,33 78,37 74,48 V55 Q79,55 79,61 V66 Q79,71 74,72 Q72,78 64,78 H44 Q36,78 34,72 Q29,71 29,66 V61 Q29,55 34,55 Z
+        M38,44 Q41,47 49,47 V44 Q49,42 51,42 H57 Q59,42 59,44 V47 Q67,47 70,44 V49 Q66,51 59,51 V52 A5,5 0,0 1,49 52 V51 Q42,51 38,49 Z
+        M42,62 H65 Q68,62 68,65 V68 A2,2 0,0 1,64 68 V66 H42 A2,2 0,0 1,42 62 Z" />
+</vector>
