@@ -26,7 +26,6 @@ import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.layout.onGloballyPositioned
-import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.semantics.*
 import androidx.compose.ui.text.font.FontWeight
@@ -45,12 +44,7 @@ internal fun ControlCenter(home: Home) {
             delay(1000)
         }
     }
-    val density = LocalDensity.current.density
-    val travel = 340f * density
-    val track = rememberDraggableState { home.dragControls(it / travel) }
-    val dragHandle = Modifier.draggable(track, Orientation.Vertical,
-        onDragStarted = { home.dragControls(0f) },
-        onDragStopped = { home.releaseControls(it / density, startedOpen = true) })
+    val dragHandle = Modifier.controlHandle(home)
     val editing = home.editingTools
     val style = home.style
     val body = rememberScrollState()

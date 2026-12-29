@@ -72,7 +72,7 @@ Android owns the Home role, Quick Settings, Recents, status bar and final app la
 
 A local Rune backdrop and a generated wallpaper share a source image. On accelerated Android 13+ canvases an AGSL lens samples the wallpaper beneath each surface. Touch and filtered gravity move its edge reflections. Refraction is limited to this wallpaper. Older renderers use gradients and rim lighting. Reduced transparency gives controls an opaque base.
 
-Control Center and touch highlights sample the [LiquidDroid spring](../library/glass/src/dynamics.rs). The [generator](tools/spring.rs) samples position and velocity for unit displacement and unit release speed. Cubic Hermite interpolation reconstructs both at frame time. The 61 rows take 976 bytes of raw floats. No JNI call or idle animation timer is needed. The spring carries velocity across a retarget, stops at visible limits and follows Android's animator scale. Zero scale, reduced motion and power saving bypass it.
+Control Center and touch highlights sample the [LiquidDroid spring](../library/glass/src/dynamics.rs). The [generator](tools/spring.rs) samples position and velocity for unit displacement and unit release speed. Cubic Hermite interpolation reconstructs both at frame time. The 61 rows take 976 bytes of raw floats. No JNI call or idle animation timer is needed. The spring carries velocity across a retarget, stops at visible limits and follows Android's animator scale. A cancelled drag returns to the previous destination without a fling. A second touch cannot complete an opening, dismissal or search gesture. Zero scale, reduced motion and power saving bypass it.
 
 Use the repository Rust toolchain to check the generated files. After an intentional change to the spring, run `./launcher/tools/spring --write` and review both generated Kotlin files before rerunning the checks.
 
@@ -84,6 +84,8 @@ The JVM suite checks direct Rust reference samples, interrupted transitions, 60/
 
 ## Device tests
 
+A manual run of the [Liquid Home workflow](../.github/workflows/launcher.yml) runs the device suite on a disposable Android 15 x86_64 emulator after the host checks. Pull requests run only the host checks and APK builds. No screenshots or APKs are uploaded by this workflow.
+
 Build both APKs, then use a fresh, unlocked phone AVD in portrait with default fonts and several installed apps. These tests require Python 3 and ADB. Use the exact serial and AVD name from the preview steps.
 
 ```sh
@@ -91,7 +93,7 @@ python3 -B launcher/verify_device.py --serial emulator-5584 --avd LiquidHomeTest
 python3 -B launcher/smoke.py --serial emulator-5584 --avd LiquidHomeTest
 ```
 
-The first command installs both debug packages, tests a silent Android media session, exercises playback, seek, session loss and gesture handling, and checks the original Home resolver. It never grants Home or notification access. Use `--controller-only` for a window-independent check. The optional `--capture` flag writes test screens to the app's private emulator cache. Keep screenshots and logs local.
+Before using `--install`, leave the original Home app in the foreground. The harness waits for a stable Home resolver and focus, and checks the Home role holder separately on Android 15+. It installs both debug packages, tests a silent Android media session, exercises playback, seek, session loss and gesture handling, and checks the original Home resolver. It never grants Home or notification access. Use `--controller-only` for a window-independent check. The optional `--capture` flag writes test screens to the app's private emulator cache. Keep screenshots and logs local.
 
 The smoke test covers editing, search, empty results and settings persistence through a restart. Foreground checks stop input if another window takes focus. Resolve system dialogs on the disposable device before retrying. Emulator tests cannot establish real-device fluidity, battery use or media compatibility across players.
 
@@ -104,6 +106,7 @@ The smoke test covers editing, search, empty results and settings persistence th
 
 ## Implementation references
 
+- Android [gesture cancellation](https://developer.android.com/reference/android/view/MotionEvent#ACTION_CANCEL) and Apple's [Designing Fluid Interfaces](https://developer.apple.com/videos/play/wwdc2018/803/) informed gesture interruption and redirection.
 - Apple's [iOS 26 Home Screen examples](https://www.apple.com/newsroom/2025/06/apple-elevates-the-iphone-experience-with-ios-26/), [Meet Liquid Glass](https://developer.apple.com/videos/play/wwdc2025/219/), [app icon appearances](https://developer.apple.com/videos/play/wwdc2025/220/) and [Icon Composer](https://developer.apple.com/videos/play/wwdc2025/361/) helped set icon pitch, dock width, neutral highlights and touch response. [Motion preferences](https://support.apple.com/guide/iphone/stop-or-reduce-onscreen-motion-iph0b691d3ed/ios) and [display accessibility](https://support.apple.com/en-us/111773) informed the two independent reduction controls.
 - Android [AGSL](https://developer.android.com/develop/ui/views/graphics/agsl/using-agsl), [animator status](https://developer.android.com/reference/android/animation/ValueAnimator#areAnimatorsEnabled()), [window blur](https://developer.android.com/reference/android/view/WindowManager#isCrossWindowBlurEnabled()) and [ActivityOptions](https://developer.android.com/reference/android/app/ActivityOptions) define the accelerated and fallback paths. The launcher supplies icon bounds and requests scale-up. Android controls the final animation.
 - Android [MediaSessionManager](https://developer.android.com/reference/android/media/session/MediaSessionManager), [MediaController](https://developer.android.com/reference/android/media/session/MediaController), [PlaybackState](https://developer.android.com/reference/android/media/session/PlaybackState) and [NotificationListenerService](https://developer.android.com/reference/android/service/notification/NotificationListenerService) define active session access, callbacks, playback clocks and transport capabilities.

@@ -56,6 +56,27 @@ class DeviceTests(unittest.TestCase):
         self.device.start()
         self.assertEqual(6, self.device.foreground.call_count)
 
+    @patch("verify_device.time.sleep")
+    def test_install_waits_for_stable_home_role_and_focus(self, sleep):
+        stock = ("stock/.Home", "stock")
+        self.device.home_identity = Mock(side_effect=[
+            ("android/.Resolver", "stock"), ("setup/.Home", "setup"),
+            ("stock/.Home", ""), stock, stock, stock, stock, stock, stock, stock,
+        ])
+        self.device.foreground = Mock(side_effect=[
+            "android/.Resolver", "setup/.Home", "stock/.Home", "stock/.Home",
+            "stock/.Home", "", "stock/.Home", "stock/.Home", "stock/.Home", "stock/.Home",
+        ])
+        self.assertEqual(stock, self.device.stable_home())
+        self.assertEqual(9, sleep.call_count)
+
+    def test_role_check_is_read_only_and_older_devices_keep_the_resolver_check(self):
+        self.device.shell.side_effect = ["stock/.Home", "35", "stock", "stock/.Home", "29"]
+        self.assertEqual(("stock/.Home", "stock"), self.device.home_identity())
+        self.device.shell.assert_called_with("cmd", "role", "get-role-holders", "--user", "0",
+                                            "android.app.role.HOME")
+        self.assertEqual(("stock/.Home", None), self.device.home_identity())
+
     def test_instrumentation_success_is_explicit(self):
         check_result("dev.liquiddroid.launcher.SessionTest:.\nTime: 1.03\n\nOK (1 test)")
         for output in ("", "OK (0 tests)", "FAILURES!!!\nTests run: 1, Failures: 1",

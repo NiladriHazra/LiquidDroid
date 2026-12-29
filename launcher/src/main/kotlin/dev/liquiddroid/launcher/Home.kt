@@ -74,17 +74,22 @@ internal class Home(
     var editingTools by mutableStateOf(false)
     var expandedPlayer by mutableStateOf(false)
 
-    fun dragControls(delta: Float) {
-        // Keep the dismiss handle composed if a finger travels past the closed position.
-        sheet.snap((controls + delta).coerceIn(.001f, 1f))
+    private var activeDrag: ControlDrag? = null
+
+    fun beginControlDrag() = ControlDrag(controls, sheet.target == 1f).also { activeDrag = it }
+
+    fun moveControls(drag: ControlDrag, deltaDp: Float) {
+        if (drag !== activeDrag) return
+        drag.move(deltaDp)
+        sheet.snap(drag.progress)
     }
 
-    fun releaseControls(velocityDp: Float, startedOpen: Boolean) {
-        val speed = velocityDp.takeIf { it.isFinite() }?.coerceIn(-2400f, 2400f) ?: 0f
-        showControls(keepControlsOpen(controls, speed, startedOpen), speed / 340f)
+    fun endControlDrag(drag: ControlDrag, velocityDp: Float?) {
+        if (drag === activeDrag) drag.finish(velocityDp, ::showControls)
     }
 
     fun showControls(open: Boolean, velocity: Float? = null) {
+        activeDrag = null
         if (open) {
             focusSearch = false
             host.readSliders()

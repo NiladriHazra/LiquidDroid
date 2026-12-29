@@ -7,6 +7,7 @@ import android.graphics.Paint
 import android.media.MediaMetadata
 import android.media.session.MediaSession
 import android.media.session.PlaybackState
+import android.os.Build
 import android.os.Handler
 import android.os.Looper
 import android.os.SystemClock
@@ -34,7 +35,11 @@ class SessionTest {
             for (i in 0 until n.childCount) search(n.getChild(i) ?: continue)?.let { return it }
             return null
         }
-        return device.uiAutomation.rootInActiveWindow?.takeIf {
+        // A fast play/pause can reuse the same virtual node across two accessibility
+        // events. Query the live semantics tree instead of a cached transport label.
+        val automation = device.uiAutomation
+        if (Build.VERSION.SDK_INT >= 34) automation.clearCache()
+        return automation.rootInActiveWindow?.takeIf {
             it.packageName == device.targetContext.packageName
         }?.let(::search)
     }
@@ -91,7 +96,7 @@ class SessionTest {
     // Deliver the gesture to this Activity only. A system dialog cannot receive any event.
     private fun swipe(
         activity: HomeActivity, x: Float, y: Float, endX: Float, endY: Float,
-        duration: Long = 360, hold: Long = 0
+        duration: Long = 360, hold: Long = 0, cancel: Boolean = false
     ) {
         val start = SystemClock.uptimeMillis()
         fun send(action: Int, t: Float) {
@@ -110,7 +115,7 @@ class SessionTest {
             send(android.view.MotionEvent.ACTION_MOVE, (it + 1) / 15f)
         }
         SystemClock.sleep(80)
-        send(android.view.MotionEvent.ACTION_UP, 1f)
+        send(if (cancel) android.view.MotionEvent.ACTION_CANCEL else android.view.MotionEvent.ACTION_UP, 1f)
         SystemClock.sleep(650)
     }
 
@@ -125,6 +130,12 @@ class SessionTest {
             val x = dm.widthPixels * .78f
             val top = dm.heightPixels * .13f
             capture("verified-home")
+            // Cancel well past the settle threshold. Neither the panel nor search may open.
+            swipe(host, x, top, x, top + 220 * dm.density, cancel = true)
+            visible("Search App Library")
+            assertNull(node("Close Control Center"))
+            swipe(host, x * .6f, top, x * .6f, top + 130 * dm.density, cancel = true)
+            visible("Search App Library")
             swipe(host, x, top, x, top + 48 * dm.density)
             visible("Search App Library")
             assertNull(node("Close Control Center"))
@@ -165,6 +176,10 @@ class SessionTest {
                 scenario.onActivity { it.store.customize(it.store.style.copy(tools = tools)) }
             }
             click("Done")
+            val before = bounds("Dismiss controls")
+            swipe(host, before.exactCenterX(), before.exactCenterY(), before.exactCenterX(),
+                before.exactCenterY() - 220 * dm.density, cancel = true)
+            visible("Close Control Center")
             val handle = bounds("Dismiss controls")
             swipe(host, handle.exactCenterX(), handle.exactCenterY(), handle.exactCenterX(),
                 handle.exactCenterY() - 220 * dm.density)
