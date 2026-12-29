@@ -18,6 +18,8 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 
+internal data class PlanInspection(val style: Preferences, val panel: Boolean)
+
 @Composable
 internal fun HomePlanner(home: Home, close: () -> Unit) {
     val style = home.style
@@ -51,7 +53,22 @@ internal fun HomePlanner(home: Home, close: () -> Unit) {
         home.finishEdit()
         home.go(0, instant = true)
     }
-    BackHandler { if (pending != null) proposal = null else close() }
+    val inspection = home.inspection
+    BackHandler {
+        when {
+            inspection != null -> home.inspection = null
+            pending != null -> proposal = null
+            else -> close()
+        }
+    }
+    if (inspection != null) {
+        if (pending?.style == inspection.style) {
+            InspectPlan(home, inspection)
+            return
+        }
+        // An app disappeared or the system changed a preference while inspecting.
+        SideEffect { home.inspection = null }
+    }
     Column(Modifier.fillMaxSize().blockBackground().background(Slate).safeDrawingPadding()
         .imePadding().semantics { paneTitle = "Plan Home" },
         horizontalAlignment = Alignment.CenterHorizontally) {
@@ -91,6 +108,10 @@ internal fun HomePlanner(home: Home, close: () -> Unit) {
                 Text("Review changes", color = Color.White, fontWeight = FontWeight.SemiBold, fontSize = 19.sp,
                     modifier = Modifier.semantics { heading() })
                 PlanPreview(home, pending.style)
+                HomeGroup {
+                    MenuItem("View Home", Glyph.Home) { home.inspection = PlanInspection(pending.style, false) }
+                    MenuItem("View Control Center", Glyph.Controls) { home.inspection = PlanInspection(pending.style, true) }
+                }
                 val summary = pending.changes.joinToString(" · ").ifEmpty { "Home already matches." }
                 Text(summary, color = Color.White, fontSize = 17.sp, lineHeight = 23.sp,
                     modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite })
@@ -132,5 +153,27 @@ private fun PlanPreview(home: Home, style: Preferences) {
     val lens = if (PortableLenses && style.needsGlass && !style.solid) rememberOptics(wall, window) else null
     CompositionLocalProvider(LocalWallpaperFrame provides frame, LocalOptics provides lens) {
         StylePreview(home, style.strength, style)
+    }
+}
+
+// This is the sole touch target above the read-only scene. Its underlying
+// nodes are hidden from accessibility and keyboard focus in LiquidHome.
+@Composable
+private fun InspectPlan(home: Home, sample: PlanInspection) {
+    val title = if (sample.panel) "Control Center preview" else "Home preview"
+    BoxWithConstraints(Modifier.fillMaxSize().blockBackground().safeDrawingPadding()
+        .semantics { paneTitle = title }, contentAlignment = Alignment.BottomCenter) {
+        val metrics = homeMetrics(maxWidth.coerceAtMost(536.dp), maxHeight, sample.style)
+        val bottom = if (sample.panel) 0.dp else metrics.dock + 7.dp
+        Row(Modifier.padding(bottom = bottom)
+            .heightIn(min = if (sample.panel) 66.dp else metrics.navigation)
+            .padding(horizontal = 10.dp),
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
+            verticalAlignment = Alignment.CenterVertically) {
+            Pill("Back to plan", true) { home.inspection = null }
+            Pill(if (sample.panel) "See Home" else "See controls") {
+                home.inspection = sample.copy(panel = !sample.panel)
+            }
+        }
     }
 }

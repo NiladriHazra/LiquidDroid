@@ -135,7 +135,8 @@ internal fun ControlCenter(home: Home) {
                         textAlign = TextAlign.Center, modifier = Modifier.padding(top = 20.dp))
                 }
             }
-            Box(Modifier.fillMaxWidth().height(48.dp).then(dragHandle)
+            if (home.inspecting) Spacer(Modifier.height(66.dp))
+            else Box(Modifier.fillMaxWidth().height(48.dp).then(dragHandle)
                 .semantics { contentDescription = "Dismiss controls" }
                 .press { home.showControls(false) }, Alignment.Center) {
                 Box(Modifier.width(50.dp).height(5.dp).background(Mist, CircleShape))

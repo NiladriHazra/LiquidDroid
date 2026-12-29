@@ -31,8 +31,8 @@ import androidx.lifecycle.repeatOnLifecycle
 import kotlin.math.roundToLong
 
 @Composable
-internal fun MediaPermission(host: HomeActivity, close: () -> Unit) {
-    HomeConfirmation(true, "Show Now Playing",
+internal fun MediaPermission(host: HomeActivity, visible: Boolean, close: () -> Unit) {
+    HomeConfirmation(visible, "Show Now Playing",
         "Android requires notification access to find active players. This broad permission is optional. " +
             "Liquid Home uses it for media sessions only. It does not read or save notification content. " +
             "You can revoke access in Android settings at any time.",
@@ -64,7 +64,7 @@ internal fun MusicPanel(home: Home) {
                 }
             }
         }
-        if (permission) MediaPermission(home.host) { permission = false }
+        MediaPermission(home.host, permission) { permission = false }
         return
     }
     val state = track.transport

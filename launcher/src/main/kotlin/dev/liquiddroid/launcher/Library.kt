@@ -89,9 +89,8 @@ internal fun Library(home: Home) {
                         Text(app.name, modifier = Modifier.weight(1f).padding(horizontal = 14.dp),
                             color = Color.White, fontSize = 17.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
                         if (home.pickSlot == null) {
-                            Box(Modifier.size(48.dp).semantics { contentDescription = "Options for ${app.name}" }
-                                .press { home.menu = app }, Alignment.Center) {
-                                Symbol(if (slot == null) Glyph.Plus else Glyph.Edit, 18.dp, Mist)
+                            GlassButton("Options for ${app.name}", if (slot == null) Glyph.Plus else Glyph.Edit) {
+                                home.menu = app
                             }
                         }
                     }

@@ -17,6 +17,7 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.*
@@ -43,10 +44,13 @@ internal class Home(
     val host: HomeActivity,
     val pager: PagerState,
     private val scope: CoroutineScope,
-    editMode: MutableState<Boolean>
+    editMode: MutableState<Boolean>,
+    private val proposed: Preferences? = null
 ) {
     val store get() = host.store
-    val style get() = store.style
+    val style get() = proposed ?: store.style
+    val inspecting get() = proposed != null
+    var inspection by mutableStateOf<PlanInspection?>(null)
     val layout get() = store.layout ?: Layout(emptyMap())
     var editing by editMode
     var moving by mutableStateOf<String?>(null)
@@ -172,6 +176,7 @@ internal class Home(
 
     fun reset() {
         showControls(false)
+        inspection = null
         planning = false
         settings = false
         menu = null
@@ -184,6 +189,7 @@ internal class Home(
     fun back() {
         when {
             menu != null -> menu = null
+            inspection != null -> inspection = null
             planning -> planning = false
             settings -> settings = false
             expandedPlayer -> expandedPlayer = false
@@ -200,14 +206,36 @@ internal class Home(
 @Composable
 internal fun StartingHome() {
     Box(Modifier.fillMaxSize().background(Slate), Alignment.Center) {
-        CircularProgressIndicator(color = Accent)
+        // The user’s motion preference is still loading. Keep startup static.
+        androidx.compose.foundation.Image(
+            painter = androidx.compose.ui.res.painterResource(R.drawable.home_symbol),
+            contentDescription = "Liquid Home", modifier = Modifier.size(88.dp)
+        )
     }
 }
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 internal fun LiquidHome(host: HomeActivity) {
-    val style = host.store.style
+    val scope = rememberCoroutineScope()
+    val pages = host.store.layout?.pageCount ?: 1
+    // The final page is always the library. Editing inserts one uncommitted page before it.
+    val editing = remember { mutableStateOf(false) }
+    val pager = rememberPagerState { pages + if (editing.value) 2 else 1 }
+    val home = remember { Home(host, pager, scope, editing) }
+    // Render a pending plan with the real page and panel. The preview has
+    // its own pager, edit state and motion scope, but never a second host.
+    val inspection = home.inspection?.takeIf { home.planning && home.settings }
+    val scene = if (inspection == null) home else {
+        val previewScope = rememberCoroutineScope()
+        val previewPager = rememberPagerState { pages + 1 }
+        val preview = remember(inspection.style) {
+            Home(host, previewPager, previewScope, mutableStateOf(false), inspection.style)
+        }
+        LaunchedEffect(preview, inspection.panel) { preview.showControls(inspection.panel) }
+        preview
+    }
+    val style = scene.style
     val backdrop = if (PortableLenses) rememberRuneBackdrop() else null
     var window by remember { mutableStateOf(IntSize.Zero) }
     val photo = rememberPhoto(style.sky.file)
@@ -215,7 +243,6 @@ internal fun LiquidHome(host: HomeActivity) {
     val pack = rememberIconPack(host, style.iconPack)
     val hasGlass = style.needsGlass && !style.solid
     val lens = rememberOptics(if (hasGlass) wall else null, window)
-    val scope = rememberCoroutineScope()
     val launch = host.launch
     val zoom = remember { Animatable(0f) }
     LaunchedEffect(launch, style.quiet) {
@@ -247,11 +274,6 @@ internal fun LiquidHome(host: HomeActivity) {
             }
         else null
     }
-    val pages = host.store.layout?.pageCount ?: 1
-    // The final page is always the library. Editing inserts one uncommitted page before it.
-    val editing = remember { mutableStateOf(false) }
-    val pager = rememberPagerState { pages + if (editing.value) 2 else 1 }
-    val home = remember { Home(host, pager, scope, editing) }
     // Only icon artwork consumes gravity on the gallery renderer. A covering
     // sheet, plain icons, hidden selected apps and reduced motion need no sensor.
     val motionVisible by remember(home) {
@@ -332,14 +354,16 @@ internal fun LiquidHome(host: HomeActivity) {
                 val apps = host.apps
                 val appMap = remember(apps) { apps.orEmpty().associateBy { it.id } }
                 val covered = home.settings || home.controlsVisible || home.menu != null
+                val behind = if (covered) Modifier.clearAndSetSemantics {}
+                    .focusProperties { canFocus = false } else Modifier
                 Box(
                     Modifier.fillMaxSize()
-                        .then(if (covered) Modifier.clearAndSetSemantics {} else Modifier)
+                        .then(behind)
                         .graphicsLayer {
                             // Keep the actual Home scene faintly visible while the controls
                             // move in. Reuse a small quantized set of effects during the drag.
-                            renderEffect = blur?.get((home.controls * 8f).toInt().coerceIn(0, 8))
-                            alpha = 1f - home.controls * (if (blur == null) 1f else .66f)
+                            renderEffect = blur?.get((scene.controls * 8f).toInt().coerceIn(0, 8))
+                            alpha = 1f - scene.controls * (if (blur == null) 1f else .66f)
                             if (!style.quiet) {
                                 if (launch != null) {
                                     transformOrigin = TransformOrigin(
@@ -347,7 +371,7 @@ internal fun LiquidHome(host: HomeActivity) {
                                         (launch.y / size.height.coerceAtLeast(1f)).coerceIn(0f, 1f)
                                     )
                                 } else transformOrigin = TransformOrigin.Center
-                                scaleX = 1f - home.controls * .06f + zoom.value * .098f
+                                scaleX = 1f - scene.controls * .06f + zoom.value * .098f
                                 scaleY = scaleX
                             }
                         }
@@ -364,7 +388,14 @@ internal fun LiquidHome(host: HomeActivity) {
                             }
                         }
                     } else {
-                        Pages(home, appMap)
+                        key(scene) { Pages(scene, appMap) }
+                    }
+                }
+                if (scene.inspecting && scene.controlsVisible) {
+                    Box(Modifier.fillMaxSize().then(behind)) {
+                        CompositionLocalProvider(LocalSurface provides HomeSurface.Controls) {
+                            ControlCenter(scene)
+                        }
                     }
                 }
                 val duration = if (style.quiet) 0 else 400
@@ -466,10 +497,10 @@ private fun Pages(home: Home, apps: Map<String, App>) {
     BoxWithConstraints(Modifier.fillMaxSize().safeDrawingPadding(), contentAlignment = Alignment.TopCenter) {
         val width = maxWidth.coerceAtMost(536.dp)
         val metrics = homeMetrics(width, maxHeight, home.style)
-        PreloadNeighbors(home, apps)
+        if (!home.inspecting) PreloadNeighbors(home, apps)
         HorizontalPager(
             pager, Modifier.fillMaxSize(),
-            userScrollEnabled = home.dragging == null,
+            userScrollEnabled = !home.inspecting && home.dragging == null,
             verticalAlignment = Alignment.Top
         ) { page ->
             if (page == home.library) CompositionLocalProvider(LocalSurface provides HomeSurface.Library) { Library(home) }

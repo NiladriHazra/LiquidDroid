@@ -175,7 +175,7 @@ internal fun PreferencesScreen(home: Home) {
                     Section("Media")
                     var access by remember { mutableStateOf(false) }
                     MenuItem("Now Playing access", Glyph.Music) { access = true }
-                    if (access) MediaPermission(host) { access = false }
+                    MediaPermission(host, access) { access = false }
                     Text("Manage or revoke notification access for active media sessions.", color = Mist, fontSize = 14.sp)
                 }
                 item("gestures") {

@@ -112,7 +112,9 @@ internal fun Dock(home: Home, apps: Map<String, App>, m: HomeMetrics) {
         Row(Modifier.fillMaxWidth().height(m.navigation),
             horizontalArrangement = if (home.editing) Arrangement.SpaceBetween else Arrangement.Center,
             verticalAlignment = Alignment.CenterVertically) {
-            if (home.editing) {
+            if (home.inspecting) {
+                // This row is reserved for Back to plan and the other view.
+            } else if (home.editing) {
                 GlassButton("Add an app", Glyph.Plus) { home.browse(false) }
                 GlassButton("Home settings", Glyph.Settings) { home.settings = true }
                 if (page > 0) GlassButton("Previous page", Glyph.Left) { home.go(page - 1) }
@@ -125,21 +127,15 @@ internal fun Dock(home: Home, apps: Map<String, App>, m: HomeMetrics) {
                 Box(Modifier.weight(1f), Alignment.CenterStart) {
                     GlassButton("Control Center", Glyph.Controls) { home.showControls(true) }
                 }
-                Box(Modifier.heightIn(min = 48.dp).widthIn(min = 82.dp)
-                    .semantics {
+                Box(Modifier.heightIn(min = 48.dp), Alignment.Center) {
+                    HomePane(Modifier.heightIn(min = 34.dp).widthIn(min = 86.dp).semantics {
                         contentDescription = "Search App Library, page ${page + 1} of ${home.layout.pageCount}"
                         customActions = listOf(
                             CustomAccessibilityAction("Home settings") { home.settings = true; true },
                             CustomAccessibilityAction("Control Center") { home.showControls(true); true },
                             CustomAccessibilityAction("Edit Home Screen") { home.edit(); true }
                         )
-                    }
-                    .combinedClickable(
-                        role = Role.Button, onLongClickLabel = "Home settings",
-                        onLongClick = { home.settings = true }, onClick = { home.browse(true) },
-                        interactionSource = null, indication = null
-                    ), Alignment.Center) {
-                    HomePane(Modifier.heightIn(min = 34.dp).widthIn(min = 86.dp), CircleShape) {
+                    }, CircleShape, onClick = { home.browse(true) }, onLongClick = { home.settings = true }) {
                         Row(Modifier.padding(horizontal = 11.dp, vertical = 5.dp),
                             horizontalArrangement = Arrangement.spacedBy(4.dp, Alignment.CenterHorizontally),
                             verticalAlignment = Alignment.CenterVertically) {

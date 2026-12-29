@@ -105,8 +105,15 @@ class SessionTest {
     }
 
     private fun click(name: String) {
-        val target = actionOwner(name) { it.isClickable }
-        assertTrue("Cannot click $name", target.performAction(AccessibilityNodeInfo.ACTION_CLICK))
+        // Wait for a current, visible target. A newly laid out panel can
+        // still expose the previous frame's detached virtual node. Only
+        // a refused action may be retried, never a successful dispatch.
+        repeat(3) {
+            val target = actionOwner(name) { it.isClickable && it.isEnabled && it.isVisibleToUser }
+            if (target.performAction(AccessibilityNodeInfo.ACTION_CLICK)) return
+            SystemClock.sleep(150)
+        }
+        fail("Cannot click $name")
     }
 
     // Deliver the gesture to this Activity only. A system dialog cannot receive any event.
@@ -218,6 +225,7 @@ class SessionTest {
                 scenario.onActivity {
                     it.store.customize(originalPanel.copy(tools = listOf(Tool.Notifications), showPlayer = false))
                 }
+                await("single notification shortcut") { node("Not Playing") == null && node("Internet") == null }
                 click("Notifications")
                 visible("System settings")
                 visible("Done")
@@ -407,6 +415,11 @@ class SessionTest {
             lateinit var host: HomeActivity
             scenario.onActivity { host = it }
             visible("Search App Library")
+            val mark = host.applicationInfo.loadIcon(host.packageManager)
+            assertTrue(mark is android.graphics.drawable.AdaptiveIconDrawable)
+            if (Build.VERSION.SDK_INT >= 33) {
+                assertNotNull((mark as android.graphics.drawable.AdaptiveIconDrawable).monochrome)
+            }
             val provider = host.packageManager.resolveContentProvider("${host.packageName}.wallpaper", 0)
             assertFalse(requireNotNull(provider).exported)
             for (sky in listOf(Sky.Pearl, Sky.Midnight)) {
@@ -425,7 +438,17 @@ class SessionTest {
                 click("Minimal, midnight, digital clock")
                 click("Preview plan")
                 visible("Apply plan")
+                click("View Home")
+                visible("Back to plan")
+                assertNull("Home preview leaked an action", node("Home settings"))
+                click("See controls")
+                visible("See Home")
+                SystemClock.sleep(720)
+                assertNull("Control preview leaked a slider", node("Home brightness"))
+                click("Back to plan")
+                visible("Apply plan")
                 assertEquals("Preview mutated preferences", previous, Store(host).style)
+                assertEquals("Preview changed pins", positions, host.store.layout)
                 click("Apply plan")
                 await("minimal plan saved") { host.store.style.minimal }
                 visible("Search App Library")

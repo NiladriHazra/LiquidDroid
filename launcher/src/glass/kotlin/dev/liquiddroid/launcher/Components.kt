@@ -78,10 +78,13 @@ internal fun GlassButton(label: String, icon: Glyph, action: () -> Unit) {
         PlainAction(label, icon, action)
         return
     }
-    LiquidIconButton(
-        onClick = action, size = 48.dp,
-        modifier = Modifier.semantics { contentDescription = label }
-    ) { Symbol(icon, 22.dp, LocalContentColor.current) }
+    LiquidIconButton(onClick = action, size = 48.dp) {
+        // A grouped toolbar places its measuring wrapper outside the
+        // clickable lens. Keep the label inside the action it describes.
+        Box(Modifier.semantics { contentDescription = label }) {
+            Symbol(icon, 22.dp, LocalContentColor.current)
+        }
+    }
 }
 
 @Composable

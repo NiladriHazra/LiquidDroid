@@ -5,10 +5,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
-import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -59,32 +56,31 @@ internal fun PackPicker(home: Home) {
         home.store.customize(home.style.copy(iconPack = value))
         open = false
     }
-    if (open) AlertDialog(
-        onDismissRequest = { open = false },
-        title = { Text("Icon source") },
-        text = {
-            LazyColumn(Modifier.selectableGroup()) {
+    AppOptions(open, "Icon source", { open = false }) {
+        HomeGroup {
+            // Bound the nested list even with many installed packs and keep
+            // the sheet action reachable in compact landscape windows.
+            LazyColumn(Modifier.fillMaxWidth().heightIn(max = 340.dp).selectableGroup()) {
                 item { SourceRow("App icons", "Original Android artwork", key == null) { choose(null) } }
                 items(packs.orEmpty(), key = { it.key }) { pack ->
                     SourceRow(pack.title, pack.name, key == pack.key) { choose(pack.key) }
                 }
-                item {
-                    Text("Liquid Home reads PNG or WebP icons from compatible installed packs. Choose packs you trust. In Selected apps only, other icons stay unchanged.",
-                        color = Mist, lineHeight = 19.sp, fontSize = 14.sp,
-                        modifier = Modifier.padding(top = 10.dp))
-                }
             }
-        },
-        confirmButton = { TextButton(onClick = { open = false }) { Text("Close") } }
-    )
+        }
+        Text("Choose a trusted installed pack. Unmatched icons keep the app’s artwork.",
+            color = Mist, lineHeight = 19.sp, fontSize = 14.sp,
+            modifier = Modifier.padding(vertical = 12.dp))
+        Pill("Close") { open = false }
+    }
 }
 
 @Composable
 private fun SourceRow(label: String, detail: String, selected: Boolean, choose: () -> Unit) {
     Row(Modifier.fillMaxWidth().heightIn(min = 64.dp)
-        .selectable(selected, role = Role.RadioButton, onClick = choose).padding(vertical = 8.dp),
+        .selectable(selected, role = Role.RadioButton, onClick = choose)
+        .padding(horizontal = 16.dp, vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically) {
-        RadioButton(selected, onClick = null)
+        if (selected) Symbol(Glyph.Check, 24.dp, Accent) else Spacer(Modifier.size(24.dp))
         Column(Modifier.weight(1f).padding(start = 12.dp)) {
             Text(label, color = Color.White)
             Text(detail, color = Mist, fontSize = 13.sp)
