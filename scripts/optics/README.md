@@ -14,6 +14,12 @@ At the deadline the owner records the probe with its original transform and clip
 
 The two Gradle init scripts copy the pinned sources into variant build directories. They verify the inputs before transforming them and preserve the license and change notices. [Glass](../optics.gradle) changes probe scheduling and readback. [Controls](colors.gradle) adjusts the opacity track, quick colors, picker projection, switch lens and feedback. The original dependency directory stays clean.
 
+The switch releases its parent capture while its solid thumb is at rest. The standard
+slider records the track and endpoint symbols and observes the enclosing backdrop only
+while its lens is lifted, including the release spring. The build verifies the pinned
+slider's SHA-256 before adapting the lifetime from Glasmio 9017164. See the
+[Android checks](../../docs/android-smoothness.md) for the cancellation test and scope.
+
 ## Reproduce a comparison
 
 Refraction updates invalidate readers of the glass appearance token. Unrelated app content can skip that update. Idle switches record the last lens mode after composition without subscribing to the state they write. The navigation indicator keeps its shader warmup across toggles while using the same palette.

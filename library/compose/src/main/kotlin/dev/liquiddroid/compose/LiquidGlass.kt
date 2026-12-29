@@ -15,14 +15,26 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.runtime.compositionLocalOf
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.graphics.drawscope.DrawScope
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.input.InputMode
 import androidx.compose.ui.input.key.*
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.platform.LocalInputModeManager
 import androidx.compose.ui.semantics.*
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontFamily
@@ -252,6 +264,17 @@ public fun LiquidButton(
     LiquidButton(onClick, named, style, size, enabled, loading, destructive) { Text(title) }
 }
 
+/** Keep the keyboard cue inside the target. Both edges stay visible over variable glass. */
+internal fun DrawScope.drawKeyboardFocus(left: Float = 0f, width: Float = size.width) {
+    val inset = 2.dp.toPx()
+    val bounds = Size(width - inset * 2, size.height - inset * 2)
+    if (bounds.isEmpty()) return
+    val origin = Offset(left + inset, inset)
+    val curve = CornerRadius(bounds.minDimension / 2)
+    drawRoundRect(Color.Black, origin, bounds, curve, style = Stroke(3.dp.toPx()))
+    drawRoundRect(Color.White, origin, bounds, curve, style = Stroke(1.5.dp.toPx()))
+}
+
 /** The moving lens prefers its nearest painted container, then the shared host. */
 @Composable
 public fun LiquidSwitch(
@@ -263,10 +286,42 @@ public fun LiquidSwitch(
     val request = selectionFeedback(
         checked, enabled, if (checked) HapticFeedbackType.ToggleOn else HapticFeedbackType.ToggleOff,
     )
+    var down by remember(enabled) { mutableStateOf<Key?>(null) }
+    val input = LocalInputModeManager.current
+    var focused by remember { mutableStateOf(false) }
+    val target = modifier
+        .drawWithContent {
+            drawContent()
+            if (enabled && focused && input.inputMode == InputMode.Keyboard) drawKeyboardFocus()
+        }
+        .onFocusChanged {
+            focused = it.isFocused
+            if (!it.isFocused) down = null
+        }
+        .onKeyEvent { event ->
+            if (!enabled || event.isAltPressed || event.isCtrlPressed || event.isMetaPressed || event.isShiftPressed) {
+                down = null
+                return@onKeyEvent false
+            }
+            when (event.key) {
+                Key.Enter, Key.NumPadEnter, Key.DirectionCenter, Key.Spacebar -> {
+                    if (event.type == KeyEventType.KeyDown) {
+                        down = event.key
+                    } else if (event.type == KeyEventType.KeyUp && down == event.key) {
+                        down = null
+                        request(!checked)
+                        onCheckedChange(!checked)
+                    } else return@onKeyEvent false
+                    true
+                }
+                else -> false
+            }
+        }
+        .focusable(enabled)
     GlassSwitch(checked, { next ->
         request(next)
         onCheckedChange(next)
-    }, modifier, enabled)
+    }, target, enabled)
 }
 
 @Composable

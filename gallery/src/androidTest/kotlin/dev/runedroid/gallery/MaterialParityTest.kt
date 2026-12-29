@@ -252,6 +252,16 @@ class MaterialParityTest {
         val mean = error / (3.0 * source.size)
         val fraction = outliers.toDouble() / source.size
         Log.i("RuneParity", "$label mean=$mean outlierFraction=$fraction pixels=${source.size}")
+        // Allow two APKs to compare the fixture without exporting any screenshots.
+        if (InstrumentationRegistry.getArguments().getString("frameDigest") == "true") {
+            val bytes = java.nio.ByteBuffer.allocate(rendered.size * Int.SIZE_BYTES)
+            bytes.asIntBuffer().put(rendered)
+            val hash = java.security.MessageDigest.getInstance("SHA-256").digest(bytes.array())
+            val hex = hash.joinToString("") { "%02x".format(it) }
+            InstrumentationRegistry.getInstrumentation().sendStatus(0, android.os.Bundle().apply {
+                putString("stream", "\nLiquidPixels,$label,${rendered.size},$hex\n")
+            })
+        }
         if (mean > .35 || fraction > .005) {
             val width = ui.onNodeWithTag("fixture").fetchSemanticsNode().size.width
             val rect = Rect()

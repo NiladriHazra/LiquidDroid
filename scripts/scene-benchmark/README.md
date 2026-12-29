@@ -13,6 +13,20 @@ You can also use `--serial` alone to build and run in one step. Set it to the in
 
 The build puts each encoder in a separate package under the module's ignored build directory. It first checks byte equality at all 257 slider positions. Each batch builds 2,056 scenes. The order alternates in blocks of four, with the baseline at both ends and the current code in the middle. Six warmup blocks precede six measured blocks.
 
+## Compare on a development machine
+
+With JDK 21 and the Android SDK set up, run the same pair of encoders without a device.
+
+```sh
+python3 -B scripts/scene-benchmark/measure.py --host --base 3896a6a
+```
+
+The host test compares packets and callback keys at 257 positions. It runs 30 warmup blocks
+for the JVM JIT and six measured blocks in the same order as the Android probe. Each run
+overwrites `scripts/scene-benchmark/build/host.csv`. The JVM's `ThreadMXBean` reports CPU time
+and allocated bytes on the test thread. Keep these results separate from ART, rendering
+and display timing. The Android summarizer accepts only the device CSV format.
+
 ## What one update measures
 
 The timer surrounds the loop in [SceneBench.kt](src/main/kotlin/SceneBench.kt). Each iteration calculates a slider value, rebuilds the [mixer](Mixer.kt.in) and its encoded packet, then stores the result in a volatile field. `Debug.threadCpuTimeNanos()` measures CPU time on the calling thread. The process-wide ART counter `art.gc.bytes-allocated` measures allocated bytes over the batch and can include other runtime activity. The initial packet comparison, warmup and CSV output are outside the timed loop.

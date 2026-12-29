@@ -2,6 +2,7 @@ package dev.liquiddroid.compose.material3
 
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.Stable
@@ -16,22 +17,22 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.focus.focusProperties
+import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.input.InputMode
 import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.layout.onPlaced
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.layout.positionInParent
+import androidx.compose.ui.platform.LocalInputModeManager
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
-import androidx.compose.ui.semantics.disabled
-import androidx.compose.ui.semantics.onClick
-import androidx.compose.ui.semantics.role
-import androidx.compose.ui.semantics.selected
-import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.LayoutDirection
 import dev.liquiddroid.compose.LiquidSegments
+import dev.liquiddroid.compose.drawKeyboardFocus
 
 /** One destination, tab or segment, described by the app's own item call. */
 @Stable
@@ -39,6 +40,7 @@ internal class Choice(position: Float) {
     var position by mutableFloatStateOf(position)
     var width by mutableIntStateOf(0)
     var selected by mutableStateOf(false)
+    var focused by mutableStateOf(false)
     var enabled by mutableStateOf(true)
     var tall by mutableStateOf(false)
     var onClick by mutableStateOf({})
@@ -81,7 +83,8 @@ internal fun rememberChoices(): Choices {
     return remember { Choices() }.also { it.rtl = rtl }
 }
 
-internal fun Modifier.choiceRow(choices: Choices): Modifier = onSizeChanged { choices.rowWidth = it.width }
+internal fun Modifier.choiceRow(choices: Choices): Modifier =
+    selectableGroup().onSizeChanged { choices.rowWidth = it.width }
 
 @Composable
 internal fun rememberChoice(
@@ -103,22 +106,15 @@ internal fun rememberChoice(
 }
 
 /**
- * Carries an item's name, state and action for accessibility and tests. It draws nothing and takes
- * no touches, so the lens above it receives taps and drags. In a [Choices.mixed] row there is no
- * lens, so it does both.
+ * The app's item owns the label, state, keyboard focus and accessibility action together.
+ * The lens above it hit-tests first for taps and drags. Mixed rows have no lens.
  */
 internal fun Modifier.choiceTarget(choices: Choices, choice: Choice, itemRole: Role = Role.Tab): Modifier =
     if (choices.mixed) selectable(choice.selected, enabled = choice.enabled, role = itemRole) { choice.onClick() }
-    else semantics(mergeDescendants = true) {
-            role = itemRole
-            selected = choice.selected
-            if (!choice.enabled) disabled()
-            onClick {
-                if (choice.enabled) choice.onClick()
-                choice.enabled
-            }
-        }
-        .drawWithContent {}
+    else drawWithContent {}.onFocusChanged { choice.focused = it.isFocused }.selectable(
+        selected = choice.selected, enabled = choice.enabled, role = itemRole,
+        interactionSource = null, indication = null,
+    ) { if (choice.enabled) choice.onClick() }
 
 /** Goes before the app's own modifier, whose padding must not count as a gap in the row. */
 internal fun Modifier.choicePlace(choice: Choice): Modifier = onPlaced {
@@ -131,12 +127,23 @@ internal fun Modifier.choicePlace(choice: Choice): Modifier = onPlaced {
 internal fun ChoiceLens(choices: Choices, height: Dp, modifier: Modifier = Modifier) {
     val items = choices.inOrder
     if (items.isEmpty() || choices.mixed) return
+    val input = LocalInputModeManager.current
     LiquidSegments(
         items = items.map { it to "" },
         selected = items.firstOrNull { it.selected },
         onSelected = { it.onClick() },
         onReselect = { it.onClick() },
-        modifier = modifier.fillMaxWidth().clearAndSetSemantics {},
+        // The duplicate visual items must not become a second set of keyboard focus stops.
+        modifier = modifier.fillMaxWidth().focusProperties { canFocus = false }.clearAndSetSemantics {}
+            .drawWithContent {
+                drawContent()
+                if (input.inputMode == InputMode.Keyboard) {
+                    // Use physical bounds from the underlying target, including in RTL.
+                    items.firstOrNull { it.focused && it.enabled }?.let {
+                        drawKeyboardFocus(it.position, it.width.toFloat())
+                    }
+                }
+            },
         height = height,
         disabledItems = items.filterNot { it.enabled }.toSet(),
         itemContent = { item, _ -> item.content() },

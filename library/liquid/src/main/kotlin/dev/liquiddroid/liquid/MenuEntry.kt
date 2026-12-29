@@ -16,10 +16,12 @@ public data class MenuEntry(
     val children: List<MenuEntry> = emptyList(),
 )
 
-internal fun encodeMenu(entries: List<MenuEntry>): List<String> {
+/** Stream the five fields per entry in the order Rune's action tree expects. */
+internal fun ScenePacket.writeMenu(entries: List<MenuEntry>) {
     require(entries.isNotEmpty()) { "Provide at least one menu item" }
     val keys = mutableSetOf<Int>()
-    val result = ArrayList<String>()
+    val countOffset = size
+    writeByte(0)
     fun append(entry: MenuEntry) {
         require(entry.key > 0 && keys.add(entry.key)) { "Provide a unique positive menu key" }
         require(keys.size <= 51) { "A menu can contain at most 51 entries" }
@@ -27,11 +29,11 @@ internal fun encodeMenu(entries: List<MenuEntry>): List<String> {
         val flags = (if (entry.enabled) 1 else 0) or
             (if (entry.destructive) 2 else 0) or (if (entry.separated) 4 else 0) or
             when (entry.checked) { null -> 0; false -> 8; true -> 16 }
-        result.add(entry.key.toString())
-        result.add(entry.title)
-        result.add(entry.icon?.ordinal?.toString().orEmpty())
-        result.add(flags.toString())
-        result.add(entry.children.size.toString())
+        numberString(entry.key)
+        string(entry.title)
+        if (entry.icon == null) string("") else numberString(entry.icon.ordinal)
+        numberString(flags)
+        numberString(entry.children.size)
     }
     entries.forEach { parent ->
         append(parent)
@@ -40,5 +42,5 @@ internal fun encodeMenu(entries: List<MenuEntry>): List<String> {
             append(child)
         }
     }
-    return result
+    setByte(countOffset, keys.size * 5)
 }

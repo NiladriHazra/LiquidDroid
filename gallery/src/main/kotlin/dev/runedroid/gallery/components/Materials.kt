@@ -2,13 +2,17 @@ package dev.runedroid.gallery.components
 
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyListScope
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.material3.Text
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
@@ -141,14 +145,15 @@ internal fun SettingSwitch(
     val feedback = LocalHapticFeedback.current
     GlassListRow(
         title = title, showTopSeparator = showLine,
-        onClick = {
-            change(!value)
-            feedback.performHapticFeedback(if (value) HapticFeedbackType.ToggleOff else HapticFeedbackType.ToggleOn)
+        modifier = Modifier.semantics { contentDescription = title }.toggleable(value, role = Role.Switch) { next ->
+            change(next)
+            feedback.performHapticFeedback(if (next) HapticFeedbackType.ToggleOn else HapticFeedbackType.ToggleOff)
         },
         showDisclosure = false,
         trailing = {
-            Box(contentAlignment = Alignment.Center) {
-                LiquidSwitch(value, change, Modifier.semantics { contentDescription = title })
+            // The row owns accessibility and keyboard focus. Leave direct thumb drags intact.
+            Box(Modifier.clearAndSetSemantics {}, contentAlignment = Alignment.Center) {
+                LiquidSwitch(value, change, Modifier.focusProperties { canFocus = false })
             }
         },
     )

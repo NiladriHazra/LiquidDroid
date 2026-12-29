@@ -17,9 +17,10 @@ internal class ScenePacket {
         return start
     }
 
-    fun writeByte(value: Int) {
-        val i = reserve(1)
-        data[i] = value.toByte()
+    fun writeByte(value: Int) = setByte(reserve(1), value)
+
+    fun setByte(offset: Int, value: Int) {
+        data[offset] = value.toByte()
     }
 
     fun writeInt(value: Int) {
@@ -40,6 +41,16 @@ internal class ScenePacket {
     fun rollback(offset: Int) {
         require(offset in 0..size)
         size = offset
+    }
+
+    /** Flags, icon ordinals and child counts are small decimal fields on the wire. */
+    fun numberString(value: Int) {
+        if (value !in 0..99) return string(value.toString())
+        val digits = if (value < 10) 1 else 2
+        val start = reserve(2 + digits)
+        setShort(start, digits)
+        if (digits == 2) setByte(start + 2, '0'.code + value / 10)
+        setByte(start + 1 + digits, '0'.code + value % 10)
     }
 
     fun string(value: String) {

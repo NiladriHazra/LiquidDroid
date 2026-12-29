@@ -13,3 +13,10 @@ android {
 androidComponents.onVariants { variant ->
     variant.sources.kotlin?.addStaticSourceDirectory("build/inputs")
 }
+
+dependencies { testImplementation("junit:junit:4.13.2") }
+
+tasks.withType<Test>().configureEach {
+    maxHeapSize = "128m"
+    systemProperty("scene.samples", layout.buildDirectory.file("host.csv").get().asFile.absolutePath)
+}

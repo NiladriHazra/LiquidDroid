@@ -129,7 +129,8 @@ public class SceneBuilder internal constructor(title: String, flags: Int, backgr
         countOffset = out.size
         out.writeShort(0)
     }
-    private val listeners = linkedMapOf<Int, (String) -> Unit>()
+    private var listeners = linkedMapOf<Int, (String) -> Unit>()
+    private var sharedListeners = false
     private val keys = linkedSetOf<Int>()
     private var pinned = false
     private var bottomSearch = false
@@ -141,10 +142,20 @@ public class SceneBuilder internal constructor(title: String, flags: Int, backgr
         id: Int, type: Int, label: String, initial: String = "", options: List<String> = emptyList(),
         listener: ((String) -> Unit)? = null,
     ) {
+        require(options.size <= 255) { "A component accepts at most 255 options" }
+        writeItem(id, type, label, initial, listener) {
+            writeByte(options.size)
+            options.forEach { string(it) }
+        }
+    }
+
+    private inline fun writeItem(
+        id: Int, type: Int, label: String, initial: String, noinline listener: ((String) -> Unit)?,
+        writeOptions: ScenePacket.() -> Unit,
+    ) {
         require(!inGroup || type !in 28..31 && type != 39 && type != 44) {
             "Place navigation, refresh, floating search and empty states outside groups"
         }
-        require(options.size <= 255) { "A component accepts at most 255 options" }
         require(keys.size < 256) { "A scene accepts at most 256 components" }
         require(label.isNotBlank()) { "Provide an accessible name" }
         require(id > 0 && keys.add(id)) { "Use a different positive key for each component" }
@@ -154,22 +165,29 @@ public class SceneBuilder internal constructor(title: String, flags: Int, backgr
             out.writeByte(type)
             out.string(label)
             out.string(initial)
-            out.writeByte(options.size)
-            options.forEach { out.string(it) }
+            out.writeOptions()
         } catch (error: IllegalArgumentException) {
             // A caller can catch a rejected field and supply a shorter value.
             out.rollback(offset)
             keys.remove(id)
             throw error
         }
-        if (listener != null) listeners[id] = listener
+        if (listener != null) {
+            // A normal scene is built once. Only copy if an escaped builder is used again.
+            if (sharedListeners) {
+                listeners = LinkedHashMap(listeners)
+                sharedListeners = false
+            }
+            listeners[id] = listener
+        }
     }
 
     internal fun finish(): LiquidScene {
         require(!accessory || pinned) { "A navigation accessory needs a navigation bar" }
         // The count follows the UTF-8 title and is known only after composition.
         out.setShort(countOffset, keys.size)
-        return LiquidScene(out.snapshot(), listeners.toMap())
+        sharedListeners = true
+        return LiquidScene(out.snapshot(), listeners)
     }
 
     public fun section(id: Int, title: String) = item(id, 1, title)
@@ -315,7 +333,7 @@ public class SceneBuilder internal constructor(title: String, flags: Int, backgr
         id: Int, title: String, entries: List<MenuEntry>, backLabel: String = "Back", onSelect: (Int) -> Unit,
     ) {
         require(backLabel.isNotBlank())
-        item(id, 43, title, backLabel, encodeMenu(entries)) { onSelect(it.toInt()) }
+        writeItem(id, 43, title, backLabel, { onSelect(it.toInt()) }) { writeMenu(entries) }
     }
 
     /** A short list of choices. Dismissal reports null, actions report their original zero-based index. */

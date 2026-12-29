@@ -1,0 +1,64 @@
+namespace rune_spring
+
+// Port of Spring::step (fixed damping 0.8) from library/glass/src/dynamics.rs.
+// The caller owns one zero-initialized state per spring. No retained pointers.
+@repr(C)
+pub struct State {
+    x: f64
+    velocity: f64
+    target: f64
+}
+
+fn finite(x: f64) -> bool {
+    (x.to_bits() & 0x7ff0_0000_0000_0000u64) != 0x7ff0_0000_0000_0000u64
+}
+
+fn active(s: State) -> bool {
+    s.x != s.target || s.velocity != 0.0
+}
+
+fn finish(mut s: State) {
+    s.x = s.target
+    s.velocity = 0.0
+}
+
+fn step(mut s: State, seconds: f64, response: f64) {
+    if !active(s) || !(seconds > 0.0 && finite(seconds)) { return }
+    if !finite(response) || response <= 0.0 || seconds > 2.0 {
+        finish(mut s)
+        return
+    }
+    let r = if response < 0.04 { 0.04 } else if response > 2.0 { 2.0 } else { response }
+    let omega: f64 = 6.283185307179586 / r
+    let decay = 0.8 * omega
+    // sqrt(1 - 0.8 * 0.8) rounded in binary64. Always positive for Spring::step.
+    let frequency = 0.5999999999999999 * omega
+    let angle = frequency * seconds
+    let scaled = std.f64.sin(angle) / frequency
+    let cosine = std.f64.cos(angle)
+    let envelope = std.f64.exp(-decay * seconds)
+    let delta = s.x - s.target
+    s.x = s.target + envelope * (delta * cosine + (s.velocity + decay * delta) * scaled)
+    s.velocity = envelope * (s.velocity * cosine - (decay * s.velocity + omega * omega * delta) * scaled)
+    let diff = s.x - s.target
+    if diff > -0.0001 && diff < 0.0001 && s.velocity > -0.001 && s.velocity < 0.001 {
+        finish(mut s)
+    }
+}
+
+// 0 on rejected arguments or trap, 1 when idle, 2 while active.
+// Action 0 advances, 1 retargets, 2 releases and 3 snaps (reduced motion).
+@export("ld_blood_spring_v1")
+pub fn update(mut s: State, action: i32, target: f32, speed: f32, seconds: f64, response: f64, mut out: [f32]) -> i32 {
+    if out.len != 2 || action < 0 || action > 3 { return 0 }
+    if action != 0 && finite(target.to_f64()) { s.target = target.to_f64() }
+    if action == 2 {
+        let v = speed.to_f64()
+        s.velocity = if !finite(v) { 0.0 } else if v < -6000.0 { -6000.0 } else if v > 6000.0 { 6000.0 } else { v }
+    }
+    if action == 3 { finish(mut s) }
+    step(mut s, seconds, response)
+    out[0] = s.x.to_f32()
+    out[1] = s.velocity.to_f32()
+    if active(s) { 2 } else { 1 }
+}

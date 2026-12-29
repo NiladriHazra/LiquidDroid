@@ -27,8 +27,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.semantics.onClick
-import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import dev.liquiddroid.compose.GlassBehind
@@ -101,5 +100,15 @@ public fun RowScope.NavigationBarItem(
         }
     }
     val choice = rememberChoice(choices, selected, enabled, onClick, content = content)
-    Box(Modifier.choicePlace(choice).then(modifier).weight(1f).fillMaxHeight().choiceTarget(choices, choice), contentAlignment = Alignment.Center) { content() }
+    Box(
+        Modifier.choicePlace(choice).then(modifier).weight(1f).fillMaxHeight().choiceTarget(choices, choice),
+        contentAlignment = Alignment.Center,
+    ) {
+        content()
+        if (label != null && !alwaysShowLabel && !selected) {
+            // Icons are often decorative. Keep the app's localized label in the merged
+            // semantics even while only the icon is visible. Never resize the item for it.
+            Box(Modifier.matchParentSize().drawWithContent {}) { label() }
+        }
+    }
 }

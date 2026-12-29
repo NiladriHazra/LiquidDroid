@@ -483,7 +483,7 @@ def migrate(source: str, only: set[str] | None = None, *,
 
 def share_theme(source: str) -> tuple[str, list[str]]:
     """Use one shared surface at conventional activity roots, without moving the app theme."""
-    if "setContent" not in source or "LiquidDroidApp" in source or "LiquidGlassTheme" in source:
+    if "setContent" not in source:
         return source, []
     try:
         tokens = list(_tokens(source))
@@ -497,6 +497,31 @@ def share_theme(source: str) -> tuple[str, list[str]]:
         return source, []
     root = imports[0][1]
     if words[root:root + 7] != ["androidx", ".", "activity", ".", "compose", ".", "setContent"]:
+        return source, []
+    # Ignore comments and string literals. A local alias can already own the live backdrop
+    # even when its original name occurs only on the import line.
+    app_hosts = {"LiquidDroidApp", "LiquidGlassTheme"}
+    live_hosts = {"LiquidGlassHost", "LiquidWallpaperHost"}
+    aliases = {f"dev.liquiddroid.compose.{name}": group
+               for group in (app_hosts, live_hosts) for name in group}
+    for local, bindings in names.items():
+        for _, start in bindings:
+            hosts = aliases.get("".join(word.strip("`") for word in words[start:start + 7]))
+            if hosts is not None:
+                hosts.add(local.strip("`"))
+
+    def uses_host(body, hosts):
+        for i, word in enumerate(body):
+            if word.strip("`") not in hosts:
+                continue
+            if i and body[i - 1] == "::":
+                return True
+            # A trailing lambda may have a label, as in LiquidGlassTheme content@ { ... }.
+            if i + 1 < len(body) and (body[i + 1] in {"(", "{"} or body[i + 2:i + 4] == ["@", "{"]):
+                return True
+        return False
+
+    if uses_host(words, app_hosts):
         return source, []
     if any(word in {"dev", "setContent"} and i and words[i - 1] in {"fun", "class", "val", "var", "as"}
            for i, word in enumerate(words)):
@@ -518,7 +543,7 @@ def share_theme(source: str) -> tuple[str, list[str]]:
         left, right = tokens[body].end, tokens[pairs[body]].start
         original = source[left:right]
         if ('"""' in original or "return" in words[body:pairs[body]]
-                or "->" in words[body + 1:body + 3] or "LiquidGlassHost" in original):
+                or "->" in words[body + 1:body + 3] or uses_host(words[body:pairs[body]], live_hosts)):
             messages.append(f"L{line}: skipped app host (custom theme content)")
             continue
         if "\n" in original:
