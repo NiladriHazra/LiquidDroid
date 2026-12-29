@@ -1,0 +1,43 @@
+name: Liquid Home
+
+on:
+  pull_request:
+    paths:
+      - 'launcher/**'
+      - 'gradlew'
+      - 'gradle/wrapper/**'
+      - 'library/portable/src/main/kotlin/**'
+      - 'library/glass/src/dynamics.rs'
+      - 'rust-toolchain.toml'
+      - '.github/workflows/launcher.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: liquid-home-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  check:
+    name: Build, lint and test Liquid Home
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          submodules: false
+      - name: Check motion tables against LiquidDroid
+        run: ./launcher/tools/spring --check
+      - name: Test emulator safeguards without a device
+        working-directory: launcher
+        run: python3 -B -m unittest -v test_verify_device
+      - name: Select JDK 21 and install Android 37
+        run: |
+          echo "JAVA_HOME=$JAVA_HOME_21_X64" >> "$GITHUB_ENV"
+          echo "$JAVA_HOME_21_X64/bin" >> "$GITHUB_PATH"
+          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-37" "build-tools;37.0.0"
+      - name: Build both debug APKs, run unit tests and lint
+        run: ./launcher/gradlew --no-daemon assembleDebug assembleDebugAndroidTest testDebugUnitTest lintDebug

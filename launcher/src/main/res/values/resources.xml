@@ -1,0 +1,11 @@
+<resources>
+    <string name="music_access">Liquid Home · Now Playing</string>
+    <string name="app_name">Liquid Home</string>
+    <style name="LauncherTheme" parent="android:style/Theme.Material.NoActionBar">
+        <item name="android:windowBackground">#112240</item>
+        <item name="android:windowLightStatusBar">false</item>
+        <item name="android:windowLightNavigationBar">false</item>
+        <item name="android:fontFamily">sans</item>
+        <item name="android:colorAccent">#97DFFF</item>
+    </style>
+</resources>
