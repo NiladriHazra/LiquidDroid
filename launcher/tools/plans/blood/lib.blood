@@ -1,0 +1,17 @@
+namespace home_plans
+
+// Host compiler only. One immutable plan per layout and theme, with no access to
+// app data or permissions. The Android client applies only the requested fields.
+// Digits encode the intensity percent, dock, panel, face, finish and label flag.
+@export("home_profile")
+pub fn profile(layout: i32, theme: i32) -> i32 {
+    if layout < 0 || layout > 2 || theme < 0 || theme > 3 { return -1 }
+    let base: i32 = if layout == 0 { 55 } else if layout == 1 { 32 } else { 74 }
+    let strength: i32 = if theme == 0 { base } else { base - 6 }
+    let dock: i32 = if layout == 0 { 0 } else if layout == 1 { 2 } else { 1 }
+    let compact: i32 = if layout == 1 { 1 } else { 0 }
+    let face: i32 = if layout == 0 { 0 } else { 1 }
+    let finish: i32 = if layout == 2 { 1 } else { 0 }
+    let labels: i32 = if layout == 2 { 0 } else { 1 }
+    strength * 100000 + dock * 10000 + compact * 1000 + face * 100 + finish * 10 + labels
+}

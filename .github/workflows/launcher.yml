@@ -22,7 +22,40 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  planner:
+    name: Verify Blood profiles and Rune motion
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          sparse-checkout: |
+            launcher/tools/plans
+            launcher/src/main/kotlin/dev/liquiddroid/launcher
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: anomalyco/rune
+          ref: 0d3b016b85bc78ebecd6634d0bed019a9b364b83
+          path: rune
+          persist-credentials: false
+          sparse-checkout: |
+            crates/rune-alloc
+            crates/rune-motion
+      - name: Check generated data using pinned host tools
+        shell: bash
+        run: |
+          set -euo pipefail
+          archive="$RUNNER_TEMP/blood.tar.gz"
+          curl -fsSL --retry 3 https://github.com/anomalyco/blood/releases/download/v0.0.25/blood-0.0.25-linux-x86_64.tar.gz -o "$archive"
+          echo "0c5e90877eda2a174500dbe02f37b35b0c5e771a7e60919b3eb42cb517fd7e84  $archive" | sha256sum -c -
+          mkdir "$RUNNER_TEMP/blood"
+          tar -xzf "$archive" -C "$RUNNER_TEMP/blood"
+          export BLOOD="$(find "$RUNNER_TEMP/blood" -type f -name blood -print -quit)" RUNE="$PWD/rune"
+          test -x "$BLOOD"
+          ./launcher/tools/plans/check
   check:
+    needs: planner
     name: Build, lint and test Liquid Home
     runs-on: ubuntu-24.04
     timeout-minutes: 25
