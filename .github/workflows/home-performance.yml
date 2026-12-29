@@ -1,0 +1,66 @@
+name: Liquid Home performance
+on:
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - 'tools/home-performance/**'
+      - '.github/workflows/home-performance.yml'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: home-perf-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  measure:
+    name: Android 15 startup, rendering and idle work
+    runs-on: ubuntu-24.04
+    timeout-minutes: 22
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          sparse-checkout: |
+            tools/home-performance
+            launcher
+            gallery/art
+            gradle/wrapper
+            library/portable/src/main/kotlin
+            library/glass/assets
+      - name: Check device guards and report validation
+        run: python3 -B -m unittest discover -s tools/home-performance
+      - name: Prepare Android 15 and compile only the launcher, harness and mock
+        run: |
+          export JAVA_HOME="$JAVA_HOME_21_X64"
+          export PATH="$JAVA_HOME/bin:$PATH"
+          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-37.0" "build-tools;37.0.0" \
+            emulator "system-images;android-35;google_apis;x86_64" > "$RUNNER_TEMP/sdk.log"
+          ./launcher/gradlew --no-daemon -I "$PWD/tools/home-performance/test-source.gradle" \
+            -PappearanceProbes :assembleDebug :assembleDebugAndroidTest :probe:assembleFirstDebug
+      - name: Exercise a fresh, non-default Home on a synthetic device
+        timeout-minutes: 12
+        run: |
+          set -euo pipefail
+          export PATH="$ANDROID_HOME/cmdline-tools/latest/bin:$ANDROID_HOME/platform-tools:$ANDROID_HOME/emulator:$PATH"
+          export ANDROID_AVD_HOME="$RUNNER_TEMP/home-perf-avd"
+          mkdir "$ANDROID_AVD_HOME"
+          if [[ ! -w /dev/kvm ]]; then sudo setfacl -m "u:$(id -un):rw" /dev/kvm; fi
+          echo no | avdmanager create avd -n HomePerf35 -k 'system-images;android-35;google_apis;x86_64' -d pixel_4
+          config="$ANDROID_AVD_HOME/HomePerf35.avd/config.ini"
+          sed -i -E '/^(hw.lcd.(width|height|density)|skin.(dynamic|name|path)) *=/d' "$config"
+          cat >> "$config" <<'DEVICE'
+          hw.lcd.width=630
+          hw.lcd.height=1365
+          hw.lcd.density=264
+          skin.dynamic=yes
+          skin.name=630x1365
+          skin.path=630x1365
+          DEVICE
+          emulator -avd HomePerf35 -port 5592 -accel on -cores 2 -memory 2560 -gpu swiftshader \
+            -no-boot-anim -no-window -no-snapshot -no-audio -no-metrics -camera-front none -camera-back none \
+            > "$RUNNER_TEMP/emulator.log" 2>&1 &
+          pid=$!
+          trap 'kill "$pid" 2>/dev/null || true' EXIT
+          python3 -B -u tools/home-performance/probe.py
