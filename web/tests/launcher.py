@@ -121,7 +121,10 @@ def check_personalization(page):
     page.locator(".plate.tinted").first.wait_for()
     page.locator('[data-open="Lists"]').tap()
     page.locator(".checklist [data-liquid-surface=refracted]").wait_for(state="attached")
+    pill = page.locator("[data-list] [data-liquid-surface=refracted] canvas")
+    pill.wait_for(state="attached")
     page.locator('.checklist input[value="Pasta"]').tap()
+    assert pill.is_visible()
     assert page.locator("progress").get_attribute("value") == "3"
     page.locator('.scopes [value="selected"]').check()
     assert page.locator(".checklist [data-liquid-surface]").count() == 0
@@ -139,6 +142,8 @@ def check_personalization(page):
     assert page.locator('.checklist input[value="Pasta"]').is_checked()
     page.locator("[data-list]").click()
     assert page.locator(".checklist input:checked").count() == 6
+    assert page.locator("[data-list]").inner_text() == "Uncheck all"
+    assert pill.is_visible()
     page.keyboard.press("Escape")
     assert page.locator(".plate.tinted").count() == 2
     page.locator('[data-open="Messages"]').tap()

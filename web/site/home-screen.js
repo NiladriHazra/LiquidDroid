@@ -113,7 +113,7 @@ function lists(glass, checked) {
       <label><input type="checkbox" value="${name}" ${checked.has(name) ? 'checked' : ''}>
         <span>${name}</span></label>`).join('')}
     </section>
-    <button data-glass="pill" data-list></button>
+    <button data-glass="pill" data-list><span class="action-label"></span></button>
   </div>`
 }
 
@@ -276,7 +276,7 @@ export function mountHome(root, wall, state, save) {
   function updateList() {
     $('.progress output').textContent = checked.size + ' of ' + items.length
     $('progress').value = checked.size
-    $('[data-list]').textContent = checked.size === items.length ? 'Uncheck all' : 'Check all'
+    $('[data-list] .action-label').textContent = checked.size === items.length ? 'Uncheck all' : 'Check all'
   }
 
   function updateSearch() {
