@@ -605,6 +605,7 @@ export function mountGlassSurface(element, initial = {}) {
       if (field && pixels) {
         illuminate(field,source,pixels,settings,x,y,press,opaque())
         ctx.putImageData(pixels,0,0)
+        settings.onDraw?.(now)
         recordDraw(now)
       }
       finishGlass(x,y,press)
