@@ -21,7 +21,12 @@ def report():
         lines += [f"sample {mode} 3000 50 10 0 1 10 20000000 12000000"]
     for _ in range(2):
         lines += ["sample miss 101 40 0 0 0 0 -1 125", "sample hit 0 0 0 0 0 0 -1 20", "cache hit 32 32"]
-    return "\n".join(lines + ["sample background 6000 1 0 0 0 0 -1 120"])
+    for suffix in ("", "_quiet", "_quiet", ""):
+        lines += [f"sample open{suffix} 550 31 0 0 0 0 -1 800",
+                  f"sample background{suffix} 6000 1 0 0 0 0 -1 120",
+                  f"sample return{suffix} 1550 21 2 0 1 2 20000000 800"]
+    return "\n".join(line + (" -1" if " -1 " in line else " 9000000") if line.startswith("sample ")
+                     else line for line in lines)
 
 
 class ProbeTest(TestCase):
@@ -58,8 +63,8 @@ class ProbeTest(TestCase):
     def test_counters_require_valid_idle_and_active_evidence(self):
         with contextlib.redirect_stdout(io.StringIO()) as out:
             probe.analyze(report())
-            self.assertIn("p95 20.00 ms", out.getvalue())
-            self.assertIn("p95 n/a", out.getvalue())
+            self.assertIn("p50/p95 9.00/20.00 ms", out.getvalue())
+            self.assertIn("p50/p95 n/a", out.getvalue())
             self.assertIn("UI thread CPU 5.50 ms", out.getvalue())
             for change in (
                 ("settle_mixed 8000", "settle_mixed 6000"),
@@ -76,7 +81,10 @@ class ProbeTest(TestCase):
                 ("pixels plain 12", "pixels plain 0"),
                 ("pixels full 0 25", "pixels full 27 25"),
                 ("pixels full 0 25\nsample full", "pixels full 1 25\nsample full"),
-                ("sample background 6000 1 0 0 0 0 -1 120", ""),
+                ("sample open_quiet", "sample open"),
+                ("sample background 6000 1 0 0 0 0 -1 120 -1\n", ""),
+                ("return 1550 21 2 0 1 2 20000000 800 9000000", "return 1550 21 0 0 0 0 -1 800 -1"),
+                ("20000000 800 9000000", "20000000 800 25000000"),
             ):
                 with self.subTest(change=change), self.assertRaises(AssertionError):
                     probe.analyze(report().replace(*change))

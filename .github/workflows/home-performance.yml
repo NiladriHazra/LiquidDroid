@@ -25,6 +25,7 @@ jobs:
           sparse-checkout: |
             tools/home-performance
             launcher
+            gallery/art
             gradle/wrapper
             library/portable/src/main/kotlin
             library/glass/assets
