@@ -430,7 +430,12 @@ impl Model {
         match a {
             Mode(mode) => {
                 if self.prefs.mode != mode || self.reservation.pending() {
-                    self.reservation = Reservation::default();
+                    if mode == Experience::Windows {
+                        self.reservation = Reservation::default();
+                        if self.note == reservation::UNAVAILABLE {
+                            self.note.clear();
+                        }
+                    }
                     self.prefs.mode = mode;
                     self.cancel_input();
                     self.motion.dock = SpringTrack::at_rest(0.);

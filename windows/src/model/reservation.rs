@@ -2,6 +2,34 @@
 #[cfg(any(windows, test))]
 use std::time::{Duration, Instant};
 
+pub(super) const UNAVAILABLE: &str = "Menu bar unavailable. Quick tools active.";
+
+#[cfg(any(windows, test))]
+impl super::Model {
+    pub fn arrange<E>(
+        &mut self,
+        force: bool,
+        now: Instant,
+        layout: impl FnMut(bool) -> Result<(f32, f32), E>,
+    ) -> Result<(), E> {
+        // An explicit retry restarts the deadlines, but remains a recovery
+        // until Explorer confirms the new placement.
+        let waiting = self.reservation.pending();
+        if force {
+            self.reservation = Reservation::default();
+        }
+        (self.w, self.h) =
+            self.reservation
+                .place(self.prefs.mode == super::Experience::Desktop, now, layout)?;
+        if (!waiting || force) && self.reservation.pending() {
+            self.notify(UNAVAILABLE);
+        } else if waiting && self.desktop() {
+            self.notify("Glass desktop restored");
+        }
+        Ok(())
+    }
+}
+
 #[derive(Default)]
 pub struct Reservation {
     failures: usize,

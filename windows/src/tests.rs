@@ -368,14 +368,43 @@ fn unavailable_desktop_stops_retrying_until_explicitly_requested_or_cancelled() 
     let later = now + Duration::from_secs(3600);
     assert_eq!(m.reservation.place(true, later, Ok::<_, ()>), Ok(false));
     m.act(Action::Mode(Experience::Desktop), 0);
-    assert!(!m.reservation.pending());
-    m.reservation.place(true, later, reject).unwrap();
+    m.arrange(true, later, |desktop| {
+        reject(desktop).map(|()| (1200., 800.))
+    })
+    .unwrap();
     assert!(m.reservation.wait(later).is_some());
     m.act(Action::Mode(Experience::Windows), 0);
+    assert!(m.notice().is_empty());
     assert_eq!(m.reservation.wait(later), None);
     assert!(!m.reservation.pending());
     assert_eq!(m.prefs.mode, Experience::Windows);
     assert_eq!(m.reservation.place(false, later, Ok::<_, ()>), Ok(false));
+}
+
+#[test]
+fn retry_replaces_the_failure_notice_before_it_expires() {
+    use std::time::{Duration, Instant};
+    for (manual, force, delay) in [(true, true, 5), (false, true, 10), (false, false, 250)] {
+        let mut m = model();
+        let now = Instant::now();
+        m.arrange(false, now, |desktop| {
+            if desktop { Err(()) } else { Ok((1200., 800.)) }
+        })
+        .unwrap();
+        assert!(m.notice().contains("unavailable"));
+        if manual {
+            m.act(Action::Mode(Experience::Desktop), 0);
+        }
+        assert!(!m.desktop());
+        m.arrange(force, now + Duration::from_millis(delay), |desktop| {
+            assert!(desktop);
+            Ok::<_, ()>((1200., 800.))
+        })
+        .unwrap();
+        assert!(m.desktop());
+        assert_eq!(m.notice(), "Glass desktop restored");
+        assert_eq!(m.reservation.wait(now), None);
+    }
 }
 
 #[test]

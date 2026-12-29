@@ -556,12 +556,11 @@ impl Host {
             self.win.origin,
             self.win.screen,
         );
-        if force {
-            self.model.reservation = Reservation::default();
-        }
         // During a display transition even the primary work area can be absent.
         // Retain the previous logical bounds until the next display notification.
-        let _ = arrange(&mut self.win, &mut self.model);
+        let _ = self
+            .model
+            .arrange(force, Instant::now(), |desktop| self.win.layout(desktop));
         if force
             || previous
                 != (
@@ -905,21 +904,6 @@ impl Host {
     }
 }
 
-fn arrange(win: &mut Windows, model: &mut Model) -> windows::core::Result<()> {
-    let waiting = model.reservation.pending();
-    (model.w, model.h) = model.reservation.place(
-        model.prefs.mode == Experience::Desktop,
-        Instant::now(),
-        |desktop| win.layout(desktop),
-    )?;
-    if !waiting && model.reservation.pending() {
-        model.notify("Menu bar unavailable. Quick tools active.");
-    } else if waiting && model.desktop() {
-        model.notify("Glass desktop restored");
-    }
-    Ok(())
-}
-
 pub fn run() -> Result<(), String> {
     unsafe {
         RoInitialize(RO_INIT_SINGLETHREADED).map_err(|e| e.to_string())?;
@@ -936,7 +920,9 @@ pub fn run() -> Result<(), String> {
     let fonts = Resources::load()?;
     let mut win = Windows::new().map_err(|e| e.to_string())?;
     let mut model = Model::new(0., 0., saved);
-    arrange(&mut win, &mut model).map_err(|e| e.to_string())?;
+    model
+        .arrange(false, Instant::now(), |desktop| win.layout(desktop))
+        .map_err(|e| e.to_string())?;
     model.sync_access(system::accessibility());
     let background = Background::new(&dir);
     model.can_restore = background.pending();
