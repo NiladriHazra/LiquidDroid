@@ -158,17 +158,22 @@ pub(super) fn exercise(gfx: &Rc<Gfx>, st: &mut State, file: &str) -> Result<()> 
         let island = What::Island(Island::Status);
         let (cw, ch) = views::size(st, &gfx.shared, ctx, &island);
         let compact = smooth_core::rect(rect.cx() - cw * 0.5, rect.bottom() - ch, cw, ch);
-        let (mut open, mut collapse) = (Vec::new(), Vec::new());
-        for i in 0..36 {
+        let (mut open, mut collapse, mut fresh) = (Vec::new(), Vec::new(), Vec::new());
+        for i in 0..68 {
             for (what, at, curve, values) in [
                 (&island, compact, motion.retreat(), &mut collapse),
                 (&panel, rect, motion.panel(), &mut open),
             ] {
+                if i >= 36 {
+                    surface.trim();
+                }
                 let begin = Instant::now();
                 surface.update(&context!(), what, at, views::topic::ALL, curve)?;
                 let submitted = begin.elapsed().as_nanos();
-                if i >= 4 {
+                if (4..36).contains(&i) {
                     values.push(submitted);
+                } else if i >= 36 && what == &panel {
+                    fresh.push(submitted);
                 }
                 // The latest target must win regardless of the last frame.
                 let target = surface.glass.target().rect;
@@ -177,6 +182,7 @@ pub(super) fn exercise(gfx: &Rc<Gfx>, st: &mut State, file: &str) -> Result<()> 
                 let _ = surface.tick(Instant::now() + Duration::from_secs(3));
             }
         }
+        sample(&mut report, "after_trim_submit", scale, &mut fresh);
         sample(&mut report, "open_submit", scale, &mut open);
         sample(&mut report, "collapse_submit", scale, &mut collapse);
         motion.reduced = true;
@@ -190,5 +196,149 @@ pub(super) fn exercise(gfx: &Rc<Gfx>, st: &mut State, file: &str) -> Result<()> 
         assert_eq!(surface.glass.left(Instant::now()), Duration::ZERO);
     }
     std::fs::write(file, report).expect("native interaction report");
+    navigation(
+        gfx,
+        st,
+        std::path::Path::new(file).with_file_name("navigation.csv"),
+    )?;
+
+    Ok(())
+}
+
+/// Exercise actual WinRT controls, including virtual strips and hit
+/// testing, without dispatching any keyboard input or system action.
+fn navigation(gfx: &Rc<Gfx>, st: &mut State, dest: std::path::PathBuf) -> Result<()> {
+    use smooth_core::config::Glass;
+    let mut log = String::from(
+        "width,height,dpi,layout,page,panel_w,panel_h,controls,hit_centers,editor_reachable\n",
+    );
+    let lens = Lens::new(gfx)?;
+    let (floating, month, tab, trans, material, day) = (
+        st.cfg.bar.floating_panels,
+        st.month,
+        st.tab,
+        st.look.transparency,
+        st.cfg.look.glass,
+        st.day,
+    );
+    let initial = Config::default();
+    assert_eq!(initial.look.glass, Glass::Wallpaper);
+    for (saved, expected) in [
+        ("live", Glass::Live),
+        ("wallpaper", Glass::Wallpaper),
+        ("clear", Glass::Clear),
+        ("solid", Glass::Solid),
+    ] {
+        let input = format!("[look]\nglass = {saved:?}\n");
+        assert_eq!(Config::parse(&input).look.glass, expected);
+    }
+    st.cfg.look.glass = Glass::Solid;
+    st.look.transparency = false;
+    let motion = Motion {
+        reduced: true,
+        ..Default::default()
+    };
+    for (width, height, scale) in [
+        (1920, 1080, 1.),
+        (1366, 768, 1.25),
+        (1280, 720, 1.5),
+        (1920, 1080, 1.75),
+        (1280, 800, 2.),
+        (2560, 1440, 2.),
+    ] {
+        let ctx = Ctx {
+            apps: 8,
+            monitor: 1,
+            w: width as f32 / scale,
+            h: height as f32 / scale,
+        };
+        let style = GlassStyle::new(gfx, Backdrop::Solid, scale, 0.7)?;
+        for float in [false, true] {
+            st.cfg.bar.floating_panels = float;
+            for (name, what) in [
+                ("home", What::Home),
+                ("month", What::Home),
+                ("six_weeks", What::Home),
+                ("start", What::Start),
+                ("levels", What::Quick(Quick::Main)),
+                ("sound", What::Quick(Quick::Sound)),
+                ("power", What::Quick(Quick::Power)),
+                ("look", What::Settings(Page::Look)),
+                ("general", What::Settings(Page::General)),
+            ] {
+                st.month = matches!(name, "month" | "six_weeks");
+                st.tab = if st.month { Tab::Todo } else { Tab::Stash };
+                st.day = if name == "six_weeks" {
+                    Date::new(2026, 8, 15)
+                } else {
+                    day
+                };
+                let cx = Cx {
+                    gfx,
+                    st,
+                    motion,
+                    ctx,
+                    scale,
+                    lens: &lens,
+                };
+                let (w, h) = views::size(st, &gfx.shared, ctx, &what);
+                let at = rect(10., 10., w, h);
+                assert!(w <= ctx.w && h <= ctx.h);
+                let mut s = Surface::new(
+                    &cx,
+                    &style,
+                    (width as f32, height as f32),
+                    &what,
+                    at,
+                    (0.5, 1.),
+                )?;
+                let order = s.page.order();
+                let mut centers = 0;
+                let mut edited = 0;
+                for &p in &order {
+                    let spot = s.page.spot(p).unwrap();
+                    let line = spot.r;
+                    let field = matches!(spot.act, Act::Field(Field::Agenda));
+                    let day = matches!(spot.act, Act::Day(_));
+                    assert!(
+                        line.h >= 12. && line.w >= 12.,
+                        "tiny target {name} {p:?} {line:?}"
+                    );
+                    s.page.focus(&cx, &what, Some(p))?;
+                    let r = s.page.place(p).unwrap();
+                    assert!(
+                        r.x >= -0.5 && r.y >= -0.5 && r.right() <= w + 0.5 && r.bottom() <= h + 0.5,
+                        "outside {name} {p:?} {r:?} at {w} {h}"
+                    );
+                    let hit = s.page.hit(r.cx(), r.cy());
+                    if hit == Some(p) {
+                        centers += 1;
+                    }
+                    if field {
+                        edited += 1;
+                    }
+                    if field || day {
+                        assert_eq!(hit, Some(p), "{name} hidden calendar action");
+                    }
+                }
+                if what == What::Home {
+                    assert_eq!(edited, 1);
+                }
+                s.page.focus(&cx, &what, None)?;
+                assert_eq!(s.glass.left(Instant::now()), Duration::ZERO);
+                let layout = if float { "floating" } else { "attached" };
+                writeln!(log,"{width},{height},{scale:.2},{layout},{name},{w:.1},{h:.1},{},{centers},{edited}",order.len()).unwrap();
+            }
+        }
+    }
+    (
+        st.cfg.bar.floating_panels,
+        st.month,
+        st.tab,
+        st.look.transparency,
+        st.cfg.look.glass,
+        st.day,
+    ) = (floating, month, tab, trans, material, day);
+    std::fs::write(dest, log).expect("navigation report");
     Ok(())
 }

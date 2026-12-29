@@ -78,19 +78,22 @@
 +    }
 +}
 +
-@@ -94,0 +135,11 @@
+@@ -94,0 +135,14 @@
 +    bevel: SpriteVisual,
 +    glint: SpriteVisual,
 +    bend: SpriteVisual,
 +    wallpaper: RefCell<Option<Rc<crate::Bitmap>>>,
 +    last_bend: Cell<Option<[i32;5]>>,
++    // One previous optical destination for a fast reversal. This is a
++    // texture of the wallpaper alone, with no labels or foreground pixels.
++    previous_bend: RefCell<Option<([i32;5],CompositionBrush)>>,
 +    dpi: Cell<f32>,
 +    finish: Cell<crate::material::Finish>,
 +    dark: Cell<bool>,
 +    spot: CompositionRadialGradientBrush,
 +    last_light: Cell<Option<(i32,i32)>>,
 +    active: Cell<bool>,
-@@ -142 +193,10 @@
+@@ -142 +196,10 @@
 -        for v in [&backdrop, &tint] {
 +        let bevel=c.CreateSpriteVisual()?;
 +        let bend=c.CreateSpriteVisual()?;
@@ -102,31 +105,33 @@
 +        glint.SetBrush(&spot)?;
 +        glint.SetOpacity(0.0)?;
 +        for v in [&backdrop, &bend, &tint, &bevel, &glint] {
-@@ -172,0 +233,11 @@
+@@ -172,0 +236,12 @@
 +            bevel,
 +            glint,
 +            bend,
 +            wallpaper: RefCell::new(None),
 +            last_bend: Cell::new(None),
++            previous_bend: RefCell::new(None),
 +            dpi: Cell::new(1.0),
 +            finish: Cell::default(),
 +            dark: Cell::default(),
 +            spot,
 +            last_light: Cell::new(None),
 +            active: Cell::new(false),
-@@ -188,0 +260,5 @@
+@@ -188,0 +264,5 @@
 +    pub fn source(&self, at: Rect) -> Option<crate::lens::Light> {
 +        let v=self.rim.Size().ok()?;
 +        let map=self.wallpaper.borrow().clone()?;
 +        Some(crate::lens::Light{map, size:(v.X,v.Y),origin:(at.x,at.y)})
 +    }
-@@ -205,0 +282,18 @@
+@@ -205,0 +286,19 @@
 +        let active=!matches!(s.backdrop,Backdrop::Solid);
 +        self.active.set(active);
 +        self.finish.set(s.finish);
 +        self.dark.set(p.dark);
 +        self.wallpaper.replace(s.wallpaper.clone().filter(|_|active));
 +        self.dpi.set((s.shadow_reach / 34.).max(0.5));
++        self.trim();
 +        self.last_bend.set(None);
 +        self.bend.SetOpacity(if matches!(s.backdrop,Backdrop::Live){0.55}else{1.0})?;
 +        self.refract(self.target())?;
@@ -139,18 +144,18 @@
 +        self.bevel.SetIsVisible(active && overlay)?;
 +        self.rim.SetIsVisible(overlay || !active)?;
 +        if active && overlay { self.bevel.SetBrush(&s.bevel)?; }
-@@ -211 +305,2 @@
+@@ -211 +310,2 @@
 -                    let fx = Effect::saturation(src.cast::<IGraphicsEffectSource>()?, if p.dark { 1.55 } else { 1.35 });
 +                    let scatter = Effect::blur(src.cast::<IGraphicsEffectSource>()?, (s.shadow_reach * 0.10).clamp(2.0,8.0));
 +                    let fx = Effect::saturation(scatter.cast::<IGraphicsEffectSource>()?, if p.dark { 1.68 } else { 1.49 });
-@@ -242,0 +338 @@
+@@ -242,0 +343 @@
 +        let dye = if active { s.finish.tint(p) } else { (p.solid,p.solid) };
-@@ -246,2 +342,2 @@
+@@ -246,2 +347,2 @@
 -        tint.ColorStops()?.Append(&c.CreateColorGradientStopWithOffsetAndColor(0.0, ui_color(p.tint.0))?)?;
 -        tint.ColorStops()?.Append(&c.CreateColorGradientStopWithOffsetAndColor(1.0, ui_color(p.tint.1))?)?;
 +        tint.ColorStops()?.Append(&c.CreateColorGradientStopWithOffsetAndColor(0.0, ui_color(dye.0))?)?;
 +        tint.ColorStops()?.Append(&c.CreateColorGradientStopWithOffsetAndColor(1.0, ui_color(dye.1))?)?;
-@@ -251,3 +347,5 @@
+@@ -251,3 +352,5 @@
 -        rim.SetStartPoint(Vector2 { X: 0.0, Y: 0.0 })?;
 -        rim.SetEndPoint(Vector2 { X: 0.0, Y: 1.0 })?;
 -        rim.ColorStops()?.Append(&c.CreateColorGradientStopWithOffsetAndColor(0.0, ui_color(p.rim))?)?;
@@ -159,7 +164,7 @@
 +        rim.ColorStops()?.Append(&c.CreateColorGradientStopWithOffsetAndColor(0.0, ui_color(p.rim.alpha(if active {0.34} else {p.rim.a})))?)?;
 +        rim.ColorStops()?.Append(&c.CreateColorGradientStopWithOffsetAndColor(0.48,ui_color(p.rim.alpha(0.09)))?)?;
 +        rim.ColorStops()?.Append(&c.CreateColorGradientStopWithOffsetAndColor(0.85,ui_color(p.rim.alpha(0.21)))?)?;
-@@ -262,0 +361,38 @@
+@@ -262,0 +366,55 @@
 +    // Follow real input only. Do not submit another compositor change for
 +    // sub-pixel jitter or run any animation while reduced motion is active.
 +    pub fn light(&self, point: Option<(f32,f32)>, motion: Option<Spring>) -> Result<()> {
@@ -181,30 +186,48 @@
 +
 +    fn refract(&self, s: Shape) -> Result<()> {
 +        let wallpaper=self.wallpaper.borrow();
-+        let Some(wall)=wallpaper.as_ref() else {return self.bend.SetIsVisible(false)};
++        let Some(wall)=wallpaper.as_ref() else {
++            self.bend.SetBrush(None::<&CompositionBrush>)?;
++            return self.bend.SetIsVisible(false)
++        };
 +        let v=self.rim.Size()?;
 +        let r=s.rect;
 +        let key=[r.x,r.y,r.w,r.h,s.radius].map(|x|x.round() as i32);
 +        if self.last_bend.get()==Some(key){return Ok(());}
-+        self.last_bend.set(Some(key));
++        let previous=self.last_bend.get().filter(|k|k[2] as i64*k[3] as i64<=1_048_576)
++            .and_then(|k|self.bend.Brush().ok().map(|b|(k,b)));
++        if let Some((_,brush))=self.previous_bend.take().filter(|(k,_)|*k==key) {
++            self.bend.SetBrush(&brush)?;
++            self.last_bend.set(Some(key));
++            self.previous_bend.replace(previous);
++            return self.bend.SetIsVisible(true);
++        }
 +        let optic=crate::material::Optic { bounds:r, radius:s.radius, dpi:self.dpi.get(), finish:self.finish.get(), dark:self.dark.get() };
 +        let Some(tex)=optic.bend(crate::material::Image{source:wall,extent:(v.X,v.Y)}) else {
-+            return self.bend.SetIsVisible(false);
++            self.bend.SetIsVisible(false)?;
++            self.bend.SetBrush(None::<&CompositionBrush>)?;
++            self.last_bend.set(None);
++            return Ok(());
 +        };
 +        let layer=self.gfx.layer()?;
 +        layer.paint(tex.w as f32,tex.h as f32,1.,|p|p.blit(&tex,p.area(),1.))?;
 +        layer.stretch()?;
 +        self.bend.SetBrush(layer.brush())?;
++        self.last_bend.set(Some(key));
++        self.previous_bend.replace(previous);
 +        self.bend.SetIsVisible(true)
 +    }
 +
-@@ -263,0 +400 @@
++    pub fn trim(&self) { self.previous_bend.take(); }
++
+@@ -263,0 +422,2 @@
++        self.trim();
 +        self.last_bend.set(None);
-@@ -298,0 +436,3 @@
+@@ -298,0 +459,3 @@
 +        // Recompute only for a new destination. The visual follows the
 +        // existing expression tree during the transition.
 +        self.refract(s)?;
-@@ -349,0 +490,3 @@
+@@ -349,0 +513,3 @@
 +        if self.active.get() && self.last_light.get().is_some() {
 +            go(&self.glint,h!("Opacity"),None,if down{1.0}else{0.72},on,Duration::ZERO)?;
 +        }
@@ -1559,7 +1582,9 @@
 +                let ai = &self.st.cfg.ai;
 +                if !ai.t3 && !ai.claude && !ai.codex && ai.sources.is_empty() { return; }
 +                jobs::limits(&self.link, ai);
-@@ -788,0 +800,8 @@
+@@ -704,0 +716 @@
++                    for s in &mut self.screens {s.trim();}
+@@ -788,0 +801,8 @@
 +                let look=util::system_look();
 +                if look!=self.st.look {
 +                    self.st.look=look;
@@ -1568,7 +1593,7 @@
 +                    self.wallpaper();
 +                    self.dirty |= topic::ALL;
 +                }
-@@ -814,0 +834,7 @@
+@@ -814,0 +835,7 @@
 +            Ev::Call(Call::Preview) => {
 +                if self.run.trial {
 +                    self.open(What::Settings(Page::General), None, None);
@@ -1576,35 +1601,35 @@
 +                    self.enter_preview();
 +                }
 +            }
-@@ -1150 +1176,2 @@
+@@ -1150 +1177,2 @@
 -            Msg::Wallpaper(small, accent, blurred) => {
 +            Msg::Wallpaper(id, small, accent, blurred) => {
 +                if id != self.wall_epoch.load(Relaxed) {return;}
-@@ -1207 +1234 @@
+@@ -1207 +1235 @@
 -        self.st.cfg.look.glass == Glass::Wallpaper || (self.st.cfg.look.glass == Glass::Live && !util::win11())
 +        matches!(self.st.cfg.look.glass, Glass::Wallpaper | Glass::Clear) || (self.st.cfg.look.glass == Glass::Live && !util::win11())
-@@ -1214 +1241,4 @@
+@@ -1214 +1242,4 @@
 -            let _ = s.restyle(&self.st, self.motion, solid, wall);
 +            // Never flash Live behind wallpaper mode while an image is
 +            // being decoded, including at startup and during a theme switch.
 +            let pending = use_wall && wall.is_none();
 +            let _ = s.restyle(&self.st, self.motion, solid || pending, wall, self.walls.get(&s.m.id));
-@@ -1219 +1249 @@
+@@ -1219 +1250 @@
 -        let v = if self.wallpaper_glass() { self.screens.iter().map(|s| (s.m.id, s.m.x, s.m.y, s.m.w, s.m.h)).collect() } else { vec![] };
 +        let v = if !self.solid() { self.screens.iter().map(|s| (s.m.id, s.m.x, s.m.y, s.m.w, s.m.h, s.scale)).collect() } else { vec![] };
-@@ -1221 +1251,3 @@
+@@ -1221 +1252,3 @@
 -        jobs::wallpaper(&self.link, main, v);
 +        use smooth_compose::material::Finish;
 +        let finish=if self.st.cfg.look.glass==Glass::Clear {Finish::Clear} else if self.wallpaper_glass() {Finish::Regular} else {Finish::Live};
 +        jobs::wallpaper(&self.link, main, v, finish, self.st.pal.dark, self.wall_epoch.clone());
-@@ -1258,0 +1291 @@
+@@ -1258,0 +1292 @@
 +            self.work_bounds();
-@@ -1312,0 +1346 @@
+@@ -1312,0 +1347 @@
 +        keys::TRAY.store(on && self.st.replacing, Relaxed);
-@@ -1315 +1349 @@
+@@ -1315 +1350 @@
 -        let alt_tab = !self.run.trial && g.alt_tab;
 +        let alt_tab = on && g.alt_tab;
-@@ -1327,0 +1362,22 @@
+@@ -1327,0 +1363,22 @@
 +    // Explorer owns the real notification area. Reveal it without capturing
 +    // other programs' icon messages, and without persisting any preference.
 +    pub fn toggle_taskbar(&mut self) {
@@ -1627,9 +1652,9 @@
 +        self.work_bounds();
 +        self.after(Tick::Display, 500);
 +    }
-@@ -1330 +1385,0 @@
+@@ -1330 +1386,0 @@
 -        self.take_keys();
-@@ -1333,2 +1388,9 @@
+@@ -1333,2 +1389,9 @@
 -        if on && g.replace_taskbar {
 -            taskbar::hide();
 +        self.st.replacing = on && g.replace_taskbar;
@@ -1641,13 +1666,13 @@
 +                    "Windows could not hand over the taskbar. LiquidDroid is running in preview."));
 +                return;
 +            }
-@@ -1336,3 +1397,0 @@
+@@ -1336,3 +1398,0 @@
 -            // Better before there is a tray host of ours in between, but not at any price.
 -            taskbar::finish(Duration::from_millis(300));
 -            tray::start(self.link.post(Msg::Tray));
-@@ -1343,0 +1403 @@
+@@ -1343,0 +1404 @@
 +        self.take_keys();
-@@ -1344,0 +1405,13 @@
+@@ -1344,0 +1406,13 @@
 +    }
 +    // Preview occupies only the usable work area on each display. Its
 +    // invisible hit region must end before the native taskbar as well.
@@ -1661,17 +1686,17 @@
 +                self.dirty |= topic::ALL;
 +            }
 +        }
-@@ -1347,0 +1421 @@
+@@ -1347,0 +1422 @@
 +        self.work_bounds();
-@@ -1350 +1424 @@
+@@ -1350 +1425 @@
 -        let on = c.bar.reserve_space && c.bar.hide == Hide::Never && c.general.replace_taskbar && !self.run.trial;
 +        let on = c.bar.reserve_space && c.bar.hide == Hide::Never && self.st.replacing && !self.st.reveal_tray;
-@@ -1559 +1633 @@
+@@ -1559 +1634 @@
 -        (util::monitor_at(x, y) == s.m.id).then_some(if self.st.cfg.bar.edge == Edge::Bottom { s.m.y + s.m.h - y } else { y - s.m.y })
 +        (util::monitor_at(x, y) == s.m.id).then_some(if self.st.cfg.bar.edge == Edge::Bottom { s.m.y + (s.ctx.h * s.scale).round() as i32 - y } else { y - s.m.y })
-@@ -1587,0 +1662 @@
+@@ -1587,0 +1663 @@
 +        if !self.st.cfg.bar.order.contains(&Island::ScreenTime) { return; }
-@@ -2122 +2197,2 @@
+@@ -2122 +2198,2 @@
 -            if was.look.glass != now.look.glass {
 +            if was.look.glass != now.look.glass || was.look.theme != now.look.theme {
 +                self.walls.clear();
@@ -2040,6 +2065,11 @@
 @@ -683,0 +696,2 @@
 +            // Swallow a premature tap instead of activating the next layer.
 +            if !f.accepts(x,y,self.scale,now) {return Some((s,None));}
+@@ -708,0 +723,4 @@
++    }
++
++    pub fn trim(&mut self) {
++        for (_,s) in &mut self.bar {s.trim();}
 --- a/crates/shell/src/render.rs
 +++ b/crates/shell/src/render.rs
 @@ -2,0 +3,6 @@
@@ -2049,7 +2079,12 @@
 +mod interaction;
 +#[path="visual_proof.rs"]
 +mod visual_proof;
-@@ -42,0 +49,42 @@
+@@ -41,0 +48,4 @@
++        let viewport=val("viewport").and_then(|t|t.split_once('x'))
++            .and_then(|(x,y)|Some((x.parse::<f32>().ok()?,y.parse::<f32>().ok()?)))
++            .filter(|(x,y)|(390.0..=4096.0).contains(x)&&(310.0..=4096.0).contains(y))
++            .unwrap_or((1920.,1080.));
+@@ -42,0 +53,42 @@
 +        if !(0.5..=3.).contains(&scale) { std::process::exit(2); }
 +        if has("regular") {st.cfg.look.glass=smooth_core::config::Glass::Wallpaper;}
 +        if has("clear") {st.cfg.look.glass=smooth_core::config::Glass::Clear;}
@@ -2092,18 +2127,18 @@
 +                glass.light(None,None)?;
 +            }
 +        }
-@@ -62,0 +111,4 @@
+@@ -62,0 +115,4 @@
 +        if let Some(path)=val("visual") {visual_proof::run(&gfx,&st,path);}
 +        if let Some(path)=val("exercise") { interaction::exercise(&gfx,&mut st,path)?; }
 +        if let Some(path)=val("motion") { motion_frames(&gfx,&st,path)?; }
 +        if name=="bar" || name=="scene" { st.code=None; }
-@@ -71 +123 @@
+@@ -71 +127 @@
 -            let (w, h, px) = paint(&gfx, &st, &list, scale)?;
-+            let (w,h,px)=if name=="scene" {specimen::scene(&gfx,&st,scale)?} else {paint(&gfx,&st,&list,scale)?};
-@@ -90 +142 @@
++            let (w,h,px)=if name=="scene" {specimen::scene(&gfx,&st,scale)?} else {paint(&gfx,&st,&list,scale,viewport)?};
+@@ -90 +146 @@
 -        "bar" => return Some(vec![]),
 +        "bar" | "scene" => return Some(vec![]),
-@@ -397,7 +449,2 @@
+@@ -397,7 +453,2 @@
 -fn glass(p: &mut Painter, st: &State, r: Rect, radius: f32) {
 -    for i in (1..=14).rev() {
 -        let g = i as f32 * 1.6;
@@ -2113,18 +2148,24 @@
 -    p.stroke(r, radius, 1.0, st.pal.rim);
 +fn glass(p:&mut Painter,st:&State,r:Rect,radius:f32,frost:Option<&Rc<Bitmap>>) {
 +    specimen::surface(p,st,r,radius,frost,specimen::finish(st),false);
-@@ -462,0 +510 @@
+@@ -452 +503 @@
+-fn paint(gfx: &Rc<Gfx>, st: &State, list: &[What], scale: f32) -> Result<(u32, u32, Vec<u8>)> {
++fn paint(gfx: &Rc<Gfx>, st: &State, list: &[What], scale: f32,viewport:(f32,f32)) -> Result<(u32, u32, Vec<u8>)> {
+@@ -454 +505 @@
+-    let mut ctx = Ctx { apps: 10, monitor: 1, w: 1920.0, h: 1080.0 };
++    let mut ctx = Ctx { apps: 10, monitor: 1, w:viewport.0,h:viewport.1 };
+@@ -462,0 +514 @@
 +    let frost=st.wallpaper.as_ref().map(|wall|specimen::frost(wall,specimen::finish(st),st.pal.dark,w,h));
-@@ -474 +522 @@
+@@ -474 +526 @@
 -                    glass(p, st, r, views::radius(&what, r.h));
 +                    glass(p, st, r, views::radius(&what, r.h),frost.as_ref());
-@@ -480 +528 @@
+@@ -480 +532 @@
 -                glass(p, st, r, views::radius(x, r.h));
 +                glass(p, st, r, views::radius(x, r.h),frost.as_ref());
-@@ -492 +540 @@
+@@ -492 +544 @@
 -    cfg.bar.order = vec![Island::Wallpaper, Island::Github, Island::Cpu, Island::Memory, Island::Status, Island::Pill, Island::Apps, Island::Ai, Island::Disk, Island::ShowDesktop];
 +    cfg.bar.order = vec![Island::Status, Island::Pill, Island::Apps];
-@@ -561,10 +608,0 @@
+@@ -561,10 +612,0 @@
 -    let mut cover = vec![];
 -    for y in 0..96u32 {
 -        for x in 0..96u32 {
@@ -2135,16 +2176,16 @@
 -    let cover = Arc::new(Pixels { w: 96, h: 96, bgra: cover });
 -    let tint = smooth_core::color::accent(&cover.rgba());
 -    st.cover = Some((cover.clone(), Bitmap::new(96, 96, cover.bgra.clone()), tint));
-@@ -573 +611 @@
+@@ -573 +615 @@
 -        title: "Northern Lights".into(),
 +        title: "Blue Hour".into(),
-@@ -575 +613 @@
+@@ -575 +617 @@
 -        cover: Some(cover),
 +        cover: None,
-@@ -676 +714 @@
+@@ -676 +718 @@
 -    st.wallpapers = os::wallpaper::choices(12);
 +    // Isolated rendering never opens personal wallpaper choices.
-@@ -679,0 +718,73 @@
+@@ -679,0 +722,73 @@
 +
 +// App-only motion evidence. Sample the actual compositor geometry track, then
 +// paint the panel's own Direct2D content at those coordinates. No screen DC.
@@ -2242,43 +2283,72 @@
 -        Ok(Body { clip, scroller, strips: BTreeMap::new(), hover, ring: None, focus: None, caret: None, thumb, area, total, scroll: 0.0, out: Out::default() })
 +        Ok(Body { clip, scroller, strips: BTreeMap::new(), hover, ring: None, focus: None, caret: None, thumb, area, total, scroll: 0.0, out: Out::default(), parts:Default::default() })
 @@ -121,0 +123 @@
-+                    ui.retained=matches!(w,What::Settings(_));
++                    ui.retained=matches!(w,What::Settings(_)|What::Quick(_)|What::Home);
 @@ -134,0 +137 @@
 +        self.parts.update(cx,&self.scroller,&self.out.parts,None)?;
-@@ -258,0 +262 @@
+@@ -200,0 +204,4 @@
++        if cx.motion.reduced {
++            self.thumb.StopAnimation(h!("Opacity"))?;
++            return self.thumb.SetOpacity(0.65);
++        }
+@@ -258,0 +266 @@
 +    pieces: crate::controls::Parts,
-@@ -285,0 +290 @@
+@@ -285,0 +294 @@
 +            pieces:Default::default(),
-@@ -318 +323,3 @@
+@@ -318 +327,3 @@
 -        self.chrome.paint(at.w, at.h, k, |p| {
 +        self.chrome.paint(at.w, at.h, k, |painter| {
 +            painter.light = glass.source(p);
 +            let p = painter;
-@@ -319,0 +327 @@
+@@ -319,0 +331 @@
 +            ui.retained=true;
-@@ -323,0 +332 @@
+@@ -323,0 +336 @@
 +        self.pieces.update(cx,&self.root,&self.out.parts,glass.source(p).as_ref())?;
-@@ -585,0 +595,9 @@
+@@ -585,0 +599,15 @@
 +    pub fn meter(&mut self,cx:&Cx,p:Place,kind:&crate::state::Slide,value:f32,overflow:Option<f32>)->Result<bool> {
-+        let Place::Chrome(i)=p else { return Ok(false); };
-+        let Some(spot)=self.out.spots.get_mut(i) else {return Ok(false)};
-+        if self.pieces.slide(cx.motion,i,kind,value,overflow)? {
++        let (spots,pieces,i)=match p {
++            Place::Chrome(i)=>(&mut self.out.spots,&mut self.pieces,i),
++            Place::Body(i)=>{
++                let Some(body)=self.body.as_mut() else {return Ok(false)};
++                (&mut body.out.spots,&mut body.parts,i)
++            }
++        };
++        let Some(spot)=spots.get_mut(i) else {return Ok(false)};
++        if pieces.slide(cx.motion,i,kind,value,overflow)? {
 +            spot.value=value;
 +            return Ok(true);
 +        }
 +        Ok(false)
 +    }
-@@ -588,0 +607,4 @@
+@@ -588,0 +617,4 @@
 +        match p {
 +            Place::Chrome(i) => self.pieces.press(cx.motion,i,at.is_some())?,
 +            Place::Body(i) => if let Some(b)=&mut self.body {b.parts.press(cx.motion,i,at.is_some())?;},
 +        }
-@@ -787,0 +810 @@
+@@ -787 +819,5 @@
+-    old: Vec<(Page, Instant)>,
++    old: Vec<(Page, Instant, bool)>,
++    // Keep at most one group of detached Quick Settings control layers
++    // during rapid reversals. Never retain a page or a text-entry field.
++    spare: crate::controls::Parts,
 +    ready: Option<Instant>,
-@@ -801 +824 @@
+@@ -801 +837 @@
 -        let mut s = Surface { what: what.clone(), key: views::key(cx.st, what), swapped: false, page: Page::new(cx, &glass)?, glass, old: vec![], rect: r };
-+        let mut s = Surface { what: what.clone(), key: views::key(cx.st, what), swapped: false, page: Page::new(cx, &glass)?, glass, old: vec![], ready: None, rect: r };
-@@ -839 +862,7 @@
++        let mut s = Surface { what: what.clone(), key: views::key(cx.st, what), swapped: false, page: Page::new(cx, &glass)?, glass, old: vec![], spare: Default::default(), ready: None, rect: r };
+@@ -816,0 +853 @@
++        let save = matches!(self.what, What::Quick(crate::state::Quick::Main));
+@@ -827,0 +865,10 @@
++            if matches!(what,What::Quick(crate::state::Quick::Main)) {
++                let mut spare=std::mem::take(&mut self.spare);
++                if spare.attach(&next.root).is_ok() {
++                    next.pieces=spare;
++                } else {
++                    // A stale compositor surface must not leave partial children.
++                    next.remove(&self.glass);
++                    next=Page::new(cx,&self.glass)?;
++                }
++            }
+@@ -839 +886,7 @@
 -            let (out, into) = (cx.motion.content_out(), cx.motion.content_in());
 +            let morph = r.h.max(self.rect.h) > r.h.min(self.rect.h)*1.75;
 +            let (out, delay, into) = if morph {
@@ -2287,25 +2357,44 @@
 +                (cx.motion.content_out(), cx.motion.content_out().mul_f32(0.5), cx.motion.content_in())
 +            };
 +            self.ready = (!into.is_zero()).then(|| Instant::now()+delay+into.mul_f32(0.10));
-@@ -843,2 +872,4 @@
+@@ -843,2 +896,4 @@
 -                    fade(v, Some(0.0), 1.0, into, out.mul_f32(0.5))?;
 -                    // It opens up together with the glass.
 +                    fade(v, Some(0.0), 1.0, into, delay)?;
 +                    // Keep labels at native scale for a large reveal. The
 +                    // animated glass clips the full-resolution layer.
 +                    if morph {continue;}
-@@ -859,0 +891 @@
+@@ -851 +906 @@
+-            self.old.push((was, Instant::now() + out));
++            self.old.push((was, Instant::now() + out, save));
+@@ -859,0 +915 @@
 +        self.ready = None;
-@@ -860,0 +893 @@
+@@ -861 +917,3 @@
+-        for (p, _) in self.old.drain(..) {
 +        if cx.motion.reduced { self.glass.move_to(self.shape(cx,self.rect),None)?; }
-@@ -870,0 +904,7 @@
-+    }
++        self.spare=Default::default();
++        for (p, _, _) in self.old.drain(..) {
+@@ -871,0 +930,7 @@
 +    /// A moving panel can cover only part of its destination and its
 +    /// controls stay inactive until the incoming layer is visible.
 +    pub fn accepts(&self, x:f32,y:f32,k:f32,now:Instant) -> bool {
 +        if self.ready.is_some_and(|t| now<t) {return false;}
 +        if matches!(self.what,What::Island(_)) {return true;}
 +        self.glass.shape(now).covers(x*k,y*k)
++    }
+@@ -875,0 +941,4 @@
++    pub fn trim(&mut self) {
++        self.spare=Default::default();
++        self.glass.trim();
++    }
+@@ -878 +947,2 @@
+-        self.old.retain(|(p, t)| {
++        let spare=&mut self.spare;
++        self.old.retain_mut(|(p, t, save)| {
+@@ -880,0 +951,3 @@
++                if *save && p.pieces.detach(&p.root).is_ok() {
++                    *spare=std::mem::take(&mut p.pieces);
++                }
 --- a/crates/shell/src/ui.rs
 +++ b/crates/shell/src/ui.rs
 @@ -3,0 +4 @@
@@ -2314,7 +2403,7 @@
 +    pub parts: Vec<Part>,
 @@ -180,0 +183 @@
 +    pub retained: bool,
-@@ -202 +205,24 @@
+@@ -202 +205,29 @@
 -        Ui { p, st, c: st.pal, out: Out::default(), ctx }
 +        Ui { p, st, c: st.pal, out: Out::default(), ctx, retained:false }
 +    }
@@ -2330,6 +2419,11 @@
 +            self.out.parts.push(Part{piece:Piece::Tile(t),area:r,index:self.out.spots.len(),value:0.});
 +        } else {t.paint(self,r);}
 +    }
++    pub fn nav_selection(&mut self,r:Rect) {
++        if self.retained {
++            self.out.parts.push(Part{piece:Piece::Segment,area:r,index:usize::MAX,value:0.});
++        } else {self.selection(r);}
++    }
 +    pub fn selection(&self,r:Rect) {
 +        if self.glass() {self.p.fill(r.offset(0.,1.),r.h*0.5,Color::BLACK.alpha(0.14));}
 +        self.lens(r,r.h*0.5,self.c.raised);
@@ -2340,19 +2434,19 @@
 +        } else {
 +            self.p.fill(r,q,color);
 +        }
-@@ -223 +249,2 @@
+@@ -223 +254,2 @@
 -        self.p.fill(r, 16.0, self.c.card);
 +        self.p.fill(r, 18.0, self.c.card);
 +        if self.glass() {self.p.relief(r,18.,smooth_compose::lens::Kind::Bed);}
-@@ -244 +271 @@
+@@ -244 +276 @@
 -        self.p.icon(glyph, r, 15.0, self.c.dim);
 +        self.p.icon(glyph, r, 16.0, self.c.dim);
-@@ -253,2 +280,2 @@
+@@ -253,2 +285,2 @@
 -        let q = (r.h / 2.0).min(14.0);
 -        self.p.fill(r, q, bg);
 +        let q = r.h / 2.0;
 +        self.lens(r, q, bg);
-@@ -273,7 +300,45 @@
+@@ -273,7 +305,45 @@
 -    fn draw_toggle(&self, r: Rect, pad: f32, on: bool) {
 -        let t = rect(r.right() - pad - 42.0, r.cy() - 12.0, 42.0, 24.0);
 -        self.p.fill(t, 12.0, if on { self.c.accent } else { self.c.track });
@@ -2405,7 +2499,7 @@
 +        }
 +        if self.glass() { self.p.relief(r,q,smooth_compose::lens::Kind::Cap); }
 +    }
-@@ -281,12 +346,16 @@
+@@ -281,12 +351,16 @@
 -        let v = value.clamp(0.0, 1.0);
 -        let q = r.h / 2.0;
 -        self.p.fill(r, q, self.c.track);
@@ -2434,28 +2528,28 @@
 +        s.role=Role::Slider;
 +        s.glow=None;
 +        s.value=v;
-@@ -295,2 +364,3 @@
+@@ -295,2 +369,3 @@
 -        self.p.fill(r, 12.0, self.c.well);
 -        let cells = r.inset(3.0, 3.0).columns(items.len(), 3.0);
 +        self.well(r,r.h*0.5,self.c.well);
 +        let cells = r.inset(2.0, 2.0).columns(items.len(), 0.0);
 +        let rail=self.out.spots.len();
-@@ -299 +369,3 @@
+@@ -299 +374,3 @@
 -                self.p.fill(cell, 9.5, self.c.raised);
 +                if self.retained {
 +                    self.out.parts.push(Part{piece:Piece::Segment,area:cell,index:rail,value:0.});
 +                } else {self.selection(cell);}
-@@ -302 +374 @@
+@@ -302 +379 @@
 -            let s = self.spot(cell, label, 9.5, act.clone());
 +            let s = self.spot(cell, label, cell.h*0.5, act.clone());
-@@ -308 +380,2 @@
+@@ -308 +385,2 @@
 -        self.p.fill(r, (r.h / 2.0).min(14.0), if on { self.c.raised } else { self.c.well });
 +        self.well(r, r.h*0.5, self.c.well);
 +        if on { self.p.stroke(r,r.h*0.5,1.5,self.c.accent); }
-@@ -314 +387 @@
+@@ -314 +392 @@
 -        let s = self.spot(r, placeholder, 14.0, Act::Field(f));
 +        let s = self.spot(r, placeholder, r.h*0.5, Act::Field(f));
-@@ -397,0 +471,14 @@
+@@ -397,0 +476,14 @@
 +    // Keep the actual application icon whenever Windows supplies one.
 +    // Known app roles get distinct system glyphs on minimal installs.
 +    let fallback=match name {
@@ -2472,21 +2566,132 @@
 +    }
 --- a/crates/shell/src/views/home.rs
 +++ b/crates/shell/src/views/home.rs
-@@ -65,0 +66 @@
+@@ -11,3 +11,3 @@
+-const W: f32 = 456.0;
+-const PAD: f32 = 18.0;
+-const LIST: f32 = 186.0;
++#[path = "home_layout.rs"]
++mod home_layout;
++use home_layout::{Flow, Home, Storage, PAD, HEAD, GUTTER, LEFT, TABS, TIMER, MEDIA};
+@@ -32,7 +32,15 @@
+-fn agenda_height(st: &State) -> f32 {
+-    let n = st.agenda(st.day).len();
+-    if n == 0 {
+-        40.0
+-    } else {
+-        n.min(4) as f32 * 40.0
+-    }
++fn list_height(st:&State,t:Tab)->f32 {
++    if rows(st,t)==0 { return if t==Tab::Notes && st.notes_denied {150.} else {108.}; }
++    rows(st,t) as f32 * row_height(t) + if t==Tab::Todo {0.} else {34.}
++}
++
++fn plan(st:&State,ctx:Ctx)->Home {
++    let h=&st.cfg.home;
++    let (w,available)=super::room(st,ctx);
++    Storage {
++        media:h.media && st.track.is_some(),
++        timer:h.timer,
++        list:tab(st).map(|t|list_height(st,t)+if t==Tab::Todo {42.} else {0.}),
++        weeks:if h.calendar {weeks(st)} else {0},
++        events:if h.calendar {st.agenda(st.day).len()} else {0},
++    }.layout(w,available)
+@@ -42,15 +50 @@
+-    let h = &st.cfg.home;
+-    let mut y = PAD + 50.0 + 12.0;
+-    if h.media && st.track.is_some() {
+-        y += 116.0 + 10.0;
+-    }
+-    if h.timer {
+-        y += 52.0 + 10.0;
+-    }
+-    if tab(st).is_some() {
+-        y += 36.0 + 10.0 + LIST + 10.0;
+-    }
+-    if h.calendar {
+-        y += 34.0 + 22.0 + weeks(st) as f32 * 40.0 + 8.0 + agenda_height(st) + 8.0 + 40.0 + PAD - 4.0;
+-    }
+-    (W, y.min(ctx.h - 24.0))
++    plan(st,ctx).size
+@@ -62,3 +56,6 @@
+-    let mut a = ui.p.area().inset(PAD, PAD);
+-    let mut head = a.cut_top(50.0);
+-    a.cut_top(12.0);
++    let layout=plan(st,ui.ctx);
++    let mut area=ui.p.area().inset(PAD,PAD);
++    let split=layout.flow==Flow::Columns;
++    let mut a=if split {area.cut_left(LEFT)} else {area};
++    let mut head = a.cut_top(50.);
++    a.cut_top(HEAD-50.);
+@@ -65,0 +63 @@
 +    ui.lens(set.center(34.,34.),17.,c.card);
-@@ -78,2 +79,2 @@
+@@ -73,0 +72 @@
++    head.cut_right(10.);
+@@ -78,3 +77,7 @@
 -    ui.text(&greeting(st), rect(head.x, head.y + 2.0, head.w, 26.0), 19.0, 600, c.text);
 -    ui.text(&capital(&long_date(st.today())), rect(head.x, head.y + 28.0, head.w, 18.0), 12.5, 400, c.dim);
+-
 +    ui.text(&greeting(st), rect(head.x, head.y + 2.0, head.w, 26.0), 20.0, 600, c.text);
 +    ui.text(&capital(&long_date(st.today())), rect(head.x, head.y + 28.0, head.w, 18.0), 13.0, 400, c.dim);
-@@ -149 +150,5 @@
++
++    if layout.flow==Flow::Scroll {
++        ui.out.body=Some((a,layout.total));
++        return;
++    }
+@@ -82,7 +85,18 @@
+-        media(ui, a.cut_top(116.0));
+-        a.cut_top(10.0);
+-    }
+-    if h.timer {
+-        timer(ui, a.cut_top(52.0));
+-        a.cut_top(10.0);
+-    }
++        media(ui, a.cut_top(MEDIA).cut_top(116.));
++    }
++    if split {
++        let divider = area.cut_left(GUTTER);
++        ui.p.fill(rect(divider.cx(),divider.y+7.,1./ui.p.scale,divider.h-14.),0.,c.line);
++        if h.timer {timer(ui, area.cut_top(TIMER).cut_top(52.));}
++        calendar(ui,area,layout);
++    } else if h.timer {
++        timer(ui, a.cut_top(TIMER).cut_top(52.));
++    }
++    list(ui,&mut a,layout);
++    if h.calendar && !split {
++        calendar(ui,a,layout);
++    }
++}
++
++fn list(ui:&mut Ui,a:&mut Rect,layout:Home) {
++    let st=ui.st;
+@@ -101,4 +115,3 @@
+-        ui.segments(a.cut_top(36.0), &items);
+-        a.cut_top(10.0);
+-        let mut list = a.cut_top(LIST);
+-        a.cut_top(10.0);
++        ui.segments(a.cut_top(TABS).cut_top(36.), &items);
++        let mut list = a.cut_top(layout.list);
++        if layout.calendar>0. && layout.flow==Flow::Stack {a.cut_top(10.);}
+@@ -120,0 +134,2 @@
++        } else if layout.flow==Flow::Scroll {
++            list_rows(ui,list);
+@@ -122,6 +137,2 @@
+-            let extra = if on == Tab::Todo { 0.0 } else { 34.0 };
+-            ui.out.body = Some((list, rows as f32 * row_height(on) + extra));
+-        }
+-    }
+-    if h.calendar {
+-        calendar(ui, a);
++            ui.out.body = Some((list, list_height(st,on)));
++        }
+@@ -149 +160,5 @@
 -    ui.p.fill_gradient(r, 18.0, &[(0.0, tint.alpha(0.26)), (1.0, tint.alpha(0.07))], true);
 +    if ui.glass() {
 +        let ink=if c.dark {smooth_core::color::rgb(0x070a14)} else {smooth_core::color::Color::WHITE};
 +        ui.p.fill_gradient(r,23.,&[(0.,tint.mix(ink,0.18).alpha(0.55)),(0.58,tint.mix(ink,0.72).alpha(0.50)),(1.,ink.alpha(0.28))],true);
 +        ui.p.relief(r,23.,smooth_compose::lens::Kind::Glass);
 +    } else {ui.p.fill(r,23.,c.card);}
-@@ -153 +158,7 @@
+@@ -153 +168,7 @@
 -        Some(k) => ui.p.image(&k.1, cover, 13.0, 1.0),
 +        Some(k) => {
 +            if ui.glass() {
@@ -2495,55 +2700,127 @@
 +            ui.p.image(&k.1,cover,15.,1.);
 +            ui.p.stroke(cover,15.,0.75,smooth_core::color::Color::WHITE.alpha(0.22));
 +        }
-@@ -170 +181 @@
+@@ -170 +191 @@
 -    ui.text(&t.title, rect(top.x, top.y, top.w, 21.0), 14.5, 600, c.text);
 +    ui.text(&t.title, rect(top.x, top.y, top.w, 21.0), 15., 600, c.text);
-@@ -173 +184 @@
+@@ -173 +194 @@
 -        let tw = ui.p.measure(&t.title, 14.5, 600).max(ui.p.measure(artist, 12.5, 400));
 +        let tw = ui.p.measure(&t.title, 15., 600).max(ui.p.measure(artist, 12.5, 400));
-@@ -184,2 +195,2 @@
+@@ -184,2 +205,2 @@
 -        ui.p.fill(bar, 2.0, c.track);
 -        ui.p.fill(rect(bar.x, bar.y, (bar.w * v).max(4.0), 4.0), 2.0, tint);
 +        ui.p.fill(bar, 2.0, c.text.alpha(0.20));
 +        ui.p.fill(rect(bar.x, bar.y, (bar.w * v).max(4.0), 4.0), 2.0, c.text.alpha(0.94));
-@@ -187 +198 @@
+@@ -187 +208 @@
 -            ui.p.circle(bar.x + bar.w * v, bar.cy(), 5.0, tint.mix(c.text, 0.3));
 +            ui.thumb(rect(bar.x+bar.w*v-7.,bar.cy()-4.5,14.,9.));
-@@ -216 +227 @@
+@@ -216 +237 @@
 -        ui.p.circle(k.cx(), k.cy(), 16.0, c.text);
 +        ui.lens(k, 16.0, c.text);
-@@ -228,2 +239,2 @@
+@@ -228,2 +249,2 @@
 -    ui.card(r);
 -    let mut a = r.inset(10.0, 9.0);
 +    ui.well(r,26.,c.well);
 +    let mut a = r.inset(9.,9.);
-@@ -254 +265 @@
+@@ -243 +264,2 @@
+-    let focus = a.cut_right(118.0);
++    let compact=a.w<365.;
++    let focus = a.cut_right(if compact {56.}else{118.});
+@@ -245 +267,5 @@
+-    ui.button(focus, Some(g::FOCUS), &format!("{} {m}", tr("Focus")), Kind::Primary, Act::Focus);
++    let action=format!("{} {m}",tr("Focus"));
++    let shown=if compact {m.to_string()}else{action.clone()};
++    let btn=ui.button(focus, Some(g::FOCUS), &shown, Kind::Primary, Act::Focus);
++    btn.label=action.clone();
++    if compact {btn.tip=Some(action);}
+@@ -248 +274 @@
+-        ui.button(a.cut_right(if n > 9 { 62.0 } else { 55.0 }), None, &format!("{n} {}", tr("min")), Kind::Normal, Act::Timer(n * 60)).label = format!("{} {n} {}", tr("Timer"), tr("min"));
++        ui.button(a.cut_right(if compact {if n>9 {57.}else{50.}}else if n > 9 { 62.0 } else { 55.0 }), None, &format!("{n} {}", tr("min")), Kind::Normal, Act::Timer(n * 60)).label = format!("{} {n} {}", tr("Timer"), tr("min"));
+@@ -254 +280 @@
 -    ui.edit(a, Field::Timer, tr("Timer: 1h 30…"), 13.0);
 +    ui.edit(a, Field::Timer, tr("Set a timer"), 13.0);
-@@ -375 +386 @@
--        ui.center(weekday_short(first.add(i as i64).weekday()).trim_end_matches('.'), r, 11.5, 400, c.faint);
-+        ui.center(weekday_short(first.add(i as i64).weekday()).trim_end_matches('.'), r, 11.5, 400, c.dim);
-@@ -383 +394 @@
--                ui.p.fill(q, 12.0, c.accent);
-+                ui.lens(q,18.,c.accent);
-@@ -385 +396 @@
--                ui.p.stroke(q, 12.0, 1.5, c.accent);
-+                ui.p.stroke(q,18.,1.5,c.accent);
-@@ -399 +410 @@
--            ui.spot(q, &long_date(d), 12.0, Act::Day(d)).role = Role::Radio(on);
-+            ui.spot(q, &long_date(d), 18.0, Act::Day(d)).role = Role::Radio(on);
-@@ -406,0 +418,3 @@
-+    if !list.is_empty() {
-+        ui.card(rect(a.x,a.y,a.w,40.*list.len().min(4) as f32));
+@@ -282,2 +307,0 @@
+-    let (st, c) = (ui.st, ui.c);
+-    let Some(t) = tab(st) else { return };
+@@ -284,0 +309,15 @@
++    let layout=plan(ui.st,ui.ctx);
++    if layout.flow != Flow::Scroll {return list_rows(ui,a);}
++    let h=&ui.st.cfg.home;
++    if h.media && ui.st.track.is_some() {media(ui,a.cut_top(MEDIA).cut_top(116.));}
++    if h.timer {timer(ui,a.cut_top(TIMER).cut_top(52.));}
++    if h.calendar {
++        calendar(ui,a.cut_top(layout.calendar),layout);
++        a.cut_top(10.);
 +    }
-@@ -409 +423 @@
++    list(ui,&mut a,layout);
++}
++
++fn list_rows(ui:&mut Ui, mut a:Rect) {
++    let (st,c)=(ui.st,ui.c);
++    let Some(t) = tab(st) else {return};
+@@ -354 +393 @@
+-fn calendar(ui: &mut Ui, mut a: Rect) {
++fn calendar(ui: &mut Ui, mut a: Rect, layout:Home) {
+@@ -369 +408 @@
+-    ui.p.icon(g::DOWN, t.cut_right(20.0), 10.0, c.dim);
++    ui.p.icon(if st.month {g::UP}else{g::DOWN}, t.cut_right(20.0), 10.0, c.dim);
+@@ -375,2 +414,3 @@
+-        ui.center(weekday_short(first.add(i as i64).weekday()).trim_end_matches('.'), r, 11.5, 400, c.faint);
+-    }
++        ui.center(weekday_short(first.add(i as i64).weekday()).trim_end_matches('.'), r, 11.5, 400, c.dim);
++    }
++    let size=(layout.week-2.).min(36.);
+@@ -378 +418 @@
+-        for (i, r) in a.cut_top(40.0).inset(0.0, 1.0).columns(7, 4.0).into_iter().enumerate() {
++        for (i, r) in a.cut_top(layout.week).inset(0.0, 1.0).columns(7, 4.0).into_iter().enumerate() {
+@@ -381 +421 @@
+-            let q = r.center(36.0, 36.0);
++            let q = r.center(size,size);
+@@ -383 +423 @@
+-                ui.p.fill(q, 12.0, c.accent);
++                ui.lens(q,size*0.5,c.accent);
+@@ -385 +425 @@
+-                ui.p.stroke(q, 12.0, 1.5, c.accent);
++                ui.p.stroke(q,size*0.5,1.5,c.accent);
+@@ -395,8 +435,11 @@
+-            for k in 0..st.agenda(d).len().min(3) {
+-                let n = st.agenda(d).len().min(3) as f32;
+-                ui.p.circle(q.cx() + (k as f32 - (n - 1.0) / 2.0) * 5.0, q.bottom() - 6.5, 1.7, if on { c.on_accent } else { c.accent });
+-            }
+-            ui.spot(q, &long_date(d), 12.0, Act::Day(d)).role = Role::Radio(on);
+-        }
+-    }
+-    a.cut_top(8.0);
++            let count=st.agenda(d).len().min(3);
++            for k in 0..count {
++                let n = count as f32;
++                ui.p.circle(q.cx() + (k as f32 - (n - 1.0) / 2.0) * 5.0, q.bottom() - if size<34. {3.5}else{6.5}, 1.6, if on { c.on_accent } else { c.accent });
++            }
++            ui.spot(q, &long_date(d), size*0.5, Act::Day(d)).role = Role::Radio(on);
++        }
++    }
++    // The add field stays at the lower edge of either layout.
++    let gap=if layout.flow==Flow::Columns {(a.h-layout.event*(st.agenda(st.day).len().clamp(1,4) as f32)-56.).max(0.)}else{0.};
++    a.cut_top(8.+gap*0.33);
+@@ -405 +448,4 @@
+-        ui.text(tr("Nothing planned"), a.cut_top(40.0).inset(4.0, 0.0), 13.0, 400, c.dim);
++        ui.text(tr("Nothing planned"), a.cut_top(layout.event).inset(4.0, 0.0), 13.0, 400, c.dim);
++    }
++    if !list.is_empty() {
++        ui.card(rect(a.x,a.y,a.w,layout.event*list.len().min(4) as f32));
+@@ -408,2 +454,2 @@
+-        let mut r = a.cut_top(40.0).inset(0.0, 2.0);
 -        ui.p.fill(r, 11.0, c.card);
++        let mut r = a.cut_top(layout.event).inset(0.0, 2.0);
 +        if i>0 {ui.p.fill(rect(r.x+21.,r.y-2.,r.w-37.,1./ui.p.scale),0.,c.line);}
-@@ -412,2 +426,2 @@
+@@ -412,2 +458,2 @@
 -        ui.p.fill(rect(r.x + 7.0, r.y + 8.0, 3.0, r.h - 16.0), 1.5, if past { c.faint } else { c.accent });
 -        r.cut_left(18.0);
 +        ui.p.fill(rect(r.x + 12., r.y + 9., 3., r.h - 18.), 1.5, if past { c.faint } else if c.dark {smooth_core::color::readable(c.accent)} else {c.accent});
 +        r.cut_left(24.0);
+@@ -428 +474 @@
+-    a.cut_top(8.0);
++    a.cut_top(8.0+gap*0.67);
 --- a/crates/shell/src/views/menu.rs
 +++ b/crates/shell/src/views/menu.rs
 @@ -47,3 +46,0 @@
@@ -2574,7 +2851,20 @@
 +            vec![i(glyph, label, super::quick::toggle_pin(key.clone()))]
 --- a/crates/shell/src/views/mod.rs
 +++ b/crates/shell/src/views/mod.rs
-@@ -195 +195 @@
+@@ -156,0 +157,9 @@
++/// Available space after reserving the actual bar when panels float.
++/// Keep this in sync with layout::popover so both paint paths agree.
++pub(super) fn room(st:&State,ctx:Ctx)->(f32,f32) {
++    let inset=if st.cfg.bar.floating_panels {
++        crate::layout::MARGIN*2.+bar::pill_height(st)+if st.cfg.bar.magnify {16.}else{10.}
++    } else {24.};
++    ((ctx.w-24.).max(1.),(ctx.h-inset).max(1.))
++}
++
+@@ -173 +182 @@
+-        What::Settings(_) => (settings::W.min(ctx.w - 24.0), settings::H.min(ctx.h - 90.0)),
++        What::Settings(_) => (settings::W.min(ctx.w - 24.0), settings::H.min(ctx.h - if ctx.h<560. {32.}else{90.})),
+@@ -195 +204 @@
 -        _ => 28.0,
 +        _ => 32.0,
 --- a/crates/shell/src/views/quick.rs
@@ -2582,14 +2872,18 @@
 @@ -58 +58 @@
 -            PAD * 2.0 + 2.0 * 62.0 + 8.0 + 12.0 + sliders * 48.0 + 2.0 * 66.0 + 8.0 + 12.0 + if n > 0.0 { 28.0 + n * 42.0 + 8.0 } else { 0.0 } + 36.0
 +            PAD * 2.0 + 2.0 * 62.0 + 8.0 + 12.0 + sliders * 54.0 + 2.0 * 66.0 + 8.0 + 12.0 + if n > 0.0 { 28.0 + n * 42.0 + 8.0 } else { 0.0 } + 36.0
-@@ -108,3 +108,3 @@
+@@ -65 +65,2 @@
+-    (W, h.min(ctx.h - 24.0))
++    let (w,max_height)=super::room(st,ctx);
++    (W.min(w),h.min(max_height))
+@@ -108,3 +109,3 @@
 -    let c = ui.c;
 -    ui.p.fill(r, 17.0, if on { c.accent.alpha(0.24) } else { c.card });
 -    let s = ui.spot(r, &format!("{title}: {sub}"), 17.0, act);
 +    let mark=crate::controls::Tile {glyph,label:title.to_string(),detail:Some(sub.to_string()),on,more:more.is_some()};
 +    ui.tile(r,mark);
 +    let s = ui.spot(r, &format!("{title}: {sub}"), 21., act);
-@@ -112,12 +112,3 @@
+@@ -112,12 +113,3 @@
 -    let mut a = r.inset(11.0, 0.0);
 -    let i = a.cut_left(36.0).center(36.0, 36.0);
 -    ui.p.circle(i.cx(), i.cy(), 18.0, if on { c.accent } else { c.track });
@@ -2605,7 +2899,7 @@
 +    if let Some(m)=more {
 +        ui.spot(rect(r.right()-36.,r.y,36.,r.h), &format!("{title}: {}",tr("more")),17.,m);
 +    }
-@@ -127,6 +118,2 @@
+@@ -127,6 +119,2 @@
 -    let c = ui.c;
 -    let lit = on == Some(true);
 -    ui.p.fill(r, 15.0, if lit { c.accent } else { c.card });
@@ -2614,27 +2908,191 @@
 -    let s = ui.spot(r, label, 15.0, act);
 +    ui.tile(r,crate::controls::Tile{glyph,label:label.to_string(),detail:None,on:on==Some(true),more:false});
 +    let s = ui.spot(r, label, 21.0, act);
-@@ -192 +179 @@
+@@ -146 +134,23 @@
+-fn main(ui: &mut Ui, mut a: Rect) {
++fn scroll_levels(st:&State,ctx:Ctx)->bool {
++    let min=if brightness(st,ctx).is_some(){372.}else{328.};
++    super::room(st,ctx).1<min
++}
++fn main(ui: &mut Ui, a: Rect) {
++    if scroll_levels(ui.st,ui.ctx) {
++        let h=if brightness(ui.st,ui.ctx).is_some(){440.}else{386.};
++        let sessions=if ui.st.mixer {(session_height(ui.st)-112.).max(0.)}else{0.};
++        ui.out.body=Some((a,h+sessions));
++    } else {
++        main_controls(ui,a,false);
++    }
++}
++fn main_controls(ui: &mut Ui, mut a: Rect, scrolling:bool) {
++    // Reserve the footer before laying out controls. A small monitor
++    // can still open all shortcuts and the mixer in the scrolling area.
++    let mut foot = a.cut_bottom(36.);
++    let levels=if brightness(ui.st,ui.ctx).is_some() {2.} else {1.};
++    let missing=(296.+levels*54.-a.h).max(0.);
++    let wide_h=62. - (missing*0.17).min(12.);
++    let meter_h=44. - (missing*0.16).min(10.);
++    let compact=wide_h<59.;
++
+@@ -149 +159 @@
+-    let row = a.cut_top(62.0).columns(2, 8.0);
++    let row = a.cut_top(wide_h).columns(2, 8.0);
+@@ -175 +185 @@
+-    let row = a.cut_top(62.0).columns(2, 8.0);
++    let row = a.cut_top(wide_h).columns(2, 8.0);
+@@ -192 +202 @@
 -        ui.slider(a.cut_top(38.0), s.level, Some(g::SUN), tr("Brightness"), Slide::Brightness(s.monitor));
-+        ui.slider(a.cut_top(44.0), s.level, Some(g::SUN), tr("Brightness"), Slide::Brightness(s.monitor));
-@@ -195,2 +182,2 @@
++        ui.slider(a.cut_top(meter_h), s.level, Some(g::SUN), tr("Brightness"), Slide::Brightness(s.monitor));
+@@ -195,2 +205,2 @@
 -    let mut volume = a.cut_top(38.0);
 -    let button = volume.cut_right(38.0);
-+    let mut volume = a.cut_top(44.0);
-+    let button = volume.cut_right(44.0);
-@@ -201,0 +189 @@
-+    ui.lens(button,22.,if st.mixer {c.raised} else {c.card});
++    let mut volume = a.cut_top(meter_h);
++    let button = volume.cut_right(meter_h);
+@@ -201,0 +212 @@
++    ui.lens(button,meter_h*0.5,if st.mixer {c.raised} else {c.card});
+@@ -207 +218,3 @@
+-    let mut tiles = a.cut_top(152.0);
++    let tray_height=if tray(st).is_empty(){0.}else{36.+tray(st).len().div_ceil(TRAY_COLS) as f32*42.};
++    let mut tiles=a.cut_top((a.h-tray_height).max(0.));
++    let tile_h=((tiles.h-20.)*0.5).clamp(52.,66.);
+@@ -211 +224,3 @@
+-        ui.out.body = Some((tiles, session_height(st)));
++        if scrolling {sessions(ui,tiles);} else {ui.out.body=Some((tiles,session_height(st)));}
++    } else if compact && tiles.h<124. {
++        ui.out.body=Some((tiles,124.));
+@@ -213 +228 @@
+-        shortcuts(ui, tiles);
++        shortcuts(ui,tiles,tile_h);
+@@ -229 +243,0 @@
+-    let mut foot = a.cut_top(36.0);
+@@ -245 +259 @@
+-fn shortcuts(ui: &mut Ui, mut a: Rect) {
++fn shortcuts(ui: &mut Ui, mut a: Rect,h:f32) {
+@@ -263 +277 @@
+-        for r in a.cut_top(66.0).columns(4, 8.0) {
++        for r in a.cut_top(h).columns(4, 8.0) {
+@@ -346,6 +360,4 @@
+-    for p in &st.plans {
+-        let r = a.cut_top(42.0).inset(0.0, 2.0);
+-        choice(ui, r, &p.name, p.active, Act::Plan(p.id));
+-    }
+-    a.cut_top(8.0);
+-    ui.button(a.cut_top(36.0), None, tr("Power settings"), Kind::Normal, Act::Url("ms-settings:powersleep".into()));
++    let foot=a.cut_bottom(36.);
++    a.cut_bottom(8.);
++    if !st.plans.is_empty() {ui.out.body=Some((a,st.plans.len() as f32 *42.));}
++    ui.button(foot, None, tr("Power settings"), Kind::Normal, Act::Url("ms-settings:powersleep".into()));
+@@ -434,0 +447,7 @@
++        Quick::Power => {
++            for p in &st.plans {
++                let r = a.cut_top(42.0).inset(0.0, 2.0);
++                choice(ui,r,&p.name,p.active,Act::Plan(p.id));
++            }
++        }
++        Quick::Main if scroll_levels(st,ui.ctx) => main_controls(ui,a,true),
+@@ -436 +455 @@
+-        _ => {}
++        Quick::Main => shortcuts(ui,a,52.),
 --- a/crates/shell/src/views/settings.rs
 +++ b/crates/shell/src/views/settings.rs
 @@ -7 +6,0 @@
 -use smooth_core::date::minutes;
 @@ -9 +7,0 @@
 -use smooth_core::release::Version;
-@@ -213,2 +211 @@
+@@ -39,25 +37,40 @@
+-    let mut nav = a.cut_left(NAV).inset(12.0, 14.0);
+-    let mut top = nav.cut_top(46.0);
+-    top.cut_left(8.0);
+-    mark(ui, top.cut_left(22.0).center(20.0, 20.0));
+-    top.cut_left(10.0);
+-    ui.text(smooth_core::APP, top, 15.0, 600, c.text);
+-    nav.cut_top(6.0);
+-    for x in Page::ALL {
+-        let r = nav.cut_top(40.0).inset(0.0, 1.5);
+-        let on = x == p;
+-        let (gl, name) = page(x);
+-        if on {
+-            ui.out.ring = Some((r, 12.0));
+-        }
+-        ui.spot(r, name, 12.0, Act::Open(What::Settings(x))).role = Role::Radio(on);
+-        let mut q = r.inset(11.0, 0.0);
+-        ui.p.icon(gl, q.cut_left(18.0), 15.0, if on { c.accent } else { c.dim });
+-        q.cut_left(11.0);
+-        ui.text(name, q, 13.0, if on { 600 } else { 400 }, c.text);
+-        if x == Page::About && ui.st.update.newer().is_some() {
+-            ui.p.circle(r.right() - 14.0, r.cy(), 3.5, c.accent);
+-        }
+-    }
+-    ui.p.fill(rect(a.x, a.y + 16.0, 1.0, a.h - 32.0), 0.0, c.line);
+-    let mut a = a.inset(26.0, 16.0);
++    let tight=a.h<490. || a.w<762.;
++    let stacked=tight && a.h<414.;
++    let nav_w=if stacked {100.}else if tight {66.}else{NAV};
++    let mut nav=a.cut_left(nav_w).inset(if tight {8.}else{12.},14.);
++    let mut top=nav.cut_top(if tight {36.} else {46.});
++    if tight {
++        mark(ui,top.center(20.,20.));
++    } else {
++        top.cut_left(10.);
++        mark(ui,top.cut_left(22.).center(20.,20.));
++        top.cut_left(10.);
++        ui.text(smooth_core::APP, top, 15.,600,c.text);
++    }
++    nav.cut_top(6.);
++    let columns=if stacked {2usize} else {1};
++    let rows=Page::ALL.len().div_ceil(columns);
++    let stride=(nav.h/rows as f32).min(40.);
++    for (i,x) in Page::ALL.into_iter().enumerate() {
++        let row=rect(nav.x,nav.y+(i/columns) as f32*stride,nav.w,stride);
++        let r=row.columns(columns,3.)[i%columns].inset(0.,1.5);
++        let on=x==p;
++        let (gl,name)=page(x);
++        if on {ui.nav_selection(r);}
++        let spot=ui.spot(r,name,r.h*0.5,Act::Open(What::Settings(x)));
++        spot.role=Role::Radio(on);
++        if tight {spot.tip=Some(name.into());}
++        let mut q=if tight {r} else {r.inset(11.,0.)};
++        let glyph=if tight {r.center(18.,18.)} else {q.cut_left(18.)};
++        let ink=if c.dark {smooth_core::color::readable(c.accent).mix(c.text,0.42)}else{c.accent};
++        ui.p.icon(gl,glyph,15.,if on {ink}else{c.dim});
++        if !tight {
++            q.cut_left(11.);
++            ui.text(name,q,13.,if on {600}else{400},c.text);
++        }
++        if x==Page::About && ui.st.update.newer().is_some() {
++            ui.p.circle(r.right()-10.,r.cy(),3.,c.accent);
++        }
++    }
++    ui.p.fill(rect(a.x,a.y+16.,1./ui.p.scale,a.h-32.),0.,c.line);
++    let mut a=a.inset(if a.w<580. {14.}else{24.},16.);
+@@ -65 +78,3 @@
+-    ui.icon_button(head.cut_right(34.0).center(32.0, 32.0), g::CLOSE, tr("Close"), Act::Close);
++    let exit=head.cut_right(34.0).center(32.0,32.0);
++    ui.lens(exit,16.,c.card);
++    ui.icon_button(exit,g::CLOSE,tr("Close"),Act::Close);
+@@ -103 +118,3 @@
+-        let r = self.a.cut_top(if sub.is_empty() { 50.0 } else { 62.0 }).inset(0.0, 3.0);
++        let narrow=self.a.w-2.*ROW_PAD-ctl<158. && ctl>54.;
++        let h=if sub.is_empty(){50.}else{62.};
++        let r=self.a.cut_top(h+if narrow {40.}else{0.}).inset(0.,3.);
+@@ -108,3 +125,3 @@
+-        self.ui.p.fill(r, ROW_RADIUS, c.card);
+-        let q = r.inset(ROW_PAD, 0.0);
+-        let w = q.w - ctl - 14.0;
++        self.ui.card(r);
++        let q = r.inset(ROW_PAD, 0.0).cut_top(h-6.);
++        let w = if narrow {q.w} else {(q.w-ctl-14.).max(1.)};
+@@ -117 +134 @@
+-        Some(r)
++        Some(if narrow {rect(r.x,r.bottom()-46.,r.w,42.)} else {r})
+@@ -132 +149,2 @@
+-        let w = (w * items.len() as f32).min((self.a.w - 2.0 * ROW_PAD) * 0.62);
++        let limit=(self.a.w - 2.0 * ROW_PAD).max(1.);
++        let w = (w * items.len() as f32).min(if limit<475. {limit}else{limit*0.64});
+@@ -213,2 +231 @@
 -            l.switch(tr("Start with Windows"), "", st.autostart, Act::Autostart(!st.autostart));
 -            l.toggle(tr("Replace the taskbar"), tr("The Windows taskbar hides while this runs"), cfg.general.replace_taskbar, |c| c.general.replace_taskbar ^= true);
 +            l.toggle(tr("Replace the taskbar"), "Applies after you confirm Replace taskbar", cfg.general.replace_taskbar, |c| c.general.replace_taskbar ^= true);
-@@ -222,2 +219,9 @@
+@@ -222,2 +239,9 @@
 -                tr("Live blurs what is behind; wallpaper costs less"),
 -                picks!(cfg.look.glass, look.glass; tr("Live") => Glass::Live, tr("Wallpaper") => Glass::Wallpaper, tr("Solid") => Glass::Solid),
 +                match cfg.look.glass {
@@ -2646,15 +3104,15 @@
 +                    Glass::Solid => "Use opaque surfaces",
 +                },
 +                picks!(cfg.look.glass, look.glass; tr("Live") => Glass::Live, "Regular" => Glass::Wallpaper, "Clear" => Glass::Clear, tr("Solid") => Glass::Solid),
-@@ -233,0 +238 @@
+@@ -233,0 +258 @@
 +            l.toggle("Audio visualizer", "Sample playback levels when the waveform is visible", cfg.look.audio_levels, |c| c.look.audio_levels ^= true);
-@@ -264 +269,4 @@
+@@ -264 +289,4 @@
 -            l.button(tr("Tray icons"), "", tr("Choose"), Act::Open(What::Quick(Quick::Tray)));
 +            if st.replacing {
 +                let label=if st.reveal_tray {"Hide"} else {"Show"};
 +                l.button("Windows taskbar", "Use the original notification area", label, Act::ToggleTaskbar);
 +            }
-@@ -382,9 +390 @@
+@@ -382,9 +410 @@
 -            let (now, sub) = match (cfg.ai.claude, st.claude_ready, st.found.claude) {
 -                (true, true, _) => (Claude::Code, tr("Connected: limits update while you use it")),
 -                (true, _, true) => (Claude::App, tr("Claude Code also tells when limits start over")),
@@ -2665,13 +3123,13 @@
 -            ways.retain(|w| w.1 != Claude::App || st.found.claude);
 -            l.choose("Claude", sub, &ways.into_iter().map(|(n, c)| (n.to_string(), now == c, Act::Claude(c))).collect::<Vec<_>>());
 +            l.toggle("Claude", "Read local usage limits from the Claude app", cfg.ai.claude, |c| c.ai.claude ^= true);
-@@ -463 +463 @@
+@@ -463 +483 @@
 -            l.note(tr("Login codes are forgotten when Smooth closes, unless you pin one. Notifications are only read while the home panel, the pill or login codes need them."));
 +            l.note("Unpinned codes are forgotten on exit. Windows controls notification access.");
-@@ -466 +466 @@
+@@ -466 +486 @@
 -            l.note(tr("GitHub is asked for new versions, unless you switch that off. The rest only if you switch it on: weather (Open-Meteo), calendars at the addresses you add, public contributions from GitHub. Web searches open in your browser."));
 +            l.note("Optional weather, calendars, public contributions and custom feeds contact the providers you choose. Web searches open in your browser.");
-@@ -471,12 +471 @@
+@@ -471,12 +491 @@
 -            let u = &st.update;
 -            let title = format!("{} {}", tr("Version"), Version::own());
 -            let last = || u.looked.map_or(String::new(), |t| tr("looked at {}").replace("{}", &st.clock(minutes(t))));
@@ -2685,14 +3143,144 @@
 -            }
 -            l.toggle(tr("Look for new versions"), tr("Asks GitHub a few times a day; nothing is installed by itself"), cfg.general.updates, |c| c.general.updates ^= true);
 +            l.note("LiquidDroid Shell based on Smooth 0.6. Source and licenses are included in this package.");
+@@ -498 +507,3 @@
+-    let mut x = q.right();
++    let pitch=(q.w/choices.len() as f32).min(31.);
++    let side=pitch.min(26.);
++    let mut x=q.right();
+@@ -500,2 +511,2 @@
+-        let r = rect(x - 28.0, q.cy() - 13.0, 26.0, 26.0);
+-        x -= 31.0;
++        let r=rect(x-pitch,q.cy()-13.,pitch,26.).center(side,side);
++        x-=pitch;
+@@ -509 +520 @@
+-        l.ui.p.circle(r.cx(), r.cy(), 10.0, col);
++        l.ui.p.circle(r.cx(),r.cy(),side*0.385,col);
+@@ -514 +525 @@
+-            l.ui.p.ring(r.cx(), r.cy(), 12.6, 1.8, 1.0, c.text, c.text);
++            l.ui.p.ring(r.cx(),r.cy(),side*0.47,1.8, 1.0, c.text, c.text);
 --- a/crates/shell/src/views/start.rs
 +++ b/crates/shell/src/views/start.rs
-@@ -69 +69 @@
+@@ -8 +8 @@
+-const COLS: usize = 6;
++fn columns(w:f32)->usize {((w+2.)/88.).floor().clamp(2.,6.) as usize}
+@@ -35,0 +36,2 @@
++    let (available,height)=super::room(st,ctx);
++    let width=available.min(640.);
+@@ -40,3 +42,3 @@
+-        return (800.0f32.min(ctx.w - 24.0), PAD + 48.0 + 12.0 + list + 12.0 + 20.0 + PAD);
+-    }
+-    let pins = pinned(st).len().div_ceil(COLS).clamp(1, 3) as f32;
++        return (available.min(800.), (PAD + 48.0 + 12.0 + list + 12.0 + 20.0 + PAD).min(height));
++    }
++    let pins = pinned(st).len().div_ceil(columns(width-2.*PAD)).clamp(1, 3) as f32;
+@@ -47 +49 @@
+-    (640.0, (PAD + 48.0 + 12.0 + list + 10.0 + 40.0 + PAD).min(ctx.h - 24.0))
++    (width, (PAD + 48.0 + 12.0 + list + 10.0 + 40.0 + PAD).min(height))
+@@ -58,0 +61 @@
++    let cols=columns(a.w);
+@@ -62 +65 @@
+-        + pinned(st).len().div_ceil(COLS).max(1) as f32 * TILE
++        + pinned(st).len().div_ceil(cols).max(1) as f32 * TILE
+@@ -64 +67 @@
+-        + if listed(st).is_empty() { 0.0 } else { 34.0 + listed(st).len().div_ceil(COLS) as f32 * TILE };
++        + if listed(st).is_empty() { 0.0 } else { 34.0 + listed(st).len().div_ceil(cols) as f32 * TILE };
+@@ -67 +70 @@
+-    let me = foot.cut_left(260.0);
++    let me = foot.cut_left((foot.w-124.).min(260.).max(40.));
+@@ -69 +72 @@
 -    ui.p.fill(pic, 15.0, c.accent);
 +    ui.lens(pic, 15.0, c.accent);
-@@ -142 +142 @@
+@@ -104,0 +108,2 @@
++    let cols=columns(a.w);
++    if searching(st) {return result_rows(ui,a);}
+@@ -110,2 +115,2 @@
+-    for row in pins.chunks(COLS) {
+-        for (id, r) in row.iter().zip(a.cut_top(TILE).columns(COLS, 0.0)) {
++    for row in pins.chunks(cols) {
++        for (id, r) in row.iter().zip(a.cut_top(TILE).columns(cols, 0.0)) {
+@@ -132,2 +137,2 @@
+-    for row in listed(st).chunks(COLS) {
+-        for (app, r) in row.iter().zip(a.cut_top(TILE).columns(COLS, 0.0)) {
++    for row in listed(st).chunks(cols) {
++        for (app, r) in row.iter().zip(a.cut_top(TILE).columns(cols, 0.0)) {
+@@ -142 +147 @@
 -    for (key, what) in [("Enter", tr("Open")), ("Ctrl + Enter", tr("As administrator")), ("↑ ↓", tr("Choose")), ("Esc", tr("Close"))] {
 +    for (key, what) in [("Enter", tr("Open")), ("↑ ↓", tr("Choose")), ("Esc", tr("Close"))] {
+@@ -152,2 +156,0 @@
+-    let mut side = a.cut_right(a.w * 0.4);
+-    a.cut_right(14.0);
+@@ -157,0 +161,39 @@
++    let total = st.results.len().min(ROWS) as f32 * ROW;
++    if a.h<222. || a.w<530. {
++        ui.out.body=Some((a,total));
++        return;
++    }
++    let mut side = a.cut_right(a.w * 0.4);
++    a.cut_right(14.0);
++    if total>a.h {ui.out.body=Some((a,total));} else {result_rows(ui,a);}
++    let Some(h) = st.results.get(st.selected) else { return };
++    ui.card(side);
++    side = side.inset(14.0, 16.0);
++    let file = matches!(h.icon, IconRef::File(_));
++    let pic = side.cut_top(if file { 76.0 } else { 62.0 });
++    match &h.icon {
++        IconRef::File(p) => ui.picture(&IconRef::File(format!("preview:{p}")), pic.center(110.0, 72.0)),
++        i => ui.picture(i, pic.center(58.0, 58.0)),
++    }
++    side.cut_top(10.0);
++    ui.center(&h.title, side.cut_top(24.0), 16.0, 600, c.text);
++    ui.center(if h.sub.is_empty() { h.kind } else { &h.sub }, side.cut_top(20.0), 12.0, 400, c.dim);
++    side.cut_top(12.0);
++    ui.button(side.cut_top(36.0), None, tr("Open"), Kind::Primary, Act::Result(st.selected));
++    for (gl, l, act) in &h.more {
++        if side.h < LINE {
++            break;
++        }
++        side.cut_top(2.0);
++        let mut r = side.cut_top(32.0);
++        let bad = *gl == g::DELETE;
++        ui.spot(r, l, 10.0, act.clone());
++        r.cut_left(10.0);
++        ui.p.icon(*gl, r.cut_left(18.0), 14.0, if bad { c.bad } else { c.dim });
++        r.cut_left(10.0);
++        ui.text(l, r, 13.0, 400, if bad { c.bad } else { c.text });
++    }
++}
++
++fn result_rows(ui: &mut Ui,mut a:Rect){
++    let (st,c)=(ui.st,ui.c);
+@@ -184,28 +226,2 @@
+-    let Some(h) = st.results.get(st.selected) else { return };
+-    ui.card(side);
+-    side = side.inset(14.0, 16.0);
+-    let file = matches!(h.icon, IconRef::File(_));
+-    let pic = side.cut_top(if file { 76.0 } else { 62.0 });
+-    match &h.icon {
+-        IconRef::File(p) => ui.picture(&IconRef::File(format!("preview:{p}")), pic.center(110.0, 72.0)),
+-        i => ui.picture(i, pic.center(58.0, 58.0)),
+-    }
+-    side.cut_top(10.0);
+-    ui.center(&h.title, side.cut_top(24.0), 16.0, 600, c.text);
+-    ui.center(if h.sub.is_empty() { h.kind } else { &h.sub }, side.cut_top(20.0), 12.0, 400, c.dim);
+-    side.cut_top(12.0);
+-    ui.button(side.cut_top(36.0), None, tr("Open"), Kind::Primary, Act::Result(st.selected));
+-    for (gl, l, act) in &h.more {
+-        if side.h < LINE {
+-            break;
+-        }
+-        side.cut_top(2.0);
+-        let mut r = side.cut_top(32.0);
+-        let bad = *gl == g::DELETE;
+-        ui.spot(r, l, 10.0, act.clone());
+-        r.cut_left(10.0);
+-        ui.p.icon(*gl, r.cut_left(18.0), 14.0, if bad { c.bad } else { c.dim });
+-        r.cut_left(10.0);
+-        ui.text(l, r, 13.0, 400, if bad { c.bad } else { c.text });
+-    }
+-}
++
++}
 --- a/crates/shell/src/views/welcome.rs
 +++ b/crates/shell/src/views/welcome.rs
 @@ -67 +67 @@

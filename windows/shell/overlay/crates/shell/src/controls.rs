@@ -134,6 +134,7 @@ struct VisualPart {
     fill: Option<(Layer, InsetClip)>,
     palette: Palette,
     target: Rect,
+    origin: Option<(f32, f32)>,
     last_extra: i32,
     dragging: bool,
     opacity: bool,
@@ -161,6 +162,7 @@ impl VisualPart {
             fill,
             palette: cx.st.pal,
             target: Default::default(),
+            origin: None,
             last_extra: 0,
             dragging: false,
             opacity: false,
@@ -174,7 +176,9 @@ impl VisualPart {
         let opaque =
             !cx.st.look.transparency || cx.st.cfg.look.glass == smooth_core::config::Glass::Solid;
         let resized = first || self.target.w != r.w || self.target.h != r.h;
+        let origin = light.map(|m| (m.origin.0 + r.x, m.origin.1 + r.y));
         if resized
+            || self.origin != origin
             || self.back.stale()
             || self.palette != cx.st.pal
             || self.opacity != opaque
@@ -197,6 +201,7 @@ impl VisualPart {
             if let Some((top, _)) = &self.fill {
                 draw(top, true)?;
             }
+            self.origin = origin;
             self.palette = cx.st.pal;
             self.opacity = opaque;
         }
@@ -288,6 +293,62 @@ impl VisualPart {
 pub struct Parts(Vec<VisualPart>);
 
 impl Parts {
+    /// Detached only after the page has faded away. Preserve the drawing
+    /// surfaces but discard hover, squeeze, drag and in-flight fill clips.
+    pub fn detach(&mut self, host: &ContainerVisual) -> Result<()> {
+        let children = host.Children()?;
+        let mut pixels = 0.;
+        for item in &mut self.0 {
+            pixels += item.target.w * item.target.h * if item.fill.is_some() { 2. } else { 1. };
+            // Cap temporary reuse at 4 MiB of BGRA payload per display.
+            if pixels > 1_048_576. {
+                self.0.clear();
+                break;
+            }
+            children.Remove(&item.frame)?;
+        }
+        Ok(())
+    }
+    pub fn attach(&mut self, host: &ContainerVisual) -> Result<()> {
+        let children = host.Children()?;
+        for item in &mut self.0 {
+            if item.back.stale() {
+                return Err(windows::Win32::Foundation::E_FAIL.into());
+            }
+            if let Some((l, clip)) = &item.fill {
+                if l.stale() {
+                    return Err(windows::Win32::Foundation::E_FAIL.into());
+                }
+                clip.StopAnimation(h!("RightInset"))?;
+                clip.SetRightInset((item.target.w * (1. - item.part.value)).round())?;
+            }
+            for property in [
+                h!("Scale.X"),
+                h!("Scale.Y"),
+                h!("Scale"),
+                h!("Offset.X"),
+                h!("Offset.Y"),
+                h!("Offset"),
+            ] {
+                item.frame.StopAnimation(property)?;
+            }
+            item.frame.SetScale(Vector3 {
+                X: 1.,
+                Y: 1.,
+                Z: 1.,
+            })?;
+            item.frame.SetOffset(Vector3 {
+                X: item.target.x,
+                Y: item.target.y,
+                Z: 0.,
+            })?;
+            item.down = false;
+            item.dragging = false;
+            item.last_extra = 0;
+            children.InsertAtTop(&item.frame)?;
+        }
+        Ok(())
+    }
     pub fn update(
         &mut self,
         cx: &Cx,

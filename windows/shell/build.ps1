@@ -6,6 +6,8 @@ $shell = Join-Path $Distribution 'Shell'
 $proof = Join-Path $Distribution 'evidence'
 New-Item -ItemType Directory -Path $shell -Force | Out-Null
 New-Item -ItemType Directory -Path $proof -Force | Out-Null
+rustc --edition 2024 --test crates/shell/src/views/home_layout.rs -o HomeLayout.exe
+./HomeLayout.exe
 cargo test --locked --release -p smooth-motion -p smooth-shapes
 cargo test --locked --release -p smooth-compose -p smooth-platform liquid_
 cargo build --locked --release -p smooth-shell
@@ -45,6 +47,8 @@ if ($Night -and $Lagoon -and $Reference) {
     }
     Invoke-ShellFrame home today dark $Night 2 @('regular')
     Invoke-ShellFrame quick coast light $Lagoon 2 @('clear')
+    Invoke-ShellFrame month compact dark $Night 1.25 @('regular','viewport=1092x614')
+    Invoke-ShellFrame settings-look laptop light $Lagoon 1.5 @('regular','viewport=853x480')
     Invoke-ShellFrame settings-look look dark $Night 1.5 @('regular')
     Invoke-ShellFrame chart optics light $Lagoon 1.875 @("`"reference=$Reference`"","`"report=$proof/optics.csv`"")
     Get-Content "$proof/optics.csv"
