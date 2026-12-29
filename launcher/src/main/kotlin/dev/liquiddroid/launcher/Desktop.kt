@@ -96,6 +96,15 @@ internal fun HomePage(home: Home, page: Int, apps: Map<String, App>, m: HomeMetr
 }
 
 @Composable
+internal fun DockPane(shape: DockShape, modifier: Modifier, content: @Composable BoxScope.() -> Unit) {
+    when (shape) {
+        DockShape.Floating -> Box(modifier, contentAlignment = Alignment.Center, content = content)
+        DockShape.Tray -> HomePane(modifier, clear = true, content = content)
+        DockShape.Capsule -> HomePane(modifier, CircleShape, clear = true, content = content)
+    }
+}
+
+@Composable
 internal fun Dock(home: Home, apps: Map<String, App>, m: HomeMetrics) {
     val page = home.pager.currentPage.coerceAtMost(home.library - 1)
     Column(Modifier.fillMaxWidth().padding(horizontal = m.width * .041f).padding(bottom = 7.dp),
@@ -114,7 +123,7 @@ internal fun Dock(home: Home, apps: Map<String, App>, m: HomeMetrics) {
                 Pill("Done", true) { home.finishEdit() }
             } else {
                 Box(Modifier.weight(1f), Alignment.CenterStart) {
-                    GlassButton("Plan Home", Glyph.Edit) { home.planning = true; home.settings = true }
+                    GlassButton("Control Center", Glyph.Controls) { home.showControls(true) }
                 }
                 Box(Modifier.heightIn(min = 48.dp).widthIn(min = 82.dp)
                     .semantics {
@@ -130,18 +139,19 @@ internal fun Dock(home: Home, apps: Map<String, App>, m: HomeMetrics) {
                         onLongClick = { home.settings = true }, onClick = { home.browse(true) },
                         interactionSource = null, indication = null
                     ), Alignment.Center) {
-                    Row(Modifier.crystal(.5f, .6f).heightIn(min = 30.dp).widthIn(min = 77.dp)
-                        .padding(horizontal = 11.dp, vertical = 5.dp),
-                        horizontalArrangement = Arrangement.spacedBy(4.dp, Alignment.CenterHorizontally),
-                        verticalAlignment = Alignment.CenterVertically) {
-                        if (home.pager.isScrollInProgress && home.layout.pageCount in 2..10) {
-                            repeat(home.layout.pageCount) {
-                                Box(Modifier.size(6.dp).background(if (page == it) Color.White else Color.White.copy(.4f), CircleShape))
+                    HomePane(Modifier.heightIn(min = 34.dp).widthIn(min = 86.dp), CircleShape) {
+                        Row(Modifier.padding(horizontal = 11.dp, vertical = 5.dp),
+                            horizontalArrangement = Arrangement.spacedBy(4.dp, Alignment.CenterHorizontally),
+                            verticalAlignment = Alignment.CenterVertically) {
+                            if (home.pager.isScrollInProgress && home.layout.pageCount in 2..10) {
+                                repeat(home.layout.pageCount) {
+                                    Box(Modifier.size(6.dp).background(if (page == it) Color.White else Color.White.copy(.4f), CircleShape))
+                                }
+                            } else {
+                                Symbol(Glyph.Search, 13.dp)
+                                Text("Search", fontSize = 12.sp, lineHeight = 15.sp, color = Color.White,
+                                    fontWeight = FontWeight.Medium)
                             }
-                        } else {
-                            Symbol(Glyph.Search, 13.dp)
-                            Text("Search", fontSize = 12.sp, lineHeight = 15.sp, color = Color.White,
-                                fontWeight = FontWeight.Medium)
                         }
                     }
                 }
@@ -150,17 +160,19 @@ internal fun Dock(home: Home, apps: Map<String, App>, m: HomeMetrics) {
                 }
             }
         }
-        val tray = home.style.dock
-        val surface = when (tray) {
-            DockShape.Floating -> Modifier
-            else -> Modifier.crystal(tray.corner, .29f)
-        }
-        Row(Modifier.fillMaxWidth().height(m.dock).then(surface)
-            .padding(horizontal = m.width * .015f), verticalAlignment = Alignment.CenterVertically) {
-            for (slot in dockSlots) {
-                Cell(home, -1, slot, apps[home.layout.cells[slot]], m.icon, Modifier.weight(1f).fillMaxHeight())
+        val slots = dockSlots.filter { home.editing || apps[home.layout.cells[it]] != null }
+        if (slots.isNotEmpty()) {
+            DockPane(home.style.dock, Modifier.fillMaxWidth().height(m.dock)) {
+                Row(Modifier.fillMaxSize().padding(horizontal = m.width * .015f),
+                    horizontalArrangement = Arrangement.Center, verticalAlignment = Alignment.CenterVertically) {
+                    for (slot in slots) key(slot) {
+                        Cell(home, -1, slot, apps[home.layout.cells[slot]], m.icon,
+                            Modifier.width(m.width * .22f).fillMaxHeight())
+                    }
+                }
             }
         }
+
     }
 }
 

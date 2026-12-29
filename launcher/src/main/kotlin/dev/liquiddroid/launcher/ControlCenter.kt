@@ -3,11 +3,6 @@ package dev.liquiddroid.launcher
 import androidx.compose.foundation.*
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
-import androidx.compose.ui.draw.drawWithCache
-import androidx.compose.ui.draw.drawWithContent
-import androidx.compose.ui.graphics.drawscope.clipRect
-import androidx.compose.ui.geometry.Size
-import androidx.compose.ui.geometry.CornerRadius
 import kotlinx.coroutines.delay
 import androidx.compose.foundation.gestures.*
 import androidx.compose.foundation.layout.*
@@ -161,70 +156,18 @@ internal fun ControlCenter(home: Home) {
 @Composable
 private fun Level(title: String, value: Float, glyph: Glyph, min: Float = 0f, change: (Float) -> Unit) {
     val percent = (value * 100).roundToInt()
-    var touching by remember { mutableStateOf(false) }
-    val quiet = LocalStyle.current.quiet
-    val translucent = !LocalStyle.current.solid && LocalStyle.current.glassFor(HomeSurface.Controls)
-    val lift = remember { RuneMotion() }
-    val motionScope = rememberCoroutineScope()
-    LaunchedEffect(touching, quiet) {
-        lift.aim(motionScope, if (touching && !quiet) 1f else 0f,
-            if (touching) .155f else .225f, immediate = quiet)
-    }
-    val rtl = androidx.compose.ui.platform.LocalLayoutDirection.current == androidx.compose.ui.unit.LayoutDirection.Rtl
-    Box(Modifier.fillMaxWidth().height(56.dp)
-        .graphicsLayer {
-            scaleY = 1f + lift.value * .045f
-            scaleX = 1f + lift.value * .019f
+    Column(Modifier.fillMaxWidth().padding(horizontal = 4.dp)) {
+        // Keep text away from the moving fill, including at large font scales.
+        Row(Modifier.fillMaxWidth().clearAndSetSemantics {}, verticalAlignment = Alignment.CenterVertically) {
+            Symbol(glyph, 18.dp)
+            Text(title, color = Color.White, fontSize = 15.sp, fontWeight = FontWeight.Medium,
+                modifier = Modifier.weight(1f).padding(horizontal = 9.dp))
+            Text("$percent%", color = Mist, fontSize = 14.sp)
         }
-        .semantics(mergeDescendants = true) {
-            progressBarRangeInfo = ProgressBarRangeInfo(value, min..1f)
-            contentDescription = title
-            stateDescription = "$percent%"
-            setProgress { change(it.coerceIn(min, 1f)); true }
-        }
-        .adjustOnDrag(title, {
-            touching = true
-            change(it.coerceAtLeast(min))
-        }) { released ->
-            touching = false
-            released?.let { change(it.coerceAtLeast(min)) }
-        }.clip(CircleShape).crystal(.5f, 1f)
-        .drawWithCache {
-            val fill = Brush.verticalGradient(listOf(Color.White, Color.White.copy(.81f)))
-            val w = size.width * value
-            val edge = if (rtl) size.width - w else w
-            val lens = Brush.radialGradient(
-                0f to Color.Transparent, .68f to Color.White.copy(.09f),
-                .88f to Color.Black.copy(.14f), .96f to Color.White.copy(.62f), 1f to Color.Transparent,
-                center = Offset(edge, size.height * .5f), radius = size.height * .46f)
-            onDrawBehind {
-                val x = if (rtl) size.width - w else 0f
-                drawRect(fill, Offset(x, 0f), Size(w, size.height))
-                if (translucent && lift.value > .001f) {
-                    drawCircle(lens, size.height * .46f, Offset(edge, center.y), alpha = lift.value.coerceIn(0f, 1f))
-                }
-                if (touching) {
-                    drawRoundRect(Color.White.copy(.82f), Offset(edge - 1.25.dp.toPx(), size.height * .32f),
-                        Size(2.5.dp.toPx(), size.height * .36f), CornerRadius(2.dp.toPx()))
-                }
-            }
-        }, contentAlignment = Alignment.CenterStart) {
-        // Clip the ink at the exact fill edge, including at values bisecting a letter.
-        for (filled in listOf(false, true)) {
-            val ink = if (filled) Slate else Color.White
-            Row(Modifier.fillMaxWidth().clearAndSetSemantics {}.drawWithContent {
-                val start = (if (rtl) 1f - value else value) * size.width
-                val leftSide = filled != rtl
-                clipRect(left = if (leftSide) 0f else start, right = if (leftSide) start else size.width) {
-                    this@drawWithContent.drawContent()
-                }
-            }.padding(horizontal = 18.dp), verticalAlignment = Alignment.CenterVertically) {
-                Symbol(glyph, 23.dp, ink)
-                Text(title, color = ink, fontSize = 14.sp, maxLines = 2,
-                    modifier = Modifier.weight(1f).padding(horizontal = 10.dp))
-                Text("$percent%", color = ink, fontSize = 14.sp)
-            }
-        }
+        Spacer(Modifier.height(6.dp))
+        HomeLevel(value.coerceIn(min, 1f), change, Modifier.fillMaxWidth().heightIn(min = 48.dp)
+            .semantics { contentDescription = title; stateDescription = "$percent%" },
+            min..1f, volume = glyph == Glyph.Sound)
     }
 }
 
@@ -254,30 +197,29 @@ private fun ToolGrid(home: Home, notifications: () -> Unit) {
                     val glyph = Glyph.valueOf(tool.name)
                     if (!editing) {
                         val tile = style.controls == ControlLayout.Tiles
-                        val iconColor = if (!style.glassFor(HomeSurface.Controls)) Color.White else when (tool) {
-                            Tool.Network, Tool.Wifi, Tool.Bluetooth -> Color(0xffaeeaff)
-                            Tool.Battery, Tool.Location -> Color(0xffafffd6)
-                            Tool.Camera, Tool.Display, Tool.Alarm -> Color(0xffffdf9f)
-                            Tool.Notifications, Tool.Calendar -> Color(0xffffc5d5)
-                            else -> Color(style.theme.accent)
+                        val open: () -> Unit = {
+                            if (tool == Tool.Notifications) notifications() else home.host.open(tool)
                         }
-                        val tileSurface = if (tile) Modifier.crystal(.28f, .95f) else Modifier
-                        Column(
-                            Modifier.weight(1f).press {
-                                if (tool == Tool.Notifications) notifications() else home.host.open(tool)
-                            }.then(tileSurface).heightIn(min = if (tile) 82.dp else 74.dp)
-                                .padding(vertical = if (tile) 10.dp else 2.dp),
-                            horizontalAlignment = Alignment.CenterHorizontally,
-                            verticalArrangement = Arrangement.Center
-                        ) {
-                            val shape = if (tile) Modifier.size(33.dp)
-                                else Modifier.size(54.dp).crystal(.33f, .85f)
-                            Box(shape, Alignment.Center) {
-                                Symbol(glyph, 25.dp, iconColor)
+                        if (tile) {
+                            HomePane(
+                                Modifier.weight(1f).heightIn(min = 88.dp),
+                                shape = RoundedCornerShape(27.dp), onClick = open
+                            ) {
+                                Column(Modifier.padding(vertical = 12.dp, horizontal = 4.dp),
+                                    horizontalAlignment = Alignment.CenterHorizontally) {
+                                    Symbol(glyph, 26.dp)
+                                    Text(tool.title, color = Color.White, textAlign = TextAlign.Center,
+                                        fontSize = 13.sp, lineHeight = 16.sp, fontWeight = FontWeight.Medium,
+                                        modifier = Modifier.padding(top = 7.dp))
+                                }
                             }
-                            Text(tool.title, color = Color.White, textAlign = TextAlign.Center,
-                                fontSize = if (tile) 13.sp else 12.sp, lineHeight = 16.sp,
-                                fontWeight = FontWeight.Medium, modifier = Modifier.padding(top = 6.dp))
+                        } else {
+                            Column(Modifier.weight(1f), horizontalAlignment = Alignment.CenterHorizontally) {
+                                GlassButton(tool.title, glyph, open)
+                                Text(tool.title, color = Color.White, textAlign = TextAlign.Center,
+                                    fontSize = 12.sp, lineHeight = 16.sp,
+                                    modifier = Modifier.padding(top = 6.dp).clearAndSetSemantics {})
+                            }
                         }
                     } else {
                         val shape = RoundedCornerShape(21.dp)

@@ -4,16 +4,12 @@ import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.Text
 import androidx.compose.runtime.*
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.geometry.Offset
@@ -24,12 +20,8 @@ import androidx.compose.ui.graphics.vector.PathParser
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import dev.liquiddroid.portable.RuneBackdrop
 import dev.liquiddroid.portable.runeGlass
 
@@ -73,25 +65,6 @@ internal fun Modifier.press(action: () -> Unit): Modifier {
     }.clickable(interactionSource = source, indication = null, role = Role.Button, onClick = action)
 }
 
-@Composable
-internal fun GlassButton(label: String, icon: Glyph, action: () -> Unit) {
-    Box(Modifier.size(48.dp).semantics { contentDescription = label }.press(action), Alignment.Center) {
-        Box(Modifier.size(40.dp).glass(CircleShape, true), Alignment.Center) { Symbol(icon, 21.dp) }
-    }
-}
-
-@Composable
-internal fun Pill(title: String, primary: Boolean = false, action: () -> Unit) {
-    Box(Modifier.heightIn(min = 48.dp).press(action), Alignment.Center) {
-        Box(
-            Modifier.background(if (primary) Color.White else Frost, CircleShape)
-                .border(.8.dp, Frost, CircleShape).padding(horizontal = 17.dp, vertical = 9.dp)
-        ) {
-            Text(title, color = if (primary) Slate else Color.White, fontWeight = FontWeight.Medium, fontSize = 15.sp)
-        }
-    }
-}
-
 internal enum class Glyph(val path: String) {
     Music("M9 17V6L20 3V14M9 10L20 7M9 17Q9 21 5 21Q1 21 3 18Q4 16 9 16M20 14Q20 18 16 18Q12 18 14 15Q15 13 20 13"),
     Expand("M14 4H20V10M4 14V20H10M20 4L14 10M4 20L10 14"),
@@ -128,7 +101,7 @@ internal enum class Glyph(val path: String) {
 }
 
 @Composable
-internal fun Symbol(icon: Glyph, size: Dp = 24.dp, color: Color = Color.White) {
+internal fun VectorGlyph(icon: Glyph, size: Dp, color: Color) {
     val path = remember(icon) { PathParser().parsePathString(icon.path).toPath() }
     val stroke = remember { Stroke(1.85f, cap = StrokeCap.Round, join = StrokeJoin.Round) }
     Canvas(Modifier.size(size)) {

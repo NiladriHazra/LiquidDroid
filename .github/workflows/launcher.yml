@@ -73,9 +73,13 @@ jobs:
         run: |
           echo "JAVA_HOME=$JAVA_HOME_21_X64" >> "$GITHUB_ENV"
           echo "$JAVA_HOME_21_X64/bin" >> "$GITHUB_PATH"
-          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-37.0" "build-tools;37.0.0"
-      - name: Build both debug APKs, run unit tests and lint
-        run: ./launcher/gradlew --no-daemon -PappearanceProbes :assembleDebug :assembleDebugAndroidTest :testDebugUnitTest :lintDebug :probe:assembleDebug
+          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-37.0" "platforms;android-37.1" "build-tools;37.0.0"
+      - name: Compile the Android 10 compatibility path
+        run: ./launcher/gradlew --no-daemon :compileDebugKotlin
+      - name: Verify and extract the release used by the gallery controls
+        run: ./launcher/prepare.sh
+      - name: Build LiquidDroid Compose APKs, run unit tests and lint
+        run: ./launcher/gradlew --no-daemon -PliquidHome -PappearanceProbes :assembleDebug :assembleDebugAndroidTest :testDebugUnitTest :lintDebug :probe:assembleDebug
       - name: Exercise launcher gestures and playback on a disposable Android 15 phone
         if: github.event_name == 'workflow_dispatch'
         timeout-minutes: 12
@@ -121,6 +125,7 @@ jobs:
           "$tools/apksigner" verify "$apk"
           "$tools/aapt2" dump badging "$apk" > "$RUNNER_TEMP/launcher-package.txt"
           grep -F "package: name='dev.liquiddroid.launcher'" "$RUNNER_TEMP/launcher-package.txt"
+          grep -F "versionName='1.1'" "$RUNNER_TEMP/launcher-package.txt"
           grep -Fx 'application-debuggable' "$RUNNER_TEMP/launcher-package.txt"
           unzip -Z1 "$apk" > "$RUNNER_TEMP/launcher-files.txt"
           for file in rune_pearl_dark.png rune_pearl_light.png lagoon.jpg; do

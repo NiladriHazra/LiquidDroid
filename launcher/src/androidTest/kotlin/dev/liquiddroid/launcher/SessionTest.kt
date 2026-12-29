@@ -394,6 +394,7 @@ class SessionTest {
             val previous = host.store.style
             val positions = host.store.layout
             try {
+                click("Home settings")
                 click("Plan Home")
                 click("Minimal, midnight, digital clock")
                 click("Preview plan")
@@ -407,10 +408,12 @@ class SessionTest {
                 assertEquals(ClockFace.Digital, minimal.face)
                 assertEquals(previous.styling, minimal.styling)
                 assertEquals(positions, host.store.layout)
+                click("Home settings")
                 click("Plan Home")
                 click("Undo plan")
                 await("undo") { host.store.style == previous }
                 visible("Search App Library")
+                click("Home settings")
                 click("Plan Home")
                 click("Vivid, pearl, depth clock")
                 click("Preview plan")

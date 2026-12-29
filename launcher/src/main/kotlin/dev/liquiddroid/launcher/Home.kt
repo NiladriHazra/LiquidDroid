@@ -297,8 +297,14 @@ internal fun LiquidHome(host: HomeActivity) {
             LocalLight provides light, LocalOptics provides lens,
             LocalLaunch provides if (launch == null || style.quiet) null else LaunchLift(launch.id, zoom.asState())
         ) {
-            Box(Modifier.fillMaxSize().background(Slate).onSizeChanged { window = it }.illuminate(light).editDrag(home, window.width)) {
-                Box(Modifier.fillMaxSize().then(if (useBackdrop) Modifier.runeSource(backdrop) else Modifier).wallpaper(wall))
+            LauncherContainer(
+                Modifier.fillMaxSize().background(Slate).onSizeChanged { window = it }
+                    .illuminate(light).editDrag(home, window.width),
+                wallpaper = {
+                    Box(Modifier.fillMaxSize()
+                        .then(if (useBackdrop) Modifier.runeSource(backdrop) else Modifier).wallpaper(wall))
+                }
+            ) {
                 val apps = host.apps
                 val appMap = remember(apps) { apps.orEmpty().associateBy { it.id } }
                 val covered = home.settings || home.controls > 0 || home.menu != null

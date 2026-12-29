@@ -1,17 +1,20 @@
 # Liquid Home
 
-Liquid Home is an Android 10+ launcher for the current user. It shows installed apps, a four-place dock, editable Home pages, a searchable App Library and an in-app Control Center. Open the app to preview it. Android asks for a separate choice before it becomes your default Home app.
+Liquid Home is an Android launcher for the current user. It shows installed apps, a four-place dock, editable Home pages, a searchable App Library and an in-app Control Center. Open the app to preview it. Android asks for a separate choice before it becomes your default Home app.
 
 ## Build
 
 Use JDK 21 and the Android SDK with Platform 37 (`platforms;android-37.0`), Build Tools 37.0.0 and Platform Tools. Set `JAVA_HOME` and `ANDROID_HOME`, then run these commands from the repository root.
 
 ```sh
-./launcher/gradlew assembleDebug assembleDebugAndroidTest testDebugUnitTest lintDebug
+./launcher/prepare.sh
+./launcher/gradlew -PliquidHome assembleDebug assembleDebugAndroidTest testDebugUnitTest lintDebug
 (cd launcher && python3 -B -m unittest -v test_verify_device)
 ```
 
-On Windows, run `gradlew.bat -p launcher assembleDebug assembleDebugAndroidTest testDebugUnitTest lintDebug`. The app is at `launcher/build/outputs/apk/debug/LiquidHome-debug.apk`. The test APK is at `launcher/build/outputs/apk/androidTest/debug/LiquidHome-debug-androidTest.apk`.
+The Android 12+ build uses the actual [LiquidDroid Compose release](https://github.com/NiladriHazra/LiquidDroid/releases/tag/v0.4.0). Run the preparation script once. It checks the SHA-256 digest before extracting the packaged Maven repository, licenses and notices into the ignored `launcher/vendor` directory. Use `-PliquidHome` on every Gradle invocation for this build. On Windows, prepare in a POSIX shell and run `gradlew.bat -p launcher -PliquidHome assembleDebug assembleDebugAndroidTest testDebugUnitTest lintDebug`. The app is at `launcher/build/outputs/apk/debug/LiquidHome-debug.apk`. The test APK is at `launcher/build/outputs/apk/androidTest/debug/LiquidHome-debug-androidTest.apk`.
+
+For Android 10–11, omit `-PliquidHome` and preparation and install Platform 37.0. This compatibility build uses Android controls for those versions. Check the APK version name before testing. Version `1.1` uses LiquidDroid Compose and `1.1-compat` is the Android compatibility build.
 
 The standalone [Gradle build](settings.gradle.kts) uses the repository wrapper, packages the two official [Pearl wallpapers](../gallery/art) and [Lagoon photo](../library/glass/assets/lagoon.jpg) and compiles the [portable Rune backdrop](../library/portable/src/main/kotlin/dev/liquiddroid/portable/RuneBackdrop.kt) from source. A clean checkout contains the motion tables. Building the app needs no Rust installation, submodules, gallery build or local reports. Use `./scripts/liquiddroid` for the library and gallery. The [repository license](../LICENSE) applies.
 
@@ -98,7 +101,7 @@ The only successful result is a bundle with one Boolean named `enabled`. An unau
 
 ## Plan Home
 
-Tap the pencil beside Search. Type a request or pick an example and tap **Preview plan**. Read the proposed changes and affected apps before choosing **Apply plan**. The request stays on this device. The planner understands a small local command vocabulary. It never runs downloaded code, sends prompts to a model, reads messages, grants permissions or chooses the default launcher.
+Open Home settings and tap the pencil beside Done. Type a request or pick an example and tap **Preview plan**. Read the proposed changes and affected apps before choosing **Apply plan**. The request stays on this device. The planner understands a small local command vocabulary. It never runs downloaded code, sends prompts to a model, reads messages, grants permissions or chooses the default launcher.
 
 | Try | Result |
 | --- | --- |
@@ -123,7 +126,7 @@ Discovery uses scoped ADW, Lawnchair and Nova intent queries in the current Andr
 - **Choose a look.** Tap the gear. New installs start with the original Rune Pearl art. Midnight uses its dark version. Existing wallpaper choices, including the Lagoon variants, are preserved. Combine these with Crystal, Ocean, Iris or Ember glass. Choose Tray, Capsule or Floating for the dock. Floating leaves the four shortcuts on the wallpaper. Icon size, labels, intensity, clock and date are separate choices.
 - **Pick an icon finish.** Clear uses monochrome art, adaptive foregrounds or desaturated icons. Color glass keeps the foreground colors. Tinted picks up the glass theme. Original color preserves the full artwork in Full launcher mode. No pack or app list is downloaded.
 - **Accessibility.** Reduce motion and Reduce transparency are independent. System settings, contrast preferences and power saving can limit effects.
-- **Open Control Center.** Pull down from the upper right inside Home, below the Android status bar. The App Library sliders button and Search accessibility actions also open it. Pull up on the header or handle, use Close or press Back to dismiss. In Edit, drag or tap two shortcuts to reorder, or use accessibility actions. Choose Tiles or Compact under Panel layout. Show Now Playing can hide the player. Sliders remain available. Brightness applies to the Home window until reset. Volume adjusts the media stream on supported devices. Other shortcuts open available system panels or apps.
+- **Open Control Center.** Pull down from the upper right inside Home, below the Android status bar. The sliders buttons beside Search and in App Library and the Search accessibility actions also open it. Pull up on the header or handle, use Close or press Back to dismiss. In Edit, drag or tap two shortcuts to reorder, or use accessibility actions. Choose Tiles or Compact under Panel layout. Show Now Playing can hide the player. Sliders remain available. Brightness applies to the Home window until reset. Volume adjusts the media stream on supported devices. Other shortcuts open available system panels or apps.
 - **Control music.** Use **Open music** without additional permissions. **Connect** explains the optional Android notification access needed for active media sessions. Tap the title to return to the player, expand the artwork, swipe for supported skips or scrub a seekable track. Live streams, unsupported actions and missing artwork depend on the player. Manage or revoke access through **Home settings → Now Playing access**.
 
 ### Clock, wallpaper and system shortcuts

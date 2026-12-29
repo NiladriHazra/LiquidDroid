@@ -7,8 +7,6 @@ import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.Slider
-import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -46,6 +44,8 @@ internal fun PreferencesScreen(home: Home) {
             verticalAlignment = Alignment.CenterVertically) {
             Text("Home settings", fontSize = 25.sp, letterSpacing = (-.7).sp, color = Color.White,
                 fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
+            GlassButton("Plan Home", Glyph.Edit) { home.planning = true }
+            Spacer(Modifier.width(8.dp))
             Pill("Done", true) { home.settings = false }
         }
         BoxWithConstraints(Modifier.widthIn(max = 600.dp).fillMaxWidth().weight(1f)) {
@@ -62,7 +62,6 @@ internal fun PreferencesScreen(home: Home) {
                 Section("Icon pack")
                 PackPicker(home)
                 Section("Home layout")
-                MenuItem("Plan Home", Glyph.Edit) { home.planning = true }
                 if (home.undoPlan?.second == style) {
                     MenuItem("Undo plan", Glyph.Left) {
                         home.undoPlan?.takeIf { it.second == home.style }?.let { home.store.customize(it.first) }
@@ -119,9 +118,9 @@ internal fun PreferencesScreen(home: Home) {
                 Section("Dock")
                 Choices("Dock shape", DockShape.entries, style.dock, { it.label }) { save(style.copy(dock = it)) }
                 Text("Glass intensity", color = Mist, modifier = Modifier.padding(top = 18.dp))
-                Slider(intensity, { intensity = it },
-                    Modifier.semantics { contentDescription = "Glass intensity" },
-                    onValueChangeFinished = { save(home.style.copy(strength = intensity)) })
+                HomeLevel(intensity, { intensity = it },
+                    Modifier.fillMaxWidth().heightIn(min = 48.dp).semantics { contentDescription = "Glass intensity" },
+                    0f..1f, finished = { save(home.style.copy(strength = intensity)) })
                 Toggle("Large icons", style.large) { save(style.copy(large = it)) }
                 Toggle("Show app names", style.labels) { save(style.copy(labels = it)) }
                 Section("Accessibility")
@@ -176,7 +175,7 @@ internal fun Toggle(title: String, value: Boolean, change: (Boolean) -> Unit) {
     Row(Modifier.fillMaxWidth().heightIn(min = 54.dp).toggleable(value, role = Role.Switch, onValueChange = change),
         verticalAlignment = Alignment.CenterVertically) {
         Text(title, modifier = Modifier.weight(1f), color = Color.White, fontSize = 16.sp)
-        Switch(value, onCheckedChange = null)
+        HomeSwitch(value, change)
     }
 }
 
@@ -193,12 +192,12 @@ internal fun StylePreview(home: Home, intensity: Float, sample: Preferences = ho
     CompositionLocalProvider(LocalStyle provides style, LocalSurface provides HomeSurface.Dock) {
         Box(Modifier.fillMaxWidth().height(116.dp).clip(RoundedCornerShape(28.dp))
             .wallpaperPreview(), Alignment.Center) {
-            val tray = if (style.dock == DockShape.Floating) Modifier
-                else Modifier.crystal(style.dock.corner, .29f)
-            Row(Modifier.fillMaxWidth(.91f).then(tray).padding(vertical = 12.dp),
-                horizontalArrangement = Arrangement.SpaceEvenly) {
-                examples.forEach {
-                    AppIcon(it, if (style.large) 58.dp else 50.dp, home.host.icons, inDock = true)
+            DockPane(style.dock, Modifier.fillMaxWidth(.91f)) {
+                Row(Modifier.fillMaxWidth().padding(vertical = 12.dp),
+                    horizontalArrangement = Arrangement.SpaceEvenly) {
+                    examples.forEach {
+                        AppIcon(it, if (style.large) 58.dp else 50.dp, home.host.icons, inDock = true)
+                    }
                 }
             }
         }
@@ -231,16 +230,14 @@ private fun ThemePicker(selected: GlassTheme, choose: (GlassTheme) -> Unit) {
 internal fun <T> Choices(
     title: String, options: List<T>, current: T, name: (T) -> String, select: (T) -> Unit
 ) {
-    Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).selectableGroup()
-        .semantics { contentDescription = title }, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
-        options.forEach { option ->
-            val active = option == current
-            Box(Modifier.heightIn(min = 48.dp).clip(CircleShape)
-                .background(if (active) Color.White else Frost)
-                .selectable(active, role = Role.RadioButton) { select(option) }
-                .padding(horizontal = 13.dp, vertical = 7.dp), Alignment.Center) {
-                Text(name(option), fontSize = 14.sp, color = if (active) Slate else Color.White)
-            }
+    val labels = options.map { it to name(it) }
+    // Keep every segment readable at display and font sizes that need more room.
+    BoxWithConstraints(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState())) {
+        val width = with(androidx.compose.ui.platform.LocalDensity.current) {
+            val longest = labels.maxOfOrNull { it.second.length } ?: 0
+            maxOf(minWidth, ((longest * 7).sp.toDp() + 30.dp) * labels.size)
         }
+        ChoiceStrip(labels, current, select, Modifier.width(width)
+            .semantics { contentDescription = title })
     }
 }
