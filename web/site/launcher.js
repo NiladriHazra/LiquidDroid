@@ -1,4 +1,5 @@
 import {mount} from './liquiddroid/index.js'
+import {glyph} from './glyphs.js'
 
 const canvas = document.querySelector('#home')
 const hint = document.querySelector('#hint')
@@ -17,6 +18,14 @@ const apps = [
   'Photos', 'Timer', 'Favorites', 'Library', 'Sound', 'Glass', 'Controls', 'Reminders',
   'Search', 'Music', 'Messages', 'Settings',
 ]
+// Reuse the gallery symbols and leave the label as the native checkbox name.
+const symbols = {
+  Calendar: 'calendar', Clock: 'time', Contacts: 'contact', Files: 'folder',
+  Notes: 'list', Colors: 'color', Weather: 'sun', Places: 'place',
+  Photos: 'photo', Timer: 'timer', Favorites: 'star', Library: 'layers',
+  Sound: 'wave', Glass: 'glass', Controls: 'slider', Reminders: 'check',
+  Search: 'search', Music: 'music', Messages: 'bubble', Settings: 'gear',
+}
 const key = 'liquiddroid.launcher.preview.v1'
 const scopes = document.querySelector('.style')
 const picker = document.querySelector('#picker')
@@ -53,7 +62,9 @@ for (const app of [...apps].sort()) {
   check.type = 'checkbox'
   check.value = app
   check.checked = selected.has(app)
-  label.append(check, app)
+  const icon = glyph(symbols[app])
+  icon.setAttribute('aria-hidden', 'true')
+  label.append(icon, app, check)
   choices.append(label)
 }
 function filterApps() {

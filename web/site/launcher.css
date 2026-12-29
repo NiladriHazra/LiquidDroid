@@ -113,7 +113,7 @@ button:disabled { opacity: .7; cursor: progress }
   display: flex;
   align-items: center;
 }
-.scopes { gap: clamp(16px, 2vw, 26px) }
+.scopes { gap: clamp(16px, 2vw, 26px); margin-top: 5px }
 .style label, .choices label {
   min-height: 44px;
   gap: 8px;
@@ -130,9 +130,35 @@ button:disabled { opacity: .7; cursor: progress }
   width: 19px;
   height: 19px;
   margin: 0;
-  accent-color: #086cdf;
+  appearance: none;
+  -webkit-appearance: none;
+  display: grid;
+  place-content: center;
+  border: 1.5px solid color-mix(in srgb, var(--sub) 75%, transparent);
+  border-radius: 50%;
   cursor: pointer;
+  transition: background-color .18s, border-color .18s;
 }
+.scopes input:checked, .choices input:checked { background: var(--link); border-color: transparent }
+.scopes input::before, .choices input::before {
+  content: '';
+  width: 11px;
+  height: 9px;
+  background: var(--paper);
+  clip-path: polygon(0% 47%, 14% 30%, 38% 61%, 85% 0%, 100% 16%, 38% 100%);
+  transform: scale(0);
+  transition: transform .2s var(--ease);
+}
+.scopes input:checked::before, .choices input:checked::before { transform: scale(1) }
+.scopes label:not(:has(:checked)) { color: var(--sub) }
+.scopes label:hover { color: var(--link) }
+.choices input { margin-inline-start: auto }
+.choices svg { flex-shrink: 0; color: var(--sub); width: 18px; height: 18px }
+.choices label:has(:checked) svg { color: var(--link) }
+.choices label:has(:checked) { background: color-mix(in srgb, var(--link) 8%, transparent) }
+.choices label:has(:focus-visible) { outline: 2px solid var(--ring); outline-offset: -2px }
+.choices input:focus-visible { outline: 0 }
+
 .selection { min-height: 44px }
 .selection p, #chosen-count, #picker-info, #no-results, #count {
   color: var(--sub);
@@ -193,10 +219,11 @@ dialog::backdrop { background: #090f2059 }
   grid-template-columns: repeat(2, minmax(0, 1fr));
   align-content: start;
   padding: 2px 17px 8px;
+  gap: 2px 7px;
   overflow-y: auto;
   overscroll-behavior: contain;
 }
-.choices label { padding-inline: 8px; gap: 11px; border-radius: 11px }
+.choices label { padding-inline: 10px; gap: 9px; border-radius: 11px }
 .choices label:hover, .choices label:focus-within { background: var(--soft) }
 #no-results { position: absolute; top: 56%; width: 100%; text-align: center }
 .picker-actions {
@@ -220,12 +247,12 @@ dialog::backdrop { background: #090f2059 }
 @media (max-width: 410px) {
   .picker-header, .picker-actions { padding-inline: 15px }
   .choices { padding-inline: 10px }
-  .choices label { gap: 7px; font-size: 15px }
+  .choices label { padding-inline: 7px; gap: 6px; font-size: 15px }
   .picker-actions { gap: 10px }
   #done { padding-inline: 17px }
   #count { font-size: 13px }
 }
-@media (max-width: 335px) {
+@media (max-width: 359px) {
   .choices { grid-template-columns: minmax(0, 1fr) }
 }
 footer {
@@ -356,9 +383,12 @@ canvas {
   #hint { min-height: 2.9em }
 }
 @media (prefers-reduced-motion: reduce) {
+  .scopes input, .choices input, .scopes input::before, .choices input::before { transition: none }
   .pages button { transition: none; transform: none !important }
 }
 @media (forced-colors: active) {
+  .scopes input, .choices input { appearance: auto; -webkit-appearance: auto }
+  .scopes input::before, .choices input::before { display: none }
   .pages button[aria-pressed=true] { outline: 2px solid ButtonText; outline-offset: -3px }
   .phone, .screen { forced-color-adjust: none }
 }

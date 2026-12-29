@@ -1,8 +1,19 @@
 """Exercise the actual Liquid Home preview, including gesture handoff from a child."""
 from argparse import ArgumentParser
 from pathlib import Path
+from time import monotonic
 import re
 from playwright.sync_api import sync_playwright
+
+
+def until(page, predicate, arg=None):
+    # Playwright's wait_for_function uses eval in some browsers. The same tests
+    # must also work under the deployed site's script-src policy.
+    end = monotonic() + 12
+    while not page.evaluate(predicate, arg):
+        if monotonic() >= end:
+            raise AssertionError("Timed out waiting for " + predicate[:120])
+        page.wait_for_timeout(40)
 
 
 def check_skins(page, options):
@@ -13,13 +24,14 @@ def check_skins(page, options):
     picker = page.locator("#picker")
     names = sorted(page.locator(".choices input").evaluate_all("all => all.map(e => e.value)"))
     assert len(set(names)) == len(names) == 20
+    assert page.locator('.choices label svg[aria-hidden="true"]').count() == 20
 
     def verify_icons(expected):
         if not options.cpu:
             return
         # Sample the actual backing beneath each accessible app button.
         # This catches stale plates, a misplaced dock or a mismatched bit.
-        page.wait_for_function("""([names,expected]) => {
+        until(page, """([names,expected]) => {
           const c=document.querySelector('#home'), box=c.getBoundingClientRect()
           const host=c.previousElementSibling, layer=host?.shadowRoot?.querySelector('canvas')
           if (!layer) return false
@@ -131,7 +143,7 @@ def exercise(page, options):
 
     check("Home")
     page.mouse.click(*target("button", "^Clock widget"))
-    page.wait_for_function("document.querySelector('#hint').textContent.startsWith('Clock')")
+    until(page, "document.querySelector('#hint').textContent.startsWith('Clock')")
     page.keyboard.press("Escape")
     check("Home")
     canvas.scroll_into_view_if_needed()
@@ -152,7 +164,7 @@ def exercise(page, options):
     page.wait_for_timeout(700)
     slider = screen.get_by_role("slider", name="Home brightness")
     drag(target("slider", "Home brightness", .76), target("slider", "Home brightness", .29))
-    page.wait_for_function("""() => parseFloat(document.querySelector(
+    until(page, """() => parseFloat(document.querySelector(
         '[aria-label="Home brightness"]').getAttribute("aria-valuetext")) < 40""")
     page.mouse.click(*target("button", "Reset levels"))
     page.wait_for_selector('[aria-label="Home brightness"][aria-valuetext="76%"]', state="attached")
@@ -168,15 +180,15 @@ def exercise(page, options):
     page.keyboard.type("notes", delay=40)
     screen.get_by_role("button", name="Calendar", exact=True).wait_for(state="detached")
     page.keyboard.press("Enter")
-    page.wait_for_function("document.querySelector('#hint').textContent.startsWith('Notes')")
+    until(page, "document.querySelector('#hint').textContent.startsWith('Notes')")
     page.mouse.click(*target("button", "Return home"))
     check("Home")
     page.locator('[data-page="App Search"]').click()
     check("App Search")
-    page.wait_for_function("document.activeElement.getAttribute('aria-label') === 'Filter apps'")
+    until(page, "document.activeElement.getAttribute('aria-label') === 'Filter apps'")
     page.keyboard.type("timer", delay=45)
     page.keyboard.press("Enter")
-    page.wait_for_function("document.querySelector('#hint').textContent.startsWith('Timer')")
+    until(page, "document.querySelector('#hint').textContent.startsWith('Timer')")
     page.keyboard.press("Escape")
     page.emulate_media(reduced_motion="reduce", contrast="more")
     page.evaluate("window.postMessage({type:'liquiddroid-theme',theme:'dark'}, location.origin)")
@@ -206,16 +218,16 @@ def exercise(page, options):
     page.locator("aside").get_by_role("button", name=re.compile("Clock widget, 21:58")).wait_for(state="attached")
     page.locator("aside").get_by_role("button", name=re.compile("February 29")).wait_for(state="attached")
     page.evaluate("api.setValue(1)")
-    page.wait_for_function("changes.at(-1)?.[0]==='Control Center'")
+    until(page, "changes.at(-1)?.[0]==='Control Center'")
     page.wait_for_timeout(500)
     settled = page.evaluate("api.metrics().draws")
     page.evaluate("api.setValue(1)")
     page.wait_for_timeout(750)
     assert page.evaluate("api.metrics().draws") == settled, "Settled panel kept drawing"
     page.evaluate("api.show('switch')")
-    page.wait_for_function("changes.at(-1)?.[1]==='switch'")
+    until(page, "changes.at(-1)?.[1]==='switch'")
     page.evaluate("api.show('launcher')")
-    page.wait_for_function("changes.at(-1)?.[0]==='Home'")
+    until(page, "changes.at(-1)?.[0]==='Home'")
     page.evaluate("api.close();document.querySelector('aside').remove()")
     assert len(wasm) == 1, wasm
     check_skins(page, options)
