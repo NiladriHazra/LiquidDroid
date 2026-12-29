@@ -1,0 +1,9 @@
+// This init script adds instrumentation only. Production sources and resources stay untouched.
+allprojects { project ->
+    if (project == project.rootProject && project.name == "LiquidHome") {
+        project.pluginManager.withPlugin("com.android.application") {
+            project.extensions.getByName("android").sourceSets.getByName("androidTest")
+                .kotlin.directories.add(project.file("../tools/home-performance/src").absolutePath)
+        }
+    }
+}
