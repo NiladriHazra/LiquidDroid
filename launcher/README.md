@@ -63,9 +63,38 @@ Hold **Search** or tap the gear in App Library. Under **Home settings → Liquid
 
 Tap **Choose apps** to search the current profile by name or package. Check an app to style all of its launcher activities together, including Home, dock, library and app menus. Tap again to remove glass. You can also hold an app and choose **Use glass icon** or **Use Android icon**. Changes save immediately. Switching modes remembers selections. **Reset app choices** asks for confirmation, clears the choices and restores Full launcher. It leaves the layout and other settings intact.
 
-Both modes affect Liquid Home only. **Android settings**, **Display settings**, **Accessibility settings** and **App info** open Android’s own screens. Other apps and system UI retain their appearance. Android controls device-wide themes and the default Home role.
+Liquid Home styles its own surfaces. Apps marked **Follows Home** can opt in to style their own screens. **Android settings**, **Display settings**, **Accessibility settings** and **App info** open Android’s own screens. Other apps and system UI retain their appearance. Android controls device-wide themes and the default Home role.
 
-The picker lists launchable apps including system apps. It excludes synthetic App info entries, other profiles and services without icons. Android’s [LauncherApps](https://developer.android.com/reference/android/content/pm/LauncherApps#getActivityList(java.lang.String,%20android.os.UserHandle)) query is intersected with a [scoped launcher intent query](https://developer.android.com/training/package-visibility/declaring). [LauncherActivityInfo](https://developer.android.com/reference/android/content/pm/LauncherActivityInfo) supplies Android artwork and the first install time. Choices are stored locally by package and installation, separate from pinned activity positions. Updates keep the choice. A new app or a reinstalled package with a new installation time starts unselected. An uninstall callback clears that package’s choice. Temporarily unavailable apps are omitted from the picker until Android makes them available. No inventory or selections leave the device.
+The picker lists launchable apps including system apps. It excludes synthetic App info entries, other profiles and services without icons. Android’s [LauncherApps](https://developer.android.com/reference/android/content/pm/LauncherApps#getActivityList(java.lang.String,%20android.os.UserHandle)) query is intersected with a [scoped launcher intent query](https://developer.android.com/training/package-visibility/declaring). [LauncherActivityInfo](https://developer.android.com/reference/android/content/pm/LauncherActivityInfo) supplies Android artwork and the first install time. Choices are stored locally by package and installation, separate from pinned activity positions. Updates keep the choice. A new app or a reinstalled package with a new installation time starts unselected. An uninstall callback clears that package’s choice. Temporarily unavailable apps are omitted from the picker until Android makes them available. The launcher sends no inventory or selection list. Supporting apps can check their own setting.
+
+## Follow Home inside a participating app
+
+Apps marked **Follows Home** can apply the preference themselves. Full launcher enables every supporting app, including when the icon finish is Original color. Selected apps only enables a supporting app when that installation is checked. The app controls its own rendering and fallback. Android still owns its system screens.
+
+Add the provider query under the consumer’s manifest and the metadata inside its application element.
+
+```xml
+<queries>
+    <provider android:authorities="dev.liquiddroid.launcher.appearance" />
+</queries>
+<application>
+    <meta-data android:name="dev.liquiddroid.FOLLOW_HOME_STYLE" android:value="true" />
+</application>
+```
+
+Read on an IO dispatcher when returning to the foreground. Keep the app’s own preference if the provider is missing or the result is unavailable. The call performs package checks and belongs outside composition and frame callbacks.
+
+```kotlin
+val enabled: Boolean? = try {
+    val uri = Uri.parse("content://dev.liquiddroid.launcher.appearance")
+    context.contentResolver.call(uri, "isGlassEnabled", null, null)
+        ?.takeIf { it.containsKey("enabled") }?.getBoolean("enabled")
+} catch (_: RuntimeException) {
+    null
+}
+```
+
+The only successful result is a bundle with one Boolean named `enabled`. An unauthorized request returns no value. Supply no package, arguments or extras. The [provider](src/main/kotlin/dev/liquiddroid/launcher/AppearanceProvider.kt) checks [Binder caller identity](https://developer.android.com/reference/android/os/Binder#getCallingUidOrThrow()), [verified package attribution](https://developer.android.com/reference/android/content/ContentProvider#getCallingPackage()), unique UID ownership, the current Android user, manifest opt-in and an ordinary exported launcher activity. Shared identities are ineligible. There is no selection query, write operation, or subscription. Reading the preference does not require changing the default Home app.
 
 ## Using Home
 
@@ -107,6 +136,13 @@ python3 -B launcher/smoke.py --serial emulator-5584 --avd LiquidHomeTest
 ```
 
 Before using `--install`, leave the original Home app in the foreground. The harness waits for a stable Home resolver and focus, and checks the Home role holder separately on Android 15+. It installs both debug packages, tests a silent Android media session, exercises playback, seek, session loss, gesture handling, native artwork, app selection and reset, and checks the original Home resolver. It never grants Home or notification access. Use `--controller-only` for a window-independent check. The optional `--capture` flag writes test screens to the app's private emulator cache. Keep screenshots and logs local.
+
+For the optional cross-app check, use a fresh disposable AVD after the smoke suite. Keep the two debug packages installed. The test requires default styling, installs four isolated test packages, exercises both modes and reinstalls one fixture. It restores the default style, removes those fixtures and checks the original Home identity. Normal builds exclude the probe module.
+
+```sh
+./launcher/gradlew -PappearanceProbes :probe:assembleDebug
+python3 -B launcher/verify_appearance.py --serial emulator-5584 --avd LiquidHomeTest
+```
 
 The smoke test covers editing, search, empty results and settings persistence through a restart. Foreground checks stop input if another window takes focus. Resolve system dialogs on the disposable device before retrying. Emulator tests cannot establish real-device fluidity, battery use or media compatibility across players.
 

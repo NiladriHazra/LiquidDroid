@@ -20,7 +20,8 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
 internal data class App(
-    val id: String, val name: String, val info: LauncherActivityInfo, val installation: String
+    val id: String, val name: String, val info: LauncherActivityInfo, val installation: String,
+    val followsHome: Boolean
 ) {
     val packageName get() = info.componentName.packageName
 }
@@ -28,10 +29,11 @@ internal data class App(
 internal fun readApps(context: Context, launcher: LauncherApps): List<App> {
     // LauncherApps may synthesize entries that lead to App info. Only include real MAIN activities.
     val intent = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER)
-    val actual = context.packageManager.queryIntentActivities(intent, 0)
+    val actual = context.packageManager.queryIntentActivities(intent, PackageManager.GET_META_DATA)
         .mapNotNull { it.activityInfo }
         .filter { it.exported && it.enabled && it.packageName != context.packageName }
-        .mapTo(hashSetOf()) { android.content.ComponentName(it.packageName, it.name) }
+        .associate { android.content.ComponentName(it.packageName, it.name) to
+            (it.applicationInfo.metaData?.getBoolean(FOLLOW_STYLE) == true) }
     val collator = Collator.getInstance()
     val owner = Process.myUserHandle()
     val installations = mutableMapOf<String, String>()
@@ -43,7 +45,8 @@ internal fun readApps(context: Context, launcher: LauncherApps): List<App> {
             val installation = installations.getOrPut(name) {
                 installationKey(name, runCatching { info.firstInstallTime }.getOrDefault(0L))
             }
-            App(info.componentName.flattenToString(), label.ifBlank { name }, info, installation)
+            App(info.componentName.flattenToString(), label.ifBlank { name }, info, installation,
+                actual[info.componentName] == true)
         }
         .distinctBy(App::id)
         .sortedWith { a, b -> collator.compare(a.name, b.name) }

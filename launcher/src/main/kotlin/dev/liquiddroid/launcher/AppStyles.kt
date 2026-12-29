@@ -57,7 +57,7 @@ internal fun StyleChoices(home: Home, choose: () -> Unit) {
              else if (count == 1) "1 app selected" else "$count apps selected",
              color = Accent, fontSize = 14.sp, modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite })
     }
-    Text("Only Liquid Home changes. Apps and Android system screens keep their own appearance.",
+    Text("“Follows Home” apps can read their own setting and style their screens. Full launcher enables all supporting apps. Selected apps only enables those you choose.",
         color = Mist, fontSize = 14.sp, lineHeight = 19.sp, modifier = Modifier.padding(top = 10.dp))
     if (!styling.full || styling.selected.isNotEmpty()) {
         MenuItem("Reset app choices", Glyph.Minus) { reset = true }
@@ -133,6 +133,7 @@ internal fun AppStylePicker(home: Home, close: () -> Unit) {
                     Column(Modifier.weight(1f).padding(horizontal = 12.dp)) {
                         Text(app.name, fontSize = 17.sp, color = Color.White,
                             maxLines = 2, overflow = TextOverflow.Ellipsis)
+                        if (app.followsHome) Text("Follows Home", color = Accent, fontSize = 13.sp)
                         Text(app.packageName, fontSize = 13.sp, color = Mist,
                             maxLines = 1, overflow = TextOverflow.Ellipsis)
                     }
