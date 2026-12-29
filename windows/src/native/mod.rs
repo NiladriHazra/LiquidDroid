@@ -11,7 +11,10 @@ use windows::{
     UI::ViewManagement::UISettings,
     Win32::{
         Foundation::*,
-        Graphics::Gdi::InvalidateRect,
+        Graphics::{
+            Dwm::{DWMSBT_MAINWINDOW, DWMSBT_TABBEDWINDOW, DWMSBT_TRANSIENTWINDOW},
+            Gdi::InvalidateRect,
+        },
         System::{LibraryLoader::GetModuleHandleW, Power::*, WinRT::*},
         UI::{
             Accessibility::*,
@@ -30,7 +33,11 @@ const MATERIAL: i32 = 112;
 const APPLY: i32 = 113;
 const RESTORE: i32 = 114;
 const STATUS: i32 = 115;
-const MATERIALS: [(&str, i32); 3] = [("Acrylic", 3), ("Mica", 2), ("Mica Alt", 4)];
+pub(super) const MATERIALS: [(&str, i32); 3] = [
+    ("Acrylic", DWMSBT_TRANSIENTWINDOW.0),
+    ("Mica", DWMSBT_MAINWINDOW.0),
+    ("Mica Alt", DWMSBT_TABBEDWINDOW.0),
+];
 
 #[derive(Clone, Copy, Default)]
 struct Access {

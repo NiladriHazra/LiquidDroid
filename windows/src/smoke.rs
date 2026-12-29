@@ -1,6 +1,6 @@
 //! Disposable test process only. Never enumerate or apply to a user's windows.
 use crate::{
-    native::backdrop::Session,
+    native::{MATERIALS, backdrop::Session},
     session::{Restore, Target},
 };
 use std::{
@@ -20,15 +20,25 @@ fn verify(t: Target, report: &mut String) -> Result<(), String> {
     let original = t.read()?;
     report.push_str(&format!("Original DWM material {original}.\n"));
     t.eligible()?;
-    let desired = if original == 3 { 2 } else { 3 };
-    let mut session = Session::begin(t, desired)?;
-    report.push_str(&format!(
-        "DWM cross-process readback {original} -> {desired}.\n"
-    ));
-    if session.restore()? != Restore::Write(original) || t.read()? != original {
-        return Err("Explicit restoration failed.".into());
+    for (label, desired) in MATERIALS {
+        if original == desired {
+            report.push_str(&format!("{label} already active.\n"));
+            continue;
+        }
+        let mut session = Session::begin(t, desired)?;
+        if session.restore()? != Restore::Write(original) || t.read()? != original {
+            return Err(format!("Explicit {label} restoration failed."));
+        }
+        report.push_str(&format!(
+            "DWM cross-process {label} readback {original} -> {desired} -> {original}.\n"
+        ));
     }
     report.push_str("Explicit restoration verified.\n");
+    let desired = MATERIALS
+        .iter()
+        .map(|&(_, id)| id)
+        .find(|&id| id != original)
+        .ok_or("No alternate material for the disconnect test.")?;
     Session::begin(t, desired)?.simulate_disconnect()?;
     if t.read()? != original {
         return Err("Recovery did not restore the original material.".into());
