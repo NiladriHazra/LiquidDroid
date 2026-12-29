@@ -10,9 +10,6 @@ use std::{
 use windows::Win32::{Foundation::*, UI::WindowsAndMessaging::*};
 
 fn verify(t: Target, report: &mut String) -> Result<(), String> {
-    if !t.eligible() {
-        return Err("Windows did not expose the test dialog.".into());
-    }
     for id in 110..=118 {
         let child = unsafe { GetDlgItem(Some(t.handle()), id) }.map_err(|e| e.to_string())?;
         if Target::identify(child).is_none_or(|c| c.pid != t.pid) {
@@ -21,6 +18,8 @@ fn verify(t: Target, report: &mut String) -> Result<(), String> {
     }
     report.push_str("Verified nine native dialog controls in an isolated process.\n");
     let original = t.read()?;
+    report.push_str(&format!("Original DWM material {original}.\n"));
+    t.eligible()?;
     let desired = if original == 3 { 2 } else { 3 };
     let mut session = Session::begin(t, desired)?;
     report.push_str(&format!(

@@ -29,20 +29,23 @@ impl Target {
     fn owner(self) -> usize {
         unsafe { GetPropW(self.handle(), OWNER).0 as usize }
     }
-    pub fn eligible(self) -> bool {
+    pub fn eligible(self) -> Result<(), String> {
         let h = self.handle();
         unsafe {
-            if Self::identify(h) != Some(self)
-                || !IsWindowVisible(h).as_bool()
-                || h == GetShellWindow()
-                || h == GetDesktopWindow()
-                || GetWindow(h, GW_OWNER).is_ok()
-                || GetWindowLongPtrW(h, GWL_STYLE) as u32 & WS_CAPTION.0 != WS_CAPTION.0
-                || GetWindowLongPtrW(h, GWL_EXSTYLE) as u32
-                    & (WS_EX_TOOLWINDOW.0 | WS_EX_NOACTIVATE.0 | WS_EX_LAYERED.0)
-                    != 0
+            if Self::identify(h) != Some(self) || !IsWindowVisible(h).as_bool() {
+                return Err("The window is closed or hidden.".into());
+            }
+            if h == GetShellWindow() || h == GetDesktopWindow() || GetWindow(h, GW_OWNER).is_ok() {
+                return Err("Only independent application windows are supported.".into());
+            }
+            if GetWindowLongPtrW(h, GWL_STYLE) as u32 & WS_CAPTION.0 != WS_CAPTION.0 {
+                return Err("The window has no standard caption.".into());
+            }
+            if GetWindowLongPtrW(h, GWL_EXSTYLE) as u32
+                & (WS_EX_TOOLWINDOW.0 | WS_EX_NOACTIVATE.0 | WS_EX_LAYERED.0)
+                != 0
             {
-                return false;
+                return Err("Tool and layered windows are unsupported.".into());
             }
             let mut class = [0u16; 256];
             let n = GetClassNameW(h, &mut class);
@@ -58,11 +61,15 @@ impl Target {
                         | "TaskManagerWindow"
                 )
             {
-                return false;
+                return Err("Unsupported window class.".into());
             }
             let mut cloaked = 0u32;
-            DwmGetWindowAttribute(h, DWMWA_CLOAKED, (&raw mut cloaked).cast(), 4).is_ok()
-                && cloaked == 0
+            DwmGetWindowAttribute(h, DWMWA_CLOAKED, (&raw mut cloaked).cast(), 4)
+                .map_err(|e| format!("Cannot check DWM visibility ({:?}).", e.code()))?;
+            if cloaked != 0 {
+                return Err(format!("Windows cloaked this window ({cloaked})."));
+            }
+            Ok(())
         }
     }
     pub fn read(self) -> Result<i32, String> {
@@ -100,7 +107,7 @@ pub fn windows() -> Vec<(Target, String)> {
     unsafe extern "system" fn collect(hwnd: HWND, l: LPARAM) -> BOOL {
         if let Some(t) = Target::identify(hwnd)
             && t.pid != std::process::id()
-            && t.eligible()
+            && t.eligible().is_ok()
         {
             let name = title(hwnd);
             if !name.trim().is_empty() {
@@ -206,9 +213,7 @@ pub struct Session {
 }
 impl Session {
     pub fn begin(target: Target, desired: i32) -> Result<Self, String> {
-        if !target.eligible() {
-            return Err("Window unavailable. Refresh the list.".into());
-        }
+        target.eligible()?;
         let original = target.read()?;
         if desired == original {
             return Err("Windows already reports this material. No change needed.".into());
@@ -217,7 +222,7 @@ impl Session {
             target,
             original,
             applied: desired,
-            owner: std::process::id() as usize,
+            owner: crate::session::next_owner(),
         };
         if !change.valid() || target.owner() != 0 {
             return Err("Another session owns this window or material.".into());
@@ -243,7 +248,13 @@ impl Session {
     }
     pub fn restore(&mut self) -> Result<Restore, String> {
         let result = self.change.undo()?;
-        self.helper.take();
+        if let Some(mut helper) = self.helper.take()
+            && let Some(mut pipe) = helper.stdin.take()
+        {
+            // A complete second line disarms the helper. Unexpected EOF
+            // without this line is the independent recovery path.
+            let _ = pipe.write_all(b"released\n");
+        }
         Ok(result)
     }
     pub fn simulate_disconnect(mut self) -> Result<(), String> {

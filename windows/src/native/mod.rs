@@ -14,8 +14,11 @@ use windows::{
         Graphics::Gdi::InvalidateRect,
         System::{LibraryLoader::GetModuleHandleW, Power::*, WinRT::*},
         UI::{
-            Accessibility::*, Controls::DRAWITEMSTRUCT, Input::KeyboardAndMouse::EnableWindow,
-            Shell::ShellExecuteW, WindowsAndMessaging::*,
+            Accessibility::*,
+            Controls::DRAWITEMSTRUCT,
+            Input::KeyboardAndMouse::{EnableWindow, SetFocus},
+            Shell::ShellExecuteW,
+            WindowsAndMessaging::*,
         },
     },
     core::{HSTRING, PCWSTR, w},
@@ -27,7 +30,6 @@ const MATERIAL: i32 = 112;
 const APPLY: i32 = 113;
 const RESTORE: i32 = 114;
 const STATUS: i32 = 115;
-const READY: u32 = WM_APP + 1;
 const MATERIALS: [(&str, i32); 3] = [("Acrylic", 3), ("Mica", 2), ("Mica Alt", 4)];
 
 #[derive(Clone, Copy, Default)]
@@ -170,6 +172,17 @@ impl Dialog {
             }
         }
     }
+    fn focus_control(&self, id: i32) {
+        // Apply and Restore disable themselves after success. Keep Tab and
+        // Space on an enabled button without activating a background window.
+        unsafe {
+            if GetForegroundWindow() == self.hwnd
+                && let Ok(child) = GetDlgItem(Some(self.hwnd), id)
+            {
+                let _ = SetFocus(Some(child));
+            }
+        }
+    }
     fn option(&self) -> usize {
         message(self.hwnd, MATERIAL, CB_GETCURSEL, 0) as usize
     }
@@ -211,6 +224,7 @@ impl Dialog {
             ),
         );
         self.update();
+        self.focus_control(RESTORE);
         Ok(())
     }
     fn undo(&mut self) -> Result<(), String> {
@@ -263,11 +277,19 @@ impl Dialog {
                 if self.probe {
                     unsafe {
                         SetTimer(Some(h), 2, 30000, None);
-                        let _ = PostMessageW(Some(h), READY, WPARAM(0), LPARAM(0));
+                        // The dialog manager may handle posted messages before
+                        // showing the dialog. Wait for an actual visible HWND.
+                        SetTimer(Some(h), 3, 120, None);
                     }
                 }
             }
-            READY if self.probe => {
+            WM_TIMER if self.probe && w.0 == 3 => {
+                unsafe {
+                    if !IsWindowVisible(h).as_bool() {
+                        return 1;
+                    }
+                    let _ = KillTimer(Some(h), 3);
+                }
                 let id = h.0 as usize;
                 let _ = writeln!(std::io::stdout(), "{id}");
                 let _ = std::io::stdout().flush();
@@ -286,6 +308,8 @@ impl Dialog {
                 RESTORE => {
                     if let Err(e) = self.undo() {
                         note(h, &e)
+                    } else {
+                        self.focus_control(WINDOWS);
                     }
                 }
                 REFRESH => self.refresh(),

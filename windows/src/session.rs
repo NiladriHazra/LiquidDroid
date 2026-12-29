@@ -1,5 +1,15 @@
 //! An explicit request can change only one eligible frame. Never restore into a
 //! replacement HWND, or undo a later change made by the owning application.
+use std::sync::atomic::{AtomicU32, Ordering};
+
+// A previous helper can receive EOF after the next session has started.
+// Give each Apply its own marker, including in the same UI process.
+pub fn next_owner() -> usize {
+    static NEXT: AtomicU32 = AtomicU32::new(1);
+    let serial = NEXT.fetch_add(1, Ordering::Relaxed);
+    ((u64::from(std::process::id()) << 32) | u64::from(serial)) as usize
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Target {
     pub hwnd: usize,
@@ -76,6 +86,26 @@ mod tests {
         owner: 11,
     };
 
+    #[test]
+    fn a_delayed_helper_cannot_revert_a_second_application() {
+        let previous = Change {
+            owner: next_owner(),
+            ..C
+        };
+        let active = Change {
+            owner: next_owner(),
+            ..C
+        };
+        let late = Change::parse(&previous.encode()).unwrap();
+        assert_eq!(
+            late.restore(Some(T), active.owner, active.applied),
+            Restore::Gone
+        );
+        assert_eq!(
+            active.restore(Some(T), active.owner, active.applied),
+            Restore::Write(0)
+        );
+    }
     #[test]
     fn restore_requires_the_same_window_token_process_and_value() {
         assert_eq!(C.restore(Some(T), 11, 3), Restore::Write(0));
