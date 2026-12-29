@@ -21,14 +21,14 @@ def assemble(out: Path, source: Path | None):
             subprocess.run(["git", "init", "-q", str(source)], check=True)
             subprocess.run(["git", "-C", str(source), "fetch", "-q", "--depth=1", REPO, REV], check=True)
         archive = Path(tmp) / "source.tar"
-        subprocess.run(["git", "-C", str(source), "archive", "-o", str(archive), REV,
+        subprocess.run(["git", "-C", str(source), "-c", "core.autocrlf=false", "archive", "-o", str(archive), REV,
                         "Cargo.lock", "Cargo.toml", "crates", "LICENSE"], check=True)
         with tarfile.open(archive) as tree:
             tree.extractall(out, filter="data")
     if (out / "LICENSE").read_text() != (HERE / "COPYING").read_text():
         raise ValueError("Upstream license mismatch")
     # Confine the patch to this newly extracted, exact Git revision.
-    subprocess.run(["git", "apply", "--unidiff-zero", "--whitespace=error", str(HERE / "liquid.patch")],
+    subprocess.run(["git", "-c", "core.autocrlf=false", "apply", "--unidiff-zero", "--whitespace=error", str(HERE / "liquid.patch")],
                    cwd=out, check=True, env=dict(os.environ, GIT_CEILING_DIRECTORIES=str(out.parent)))
     (out / "crates/shell/res/smooth.ico").unlink()
     shutil.copytree(HERE / "overlay", out, dirs_exist_ok=True)

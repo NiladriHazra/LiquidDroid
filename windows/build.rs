@@ -84,7 +84,8 @@ fn main() {
     );
     let header = fs::read_to_string(out.join("liquid_motion.h")).expect("Read Blood C interface");
     assert!(
-        header.contains("int32_t liquid_sheen_v1(float cursor, float *out_ptr, size_t out_len)"),
+        header.contains("int32_t liquid_sheen_v1(float cursor, float *out_ptr, size_t out_len)")
+            && header.contains("int32_t liquid_optics_v1(float *out_ptr, size_t out_len)"),
         "Unexpected motion ABI. Verify the compiler version and the generated header."
     );
     if windows {

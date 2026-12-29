@@ -79,6 +79,6 @@ Push-Location target/shell
 try {
     ./build.ps1 -Distribution $dist -Pearl $pearl
 } finally { Pop-Location }
-foreach ($file in @("Shell/liquiddroid-shell.exe","Shell/Source.zip")) {
+foreach ($file in @("Shell/liquiddroid-shell.exe","Shell/liquid_motion.dll","Shell/Source.zip")) {
     "$((Get-FileHash "$dist/$file" -Algorithm SHA256).Hash)  $file" | Add-Content "$dist/SHA256SUMS.txt" -Encoding ascii
 }

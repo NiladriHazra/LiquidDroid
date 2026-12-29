@@ -18,6 +18,98 @@
 +dependencies = [
 + "rune-motion",
 +]
+--- a/crates/compose/src/glass.rs
++++ b/crates/compose/src/glass.rs
+@@ -43,0 +44 @@
++    pub bevel: CompositionNineGridBrush,
+@@ -58 +59,14 @@
+-        Ok(GlassStyle { backdrop, shadow: nine, shadow_reach: reach })
++        // A single, shared premultiplied profile tracks the surface on the
++        // compositor. Growing the pill only stretches the flat center.
++        let bevel = gfx.compositor.CreateNineGridBrush()?;
++        if !matches!(backdrop, Backdrop::Solid) {
++            let r = (20.0*scale).round();
++            let n = (2.0*r) as u32+2;
++            let tex = crate::liquid::edge(n,n,r,scale);
++            let surface = gfx.layer()?;
++            surface.paint(n as f32,n as f32,1.0,|p|p.raw(n,n,&tex))?;
++            surface.stretch()?;
++            bevel.SetInsets(r)?;
++            bevel.SetSource(surface.brush())?;
++        }
++        Ok(GlassStyle { backdrop, shadow: nine, shadow_reach: reach, bevel })
+@@ -94,0 +109,5 @@
++    bevel: SpriteVisual,
++    glint: SpriteVisual,
++    spot: CompositionRadialGradientBrush,
++    last_light: Cell<Option<(i32,i32)>>,
++    active: Cell<bool>,
+@@ -142 +161,9 @@
+-        for v in [&backdrop, &tint] {
++        let bevel=c.CreateSpriteVisual()?;
++        let glint=c.CreateSpriteVisual()?;
++        let spot=c.CreateRadialGradientBrush()?;
++        for (offset,alpha) in [(0.0,0.25),(0.36,0.10),(1.0,0.0)] {
++            spot.ColorStops()?.Append(&c.CreateColorGradientStopWithOffsetAndColor(offset,ui_color(Color::WHITE.alpha(alpha)))?)?;
++        }
++        glint.SetBrush(&spot)?;
++        glint.SetOpacity(0.0)?;
++        for v in [&backdrop, &tint, &bevel, &glint] {
+@@ -172,0 +200,5 @@
++            bevel,
++            glint,
++            spot,
++            last_light: Cell::new(None),
++            active: Cell::new(false),
+@@ -205,0 +238,7 @@
++        let active=!matches!(s.backdrop,Backdrop::Solid);
++        self.active.set(active);
++        self.last_light.set(None);
++        self.glint.SetOpacity(0.0)?;
++        self.glint.SetIsVisible(active)?;
++        self.bevel.SetIsVisible(active)?;
++        if active { self.bevel.SetBrush(&s.bevel)?; }
+@@ -211 +250,2 @@
+-                    let fx = Effect::saturation(src.cast::<IGraphicsEffectSource>()?, if p.dark { 1.55 } else { 1.35 });
++                    let scatter = Effect::blur(src.cast::<IGraphicsEffectSource>()?, (s.shadow_reach * 0.10).clamp(2.0,8.0));
++                    let fx = Effect::saturation(scatter.cast::<IGraphicsEffectSource>()?, if p.dark { 1.28 } else { 1.18 });
+@@ -251,3 +291,5 @@
+-        rim.SetStartPoint(Vector2 { X: 0.0, Y: 0.0 })?;
+-        rim.SetEndPoint(Vector2 { X: 0.0, Y: 1.0 })?;
+-        rim.ColorStops()?.Append(&c.CreateColorGradientStopWithOffsetAndColor(0.0, ui_color(p.rim))?)?;
++        rim.SetStartPoint(Vector2 { X: 0.08, Y: 0.0 })?;
++        rim.SetEndPoint(Vector2 { X: 0.89, Y: 1.0 })?;
++        rim.ColorStops()?.Append(&c.CreateColorGradientStopWithOffsetAndColor(0.0, ui_color(p.rim.alpha(if active {0.66} else {p.rim.a})))?)?;
++        rim.ColorStops()?.Append(&c.CreateColorGradientStopWithOffsetAndColor(0.48,ui_color(p.rim.alpha(0.09)))?)?;
++        rim.ColorStops()?.Append(&c.CreateColorGradientStopWithOffsetAndColor(0.85,ui_color(p.rim.alpha(0.38)))?)?;
+@@ -260,0 +303,19 @@
++    }
++
++    // Follow real input only. Do not submit another compositor change for
++    // sub-pixel jitter or run any animation while reduced motion is active.
++    pub fn light(&self, point: Option<(f32,f32)>, motion: Option<Spring>) -> Result<()> {
++        let rect=self.target().rect;
++        let pos=point.filter(|_|self.active.get() && motion.is_some() && rect.w>1.0 && rect.h>1.0)
++            .map(|(x,y)|((x*0.5).round() as i32,(y*0.5).round() as i32));
++        let before=self.last_light.replace(pos);
++        if pos==before {return Ok(());}
++        if let Some((x,y))=pos {
++            self.spot.SetEllipseCenter(Vector2{X:(2.0*x as f32/rect.w).clamp(0.0,1.0),Y:(2.0*y as f32/rect.h).clamp(0.0,1.0)})?;
++            let reach=rect.h.clamp(60.0,170.0);
++            self.spot.SetEllipseRadius(Vector2{X:reach/rect.w,Y:reach/rect.h})?;
++        }
++        if pos.is_some()!=before.is_some() {
++            go(&self.glint,h!("Opacity"),None,if pos.is_some(){0.72}else{0.0},motion,Duration::ZERO)?;
++        }
++        Ok(())
+@@ -349,0 +411,3 @@
++        if self.active.get() && self.last_light.get().is_some() {
++            go(&self.glint,h!("Opacity"),None,if down{1.0}else{0.72},on,Duration::ZERO)?;
++        }
+--- a/crates/compose/src/lib.rs
++++ b/crates/compose/src/lib.rs
+@@ -5,0 +6 @@
++pub mod liquid;
 --- a/crates/core/src/config.rs
 +++ b/crates/core/src/config.rs
 @@ -123 +122,0 @@
@@ -595,6 +687,16 @@
 @@ -77 +48 @@
 -    HSTRING::from(format!("Local\\SmoothShell-{id:016x}"))
 +    HSTRING::from(format!("Local\\LiquidDroidShell-{id:016x}"))
+--- a/crates/shell/src/input.rs
++++ b/crates/shell/src/input.rs
+@@ -228,0 +229,4 @@
++        if let (Some((_,slot,_)),Some((x,y)))=(hit,at) {
++            let _=self.screens[n].with(&self.st,self.motion,slot,|cx,s|
++                s.glass.light(Some(((x-s.rect.x)*cx.scale,(y-s.rect.y)*cx.scale)),cx.motion.follow()));
++        }
+@@ -240 +244 @@
+-                let _ = self.screens[k].with(&self.st, self.motion, slot, |cx, s| s.page.hover(cx, None));
++                let _ = self.screens[k].with(&self.st, self.motion, slot, |cx, s| { s.glass.light(None,cx.motion.follow())?; s.page.hover(cx,None) });
 --- a/crates/shell/src/main.rs
 +++ b/crates/shell/src/main.rs
 @@ -30,8 +30 @@
@@ -663,10 +765,31 @@
 +            if !trial { taskbar::give_back(PATIENCE); }
 --- a/crates/shell/src/render.rs
 +++ b/crates/shell/src/render.rs
-@@ -492 +492 @@
+@@ -42,0 +43,16 @@
++        if has("probe") {
++            if !smooth_compose::liquid::blood() {return Err(windows::core::Error::new(windows::Win32::Foundation::E_FAIL,"Missing Blood profile"));}
++            let glass=smooth_compose::Glass::new(&gfx,(1600.,1000.))?;
++            for backdrop in [smooth_compose::Backdrop::Live,smooth_compose::Backdrop::Solid] {
++                let style=smooth_compose::GlassStyle::new(&gfx,backdrop,scale,0.7)?;
++                glass.style(&style,&st.pal)?;
++                for i in 0..64 {
++                    let target=smooth_compose::Shape{rect:rect(50.,50.,if i%2==0{216.}else{420.},if i%2==0{46.}else{540.}),radius:22.};
++                    let spring=(i<63).then(||smooth_motion::Spring::new(17.,0.84));
++                    glass.move_to(target,spring)?;
++                    glass.light(Some((i as f32 * 2.,23.)),spring)?;
++                    glass.press(i%2==0,spring)?;
++                }
++                glass.light(None,None)?;
++            }
++        }
+@@ -402,0 +419,3 @@
++    let (w,h)=(r.w.round().max(1.) as u32,r.h.round().max(1.) as u32);
++    let profile=Bitmap::new(w,h,smooth_compose::liquid::edge(w,h,radius,1.));
++    p.image(&profile,r,radius,1.);
+@@ -492 +511 @@
 -    cfg.bar.order = vec![Island::Wallpaper, Island::Github, Island::Cpu, Island::Memory, Island::Status, Island::Pill, Island::Apps, Island::Ai, Island::Disk, Island::ShowDesktop];
 +    cfg.bar.order = vec![Island::Status, Island::Pill, Island::Apps];
-@@ -676 +676 @@
+@@ -676 +695 @@
 -    st.wallpapers = os::wallpaper::choices(12);
 +    // Isolated rendering never opens personal wallpaper choices.
 --- a/crates/shell/src/search.rs

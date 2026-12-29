@@ -7,15 +7,17 @@ $proof = Join-Path $Distribution 'evidence'
 New-Item -ItemType Directory -Path $shell -Force | Out-Null
 New-Item -ItemType Directory -Path $proof -Force | Out-Null
 cargo test --locked --release -p smooth-motion -p smooth-shapes
+cargo test --locked --release -p smooth-compose liquid_bevel
 cargo build --locked --release -p smooth-shell
 $exe = Join-Path $shell 'liquiddroid-shell.exe'
 Copy-Item 'target/release/liquiddroid-shell.exe' $exe
+Copy-Item "$Distribution/liquid_motion.dll" $shell
 Copy-Item 'COPYING','README.md' $shell
 # Use only the built-in synthetic state and the project's own Pearl art.
 foreach ($view in @('bar','home','quick','start','switcher')) {
     $file = "$proof/shell-$view.png"
     $theme = if ($view -in @('start','quick')) { 'light' } else { 'dark' }
-    $p = Start-Process -PassThru -FilePath $exe -ArgumentList @('--render',$view,"`"$file`"",$theme,'scale=1.25',"`"wall=$Pearl`"",'accent=#146de6')
+    $p = Start-Process -PassThru -FilePath $exe -ArgumentList @('--render',$view,"`"$file`"",$theme,'scale=1.25',"`"wall=$Pearl`"",'accent=#146de6','probe')
     if (!$p.WaitForExit(25000)) { $p.Kill(); throw "Shell view timeout $view" }
     if ($p.ExitCode -ne 0 -or !(Test-Path $file) -or (Get-Item $file).Length -lt 2048) {
         throw "Cannot render $view"
