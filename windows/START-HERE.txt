@@ -1,21 +1,28 @@
-LiquidDroid for Windows 11, x64
+LiquidDroid for Windows 11 x64
 
-Extract this folder and open liquiddroid-glass.exe as a regular user.
-This unsigned development build needs Windows 11 build 22621 or newer.
+Extract the entire folder. Run liquiddroid-glass.exe as a regular user on
+Windows 11 build 22621 or newer. This development build is unsigned.
 
-Select a window and choose Acrylic, Mica or Mica Alt. Apply changes only that
-window's DWM backdrop. Try “This window” first. An app's opaque title bar or
-client area can hide the effect. Restore before trying another window.
+Start with Preview shell. It opens the floating bar alongside Windows.
+Click the network area for Quick Settings, the clock or middle pill
+for Home, or the app grid for Start. Right-click the bar for Settings.
 
-Try for 15 s requests a temporary backdrop and attempts to restore it when
-the countdown ends. Keep until close cancels the countdown. Click the Pearl
-sample to compare two custom glass lenses inside LiquidDroid only.
+Replace taskbar asks for confirmation. It hides the Windows taskbar and
+enables the shell shortcuts you selected. Explorer stays open. Win+B or
+the bar menu shows or hides the Windows taskbar for access to tray icons.
 
-Restore or close the dialog to try to return to the original backdrop.
-A different current material is left alone. If restoration fails, reopen
-the affected window. The recovery helper exits with the session.
-If Windows rejects a change, do not elevate the program.
+To exit, choose Restore Windows or right-click the bar and choose Quit.
+Ctrl+Alt+Q is an emergency exit during replacement. Closing the picker
+alone leaves the shell running. Nothing starts at login.
 
-Windows controls its own Start menu, taskbar and system materials. The
-personalization buttons open Windows Settings. Settings you change there
-remain until you change them back. Nothing starts at login.
+The window picker also works alone. Try This window first. Choose Acrylic,
+Mica or Mica Alt and Try for 15 s. Keep until close cancels the countdown.
+Restore or close the picker to undo the request. Opaque apps may show no
+change. Windows can decline requests. Do not elevate to work around it.
+
+Press the Pearl sample to compare Regular and Clear. The custom optics
+belong to LiquidDroid. Windows supplies other apps' frame materials.
+
+Read README.md and Shell/README.md for recovery, tests and build details.
+Shell/Source.zip contains the corresponding source for the separate GPL
+shell. Keep that source with the shell when sharing the package.

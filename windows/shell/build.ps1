@@ -7,8 +7,7 @@ $proof = Join-Path $Distribution 'evidence'
 New-Item -ItemType Directory -Path $shell -Force | Out-Null
 New-Item -ItemType Directory -Path $proof -Force | Out-Null
 cargo test --locked --release -p smooth-motion -p smooth-shapes
-cargo test --locked --release -p smooth-compose liquid_
-cargo test --locked --release -p smooth-platform liquid_ownership
+cargo test --locked --release -p smooth-compose -p smooth-platform liquid_
 cargo build --locked --release -p smooth-shell
 $exe = Join-Path $shell 'liquiddroid-shell.exe'
 Copy-Item 'target/release/liquiddroid-shell.exe' $exe
@@ -26,6 +25,14 @@ foreach ($view in @('bar','home','quick','start','switcher')) {
         throw "Cannot render $view"
     }
 }
+# Confirm the actual packaged shell can draw a solid surface without the DLL.
+Move-Item "$shell/liquid_motion.dll" "$shell/liquid_motion.dll.away"
+try {
+    $file = "$proof/shell-solid.png"
+    $p = Start-Process -FilePath $exe -PassThru -ArgumentList @('--render','quick',"`"$file`"",'dark','scale=2',"`"wall=$Pearl`"",'accent=#146de6','fallback')
+    if (!$p.WaitForExit(25000)) { $p.Kill(); throw 'Solid fallback timeout' }
+    if ($p.ExitCode -ne 0 -or !(Test-Path $file)) { throw 'Solid fallback failed' }
+} finally { Move-Item "$shell/liquid_motion.dll.away" "$shell/liquid_motion.dll" }
 python film.py panel.bgra "$proof/shell-motion.png"
 Remove-Item panel.bgra
 if ($env:RUNNER_ENVIRONMENT -eq 'github-hosted') {
