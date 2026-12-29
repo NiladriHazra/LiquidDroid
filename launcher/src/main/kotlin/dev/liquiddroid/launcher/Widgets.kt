@@ -11,6 +11,10 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.*
+import androidx.compose.ui.draw.drawWithCache
+import androidx.compose.ui.graphics.drawscope.clipPath
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.graphics.drawscope.rotate
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalDensity
@@ -21,6 +25,7 @@ import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.em
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
@@ -45,6 +50,15 @@ internal fun Widgets(host: HomeActivity, modifier: Modifier) {
     val locale = LocalConfiguration.current.locales[0]
     val date = now.format(DateTimeFormatter.ofPattern("EEEE d MMMM", locale))
     val time = DateFormat.getTimeFormat(host).format(java.util.Date.from(now.toInstant()))
+    val face = LocalStyle.current.face
+    if (face != ClockFace.Classic) {
+        val clock = DateTimeFormatter.ofPattern(if (DateFormat.is24HourFormat(host)) "HH:mm" else "h:mm", locale)
+        val display = now.format(clock)
+        val caption = if (DateFormat.is24HourFormat(host)) date
+            else "$date  ·  ${now.format(DateTimeFormatter.ofPattern("a", locale))}"
+        HomeClock(modifier, face, display, caption, time, host)
+        return
+    }
     Row(modifier, horizontalArrangement = Arrangement.spacedBy(19.dp), verticalAlignment = Alignment.CenterVertically) {
         Widget(Modifier.weight(1f), "Clock", "Alarms, $time", { host.open(Tool.Alarm) }) {
             Canvas(Modifier.fillMaxSize().padding(12.dp)) {
@@ -129,6 +143,56 @@ private fun Month(now: ZonedDateTime, locale: Locale) {
                     }
                 }
             }
+        }
+    }
+}
+
+@Composable
+private fun HomeClock(
+    modifier: Modifier, face: ClockFace, display: String, caption: String, time: String, host: HomeActivity
+) {
+    val frame = LocalWallpaperFrame.current
+    val depth = face == ClockFace.Depth && !LocalStyle.current.solid && frame != null
+    val textShadow = Shadow(Color.Black.copy(.62f), Offset(0f, 2f), 7f)
+    Column(modifier, horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
+        Text(caption, color = Color.White, fontWeight = FontWeight.Medium, maxLines = 1,
+            overflow = TextOverflow.Ellipsis, style = TextStyle(shadow = textShadow),
+            textAlign = TextAlign.Center, fontSize = 17.sp,
+            modifier = Modifier.heightIn(min = 48.dp).press { host.open(Tool.Calendar) }
+                .padding(top = 10.dp, start = 10.dp, end = 10.dp))
+        BoxWithConstraints(Modifier.fillMaxWidth().weight(1f, fill = false)
+            .semantics { contentDescription = "Alarms, $time" }.press { host.open(Tool.Alarm) },
+            contentAlignment = Alignment.Center) {
+            val typeSize = with(LocalDensity.current) { minOf(maxWidth * .31f, maxHeight * .83f).toSp() }
+            Text(display, color = Color.White, fontSize = typeSize, lineHeight = typeSize * 1.11f,
+                fontWeight = if (depth) FontWeight.Bold else FontWeight.Light,
+                letterSpacing = (-.045).em, maxLines = 1, style = TextStyle(shadow = textShadow),
+                modifier = Modifier.clearAndSetSemantics {}.graphicsLayer {
+                    compositingStrategy = CompositingStrategy.Offscreen
+                }.drawWithCache {
+                    val fold = Path().apply {
+                        moveTo(0f, size.height * .77f)
+                        cubicTo(size.width * .3f, size.height * .92f, size.width * .68f,
+                            size.height * .73f, size.width, size.height * .78f)
+                        lineTo(size.width, size.height)
+                        lineTo(0f, size.height)
+                        close()
+                    }
+                    val rim = androidx.compose.ui.graphics.drawscope.Stroke(.8.dp.toPx())
+                    onDrawWithContent {
+                        drawContent()
+                        if (depth && frame != null) {
+                            // Reveal the existing wallpaper only through the lower part
+                            // of each numeral. Never capture other views or the keyguard.
+                            clipPath(fold) {
+                                drawImage(frame.image, dstSize = frame.window,
+                                    dstOffset = IntOffset(-frame.window.width / 4, -frame.window.height / 3),
+                                    alpha = .74f, blendMode = BlendMode.SrcAtop)
+                                drawPath(fold, Color.White.copy(.76f), style = rim, blendMode = BlendMode.SrcAtop)
+                            }
+                        }
+                    }
+                })
         }
     }
 }

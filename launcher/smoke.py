@@ -19,7 +19,7 @@ def main():
     previous = default_home()
 
     def find(label, prefix=False, scroll=False):
-        for _ in range(5):
+        for _ in range(10 if scroll else 5):
             time.sleep(.45)
             focus()
             raw = run("exec-out", "uiautomator", "dump", "/dev/tty")

@@ -70,7 +70,7 @@ internal fun Library(home: Home) {
         }
     }
 
-    Column(Modifier.fillMaxSize().background(Slate.copy(if (home.style.solid || !home.style.styling.full) 1f else .73f))
+    Column(Modifier.fillMaxSize().background(Slate.copy(if (home.style.solid || !home.style.glassFor(HomeSurface.Library)) 1f else .73f))
         .padding(horizontal = 18.dp), horizontalAlignment = Alignment.CenterHorizontally) {
         Row(Modifier.widthIn(max = 610.dp).fillMaxWidth().padding(vertical = 10.dp),
             verticalAlignment = Alignment.CenterVertically) {

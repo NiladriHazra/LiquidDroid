@@ -375,6 +375,54 @@ class SessionTest {
         }
     }
 
+    @Test fun planHome() {
+        ActivityScenario.launch(HomeActivity::class.java).use { scenario ->
+            lateinit var host: HomeActivity
+            scenario.onActivity { host = it }
+            visible("Search App Library")
+            val previous = host.store.style
+            val positions = host.store.layout
+            try {
+                click("Plan Home")
+                click("Minimal, midnight, digital clock")
+                click("Preview plan")
+                visible("Apply plan")
+                assertEquals("Preview mutated preferences", previous, Store(host).style)
+                click("Apply plan")
+                await("minimal plan saved") { host.store.style.minimal }
+                click("Done")
+                visible("Search App Library")
+                val minimal = Store(host).style
+                assertEquals(Sky.Midnight, minimal.sky)
+                assertEquals(ClockFace.Digital, minimal.face)
+                assertEquals(previous.styling, minimal.styling)
+                assertEquals(positions, host.store.layout)
+                click("Plan Home")
+                click("Undo plan")
+                await("undo") { host.store.style == previous }
+                click("Done")
+                visible("Selected apps only")
+                click("Done")
+                visible("Search App Library")
+                click("Plan Home")
+                click("Vivid, pearl, depth clock")
+                click("Preview plan")
+                click("Apply plan")
+                await("depth face saved") { host.store.style.face == ClockFace.Depth }
+                click("Done")
+                visible("Search App Library")
+                scenario.recreate()
+                scenario.onActivity { host = it }
+                visible("Search App Library")
+                assertEquals(ClockFace.Depth, host.store.style.face)
+                assertEquals(positions, host.store.layout)
+                report("plan preview, apply, undo, depth clock, activity recreation and pin preservation passed")
+            } finally {
+                scenario.onActivity { it.store.customize(previous) }
+            }
+        }
+    }
+
     @Test fun installedPack() {
         val owner = "dev.liquiddroid.probe.first"
         val pm = device.targetContext.packageManager

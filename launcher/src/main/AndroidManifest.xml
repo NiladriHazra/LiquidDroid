@@ -7,6 +7,7 @@
         </intent>
         <intent><action android:name="org.adw.launcher.THEMES" /></intent>
         <intent><action android:name="ch.deletescape.lawnchair.ICONPACK" /></intent>
+        <intent><action android:name="com.novalauncher.THEME" /></intent>
     </queries>
 
     <application

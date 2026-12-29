@@ -190,6 +190,8 @@ def main():
             device.test("gestures", args.capture)
             device.start()
             device.test("styleChoices", args.capture)
+            device.start()
+            device.test("planHome", args.capture)
     finally:
         device.identify()
         current = device.home_identity()

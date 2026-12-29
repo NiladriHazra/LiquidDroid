@@ -29,6 +29,10 @@ internal fun PreferencesScreen(home: Home) {
     val save = home.store::customize
     val scroll = rememberScrollState()
     var choosing by rememberSaveable { mutableStateOf(false) }
+    if (home.planning) {
+        HomePlanner(home) { home.planning = false }
+        return
+    }
     if (choosing) {
         AppStylePicker(home) { choosing = false }
         return
@@ -55,6 +59,28 @@ internal fun PreferencesScreen(home: Home) {
                 StyleChoices(home) { choosing = true }
                 Section("Icon pack")
                 PackPicker(home)
+                Section("Home layout")
+                MenuItem("Plan Home", Glyph.Edit) { home.planning = true }
+                if (home.undoPlan?.second == style) {
+                    MenuItem("Undo plan", Glyph.Left) {
+                        home.undoPlan?.takeIf { it.second == home.style }?.let { home.store.customize(it.first) }
+                        home.undoPlan = null
+                    }
+                }
+                Toggle("Minimal text list", style.minimal) { save(style.copy(minimal = it)) }
+                Toggle("Clock and date", style.widgets) { save(style.copy(widgets = it)) }
+                if (style.widgets) {
+                    Choices("Home clock", ClockFace.entries, style.face, { it.name }) { save(style.copy(face = it)) }
+                }
+                if (!style.styling.full) {
+                    Section("Glass panels")
+                    Text("Style panels independently of app icons.", color = Mist, fontSize = 14.sp)
+                    HomeSurface.entries.forEach { panel ->
+                        Toggle(panel.label, panel in style.surfaces) { on ->
+                            save(style.copy(surfaces = if (on) style.surfaces + panel else style.surfaces - panel))
+                        }
+                    }
+                }
                 Section("Glass theme")
                 ThemePicker(style.theme) { save(style.copy(theme = it)) }
                 Section("Wallpaper")
@@ -91,7 +117,6 @@ internal fun PreferencesScreen(home: Home) {
                     onValueChangeFinished = { save(home.style.copy(strength = intensity)) })
                 Toggle("Large icons", style.large) { save(style.copy(large = it)) }
                 Toggle("Show app names", style.labels) { save(style.copy(labels = it)) }
-                Toggle("Clock and date", style.widgets) { save(style.copy(widgets = it)) }
                 Section("Accessibility")
                 if (home.store.systemQuiet) SystemEffect("Motion")
                 else Toggle("Reduce motion", style.quiet) { save(style.copy(quiet = it)) }
@@ -107,6 +132,9 @@ internal fun PreferencesScreen(home: Home) {
                 MenuItem(if (host.isHome) "Change default Home app" else "Set Liquid Home as default",
                     Glyph.Home) { host.chooseHome() }
                 if (!host.isHome) MenuItem("Android Home app settings", Glyph.Settings) { host.open(Tool.Home) }
+                MenuItem("Android wallpaper and lock screen", Glyph.Wallpaper) { host.open(Tool.Wallpaper) }
+                Text("The depth clock appears on Home. Android controls lock screen options, which vary by device.",
+                    color = Mist, fontSize = 14.sp, lineHeight = 19.sp)
                 MenuItem("Android settings", Glyph.Settings) { host.open(Tool.Settings) }
                 MenuItem("Display settings", Glyph.Display) { host.open(Tool.Display) }
                 MenuItem("Accessibility settings", Glyph.Settings) { host.open(Tool.Accessibility) }
@@ -154,7 +182,7 @@ private fun StylePreview(home: Home, intensity: Float) {
         home.host.apps.orEmpty().distinctBy { it.packageName }
             .sortedBy { !style.styling.full && it.installation !in style.styling.selected }.take(4)
     }
-    CompositionLocalProvider(LocalStyle provides style) {
+    CompositionLocalProvider(LocalStyle provides style, LocalSurface provides HomeSurface.Dock) {
         Box(Modifier.fillMaxWidth().height(116.dp).clip(RoundedCornerShape(28.dp))
             .wallpaperPreview(), Alignment.Center) {
             val tray = if (style.dock == DockShape.Floating) Modifier

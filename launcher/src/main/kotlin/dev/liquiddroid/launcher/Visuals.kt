@@ -38,6 +38,7 @@ internal val Accent = Color(0xFFA3E9FF)
 internal val Slate = Color(0xFF192A42)
 internal val Frost = Color.White.copy(alpha = .12f)
 internal val LocalStyle = compositionLocalOf { Preferences() }
+internal val LocalSurface = compositionLocalOf<HomeSurface?> { null }
 internal val LocalGlass = staticCompositionLocalOf<RuneBackdrop?> { null }
 
 @Composable
@@ -49,7 +50,7 @@ internal fun Modifier.landscape(sky: Sky, photo: android.graphics.Bitmap?): Modi
 @Composable
 internal fun Modifier.glass(shape: Shape, dark: Boolean = false): Modifier {
     val style = LocalStyle.current
-    if (!style.styling.full) return background(Color(0xFF344763), shape)
+    if (!(LocalSurface.current?.let(style::glassFor) ?: style.styling.full)) return background(Color(0xFF344763), shape)
     if (LocalOptics.current != null && shape == CircleShape) return crystal(.5f, if (dark) .92f else .26f)
     val tint = if (dark) Color.Black.copy(.17f + .12f * style.strength)
         else Color.White.copy(.095f + style.strength * .19f)
@@ -120,6 +121,9 @@ internal enum class Glyph(val path: String) {
     Accessibility("M14 4A2 2 0 1 1 10 4A2 2 0 1 1 14 4M3 8L12 10L21 8M12 10V14L8 22M12 14L16 22"),
     Location("M19 10Q19 15 12 22Q5 15 5 10A7 7 0 1 1 19 10M14 10A2 2 0 1 1 10 10A2 2 0 1 1 14 10"),
     Notifications("M4 17L6 14V9A6 6 0 1 1 18 9V14L20 17ZM10 20Q12 23 14 20"),
+    Files("M3 6Q3 4 5 4H10L12 7H19Q21 7 21 9V18Q21 20 19 20H5Q3 20 3 18ZM3 10H21"),
+    Photos("M4 3H20Q21 3 21 5V19Q21 21 19 21H5Q3 21 3 19V5Q3 3 4 3M3 17L9 11L14 16L17 13L21 17M17 8A2 2 0 1 1 13 8A2 2 0 1 1 17 8"),
+    Wallpaper("M6 2H18Q20 2 20 4V20Q20 22 18 22H6Q4 22 4 20V4Q4 2 6 2M4 15L10 9L16 15L20 11M10 19H14"),
     Calculator("M5 2H19V22H5ZM8 6H16M9 11H10M14 11H15M9 15H10M14 15H15M9 19H10M14 19H15")
 }
 

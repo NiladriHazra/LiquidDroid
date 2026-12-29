@@ -90,7 +90,7 @@ internal enum class Tool(val title: String) {
     Battery("Battery"), Display("Display"), Sound("Volume"), Settings("Settings"),
     Calendar("Calendar"), Airplane("Airplane mode"), Accessibility("Accessibility"),
     Location("Location"), Notifications("Notifications"), Calculator("Calculator"),
-    Home("Home apps"), Wifi("Wi-Fi")
+    Home("Home apps"), Wifi("Wi-Fi"), Files("Files"), Photos("Photos"), Wallpaper("Wallpaper")
 }
 
 internal val defaultTools = Tool.entries.take(8) + Tool.Notifications
@@ -114,5 +114,14 @@ internal data class Preferences(
     val theme: GlassTheme = GlassTheme.Crystal,
     val dock: DockShape = DockShape.Tray,
     val controls: ControlLayout = ControlLayout.Tiles,
-    val showPlayer: Boolean = true
-)
+    val showPlayer: Boolean = true,
+    val minimal: Boolean = false,
+    val face: ClockFace = ClockFace.Classic,
+    val surfaces: Set<HomeSurface> = emptySet()
+) {
+    val needsGlass get() = styling.hasGlass || surfaces.isNotEmpty()
+    fun glassFor(surface: HomeSurface) = styling.full || surface in surfaces
+}
+
+internal enum class ClockFace { Classic, Depth, Digital }
+internal enum class HomeSurface(val label: String) { Dock("Dock"), Library("App Library"), Controls("Control Center") }

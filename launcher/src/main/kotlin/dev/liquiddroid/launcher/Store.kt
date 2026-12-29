@@ -39,6 +39,11 @@ internal class Store(context: Context) {
             dock = named(getString("dockShape", null), DockShape.Tray),
             controls = named(getString("controlLayout", null), ControlLayout.Tiles),
             showPlayer = getBoolean("showPlayer", true),
+            minimal = getBoolean("minimal", false),
+            face = named(getString("clockFace", null), ClockFace.Classic),
+            surfaces = getStringSet("surfaces", null).orEmpty().mapNotNull { key ->
+                HomeSurface.entries.find { it.name == key }
+            }.toSet(),
             sky = named(getString("sky", null), Sky.Pearl),
             iconPack = getString("iconPack", null),
             strength = getFloat("strength", .55f).coerceIn(0f, 1f),
@@ -82,6 +87,9 @@ internal class Store(context: Context) {
             putString("dockShape", next.dock.name)
             putString("controlLayout", next.controls.name)
             putBoolean("showPlayer", next.showPlayer)
+            putBoolean("minimal", next.minimal)
+            putString("clockFace", next.face.name)
+            putStringSet("surfaces", next.surfaces.map { it.name }.toSet())
             remove("tint")
             putFloat("strength", next.strength)
             putBoolean("large", next.large)

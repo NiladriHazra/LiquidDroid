@@ -15,7 +15,7 @@ internal data class PackInfo(val name: String, val title: String, val installed:
     val key = installationKey(name, installed)
 }
 
-private val actions = listOf("org.adw.launcher.THEMES", "ch.deletescape.lawnchair.ICONPACK")
+private val actions = listOf("org.adw.launcher.THEMES", "ch.deletescape.lawnchair.ICONPACK", "com.novalauncher.THEME")
 
 // PackageManager queries run in this profile. Never bind to or start a pack's activity.
 internal fun installedPacks(pm: PackageManager): List<PackInfo> = actions

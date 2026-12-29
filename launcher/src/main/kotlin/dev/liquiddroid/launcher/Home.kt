@@ -52,6 +52,8 @@ internal class Home(
     var moving by mutableStateOf<String?>(null)
     var menu by mutableStateOf<App?>(null)
     var settings by mutableStateOf(false)
+    var planning by mutableStateOf(false)
+    var undoPlan by mutableStateOf<Pair<Preferences, Preferences>?>(null)
     var query by mutableStateOf("")
     var focusSearch by mutableStateOf(false)
     var pickSlot by mutableStateOf<Int?>(null)
@@ -167,6 +169,7 @@ internal class Home(
 
     fun reset() {
         showControls(false)
+        planning = false
         settings = false
         menu = null
         finishEdit()
@@ -178,6 +181,7 @@ internal class Home(
     fun back() {
         when {
             menu != null -> menu = null
+            planning -> planning = false
             settings -> settings = false
             expandedPlayer -> expandedPlayer = false
             editingTools -> editingTools = false
@@ -206,7 +210,7 @@ internal fun LiquidHome(host: HomeActivity) {
     val photo = rememberPhoto(style.sky.file)
     val wall = rememberWallpaper(style.sky, window, photo)
     val pack = rememberIconPack(host, style.iconPack)
-    val hasGlass = style.styling.hasGlass && !style.solid
+    val hasGlass = style.needsGlass && !style.solid
     val lens = rememberOptics(if (hasGlass) wall else null, window)
     val light = rememberLight(host, style.quiet || !hasGlass)
     val scope = rememberCoroutineScope()
@@ -233,8 +237,8 @@ internal fun LiquidHome(host: HomeActivity) {
         }
     }
     val density = LocalDensity.current
-    val blur = remember(density, style.solid, style.quiet, style.styling.full) {
-        if (android.os.Build.VERSION.SDK_INT >= 31 && !style.solid && !style.quiet && style.styling.full)
+    val blur = remember(density, style.solid, style.quiet, style.glassFor(HomeSurface.Controls)) {
+        if (android.os.Build.VERSION.SDK_INT >= 31 && !style.solid && !style.quiet && style.glassFor(HomeSurface.Controls))
             Array(9) { index ->
                 val radius = with(density) { (index * 2.5f).dp.toPx() }
                 if (index == 0) null else BlurEffect(radius, radius, TileMode.Clamp)
@@ -277,7 +281,7 @@ internal fun LiquidHome(host: HomeActivity) {
     val picture = remember(wall, window) { wall?.let { WallpaperFrame(it.asImageBitmap(), window) } }
     // The shared AGSL lens already reads the wallpaper. Keep the portable
     // backdrop only on versions and devices that need a separate source.
-    val useBackdrop = style.styling.full && !style.solid && lens == null
+    val useBackdrop = style.needsGlass && !style.solid && lens == null
     MaterialTheme(colorScheme = darkColorScheme(primary = Color(style.theme.accent), surface = Slate, onSurface = Color.White)) {
         CompositionLocalProvider(
             LocalStyle provides style, LocalIconPack provides pack,
@@ -323,12 +327,14 @@ internal fun LiquidHome(host: HomeActivity) {
                         Pages(home, appMap)
                     }
                 }
-                val duration = if (style.quiet) 0 else 240
+                val duration = if (style.quiet) 0 else 400
                 AnimatedVisibility(home.settings,
-                    enter = fadeIn(tween(duration)) + slideInVertically(tween(duration)) { it / 8 },
-                    exit = fadeOut(tween(duration)) + slideOutVertically(tween(duration)) { it / 8 }
+                    enter = fadeIn(tween(if (style.quiet) 0 else 165)) + slideInVertically(tween(duration, easing = HomeEase)) { it / 8 },
+                    exit = fadeOut(tween(if (style.quiet) 0 else 155)) + slideOutVertically(tween(duration / 2, easing = HomeEase)) { it / 8 }
                 ) { PreferencesScreen(home) }
-                if (home.controls > 0f) ControlCenter(home)
+                if (home.controls > 0f) CompositionLocalProvider(LocalSurface provides HomeSurface.Controls) {
+                    ControlCenter(home)
+                }
                 home.menu?.let {
                     // Dialog content has its own window, and cannot sample the activity layer.
                     CompositionLocalProvider(LocalGlass provides null, LocalOptics provides null) { AppMenu(home, it) }
@@ -419,7 +425,7 @@ private fun Pages(home: Home, apps: Map<String, App>) {
             userScrollEnabled = home.dragging == null,
             verticalAlignment = Alignment.Top
         ) { page ->
-            if (page == home.library) Library(home)
+            if (page == home.library) CompositionLocalProvider(LocalSurface provides HomeSurface.Library) { Library(home) }
             else HomePage(home, page, apps, metrics)
         }
         // A single dock belongs to Home. Paging moves only the grid underneath it.
@@ -430,7 +436,9 @@ private fun Pages(home: Home, apps: Map<String, App>) {
                     .coerceIn(0f, 1f)
                 alpha = 1f - leave
                 if (!home.style.quiet) translationY = size.height * leave * .65f
-            }) { Dock(home, apps, metrics) }
+            }) {
+                CompositionLocalProvider(LocalSurface provides HomeSurface.Dock) { Dock(home, apps, metrics) }
+            }
         }
     }
 }
@@ -438,3 +446,13 @@ private fun Pages(home: Home, apps: Map<String, App>) {
 @Composable
 internal fun Modifier.blockBackground(onBlank: () -> Unit = {}): Modifier =
     pointerInput(Unit) { detectTapGestures(onTap = { onBlank() }) }
+
+
+// Interpolate samples from Rune's analytic Spring. MotionDurationScale and the
+// existing zero-motion branch remain in charge of timing and cancellation.
+private val HomeEase = androidx.compose.animation.core.Easing { fraction ->
+    val position = fraction.coerceIn(0f, 1f) * homeMorph.lastIndex
+    val index = position.toInt().coerceAtMost(homeMorph.lastIndex - 1)
+    val start = homeMorph[index]
+    (start + (position - index) * (homeMorph[index + 1] - start)) / homeMorph.last()
+}

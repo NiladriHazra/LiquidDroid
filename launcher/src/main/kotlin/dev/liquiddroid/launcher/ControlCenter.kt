@@ -71,7 +71,7 @@ internal fun ControlCenter(home: Home) {
             dismiss { home.showControls(false); true }
         }
         .graphicsLayer { alpha = home.controls }
-        .background(if (style.solid || !style.styling.full) Slate else Color.Black.copy(.24f))
+        .background(if (style.solid || !style.glassFor(HomeSurface.Controls)) Slate else Color.Black.copy(.24f))
         .safeDrawingPadding(), contentAlignment = Alignment.TopCenter) {
         Column(
             Modifier.widthIn(max = 560.dp).fillMaxSize().padding(horizontal = 18.dp)
@@ -239,7 +239,7 @@ private fun ToolGrid(home: Home, notifications: () -> Unit) {
                     val glyph = Glyph.valueOf(tool.name)
                     if (!editing) {
                         val tile = style.controls == ControlLayout.Tiles
-                        val iconColor = if (!style.styling.full) Color.White else when (tool) {
+                        val iconColor = if (!style.glassFor(HomeSurface.Controls)) Color.White else when (tool) {
                             Tool.Network, Tool.Wifi, Tool.Bluetooth -> Color(0xffaeeaff)
                             Tool.Battery, Tool.Location -> Color(0xffafffd6)
                             Tool.Camera, Tool.Display, Tool.Alarm -> Color(0xffffdf9f)

@@ -82,7 +82,8 @@ internal fun HomePage(home: Home, page: Int, apps: Map<String, App>, m: HomeMetr
             if (widgets) {
                 Widgets(home.host, Modifier.fillMaxWidth().height(m.row * 2).padding(horizontal = m.width * .027f))
             }
-            repeat(rows) { row ->
+            if (home.style.minimal && !home.editing) MinimalPage(home, page, rows, apps)
+            else repeat(rows) { row ->
                 Row(Modifier.fillMaxWidth().height(m.row), verticalAlignment = Alignment.CenterVertically) {
                     repeat(4) { column ->
                         val slot = pageStart(page) + row * 4 + column
@@ -112,7 +113,9 @@ internal fun Dock(home: Home, apps: Map<String, App>, m: HomeMetrics) {
                 if (page < home.layout.pageCount) GlassButton("Next page", Glyph.Right) { home.go(page + 1) }
                 Pill("Done", true) { home.finishEdit() }
             } else {
-                Spacer(Modifier.weight(1f))
+                Box(Modifier.weight(1f), Alignment.CenterStart) {
+                    GlassButton("Plan Home", Glyph.Edit) { home.planning = true; home.settings = true }
+                }
                 Box(Modifier.heightIn(min = 48.dp).widthIn(min = 82.dp)
                     .semantics {
                         contentDescription = "Search App Library, page ${page + 1} of ${home.layout.pageCount}"
@@ -257,6 +260,35 @@ private fun Cell(home: Home, page: Int, slot: Int, app: App?, icon: Dp, modifier
                         modifier = Modifier.padding(top = 4.dp, start = 2.dp, end = 2.dp).clearAndSetSemantics {})
                 }
             }
+        }
+    }
+}
+
+// A second presentation of the same sparse page. Editing temporarily returns
+// to that page's grid so a move never changes the saved slot numbering.
+@Composable
+private fun MinimalPage(home: Home, page: Int, rows: Int, apps: Map<String, App>) {
+    val start = pageStart(page)
+    val items = (start until start + rows * 4).mapNotNull { slot ->
+        apps[home.layout.cells[slot]]
+    }
+    if (items.isEmpty()) {
+        Pill("Add an app") { home.browse(false, start) }
+    }
+    items.forEach { app ->
+        var origin by remember(app.id) { mutableStateOf<androidx.compose.ui.geometry.Rect?>(null) }
+        Row(Modifier.fillMaxWidth().heightIn(min = 58.dp)
+            .onGloballyPositioned { origin = it.boundsInRoot() }
+            .combinedClickable(role = Role.Button, onLongClickLabel = "App options",
+                onLongClick = { home.menu = app }, onClick = { home.host.launchApp(app, origin) })
+            .padding(vertical = 8.dp, horizontal = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+            if (!home.style.styling.full && app.installation in home.style.styling.selected) {
+                AppIcon(app, 36.dp, home.host.icons)
+                Spacer(Modifier.width(12.dp))
+            }
+            Text(app.name, fontSize = 24.sp, color = Color.White, fontWeight = FontWeight.Medium,
+                style = TextStyle(shadow = Shadow(Color.Black.copy(.72f), Offset(0f, 2f), 6f)),
+                maxLines = 2, overflow = TextOverflow.Ellipsis)
         }
     }
 }

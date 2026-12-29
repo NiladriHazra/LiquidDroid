@@ -223,12 +223,15 @@ class HomeActivity : ComponentActivity() {
             Tool.Notifications -> Intent(if (android.os.Build.VERSION.SDK_INT >= 33)
                 Settings.ACTION_ALL_APPS_NOTIFICATION_SETTINGS else Settings.ACTION_SOUND_SETTINGS)
             Tool.Home -> Intent(Settings.ACTION_HOME_SETTINGS)
+            Tool.Files -> Intent.makeMainSelectorActivity(Intent.ACTION_MAIN, Intent.CATEGORY_APP_FILES)
+            Tool.Photos -> Intent.makeMainSelectorActivity(Intent.ACTION_MAIN, Intent.CATEGORY_APP_GALLERY)
+            Tool.Wallpaper -> Intent(Intent.ACTION_SET_WALLPAPER)
         }
         val fallback = when (tool) {
             Tool.Network, Tool.Wifi -> Settings.ACTION_WIRELESS_SETTINGS
             Tool.Sound -> Settings.ACTION_SOUND_SETTINGS
             Tool.Home -> Settings.ACTION_MANAGE_DEFAULT_APPS_SETTINGS
-            Tool.Camera, Tool.Alarm, Tool.Calendar, Tool.Calculator -> null
+            Tool.Camera, Tool.Alarm, Tool.Calendar, Tool.Calculator, Tool.Files, Tool.Photos -> null
             else -> Settings.ACTION_SETTINGS
         }
         send(intent, fallback)
