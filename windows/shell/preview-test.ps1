@@ -10,7 +10,7 @@ $child = Start-Process -PassThru -FilePath $Executable -ArgumentList '--try'
 try {
     Start-Sleep -Seconds 3
     $child.Refresh()
-    if ($child.HasExited) { throw 'Hosted preview exited before measurement.' }
+    if ($child.HasExited) { throw "Hosted preview exited before measurement. Exit code $($child.ExitCode)." }
     $cpu = $child.TotalProcessorTime
     $clock = [Diagnostics.Stopwatch]::StartNew()
     Start-Sleep -Seconds 5

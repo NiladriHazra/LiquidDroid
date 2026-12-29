@@ -671,7 +671,18 @@
 -}
 +pub fn mode() -> Option<Mode> { None }
 +fn set_mode(_: Mode) { crate::util::open("ms-settings:powersleep"); }
-@@ -265,91 +231,0 @@
+@@ -254,102 +220,0 @@
+-/// Windows counts the brightness of ordinary content on an HDR screen in thousandths of 80 nits.
+-/// Its own slider has a hundred steps, from 80 to 480 nits.
+-const DIMMEST: u32 = 1000;
+-const STEP: u32 = 50;
+-fn level_of(white: u32) -> f32 {
+-    (white.saturating_sub(DIMMEST) as f32 / STEP as f32 / 100.0).min(1.0)
+-}
+-fn white_of(level: f32) -> u32 {
+-    DIMMEST + STEP * (level.clamp(0.0, 1.0) * 100.0).round() as u32
+-}
+-
 -/// `DISPLAYCONFIG_GET_ADVANCED_COLOR_INFO_2`, which tells HDR from a wide range of colours.
 -#[repr(C)]
 -struct ColorInfo {
@@ -763,10 +774,20 @@
 -    out
 -}
 -
-@@ -358 +234 @@
+@@ -358 +223 @@
 -    (own == Some(m)).then(|| panel(set)).flatten().or_else(|| hdr(m, set)).or_else(|| external(m, set))
 +    (own == Some(m)).then(|| panel(set)).flatten().or_else(|| external(m, set))
-@@ -428,5 +304 @@
+@@ -412,9 +276,0 @@
+-    fn brightness_of_an_hdr_screen_is_that_of_the_windows_slider() {
+-        assert_eq!((level_of(1000), level_of(3500), level_of(6000)), (0.0, 0.5, 1.0));
+-        assert_eq!((white_of(0.0), white_of(0.5), white_of(1.0)), (1000, 3500, 6000));
+-        assert_eq!((level_of(0), level_of(9000), white_of(-1.0), white_of(2.0)), (0.0, 1.0, 1000, 6000));
+-        for n in 0..=100 {
+-            assert_eq!(white_of(level_of(1000 + 50 * n)), 1000 + 50 * n);
+-        }
+-    }
+-    #[test]
+@@ -428,5 +284 @@
 -    #[test]
 -    fn structures_have_the_size_windows_expects() {
 -        assert_eq!((size_of::<ColorInfo>(), size_of::<SetWhite>()), (36, 28));
@@ -1548,13 +1569,10 @@
 @@ -62,0 +91,2 @@
 +        if let Some(path)=val("motion") { motion_frames(&gfx,&st,path)?; }
 +        if name=="bar" { st.code=None; }
-@@ -296,0 +327,2 @@
-+        if let Some(path)=val("motion") { motion_frames(&gfx,&st,path)?; }
-+        if name=="bar" { st.code=None; }
-@@ -397 +429 @@
+@@ -397 +427 @@
 -fn glass(p: &mut Painter, st: &State, r: Rect, radius: f32) {
 +fn glass(p: &mut Painter, st: &State, r: Rect, radius: f32, frost:Option<&Bitmap>) {
-@@ -401,0 +434,13 @@
+@@ -401,0 +432,13 @@
 +    if !st.look.transparency {
 +        p.fill(r,radius,st.pal.solid);
 +        p.stroke(r,radius,1.,st.pal.rim);
@@ -1568,30 +1586,30 @@
 +        let crop=r.offset((size.0-a.w)*0.5,(size.1-a.h)*0.5);
 +        if let Some(lens)=smooth_compose::liquid::refract(wall,size,crop,radius,1.) { p.image(&lens,r,radius,1.); }
 +    }
-@@ -402,0 +448,3 @@
+@@ -402,0 +446,3 @@
 +    let (w,h)=(r.w.round().max(1.) as u32,r.h.round().max(1.) as u32);
 +    let profile=Bitmap::new(w,h,smooth_compose::liquid::edge(w,h,radius,1.));
 +    p.image(&profile,r,radius,1.);
-@@ -462,0 +511,6 @@
+@@ -462,0 +509,6 @@
 +    let frost=st.wallpaper.as_ref().map(|wall|{
 +        let mut px=Pixels{w:wall.w,h:wall.h,bgra:wall.bgra.clone()};
 +        let k=(w/wall.w as f32).max(h/wall.h as f32);
 +        px.blur((12.0/k).clamp(1.0,45.0)as usize);
 +        Bitmap::new(px.w,px.h,px.bgra)
 +    });
-@@ -474 +528 @@
+@@ -474 +526 @@
 -                    glass(p, st, r, views::radius(&what, r.h));
 +                    glass(p, st, r, views::radius(&what, r.h),frost.as_deref());
-@@ -480 +534 @@
+@@ -480 +532 @@
 -                glass(p, st, r, views::radius(x, r.h));
 +                glass(p, st, r, views::radius(x, r.h),frost.as_deref());
-@@ -492 +546 @@
+@@ -492 +544 @@
 -    cfg.bar.order = vec![Island::Wallpaper, Island::Github, Island::Cpu, Island::Memory, Island::Status, Island::Pill, Island::Apps, Island::Ai, Island::Disk, Island::ShowDesktop];
 +    cfg.bar.order = vec![Island::Status, Island::Pill, Island::Apps];
-@@ -676 +730 @@
+@@ -676 +728 @@
 -    st.wallpapers = os::wallpaper::choices(12);
 +    // Isolated rendering never opens personal wallpaper choices.
-@@ -679,0 +734,60 @@
+@@ -679,0 +732,60 @@
 +
 +// App-only motion evidence. Sample the actual compositor geometry track, then
 +// paint the panel's own Direct2D content at those coordinates. No screen DC.
@@ -1745,10 +1763,16 @@
 +            }
 @@ -99 +95,0 @@
 -                i(g::RESTART, tr("Restart Explorer"), Act::RestartExplorer),
-@@ -127,3 +122,0 @@
+@@ -124 +120 @@
+-        Menu::Tray(pid, key) => {
++        Menu::Tray(_, key) => {
+@@ -126,5 +122 @@
+-            let mut rows = vec![i(glyph, label, super::quick::toggle_pin(key.clone()))];
 -            if let Some(pid) = pid {
 -                rows.push(bad(g::STOP, tr("End task"), Act::EndProcess(*pid)));
 -            }
+-            rows
++            vec![i(glyph, label, super::quick::toggle_pin(key.clone()))]
 --- a/crates/shell/src/views/quick.rs
 +++ b/crates/shell/src/views/quick.rs
 @@ -109 +109 @@
@@ -1762,19 +1786,23 @@
 +    ui.lens(r, 15.0, if lit { c.accent } else { c.card });
 --- a/crates/shell/src/views/settings.rs
 +++ b/crates/shell/src/views/settings.rs
-@@ -213,2 +213 @@
+@@ -7 +6,0 @@
+-use smooth_core::date::minutes;
+@@ -9 +7,0 @@
+-use smooth_core::release::Version;
+@@ -213,2 +211 @@
 -            l.switch(tr("Start with Windows"), "", st.autostart, Act::Autostart(!st.autostart));
 -            l.toggle(tr("Replace the taskbar"), tr("The Windows taskbar hides while this runs"), cfg.general.replace_taskbar, |c| c.general.replace_taskbar ^= true);
 +            l.toggle(tr("Replace the taskbar"), "Applies after you confirm Replace taskbar", cfg.general.replace_taskbar, |c| c.general.replace_taskbar ^= true);
-@@ -233,0 +233 @@
+@@ -233,0 +231 @@
 +            l.toggle("Audio visualizer", "Sample playback levels when the waveform is visible", cfg.look.audio_levels, |c| c.look.audio_levels ^= true);
-@@ -264 +264,4 @@
+@@ -264 +262,4 @@
 -            l.button(tr("Tray icons"), "", tr("Choose"), Act::Open(What::Quick(Quick::Tray)));
 +            if st.replacing {
 +                let label=if st.reveal_tray {"Hide"} else {"Show"};
 +                l.button("Windows taskbar", "Use the original notification area", label, Act::ToggleTaskbar);
 +            }
-@@ -382,9 +385 @@
+@@ -382,9 +383 @@
 -            let (now, sub) = match (cfg.ai.claude, st.claude_ready, st.found.claude) {
 -                (true, true, _) => (Claude::Code, tr("Connected: limits update while you use it")),
 -                (true, _, true) => (Claude::App, tr("Claude Code also tells when limits start over")),
@@ -1785,13 +1813,13 @@
 -            ways.retain(|w| w.1 != Claude::App || st.found.claude);
 -            l.choose("Claude", sub, &ways.into_iter().map(|(n, c)| (n.to_string(), now == c, Act::Claude(c))).collect::<Vec<_>>());
 +            l.toggle("Claude", "Read local usage limits from the Claude app", cfg.ai.claude, |c| c.ai.claude ^= true);
-@@ -463 +458 @@
+@@ -463 +456 @@
 -            l.note(tr("Login codes are forgotten when Smooth closes, unless you pin one. Notifications are only read while the home panel, the pill or login codes need them."));
 +            l.note("Unpinned codes are forgotten on exit. Windows controls notification access.");
-@@ -466 +461 @@
+@@ -466 +459 @@
 -            l.note(tr("GitHub is asked for new versions, unless you switch that off. The rest only if you switch it on: weather (Open-Meteo), calendars at the addresses you add, public contributions from GitHub. Web searches open in your browser."));
 +            l.note("Optional weather, calendars, public contributions and custom feeds contact the providers you choose. Web searches open in your browser.");
-@@ -471,12 +466 @@
+@@ -471,12 +464 @@
 -            let u = &st.update;
 -            let title = format!("{} {}", tr("Version"), Version::own());
 -            let last = || u.looked.map_or(String::new(), |t| tr("looked at {}").replace("{}", &st.clock(minutes(t))));
