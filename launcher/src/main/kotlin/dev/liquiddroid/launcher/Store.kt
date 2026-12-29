@@ -21,6 +21,10 @@ internal class Store(context: Context) {
     val style get() = saved.copy(quiet = saved.quiet || systemQuiet, solid = saved.solid || systemSolid)
     private var saved by mutableStateOf(with(data) {
         Preferences(
+            styling = Styling(
+                named(getString("scope", null), StyleScope.Full),
+                getStringSet("glassApps", emptySet()).orEmpty().toSet()
+            ),
             finish = named(getString("finish", null), Finish.Clear),
             sky = named(getString("sky", null), Sky.Lagoon),
             strength = getFloat("strength", .55f).coerceIn(0f, 1f),
@@ -41,13 +45,22 @@ internal class Store(context: Context) {
         data.edit { putString("positions", next.encode()) }
     }
 
+    fun styleApps(styling: Styling) {
+        if (saved.styling != styling) customize(saved.copy(styling = styling))
+    }
+
     fun customize(input: Preferences) {
         val next = input.copy(
             solid = if (systemSolid) saved.solid else input.solid,
             quiet = if (systemQuiet) saved.quiet else input.quiet
         )
+        val stylingChanged = next.styling != saved.styling
         saved = next
         data.edit {
+            if (stylingChanged) {
+                putString("scope", next.styling.scope.name)
+                putStringSet("glassApps", next.styling.selected)
+            }
             putString("finish", next.finish.name)
             putString("sky", next.sky.name)
             remove("tint")

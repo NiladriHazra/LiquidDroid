@@ -188,6 +188,8 @@ def main():
             device.test("silentSession", args.capture)
             device.start()
             device.test("gestures", args.capture)
+            device.start()
+            device.test("styleChoices", args.capture)
     finally:
         device.identify()
         current = device.home_identity()

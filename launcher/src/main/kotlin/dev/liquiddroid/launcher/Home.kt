@@ -197,13 +197,15 @@ internal fun LiquidHome(host: HomeActivity) {
     val style = host.store.style
     val backdrop = rememberRuneBackdrop()
     var window by remember { mutableStateOf(IntSize.Zero) }
-    val wall = rememberWallpaper(style.sky, window)
-    val lens = rememberOptics(wall, window)
-    val light = rememberLight(host, style.quiet || style.solid)
+    val lagoon = rememberLagoon()
+    val wall = rememberWallpaper(style.sky, window, lagoon)
+    val hasGlass = style.styling.hasGlass && !style.solid
+    val lens = rememberOptics(if (hasGlass) wall else null, window)
+    val light = rememberLight(host, style.quiet || !hasGlass)
     val scope = rememberCoroutineScope()
     val density = LocalDensity.current
-    val blur = remember(density, style.solid, style.quiet) {
-        if (android.os.Build.VERSION.SDK_INT >= 31 && !style.solid && !style.quiet)
+    val blur = remember(density, style.solid, style.quiet, style.styling.full) {
+        if (android.os.Build.VERSION.SDK_INT >= 31 && !style.solid && !style.quiet && style.styling.full)
             Array(9) { index ->
                 val radius = with(density) { (index * 2.5f).dp.toPx() }
                 if (index == 0) null else BlurEffect(radius, radius, TileMode.Clamp)
@@ -244,9 +246,13 @@ internal fun LiquidHome(host: HomeActivity) {
         home.controls > 0f || home.menu != null) { home.back() }
 
     MaterialTheme(colorScheme = darkColorScheme(primary = Accent, surface = Slate, onSurface = Color.White)) {
-        CompositionLocalProvider(LocalStyle provides style, LocalGlass provides backdrop, LocalLight provides light, LocalOptics provides lens) {
+        CompositionLocalProvider(
+            LocalStyle provides style, LocalLagoon provides lagoon,
+            LocalGlass provides (if (style.styling.full) backdrop else null),
+            LocalLight provides light, LocalOptics provides lens
+        ) {
             Box(Modifier.fillMaxSize().background(Slate).onSizeChanged { window = it }.illuminate(light).editDrag(home, window.width)) {
-                Box(Modifier.fillMaxSize().runeSource(backdrop).wallpaper(wall))
+                Box(Modifier.fillMaxSize().then(if (style.styling.full) Modifier.runeSource(backdrop) else Modifier).wallpaper(wall))
                 val apps = host.apps
                 val appMap = remember(apps) { apps.orEmpty().associateBy { it.id } }
                 val covered = home.settings || home.controls > 0 || home.menu != null

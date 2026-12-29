@@ -68,12 +68,17 @@ class HomeActivity : ComponentActivity() {
     }
 
     private val packages = object : LauncherApps.Callback() {
-        override fun onPackageAdded(name: String, user: UserHandle) = changed()
-        override fun onPackageRemoved(name: String, user: UserHandle) = changed()
-        override fun onPackageChanged(name: String, user: UserHandle) = changed()
-        override fun onPackagesAvailable(names: Array<out String>, user: UserHandle, replacing: Boolean) = changed()
-        override fun onPackagesUnavailable(names: Array<out String>, user: UserHandle, replacing: Boolean) = changed()
-        private fun changed() {
+        override fun onPackageAdded(name: String, user: UserHandle) = changed(user)
+        override fun onPackageRemoved(name: String, user: UserHandle) {
+            if (user != Process.myUserHandle()) return
+            store.styleApps(store.style.styling.withoutPackage(name))
+            changed(user)
+        }
+        override fun onPackageChanged(name: String, user: UserHandle) = changed(user)
+        override fun onPackagesAvailable(names: Array<out String>, user: UserHandle, replacing: Boolean) = changed(user)
+        override fun onPackagesUnavailable(names: Array<out String>, user: UserHandle, replacing: Boolean) = changed(user)
+        private fun changed(user: UserHandle) {
+            if (user != Process.myUserHandle()) return
             icons.clear()
             refresh(150)
         }
@@ -127,7 +132,13 @@ class HomeActivity : ComponentActivity() {
             }
             error = loaded == null
             if (initial != null && store.layout == null) store.arrange(initial)
-            if (loaded != null) apps = loaded
+            if (loaded != null) {
+                val styling = store.style.styling
+                if (styling.selected.isNotEmpty()) {
+                    store.styleApps(styling.reconcile(loaded.associate { it.packageName to it.installation }))
+                }
+                apps = loaded
+            }
         }
     }
 
@@ -144,7 +155,8 @@ class HomeActivity : ComponentActivity() {
     }
 
     internal fun launchApp(app: App, icon: Rect? = null) {
-        val bounds = icon?.takeIf { !it.isEmpty && !store.style.quiet }?.let {
+        val native = store.style.styling.icon(app.installation, store.style.finish) == IconTreatment.Android
+        val bounds = icon?.takeIf { !it.isEmpty && !store.style.quiet && !native }?.let {
             android.graphics.Rect(it.left.roundToInt(), it.top.roundToInt(), it.right.roundToInt(), it.bottom.roundToInt())
         }
         val options = bounds?.let {

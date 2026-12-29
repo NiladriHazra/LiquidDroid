@@ -13,7 +13,7 @@ Use JDK 21 and the Android SDK with Platform 37 (`platforms;android-37.0`), Buil
 
 On Windows, run `gradlew.bat -p launcher assembleDebug assembleDebugAndroidTest testDebugUnitTest lintDebug`. The app is at `launcher/build/outputs/apk/debug/LiquidHome-debug.apk`. The test APK is at `launcher/build/outputs/apk/androidTest/debug/LiquidHome-debug-androidTest.apk`.
 
-The standalone [Gradle build](settings.gradle.kts) uses the repository wrapper and compiles the [portable Rune backdrop](../library/portable/src/main/kotlin/dev/liquiddroid/portable/RuneBackdrop.kt) from source. A clean checkout contains the motion tables. Building the app needs no Rust installation, submodules, gallery build or local reports. Use `./scripts/liquiddroid` for the library and gallery. The [repository license](../LICENSE) applies.
+The standalone [Gradle build](settings.gradle.kts) uses the repository wrapper, packages the gallery’s [Lagoon photo](../library/glass/assets/lagoon.jpg) and compiles the [portable Rune backdrop](../library/portable/src/main/kotlin/dev/liquiddroid/portable/RuneBackdrop.kt) from source. A clean checkout contains the motion tables. Building the app needs no Rust installation, submodules, gallery build or local reports. Use `./scripts/liquiddroid` for the library and gallery. The [repository license](../LICENSE) applies.
 
 ## Preview and revert
 
@@ -54,6 +54,19 @@ adb -s "$ANDROID_SERIAL" uninstall dev.liquiddroid.launcher
 adb -s "$ANDROID_SERIAL" emu kill
 ```
 
+## Choose where to use glass
+
+Hold **Search** or tap the gear in App Library. Under **Home settings → LiquidDroid style**, choose one of two modes.
+
+- **Full launcher** is the default. Home, the dock, App Library, settings and Control Center use LiquidDroid surfaces. Choose Clear or Original color for app icons.
+- **Selected apps only** puts clear glass on the launcher icons of the apps you choose. The surrounding controls use plain surfaces. Unselected apps keep Android’s drawable, native mask and colors. With no selection, all icons use Android artwork.
+
+Tap **Choose apps** to search the current profile by name or package. Check an app to style all of its launcher activities together, including Home, dock, library and app menus. Tap again to remove glass. You can also hold an app and choose **Use glass icon** or **Use Android icon**. Changes save immediately. Switching modes remembers selections. **Reset app choices** asks for confirmation, clears the choices and restores Full launcher. It leaves the layout and other settings intact.
+
+Both modes affect Liquid Home only. **Android settings**, **Display settings**, **Accessibility settings** and **App info** open Android’s own screens. Other apps and system UI retain their appearance. Android controls device-wide themes and the default Home role.
+
+The picker lists launchable apps including system apps. It excludes synthetic App info entries, other profiles and services without icons. Android’s [LauncherApps](https://developer.android.com/reference/android/content/pm/LauncherApps#getActivityList(java.lang.String,%20android.os.UserHandle)) query is intersected with a [scoped launcher intent query](https://developer.android.com/training/package-visibility/declaring). [LauncherActivityInfo](https://developer.android.com/reference/android/content/pm/LauncherActivityInfo) supplies Android artwork and the first install time. Choices are stored locally by package and installation, separate from pinned activity positions. Updates keep the choice. A new app or a reinstalled package with a new installation time starts unselected. An uninstall callback clears that package’s choice. Temporarily unavailable apps are omitted from the picker until Android makes them available. No inventory or selections leave the device.
+
 ## Using Home
 
 - **Find apps.** Swipe up or past the last page, or tap Search. Swipe down away from the upper right to focus search. Search by label or package name and press Enter for the first result. Larger catalogs have an alphabet index with accessibility actions. New apps appear in the library without moving pinned apps.
@@ -70,7 +83,7 @@ Android owns the Home role, Quick Settings, Recents, status bar and final app la
 
 ## Glass and motion
 
-A local Rune backdrop and a generated wallpaper share a source image. On accelerated Android 13+ canvases an AGSL lens samples the wallpaper beneath each surface. Touch and filtered gravity move its edge reflections. Refraction is limited to this wallpaper. Older renderers use gradients and rim lighting. Reduced transparency gives controls an opaque base.
+The local Rune backdrop, wallpaper and glass reflections share the official Lagoon photo. Wallpaper variations apply color adjustments to that same image on the device. On accelerated Android 13+ canvases an AGSL lens samples the wallpaper beneath each surface. Touch and filtered gravity move its edge reflections. Refraction is limited to this wallpaper. Older renderers use gradients and rim lighting. Reduced transparency gives controls an opaque base.
 
 Control Center and touch highlights sample the [LiquidDroid spring](../library/glass/src/dynamics.rs). The [generator](tools/spring.rs) samples position and velocity for unit displacement and unit release speed. Cubic Hermite interpolation reconstructs both at frame time. The 61 rows take 976 bytes of raw floats. No JNI call or idle animation timer is needed. The spring carries velocity across a retarget, stops at visible limits and follows Android's animator scale. A cancelled drag returns to the previous destination without a fling. A second touch cannot complete an opening, dismissal or search gesture. Zero scale, reduced motion and power saving bypass it.
 
@@ -93,7 +106,7 @@ python3 -B launcher/verify_device.py --serial emulator-5584 --avd LiquidHomeTest
 python3 -B launcher/smoke.py --serial emulator-5584 --avd LiquidHomeTest
 ```
 
-Before using `--install`, leave the original Home app in the foreground. The harness waits for a stable Home resolver and focus, and checks the Home role holder separately on Android 15+. It installs both debug packages, tests a silent Android media session, exercises playback, seek, session loss and gesture handling, and checks the original Home resolver. It never grants Home or notification access. Use `--controller-only` for a window-independent check. The optional `--capture` flag writes test screens to the app's private emulator cache. Keep screenshots and logs local.
+Before using `--install`, leave the original Home app in the foreground. The harness waits for a stable Home resolver and focus, and checks the Home role holder separately on Android 15+. It installs both debug packages, tests a silent Android media session, exercises playback, seek, session loss, gesture handling, native artwork, app selection and reset, and checks the original Home resolver. It never grants Home or notification access. Use `--controller-only` for a window-independent check. The optional `--capture` flag writes test screens to the app's private emulator cache. Keep screenshots and logs local.
 
 The smoke test covers editing, search, empty results and settings persistence through a restart. Foreground checks stop input if another window takes focus. Resolve system dialogs on the disposable device before retrying. Emulator tests cannot establish real-device fluidity, battery use or media compatibility across players.
 

@@ -8,6 +8,7 @@ on:
       - 'gradle/wrapper/**'
       - 'library/portable/src/main/kotlin/**'
       - 'library/glass/src/dynamics.rs'
+      - 'library/glass/assets/**'
       - 'rust-toolchain.toml'
       - '.github/workflows/launcher.yml'
   workflow_dispatch:
