@@ -1,11 +1,12 @@
 """Compile and exercise unedited snippets in a separate Vite production app.
 
-Use the isolated dependencies described in tests/react.py plus vite@7.
+Use the isolated dependencies described in tests/react.py plus vite@7 and Python Pillow.
     npm install --prefix build/react-check --no-audit --no-fund vite@7
     python3 tests/snippets.py --browser chrome
     python3 tests/snippets.py --browser webkit
 """
 import argparse
+import io
 import json
 import subprocess
 import tempfile
@@ -15,6 +16,7 @@ from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
 from playwright.sync_api import sync_playwright
+from PIL import Image
 
 WEB = Path(__file__).resolve().parents[1]
 
@@ -43,20 +45,22 @@ def build_client(work):
     assert len(cases) == 52
     for name, jsx in cases.items():
         (work / f"{name}.tsx").write_text(jsx)
-    # TypeScript's automatic JSX runtime matches the React 18+ import style.
-    # No prepended imports, example edits, helper wrappers or generated stubs.
+    # Use the actual text in both parsers. TypeScript alone can accept type
+    # annotations or other syntax that a JavaScript project would reject.
     subprocess.run([tools / "tsc", "--noEmit", "--strict", "--moduleResolution", "bundler",
                     "--module", "esnext", "--target", "es2022", "--jsx", "react-jsx",
                     "--preserveSymlinks", "--skipLibCheck", "--types", "vite/client",
                     *(f"{name}.tsx" for name in cases)], cwd=work, check=True)
+    for name in cases:
+        (work / f"{name}.tsx").rename(work / f"{name}.jsx")
     (work / "index.html").write_text("""<!doctype html><meta charset="utf-8"><link rel="icon" href="data:,">
       <main style="width:380px;margin:auto"></main><script type="module" src="./entry.jsx"></script>""")
     (work / "entry.jsx").write_text("""
       import { createRoot } from 'react-dom/client'
       const root = createRoot(document.querySelector('main'))
-      const modules = import.meta.glob('./*.tsx', {eager: true, import: 'default'})
+      const modules = import.meta.glob(['./*.jsx','!./entry.jsx'], {eager: true, import: 'default'})
       window.show = id => {
-        const Example = modules['./' + id + '.tsx']
+        const Example = modules['./' + id + '.jsx']
         root.render(<Example/>)
       }
       window.finish = () => root.unmount()
@@ -106,40 +110,81 @@ def exercise(page, address, names):
         assert not failures, (name, failures)
 
     def control(role, name):
-        return page.locator("[data-rune-a11y]").get_by_role(role, name=name, exact=True).first
+        return page.locator("[data-rune-a11y]").get_by_role(role, name=name).first
 
     def click(role, name, x=.5, y=.5):
         rect = control(role, name).bounding_box()
         assert rect and rect['width'] and rect['height'], (role, name)
         page.mouse.click(rect["x"] + rect["width"] * x, rect["y"] + rect["height"] * y)
 
+    def selected_tab():
+        # The light theme uses a blue active glyph and dark neutral inactive
+        # glyphs. Test the visible canvas independently of the Rune mirror.
+        main = page.locator("main")
+        origin = main.bounding_box()
+        image = Image.open(io.BytesIO(main.screenshot())).convert("RGB")
+        scores = []
+        for name in ("Explore", "Listen", "Saved", "Library"):
+            rect = control("tab", name).bounding_box()
+            x = rect['x'] - origin['x'] + rect['width']/2
+            y = rect['y'] - origin['y']
+            glyph = image.crop((x-14, y+3, x+14, y+32))
+            scores.append(sum(1 for r,g,b in glyph.getdata() if r < 30 and 45 < g < 110 and b > 125))
+        assert max(scores) > 0, scores
+        return scores.index(max(scores))
+
+    def selection(count, active):
+        # Exactly one accessible tab must track the same selected item. Others
+        # must be explicitly false rather than silently losing the attribute.
+        wait("""([count, active]) => {
+          const tabs = Array.from(previous.querySelectorAll('[role=tab]'))
+          return tabs.length === count &&
+            tabs.every((el, i) => el.getAttribute('aria-selected') === String(i === active))
+        }""", arg=[count, active], timeout=6000)
+
     show("switch")
-    assert control("switch", "Switch").get_attribute("aria-checked") == "true"
-    click("switch", "Switch")
+    assert control("switch", "Spatial audio").get_attribute("aria-checked") == "true"
+    click("switch", "Spatial audio")
     wait("() => previous.querySelector('[role=switch]').getAttribute('aria-checked') === 'false'")
-    click("switch", "Switch")
+    click("switch", "Spatial audio")
     wait("() => previous.querySelector('[role=switch]').getAttribute('aria-checked') === 'true'")
 
     show("dock")
-    print(js("Array.from(previous.querySelectorAll('[role=tab]'),el => [el.textContent,el.getAttributeNames().filter(n=>n.startsWith('aria')).map(n=>n+' '+el.getAttribute(n))])"))
+    selection(4, 0)
+    initial = selected_tab()
     click("tab", "Listen")
-    js("() => new Promise(resolve=>setTimeout(resolve,450))")
-    print(js("Array.from(previous.querySelectorAll('[role=tab]'),el => [el.textContent,el.getAttributeNames().filter(n=>n.startsWith('aria')).map(n=>n+' '+el.getAttribute(n))])"))
+    selection(4, 1)
+    js("() => new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(()=>resolve())))")
+    assert initial == 0 and selected_tab() == 1
+
+    tabs = {
+        "segments": (3, "Week"),
+        "page-control": (4, "Page 2 of 4"),
+        "tab-host": (4, "Listen"),
+        "scaffold": (4, "Listen"),
+    }
+    for name, (count, label) in tabs.items():
+        show(name)
+        selection(count, 0)
+        click("tab", label)
+        selection(count, 1)
 
     show("color")
     saturation = control("slider", "Saturation")
     before = saturation.get_attribute("aria-valuenow")
-    print(before, saturation.evaluate("el => el.outerHTML.slice(0,250)"))
     click("slider", "Saturation", .38, .6)
-    wait("""value => previous.querySelector('[aria-label="Saturation"]')?.getAttribute('aria-valuenow') !== value""",
+    wait("""value => {
+        const current = previous.querySelector('[aria-label^="Saturation"]')?.getAttribute('aria-valuenow')
+        return current && current !== value
+    }""",
          arg=before)
-    assert saturation.get_attribute("aria-valuenow") != before
+    assert 25 < int(saturation.get_attribute("aria-valuenow")) < 55
 
     show("button")
-    click("button", "Button")
+    click("button", "Save changes")
     page.locator("[data-rune-a11y]").get_by_role("button", name="Saved", exact=False).wait_for(state="attached")
     assert "busy" in logs and "complete" in logs, logs[-6:]
-    seen = {"glass-surface", "switch", "color", "dock", "button"}
+    seen = {"glass-surface", "switch", "color", "dock", "button", *tabs}
     for name in names:
         if name not in seen:
             show(name)
@@ -148,7 +193,8 @@ def exercise(page, address, names):
     assert len([url for url in requests if url.endswith(".wasm")]) == 1
     assert not failures, failures
     print("Passed 52 unedited React snippets, strict TSX, production bundle, live controls, "
-          "wallpaper navigation, switch, dock, color picker, button callback and one Wasm request.")
+          "wallpaper navigation, switch, dock, accessible tab selection, color picker, "
+          "button callback and one Wasm request.")
 
 
 def main():

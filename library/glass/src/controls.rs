@@ -599,6 +599,8 @@ impl<S: 'static> crate::Controls<'_, S> {
                 .focusable(true)
                 .label(name)
                 .a11y_selected(i == selected)
+                // The web mirror reads the focus flag. Native uses the proxy above.
+                .focus_selected(cfg!(target_arch = "wasm32") && i == selected)
                 .on_press(move |s: &mut S, tx: &mut Tx| {
                     tap.release(s, initial, target);
                     if i != selected {
@@ -755,6 +757,8 @@ impl Glass {
                     .label(format!("Page {} of {count}", i + 1))
                     .role("tab")
                     .a11y_selected(i == current)
+                    // The web mirror reads the focus flag. Native uses the proxy above.
+                    .focus_selected(cfg!(target_arch = "wasm32") && i == current)
                     .focusable(true)
                     .on_press(move |s: &mut S, tx: &mut Tx| {
                         if i != current {

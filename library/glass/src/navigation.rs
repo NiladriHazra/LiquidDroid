@@ -205,6 +205,8 @@ impl Glass {
                 .gap(1.)
                 .role("tab")
                 .a11y_selected(selected)
+                // The web mirror reads the focus flag. Native uses the proxy above.
+                .focus_selected(cfg!(target_arch = "wasm32") && selected)
                 .focusable(true)
                 .on_pressing_change(move |s: &mut S, held, tx: &mut Tx| {
                     access(s).pressing(i, held);
@@ -326,6 +328,8 @@ impl Glass {
                     .focusable(true)
                     .role("tab")
                     .a11y_selected(selected == i)
+                    // The web mirror reads the focus flag. Native uses the proxy above.
+                    .focus_selected(cfg!(target_arch = "wasm32") && selected == i)
                     .on_press(move |s: &mut S, tx: &mut Tx| {
                         if i != selected {
                             tx.haptic(Haptic::Selection);
