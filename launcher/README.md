@@ -84,6 +84,8 @@ The JVM suite checks direct Rust reference samples, interrupted transitions, 60/
 
 ## Device tests
 
+A manual run of the [Liquid Home workflow](../.github/workflows/launcher.yml) runs the device suite on a disposable Android 15 x86_64 emulator after the host checks. Pull requests run only the host checks and APK builds. No screenshots or APKs are uploaded by this workflow.
+
 Build both APKs, then use a fresh, unlocked phone AVD in portrait with default fonts and several installed apps. These tests require Python 3 and ADB. Use the exact serial and AVD name from the preview steps.
 
 ```sh
