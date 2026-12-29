@@ -3,6 +3,7 @@ use std::{env, fs, path::PathBuf, process::Command};
 
 fn main() {
     println!("cargo:rerun-if-changed=app.manifest");
+    println!("cargo:rerun-if-changed=glass.rc");
     if env::var("TARGET").unwrap().ends_with("-windows-msvc") {
         // Set DPI awareness before the first HWND, COM object or test starts.
         // MSVC supplies its default asInvoker UAC declaration.
@@ -10,6 +11,15 @@ fn main() {
             PathBuf::from(env::var_os("CARGO_MANIFEST_DIR").unwrap()).join("app.manifest");
         println!("cargo:rustc-link-arg=/MANIFEST:EMBED");
         println!("cargo:rustc-link-arg=/MANIFESTINPUT:{}", manifest.display());
+        let res = PathBuf::from(env::var_os("OUT_DIR").unwrap()).join("glass.res");
+        let status = Command::new("rc.exe")
+            .args(["/nologo", "/fo"])
+            .arg(&res)
+            .arg("glass.rc")
+            .status()
+            .expect("Use the Visual Studio developer shell with Windows SDK tools");
+        assert!(status.success(), "Could not compile the native dialog");
+        println!("cargo:rustc-link-arg={}", res.display());
     }
     println!("cargo:rerun-if-changed=blood/motion");
     println!("cargo:rerun-if-env-changed=BLOOD");
@@ -72,7 +82,7 @@ fn main() {
     );
     let header = fs::read_to_string(out.join("liquid_motion.h")).expect("Read Blood C interface");
     assert!(
-        header.contains("int32_t liquid_dock_v1(float cursor, float *out_ptr, size_t out_len)"),
+        header.contains("int32_t liquid_sheen_v1(float cursor, float *out_ptr, size_t out_len)"),
         "Unexpected motion ABI. Verify the compiler version and the generated header."
     );
     if windows {

@@ -1,5 +1,5 @@
-//! Continuous dock response shared by the desktop and the isolated measurement
-//! harness. One sample per visible icon, one FFI call per input update.
+//! Continuous reflection response shared by the Windows button and the isolated measurement
+//! harness. One sample per light sample, one FFI call per input update.
 use std::hint::black_box;
 use std::time::Instant;
 
@@ -65,7 +65,7 @@ fn runtime() -> Option<Row> {
                 LOAD_LIBRARY_SEARCH_DLL_LOAD_DIR | LOAD_LIBRARY_SEARCH_SYSTEM32,
             )
             .ok()?;
-            let proc = GetProcAddress(lib, s!("liquid_dock_v1"))?;
+            let proc = GetProcAddress(lib, s!("liquid_sheen_v1"))?;
             Some(std::mem::transmute::<
                 unsafe extern "system" fn() -> isize,
                 Row,
@@ -76,9 +76,9 @@ fn runtime() -> Option<Row> {
 #[cfg(all(not(windows), feature = "blood"))]
 fn runtime() -> Option<Row> {
     unsafe extern "C" {
-        fn liquid_dock_v1(cursor: f32, out: *mut f32, len: usize) -> i32;
+        fn liquid_sheen_v1(cursor: f32, out: *mut f32, len: usize) -> i32;
     }
-    Some(liquid_dock_v1)
+    Some(liquid_sheen_v1)
 }
 
 #[cfg(feature = "blood")]
@@ -104,7 +104,7 @@ pub(crate) fn envelope(cursor: f32, out: &mut [f32]) {
     rust(cursor, out);
 }
 
-// Compare the same row of ten icons. Include all FFI/runtime costs, alternate
+// Compare the same row of ten light samples. Include all FFI/runtime costs, alternate
 // order each round and keep the cursor trace and allocation outside the timer.
 pub(crate) fn benchmark(path: Option<&String>) -> Result<(), String> {
     enable_blood()?;
@@ -151,7 +151,7 @@ pub(crate) fn benchmark(path: Option<&String>) -> Result<(), String> {
         }
     }
     let mut report = format!(
-        "{} {}. 10 icons, 4096 positions, 20 sweeps per trial, 4 warmups, 20 paired trials. Max absolute difference {max_error:.9}.\n",
+        "{} {}. 10 samples, 4096 positions, 20 sweeps per trial, 4 warmups, 20 paired trials. Max absolute difference {max_error:.9}.\n",
         std::env::consts::OS,
         std::env::consts::ARCH
     );

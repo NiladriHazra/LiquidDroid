@@ -1,0 +1,25 @@
+#include <windows.h>
+#pragma code_page(65001)
+
+101 DIALOGEX 0, 0, 342, 250
+STYLE DS_SETFONT | DS_MODALFRAME | DS_CENTER | WS_POPUP | WS_CAPTION | WS_SYSMENU | WS_MINIMIZEBOX
+CAPTION "LiquidDroid for Windows"
+FONT 9, "Segoe UI", 400, 0, 1
+BEGIN
+    LTEXT "Change one window’s backdrop", -1, 14, 12, 315, 12
+    LTEXT "Windows draws the material behind the frame. An app’s own title bar or opaque content may hide it.", -1, 14, 27, 314, 22
+    LTEXT "&Window", -1, 14, 55, 314, 11
+    COMBOBOX 110, 14, 68, 246, 125, CBS_DROPDOWNLIST | WS_VSCROLL | WS_TABSTOP
+    PUSHBUTTON "&Refresh", 111, 266, 67, 62, 15
+    LTEXT "&Material", -1, 14, 92, 314, 11
+    COMBOBOX 112, 14, 105, 150, 75, CBS_DROPDOWNLIST | WS_TABSTOP
+    CONTROL "Apply", 113, "Button", BS_OWNERDRAW | WS_TABSTOP, 171, 100, 81, 24
+    PUSHBUTTON "&Restore", 114, 258, 100, 70, 24
+    LTEXT "Ready. Nothing has been changed.", 115, 14, 132, 314, 31, SS_NOPREFIX
+    GROUPBOX "Windows personalization", -1, 14, 165, 314, 44
+    PUSHBUTTON "&Transparency effects", 116, 23, 181, 128, 18
+    PUSHBUTTON "&Taskbar", 117, 157, 181, 78, 18
+    PUSHBUTTON "&Start", 118, 241, 181, 78, 18
+    LTEXT "Closing restores the selected window.", -1, 14, 224, 225, 13
+    PUSHBUTTON "Close", IDCANCEL, 258, 220, 70, 19
+END

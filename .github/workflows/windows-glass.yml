@@ -3,7 +3,7 @@ on:
   pull_request:
     paths: ['windows/**', 'rust-toolchain.toml', '.github/workflows/windows-glass.yml']
   push:
-    branches: [codex/windows-liquid-glass]
+    branches: [main]
     paths: ['windows/**', 'rust-toolchain.toml', '.github/workflows/windows-glass.yml']
   workflow_dispatch:
 
@@ -46,7 +46,7 @@ jobs:
           $exe = (Get-ChildItem $destination -File -Recurse -Filter blood.exe | Select-Object -First 1).FullName
           if (!$exe) { throw 'Missing Blood executable' }
           "BLOOD=$exe" >> $env:GITHUB_ENV
-      - name: Build, compare motion, exercise real windows and collect evidence
+      - name: Verify native controls, cross-process DWM and restoration
         working-directory: windows
         run: |
           $vs = & "C:\Program Files (x86)\Microsoft Visual Studio\Installer\vswhere.exe" -latest -products * -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath

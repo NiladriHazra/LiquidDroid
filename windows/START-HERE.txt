@@ -1,24 +1,16 @@
-LiquidDroid for Windows 11 · x64 preview
+LiquidDroid for Windows 11, x64
 
-Extract the whole folder. Run liquiddroid-desktop.exe as a regular user.
-This is an unsigned development build. No installer or startup task is needed.
-Normal launches use Rust and Rune. To try Blood for dock magnification,
-keep liquid_motion.dll beside the executable and run this in PowerShell
-from the extracted folder.
+Extract this folder and open liquiddroid-glass.exe as a regular user.
+This unsigned development build needs Windows 11 build 22621 or newer.
 
-.\liquiddroid-desktop.exe --blood
+Select a window and choose Acrylic, Mica or Mica Alt. Apply changes only that
+window's DWM backdrop. Try “This window” first. An app's opaque title bar or
+client area can hide the effect. Restore before trying another window.
 
-Glass for Windows keeps Explorer and the taskbar. Open Settings to try
-the desktop layout with a top menu bar and a magnifying dock.
+Restore or close the dialog to return to the original backdrop. The recovery
+helper exits with the session. If Windows rejects a change, leave that
+application alone. Do not elevate the program.
 
-Ctrl+Alt+Space   Search
-Ctrl+Alt+D       Toggle the dock
-Ctrl+Alt+Q       Quit
-
-If another app uses a shortcut, open Settings to quit instead.
-Quitting releases this session's windows, shortcuts and reserved screen space.
-The app never replaces Explorer. Applying wallpaper is optional.
-Use the wallpaper restoration control to undo a wallpaper change before quitting.
-
-See README.md for supported settings, limitations and the testing procedure.
-The evidence folder contains automated results and previews drawn with sample data.
+Windows controls its own Start menu, taskbar and system materials. The
+personalization buttons open Windows Settings. Settings you change there
+remain until you change them back. Nothing starts at login.

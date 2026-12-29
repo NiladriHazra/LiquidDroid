@@ -1,0 +1,118 @@
+//! An explicit request can change only one eligible frame. Never restore into a
+//! replacement HWND, or undo a later change made by the owning application.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Target {
+    pub hwnd: usize,
+    pub pid: u32,
+    pub thread: u32,
+}
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Change {
+    pub target: Target,
+    pub original: i32,
+    pub applied: i32,
+    pub owner: usize,
+}
+#[derive(Debug, PartialEq)]
+pub enum Restore {
+    Write(i32),
+    Leave,
+    Gone,
+}
+impl Change {
+    pub fn valid(self) -> bool {
+        self.target.hwnd != 0
+            && self.target.pid != 0
+            && self.target.thread != 0
+            && self.owner != 0
+            && (0..=4).contains(&self.original)
+            && (2..=4).contains(&self.applied)
+            && self.original != self.applied
+    }
+    pub fn restore(self, target: Option<Target>, owner: usize, current: i32) -> Restore {
+        if !self.valid() || target != Some(self.target) || owner != self.owner {
+            Restore::Gone
+        } else if current == self.applied {
+            Restore::Write(self.original)
+        } else {
+            Restore::Leave
+        }
+    }
+    pub fn encode(self) -> String {
+        let t = self.target;
+        format!(
+            "{} {} {} {} {} {}",
+            t.hwnd, t.pid, t.thread, self.original, self.applied, self.owner
+        )
+    }
+    pub fn parse(s: &str) -> Option<Self> {
+        let mut words = s.split_whitespace();
+        let change = Self {
+            target: Target {
+                hwnd: words.next()?.parse().ok()?,
+                pid: words.next()?.parse().ok()?,
+                thread: words.next()?.parse().ok()?,
+            },
+            original: words.next()?.parse().ok()?,
+            applied: words.next()?.parse().ok()?,
+            owner: words.next()?.parse().ok()?,
+        };
+        (change.valid() && words.next().is_none()).then_some(change)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    const T: Target = Target {
+        hwnd: 123,
+        pid: 42,
+        thread: 110,
+    };
+    const C: Change = Change {
+        target: T,
+        original: 0,
+        applied: 3,
+        owner: 11,
+    };
+
+    #[test]
+    fn restore_requires_the_same_window_token_process_and_value() {
+        assert_eq!(C.restore(Some(T), 11, 3), Restore::Write(0));
+        assert_eq!(C.restore(Some(T), 11, 2), Restore::Leave);
+        assert_eq!(C.restore(Some(T), 12, 3), Restore::Gone);
+        assert_eq!(C.restore(None, 11, 3), Restore::Gone);
+        for other in [
+            Target { pid: 99, ..T },
+            Target { thread: 120, ..T },
+            Target { hwnd: 126, ..T },
+        ] {
+            assert_eq!(C.restore(Some(other), 11, 3), Restore::Gone);
+        }
+    }
+    #[test]
+    fn only_supported_materials_cross_the_recovery_pipe() {
+        for original in 0..=4 {
+            for applied in 2..=4 {
+                let change = Change {
+                    original,
+                    applied,
+                    ..C
+                };
+                assert_eq!(
+                    Change::parse(&change.encode()),
+                    (original != applied).then_some(change)
+                );
+            }
+        }
+        for bad in [
+            "",
+            "3 7 22 3 7 23",
+            "0 7 22 0 2 123",
+            "34 7 22 0 2 0",
+            "23 7 22 0 2 3 x",
+        ] {
+            assert!(Change::parse(bad).is_none());
+        }
+    }
+}

@@ -1,6 +1,6 @@
 namespace liquid_motion
 
-// Horizontal response in units of unmagnified icon spacings. Zero slopes at the
+// Horizontal response in units of sample spacings. Zero slopes at the
 // peak and the cutoff keep a fast pointer crossing from snapping the lens.
 fn lens(delta: f32) -> f32 {
     let d = if delta < 0.0 { -delta } else { delta }
@@ -11,8 +11,8 @@ fn lens(delta: f32) -> f32 {
 
 // The host provides an exclusive output slice. One boundary crossing per move,
 // no heap, retained pointer or callback. Returning zero lets the host fall back.
-@export("liquid_dock_v1")
-pub fn dock(cursor: f32, mut out: [f32]) -> i32 {
+@export("liquid_sheen_v1")
+pub fn sheen(cursor: f32, mut out: [f32]) -> i32 {
     if out.len > 64 { return 0 }
     for i in 0..out.len {
         out[i] = lens(cursor - i.to_f32())

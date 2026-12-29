@@ -28,7 +28,7 @@ clang=$ANDROID_NDK_HOME/toolchains/llvm/prebuilt/$prebuilt/bin/aarch64-linux-and
     "$BLOOD" --db "$out/db" build liquid_motion --release --target android-arm64 \
         --emit cdylib --emit-header "$out/android-motion.h" -o "$out/libliquid_motion.so"
 )
-grep -Fq 'int32_t liquid_dock_v1(float cursor, float *out_ptr, size_t out_len)' "$out/android-motion.h"
+grep -Fq 'int32_t liquid_sheen_v1(float cursor, float *out_ptr, size_t out_len)' "$out/android-motion.h"
 rustc --target=aarch64-linux-android -C linker="$clang" --edition 2024 \
     --cfg 'feature="blood"' -C opt-level=3 -C strip=symbols -L native="$out" \
     -l dylib=liquid_motion -o "$out/compare" tools/measure-android.rs
