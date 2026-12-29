@@ -96,8 +96,8 @@ internal fun Widgets(host: HomeActivity, modifier: Modifier) {
 private fun Widget(modifier: Modifier, label: String, description: String, action: () -> Unit, content: @Composable () -> Unit) {
     Column(modifier.semantics { contentDescription = description }.press(action),
         horizontalAlignment = Alignment.CenterHorizontally) {
-        Box(Modifier.fillMaxWidth().weight(1f, fill = false).aspectRatio(1f)
-            .crystal(.174f, .52f).clearAndSetSemantics {}, Alignment.Center) { content() }
+        HomePane(Modifier.fillMaxWidth().weight(1f, fill = false).aspectRatio(1f)
+            .clearAndSetSemantics {}) { content() }
         if (LocalStyle.current.labels) {
             Text(label, color = Color.White, fontSize = 12.sp, lineHeight = 16.sp,
                 style = TextStyle(shadow = Shadow(Color.Black.copy(.64f), Offset(0f, 1.5f), 4f)),

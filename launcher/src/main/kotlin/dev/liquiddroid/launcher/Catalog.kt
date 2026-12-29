@@ -9,6 +9,7 @@ import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.drawable.AdaptiveIconDrawable
 import android.graphics.drawable.Drawable
+import android.net.Uri
 import android.os.Build
 import android.os.Process
 import android.util.LruCache
@@ -18,6 +19,8 @@ import androidx.compose.ui.graphics.asImageBitmap
 import java.text.Collator
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 
 internal data class App(
     val id: String, val name: String, val info: LauncherActivityInfo, val installation: String,
@@ -53,22 +56,46 @@ internal fun readApps(context: Context, launcher: LauncherApps): List<App> {
 }
 
 internal fun initialLayout(apps: List<App>, pm: PackageManager): Layout {
-    val favorites = listOf(
-        Intent(Intent.ACTION_DIAL),
-        Intent.makeMainSelectorActivity(Intent.ACTION_MAIN, Intent.CATEGORY_APP_BROWSER),
-        Intent.makeMainSelectorActivity(Intent.ACTION_MAIN, Intent.CATEGORY_APP_MESSAGING),
-        Intent(android.provider.MediaStore.INTENT_ACTION_STILL_IMAGE_CAMERA)
-    ).mapNotNull { request ->
-        val pkg = pm.resolveActivity(request, PackageManager.MATCH_DEFAULT_ONLY)?.activityInfo?.packageName
-        apps.firstOrNull { it.info.componentName.packageName == pkg }?.id
+    // Main selectors alone regularly resolve to Android's chooser. Ask the same
+    // profile for the real default handlers, then match only known launcher entries.
+    // None of these intents is launched, and there is no address or phone lookup.
+    val installed = apps.groupBy(App::packageName)
+    fun shortcut(vararg requests: Intent): String? {
+        for (request in requests) {
+            val owner = runCatching {
+                pm.resolveActivity(request, PackageManager.MATCH_DEFAULT_ONLY)?.activityInfo?.packageName
+            }.getOrNull()
+            if (owner != null) installed[owner]?.firstOrNull()?.let { return it.id }
+        }
+        return null
     }
+    fun category(name: String) = Intent.makeMainSelectorActivity(Intent.ACTION_MAIN, name)
+    val favorites = listOfNotNull(
+        shortcut(Intent(Intent.ACTION_DIAL, Uri.parse("tel:")), Intent(Intent.ACTION_DIAL)),
+        shortcut(Intent(Intent.ACTION_VIEW, Uri.parse("https://example.invalid/")).addCategory(Intent.CATEGORY_BROWSABLE),
+            category(Intent.CATEGORY_APP_BROWSER)),
+        shortcut(Intent(Intent.ACTION_SENDTO, Uri.parse("smsto:")), category(Intent.CATEGORY_APP_MESSAGING)),
+        shortcut(Intent(android.provider.MediaStore.INTENT_ACTION_STILL_IMAGE_CAMERA)),
+        shortcut(category(Intent.CATEGORY_APP_GALLERY)), shortcut(category(Intent.CATEGORY_APP_EMAIL)),
+        shortcut(category(Intent.CATEGORY_APP_MUSIC)), shortcut(category(Intent.CATEGORY_APP_CALENDAR))
+    )
     return Layout.initial(apps.map { it.id }, favorites)
 }
 
 internal data class Artwork(val full: ImageBitmap, val symbol: ImageBitmap?, val monochrome: Boolean)
 
 internal class IconCache(private val pixels: Int) {
-    private val cache = LruCache<String, Artwork>(64)
+    // Budget the decoded pixels rather than assuming all devices and layers
+    // have the same dimensions. Coalesce racing visible and speculative reads.
+    private val cache = object : LruCache<String, Artwork>(
+        (Runtime.getRuntime().maxMemory() / 10 / 1024).coerceIn(6 * 1024L, 24 * 1024L).toInt()
+    ) {
+        override fun sizeOf(key: String, value: Artwork): Int {
+            val layers = if (value.symbol == null) 1 else 2
+            return (value.full.width * value.full.height * 4 * layers + 1023) / 1024
+        }
+    }
+    private val stripes = Array(16) { Mutex() }
     private val workers = Dispatchers.IO.limitedParallelism(2)
     @Volatile private var generation = 0L
     fun clear() = synchronized(cache) {
@@ -85,19 +112,21 @@ internal class IconCache(private val pixels: Int) {
         withContext(workers) {
             val source = pack.takeUnless { native }
             val key = key(app, native, color, source)
-            val request = generation
-            cache[key] ?: (source?.image(app.id, pixels)?.let { packed ->
-                // Center without stretching a rectangular resource or altering the original APK.
-                val bitmap = createBitmap(pixels, pixels)
-                val scale = pixels.toFloat() / maxOf(packed.width, packed.height)
-                val x = (pixels - packed.width * scale) * .5f
-                val y = (pixels - packed.height * scale) * .5f
-                Canvas(bitmap).drawBitmap(packed, null, android.graphics.RectF(x, y, pixels - x, pixels - y),
-                    android.graphics.Paint(android.graphics.Paint.FILTER_BITMAP_FLAG))
-                Artwork(bitmap.asImageBitmap(), null, false)
-            } ?: original(app, native, color))?.also { art ->
-                synchronized(cache) {
-                    if (request == generation) cache.put(key, art)
+            stripes[key.hashCode() and stripes.lastIndex].withLock {
+                val request = generation
+                cache[key] ?: (source?.image(app.id, pixels)?.let { packed ->
+                    // Center without stretching a rectangular resource or altering the original APK.
+                    val bitmap = createBitmap(pixels, pixels)
+                    val scale = pixels.toFloat() / maxOf(packed.width, packed.height)
+                    val x = (pixels - packed.width * scale) * .5f
+                    val y = (pixels - packed.height * scale) * .5f
+                    Canvas(bitmap).drawBitmap(packed, null, android.graphics.RectF(x, y, pixels - x, pixels - y),
+                        android.graphics.Paint(android.graphics.Paint.FILTER_BITMAP_FLAG))
+                    Artwork(bitmap.asImageBitmap(), null, false)
+                } ?: original(app, native, color))?.also { art ->
+                    synchronized(cache) {
+                        if (request == generation) cache.put(key, art)
+                    }
                 }
             }
         }

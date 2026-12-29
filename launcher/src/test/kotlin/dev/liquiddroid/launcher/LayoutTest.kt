@@ -7,6 +7,18 @@ class LayoutTest {
     private val ids = (1..55).map { "org.app$it/org.app$it.Main" }
     private val initial = Layout.initial(ids, listOf(ids[2], ids[5], ids[3], ids[1]))
 
+    @Test fun iconPreloadIsBoundedToNeighborPagesAndSkipsHolesAndDock() {
+        val all = (0..140).map { "pkg/$it" }
+        val layout = Layout.initial(all, all.take(4)).unpin(all[25])
+        assertEquals((20..43).filter { it != 25 }.map(all::get), layout.neighborIcons(0))
+        assertEquals(((44..67) + (4..19)).map(all::get), layout.neighborIcons(1))
+        assertEquals(48, layout.neighborIcons(3).size)
+        assertEquals(24, layout.neighborIcons(layout.pageCount - 1).size)
+        assertTrue(layout.neighborIcons(layout.pageCount).isEmpty())
+        assertTrue(layout.neighborIcons(-1).isEmpty())
+        assertTrue(Layout(emptyMap()).neighborIcons(0).isEmpty())
+    }
+
     @Test fun favoritesHaveStableOrderAndAreNotDuplicated() {
         val layout = Layout.initial(ids, listOf(ids[4], ids[4], "missing", ids[0]))
         assertEquals(ids[4], layout.cells[-4])

@@ -165,6 +165,8 @@ class SessionTest {
             assertNull(node("Close Control Center"))
             swipe(host, x, top, x, top + 240 * dm.density)
             visible("Close Control Center")
+            visible("Not Playing")
+            assertNull("No empty artwork to expand", node("Expand player"))
             val level = bounds("Home brightness")
             assertFalse(host.overridesBrightness)
             swipe(host, level.exactCenterX(), level.exactCenterY(), level.exactCenterX(),
@@ -530,7 +532,7 @@ class SessionTest {
                 try {
                     if (ui) {
                         visible("Glass Current")
-                        assertFalse(visible("Previous track").isEnabled)
+                        assertFalse("Unavailable previous action must be disabled", visible("Previous track").isEnabled)
                         click("Play")
                     } else device.runOnMainSync { media.toggle(requireNotNull(media.track)) }
                     await("play callback") { media.track?.transport?.playing == true }

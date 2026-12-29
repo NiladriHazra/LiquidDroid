@@ -34,7 +34,7 @@ internal class Store(context: Context) {
     private var saved by mutableStateOf(with(data) {
         Preferences(
             styling = readStyling(),
-            finish = named(getString("finish", null), Finish.Clear),
+            finish = named(getString("finish", null), Finish.ColorGlass),
             theme = named(getString("glassTheme", null), GlassTheme.Crystal),
             dock = named(getString("dockShape", null), DockShape.Tray),
             controls = named(getString("controlLayout", null), ControlLayout.Tiles),

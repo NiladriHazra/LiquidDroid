@@ -6,8 +6,6 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
-import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -45,18 +43,17 @@ internal fun NotificationSettings(home: Home, back: () -> Unit) {
                 modifier = Modifier.weight(1f).semantics { heading() })
             Pill("Done", true, back)
         }
-        OutlinedTextField(value = query, onValueChange = { query = it }, singleLine = true,
-            label = { Text("Find an app") }, shape = RoundedCornerShape(18.dp),
-            modifier = Modifier.widthIn(max = 560.dp).fillMaxWidth(),
-            trailingIcon = {
-                if (query.isNotEmpty()) GlassButton("Clear search", Glyph.Close) { query = "" }
-            })
+        val focus = androidx.compose.ui.platform.LocalFocusManager.current
+        HomeSearch(query, { query = it }, "Find an app", Modifier.widthIn(max = 560.dp).fillMaxWidth()) {
+            focus.clearFocus()
+        }
         LazyColumn(Modifier.widthIn(max = 560.dp).fillMaxWidth().weight(1f), list,
             contentPadding = PaddingValues(vertical = 12.dp)) {
             item {
-                Column(Modifier.fillMaxWidth().crystal(.2f, 1f).padding(15.dp)) {
+                HomeGroup {
                     Text("Choose an app to change its alerts in Android. Liquid Home never reads your notifications.",
-                        fontSize = 15.sp, lineHeight = 20.sp, color = Color.White)
+                        fontSize = 15.sp, lineHeight = 20.sp, color = Color.White,
+                        modifier = Modifier.padding(horizontal = 18.dp, vertical = 12.dp))
                     MenuItem("System settings", Glyph.Settings) { host.open(Tool.Notifications) }
                 }
             }

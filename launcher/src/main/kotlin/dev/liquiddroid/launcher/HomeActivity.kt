@@ -151,7 +151,6 @@ class HomeActivity : ComponentActivity() {
                     list to if (seed && list.isNotEmpty()) initialLayout(list, packageManager) else null
                 }.getOrNull() ?: (null to null)
             }
-            packs = withContext(Dispatchers.IO) { installedPacks(packageManager) }
             error = loaded == null
             if (initial != null && store.layout == null) store.arrange(initial)
             if (loaded != null) {
@@ -161,6 +160,8 @@ class HomeActivity : ComponentActivity() {
                 }
                 apps = loaded
             }
+            // The installed pack scan must not delay showing the first page.
+            packs = withContext(Dispatchers.IO) { installedPacks(packageManager) }
         }
     }
 

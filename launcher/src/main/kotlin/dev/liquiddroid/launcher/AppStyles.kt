@@ -10,8 +10,6 @@ import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.text.KeyboardActions
-import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -22,7 +20,6 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.semantics.*
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -33,7 +30,7 @@ internal fun StyleChoices(home: Home, choose: () -> Unit) {
     var reset by remember { mutableStateOf(false) }
     val count = home.host.apps.orEmpty().asSequence().map { it.installation }
         .distinct().count { it in styling.selected }
-    Column(Modifier.fillMaxWidth().selectableGroup().crystal(.12f, preview = true).padding(6.dp)) {
+    HomeGroup {
         StyleScope.entries.forEach { scope ->
             val active = scope == styling.scope
             Row(Modifier.fillMaxWidth().heightIn(min = 56.dp).clip(RoundedCornerShape(16.dp))
@@ -63,15 +60,12 @@ internal fun StyleChoices(home: Home, choose: () -> Unit) {
     if (!styling.full || styling.selected.isNotEmpty()) {
         MenuItem("Reset app choices", Glyph.Minus) { reset = true }
     }
-    if (reset) AlertDialog(
-        onDismissRequest = { reset = false },
-        title = { Text("Reset app choices?") },
-        text = { Text("Return to Full launcher and clear your app selections. Your layout and other settings stay the same.") },
-        confirmButton = {
-            TextButton(onClick = { home.store.styleApps(Styling()); reset = false }) { Text("Reset choices") }
-        },
-        dismissButton = { TextButton(onClick = { reset = false }) { Text("Cancel") } }
-    )
+    HomeConfirmation(reset, "Reset app choices?",
+        "Return to Full launcher and clear your app selections. Your layout and other settings stay the same.",
+        "Reset choices", "Cancel", destructive = true, close = { reset = false }) {
+        home.store.styleApps(Styling())
+        reset = false
+    }
 }
 
 @Composable
@@ -102,14 +96,9 @@ internal fun AppStylePicker(home: Home, close: () -> Unit) {
                 color = Color.White, modifier = Modifier.weight(1f).semantics { heading() })
             Pill("Done", true, close)
         }
-        OutlinedTextField(value = query, onValueChange = { query = it }, singleLine = true,
-            label = { Text("Find an app") }, shape = RoundedCornerShape(18.dp),
-            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
-            keyboardActions = KeyboardActions(onSearch = { focus.clearFocus() }),
-            modifier = Modifier.widthIn(max = 600.dp).fillMaxWidth(),
-            trailingIcon = {
-                if (query.isNotEmpty()) GlassButton("Clear search", Glyph.Close) { query = "" }
-            })
+        HomeSearch(query, { query = it }, "Find an app", Modifier.widthIn(max = 600.dp).fillMaxWidth()) {
+            focus.clearFocus()
+        }
         Spacer(Modifier.height(12.dp))
         Box(Modifier.widthIn(max = 600.dp).fillMaxWidth()) {
             Choices("Filter installed apps", AppFilter.entries, filter, { it.title }) {

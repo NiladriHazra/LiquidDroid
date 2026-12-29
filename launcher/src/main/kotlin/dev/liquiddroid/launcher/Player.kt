@@ -24,7 +24,6 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.compose.ui.window.Dialog
 import kotlinx.coroutines.delay
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
@@ -33,18 +32,13 @@ import kotlin.math.roundToLong
 
 @Composable
 internal fun MediaPermission(host: HomeActivity, close: () -> Unit) {
-    Dialog(onDismissRequest = close) {
-        Column(Modifier.background(Slate, RoundedCornerShape(28.dp)).verticalScroll(rememberScrollState())
-            .padding(22.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
-            Symbol(Glyph.Music, 30.dp)
-            Text("Show Now Playing", fontSize = 21.sp, fontWeight = FontWeight.SemiBold, color = Color.White)
-            Text("Android requires notification access to find active players. This is a broad system permission. Liquid Home uses it for media sessions only. It does not read or save notification content.",
-                fontSize = 15.sp, lineHeight = 21.sp, color = Mist)
-            Text("Choose Liquid Home · Now Playing in Android settings. You can turn access off there at any time.",
-                fontSize = 14.sp, lineHeight = 20.sp, color = Mist)
-            Pill("Open Android settings", true) { close(); host.sessions.settings(host) }
-            Pill("Not now") { close() }
-        }
+    HomeConfirmation(true, "Show Now Playing",
+        "Android requires notification access to find active players. This broad permission is optional. " +
+            "Liquid Home uses it for media sessions only. It does not read or save notification content. " +
+            "You can revoke access in Android settings at any time.",
+        "Open Android settings", "Not now", destructive = false, close = close) {
+        close()
+        host.sessions.settings(host)
     }
 }
 

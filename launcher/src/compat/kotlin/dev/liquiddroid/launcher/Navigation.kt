@@ -1,0 +1,69 @@
+package dev.liquiddroid.launcher
+
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.compose.ui.window.Dialog
+
+@Composable
+internal fun HomeSearch(
+    query: String, change: (String) -> Unit, title: String, modifier: Modifier,
+    enabled: Boolean = true, requester: FocusRequester = remember { FocusRequester() }, submit: () -> Unit
+) {
+    OutlinedTextField(query, change, modifier.focusRequester(requester).semantics { contentDescription = title },
+        enabled = enabled, singleLine = true, label = { Text(title) }, shape = RoundedCornerShape(22.dp),
+        keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+        keyboardActions = KeyboardActions(onSearch = { submit() }),
+        leadingIcon = { Symbol(Glyph.Search, 20.dp) },
+        trailingIcon = { if (query.isNotEmpty()) GlassButton("Clear search", Glyph.Close) { change("") } })
+}
+
+@Composable
+internal fun HomeGroup(content: @Composable ColumnScope.() -> Unit) {
+    Surface(Modifier.fillMaxWidth(), color = Frost, shape = RoundedCornerShape(20.dp)) {
+        Column(Modifier.padding(horizontal = 12.dp), content = content)
+    }
+}
+
+@Composable
+internal fun MenuItem(title: String, icon: Glyph, action: () -> Unit) {
+    Row(Modifier.fillMaxWidth().heightIn(min = 54.dp).press(action).padding(horizontal = 5.dp, vertical = 8.dp),
+        verticalAlignment = Alignment.CenterVertically) {
+        Symbol(icon, 22.dp, Accent)
+        Text(title, color = Color.White, fontSize = 17.sp, modifier = Modifier.padding(start = 14.dp))
+    }
+}
+
+@Composable
+internal fun AppOptions(visible: Boolean, title: String, close: () -> Unit, content: @Composable ColumnScope.() -> Unit) {
+    if (visible) Dialog(onDismissRequest = close) {
+        Surface(shape = RoundedCornerShape(30.dp), color = Slate) {
+            Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(18.dp), content = content)
+        }
+    }
+}
+
+@Composable
+internal fun HomeConfirmation(
+    visible: Boolean, title: String, message: String, confirm: String, cancel: String,
+    destructive: Boolean, close: () -> Unit, action: () -> Unit
+) {
+    if (visible) AlertDialog(onDismissRequest = close, title = { Text(title) }, text = { Text(message) },
+        confirmButton = { TextButton(onClick = action) { Text(confirm) } },
+        dismissButton = { TextButton(onClick = close) { Text(cancel) } })
+}

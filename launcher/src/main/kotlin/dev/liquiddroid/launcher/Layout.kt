@@ -24,6 +24,15 @@ internal val dockSlots = -4..-1
 internal fun pageStart(page: Int) = if (page == 0) 0 else 16 + (page - 1) * 24
 internal fun pageOf(slot: Int) = if (slot < 16) 0 else 1 + (slot - 16) / 24
 
+// Warm in both directions after settling. Prioritize the next page, stop at
+// App Library and never walk every installed app or request an empty slot.
+internal fun Layout.neighborIcons(page: Int): List<String> {
+    if (page !in 0 until pageCount) return emptyList()
+    return listOf(page + 1, page - 1).filter { it in 0 until pageCount }.flatMap { neighbor ->
+        (pageStart(neighbor) until pageStart(neighbor + 1)).mapNotNull(cells::get)
+    }
+}
+
 /** Sparse positions let users leave space, including on earlier pages. Negative positions are the dock. */
 internal data class Layout(val cells: Map<Int, String>) {
     val pageCount get() = pageOf(cells.keys.maxOrNull() ?: 0) + 1
@@ -101,7 +110,7 @@ internal fun <T> List<T>.reorder(from: Int, to: Int): List<T> =
 
 internal data class Preferences(
     val styling: Styling = Styling(),
-    val finish: Finish = Finish.Clear,
+    val finish: Finish = Finish.ColorGlass,
     val sky: Sky = Sky.Pearl,
     val iconPack: String? = null,
     val strength: Float = .55f,

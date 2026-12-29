@@ -1,8 +1,12 @@
 package dev.liquiddroid.launcher
 
 import androidx.compose.foundation.Canvas
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.repeatOnLifecycle
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.collectLatest
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -24,6 +28,34 @@ internal data class LaunchLift(val id: String, val progress: State<Float>)
 internal val LocalLaunch = compositionLocalOf<LaunchLift?> { null }
 
 @Composable
+internal fun PreloadNeighbors(home: Home, apps: Map<String, App>) {
+    val owner = LocalLifecycleOwner.current
+    val pack = LocalIconPack.current
+    val style = home.style
+    val layout = home.layout
+    LaunchedEffect(owner, apps, layout, style.styling, style.finish, pack) {
+        owner.lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
+            snapshotFlow {
+                if (home.pager.isScrollInProgress || home.controls > 0f || home.settings || home.editing ||
+                    home.menu != null || home.style.minimal) null else home.pager.settledPage
+            }.collectLatest { page ->
+                if (page == null) return@collectLatest
+                delay(100)
+                for (id in layout.neighborIcons(page)) {
+                    val app = apps[id] ?: continue
+                    val treatment = style.styling.icon(app.installation, style.finish)
+                    val native = treatment == IconTreatment.Android
+                    val color = treatment == IconTreatment.ColorGlass
+                    val source = pack?.takeIf { !native && it.maps(id) }
+                    val cache = home.host.icons
+                    if (cache[app, native, color, source] == null) cache.load(app, native, color, source)
+                }
+            }
+        }
+    }
+}
+
+@Composable
 internal fun AppIcon(
     app: App, size: Dp, cache: IconCache, style: Preferences = LocalStyle.current,
     preview: Boolean = false, inDock: Boolean = false
@@ -34,35 +66,39 @@ internal fun AppIcon(
     // A package change can replace art without changing the activity id.
     // Recheck the cache when Android refreshes LauncherActivityInfo.
     val pack = LocalIconPack.current?.takeIf { !native && it.maps(app.id) }
-    val art = key(app.info, app.installation, native, color, cache, pack) {
-        cache[app, native, color, pack] ?: produceState<Artwork?>(null) {
-            value = cache.load(app, native, color, pack)
+    // Pin the result while this cell is composed, even if paging evicts its
+    // cache entry. An initial is a last resort for a broken Android drawable.
+    val result = key(app.info, app.installation, native, color, cache, pack) {
+        val loaded = remember { cache[app, native, color, pack] }
+        produceState<Pair<Artwork?, Boolean>>(loaded to (loaded != null)) {
+            if (loaded == null) value = cache.load(app, native, color, pack) to true
         }.value
     }
+    val art = result.first
     val glass = !native && treatment != IconTreatment.Original
-    val shape = RoundedCornerShape(26)
-    val surface = when (treatment) {
-        IconTreatment.Android -> Modifier
-        IconTreatment.Clear, IconTreatment.ColorGlass, IconTreatment.Tinted ->
-            Modifier.crystal(.265f, if (inDock) .38f else .10f, preview, icon = true)
-        IconTreatment.Original -> Modifier.shadow(2.dp, shape).clip(shape)
-    }
+    val shape = remember(size) { iconShape(size) }
     val opening = LocalLaunch.current
     val lift = if (opening?.id == app.id && !preview && !native && !style.quiet) Modifier.graphicsLayer {
         scaleX = 1f + opening.progress.value * .19f
         scaleY = scaleX
     } else Modifier
-    Box(Modifier.size(size).then(lift).then(surface), Alignment.Center) {
-        if (art == null) {
-            Text(app.name.take(1), color = Color.White, fontSize = 22.sp, fontWeight = FontWeight.Medium)
-        } else if (glass) {
-            Box(Modifier.fillMaxSize().clip(shape)) { GlyphLayer(art, treatment, Color(style.theme.accent)) }
-        } else {
-            Canvas(Modifier.fillMaxSize()) {
+    val frame = Modifier.size(size).then(lift)
+    val content: @Composable BoxScope.() -> Unit = {
+        when {
+            art == null && result.second -> Text(app.name.take(1), color = Color.White,
+                fontSize = 22.sp, fontWeight = FontWeight.Medium)
+            art == null -> Unit
+            glass -> Box(Modifier.fillMaxSize().clip(shape)) { GlyphLayer(art, treatment, Color(style.theme.accent)) }
+            else -> Canvas(Modifier.fillMaxSize()) {
                 val side = this.size.width.roundToInt()
                 drawImage(art.full, dstSize = IntSize(side, side), filterQuality = FilterQuality.Medium)
             }
         }
+    }
+    when {
+        glass -> IconPane(frame, shape, inDock, preview, content)
+        native -> Box(frame, Alignment.Center, content = content)
+        else -> Box(frame.shadow(2.dp, shape).clip(shape), Alignment.Center, content = content)
     }
 }
 
@@ -117,6 +153,6 @@ private fun GlyphLayer(art: Artwork, treatment: IconTreatment, accent: Color) {
             drawImage(symbol, dstSize = target, colorFilter = shade, filterQuality = FilterQuality.Medium)
         }
         // The mask also modulates the composited shadow, never the wallpaper under the icon.
-        drawRect(shine, blendMode = BlendMode.DstIn)
+        if (!color) drawRect(shine, blendMode = BlendMode.DstIn)
     }
 }

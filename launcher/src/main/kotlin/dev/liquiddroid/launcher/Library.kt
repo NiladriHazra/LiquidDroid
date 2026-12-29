@@ -17,26 +17,17 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.text.BasicTextField
-import androidx.compose.foundation.text.KeyboardActions
-import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.Text
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
-import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.semantics.*
-import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.compose.ui.window.Dialog
-import androidx.compose.ui.window.DialogProperties
 
 @Composable
 internal fun Library(home: Home) {
@@ -81,28 +72,9 @@ internal fun Library(home: Home) {
             GlassButton("Control Center", Glyph.Controls) { home.showControls(true) }
             GlassButton("Return home", Glyph.Close) { home.closeLibrary() }
         }
-        Row(Modifier.widthIn(max = 610.dp).fillMaxWidth().glass(CircleShape, true)
-            .padding(horizontal = 16.dp), verticalAlignment = Alignment.CenterVertically) {
-            Symbol(Glyph.Search, 21.dp, Mist)
-            BasicTextField(
-                value = home.query, onValueChange = { home.query = it }, enabled = !covered,
-                modifier = Modifier.weight(1f).heightIn(min = 54.dp).padding(horizontal = 10.dp)
-                    .focusRequester(requester).semantics { contentDescription = "Search apps" },
-                textStyle = TextStyle(color = Color.White, fontSize = 18.sp),
-                cursorBrush = SolidColor(Accent), singleLine = true,
-                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
-                keyboardActions = KeyboardActions(onSearch = { items.firstOrNull()?.let { choose(it) } }),
-                decorationBox = { field ->
-                    Box(contentAlignment = Alignment.CenterStart) {
-                        if (home.query.isEmpty()) Text("Search apps", color = Mist, fontSize = 17.sp)
-                        field()
-                    }
-                }
-            )
-            if (home.query.isNotEmpty()) {
-                Box(Modifier.size(48.dp).semantics { contentDescription = "Clear search" }
-                    .press { home.query = "" }, Alignment.Center) { Symbol(Glyph.Close, 18.dp) }
-            }
+        HomeSearch(home.query, { home.query = it }, "Search apps",
+            Modifier.widthIn(max = 610.dp).fillMaxWidth(), enabled = !covered, requester = requester) {
+            items.firstOrNull()?.let { choose(it) }
         }
         if (items.isEmpty()) Text("No matching apps", color = Mist, modifier = Modifier.padding(32.dp))
         Row(Modifier.widthIn(max = 610.dp).fillMaxWidth().weight(1f)) {
@@ -192,7 +164,7 @@ private fun Alphabet(apps: List<App>, list: LazyListState) {
 }
 
 @Composable
-internal fun AppMenu(home: Home, app: App) {
+internal fun AppMenu(home: Home, app: App, visible: Boolean) {
     val slot = home.layout.slotOf(app.id)
     val dock = home.layout.vacantDock()
     val fromLibrary = home.pager.currentPage == home.library
@@ -200,10 +172,8 @@ internal fun AppMenu(home: Home, app: App) {
         home.place(app.id, at)
         if (at >= 0 || fromLibrary) home.go(pageOf(at))
     }
-    Dialog(onDismissRequest = { home.menu = null }, properties = DialogProperties(usePlatformDefaultWidth = false)) {
-        Column(Modifier.padding(22.dp).widthIn(max = 370.dp).fillMaxWidth()
-            .background(Slate, RoundedCornerShape(32.dp)).border(1.dp, Frost, RoundedCornerShape(32.dp))
-            .verticalScroll(rememberScrollState()).padding(18.dp)) {
+    AppOptions(visible, app.name, { home.menu = null }) {
+        Column(Modifier.fillMaxWidth()) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 AppIcon(app, 52.dp, home.host.icons, preview = true)
                 Column(Modifier.weight(1f).padding(horizontal = 14.dp)) {
@@ -222,42 +192,35 @@ internal fun AppMenu(home: Home, app: App) {
                 Text(if (enabled) "Follows Home inside the app" else "Can follow Home inside the app",
                     color = Accent, fontSize = 14.sp, modifier = Modifier.padding(bottom = 6.dp))
             }
-            MenuItem("Open", Glyph.Right) { home.menu = null; home.host.launchApp(app) }
-            MenuItem("Move to a position", Glyph.Edit) { home.edit(app.id) }
-            if (slot == null || slot < 0) {
-                MenuItem(if (slot == null) "Add to Home" else "Move to Home", Glyph.Home) {
-                    pin(home.layout.vacantHome())
+            HomeGroup {
+                MenuItem("Open", Glyph.Right) { home.menu = null; home.host.launchApp(app) }
+                MenuItem("Move to a position", Glyph.Edit) { home.edit(app.id) }
+                if (slot == null || slot < 0) {
+                    MenuItem(if (slot == null) "Add to Home" else "Move to Home", Glyph.Home) {
+                        pin(home.layout.vacantHome())
+                    }
                 }
-            }
-            if (dock != null && (slot == null || slot >= 0)) {
-                MenuItem("Move to Dock", Glyph.Plus) { pin(dock) }
-            }
-            if (slot != null) {
-                MenuItem(if (slot < 0) "Remove from Dock" else "Remove from Home", Glyph.Minus) {
-                    home.menu = null
-                    home.moving = null
-                    home.store.arrange(home.layout.unpin(app.id))
+                if (dock != null && (slot == null || slot >= 0)) {
+                    MenuItem("Move to Dock", Glyph.Plus) { pin(dock) }
                 }
-            }
-            val styling = home.style.styling
-            if (!styling.full) {
-                val glass = app.installation in styling.selected
-                MenuItem(if (glass) "Use Android icon" else "Use glass icon", Glyph.Check) {
-                    home.store.styleApps(styling.select(app.installation, !glass))
-                    home.menu = null
+                if (slot != null) {
+                    MenuItem(if (slot < 0) "Remove from Dock" else "Remove from Home", Glyph.Minus) {
+                        home.menu = null
+                        home.moving = null
+                        home.store.arrange(home.layout.unpin(app.id))
+                    }
                 }
+                val styling = home.style.styling
+                if (!styling.full) {
+                    val glass = app.installation in styling.selected
+                    MenuItem(if (glass) "Use Android icon" else "Use glass icon", Glyph.Check) {
+                        home.store.styleApps(styling.select(app.installation, !glass))
+                        home.menu = null
+                    }
+                }
+                MenuItem("Notification settings", Glyph.Notifications) { home.menu = null; home.host.notifications(app) }
+                MenuItem("App info", Glyph.Settings) { home.menu = null; home.host.details(app) }
             }
-            MenuItem("Notification settings", Glyph.Notifications) { home.menu = null; home.host.notifications(app) }
-            MenuItem("App info", Glyph.Settings) { home.menu = null; home.host.details(app) }
         }
-    }
-}
-
-@Composable
-internal fun MenuItem(title: String, icon: Glyph, action: () -> Unit) {
-    Row(Modifier.fillMaxWidth().heightIn(min = 54.dp).press(action).padding(horizontal = 5.dp, vertical = 8.dp),
-        verticalAlignment = Alignment.CenterVertically) {
-        Symbol(icon, 22.dp, Accent)
-        Text(title, color = Color.White, fontSize = 17.sp, modifier = Modifier.padding(start = 14.dp))
     }
 }

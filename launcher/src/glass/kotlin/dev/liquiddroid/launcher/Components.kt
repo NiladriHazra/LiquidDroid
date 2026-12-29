@@ -1,5 +1,6 @@
 package dev.liquiddroid.launcher
 
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
@@ -117,8 +118,13 @@ internal fun TransportButton(label: String, enabled: Boolean, skip: Int = 0, pau
     }
     val main = skip == 0
     if (usesGlass()) {
+        // The label lives on the outer optical container, while its clickable
+        // child owns pointer input. Expose availability on the labelled node too.
         LiquidIconButton(symbol, label, enabled = enabled, size = if (main) 56.dp else 48.dp,
-            iconSize = if (main) 26.dp else 22.dp, onClick = action)
+            modifier = Modifier.semantics(mergeDescendants = true) {
+                role = Role.Button
+                if (!enabled) disabled()
+            }, iconSize = if (main) 26.dp else 22.dp, onClick = action)
     } else {
         PlainTransport(label, enabled, action) { LiquidIcon(symbol, null) }
     }
@@ -160,4 +166,22 @@ internal fun Symbol(icon: Glyph, size: Dp = 24.dp, color: Color = Color.White) {
         else -> null
     }
     if (symbol == null) VectorGlyph(icon, size, color) else LiquidIcon(symbol, null, size = size, tint = color)
+}
+
+internal fun iconShape(size: Dp): Shape = com.kyant.capsule.ContinuousRoundedRectangle(size * .245f)
+
+// Icons draw their own adaptive artwork. LiquidDock is a selected-tab control
+// with symbol-only items, so the launcher tray itself uses the library's pane.
+@Composable
+internal fun IconPane(
+    modifier: Modifier, shape: Shape, inDock: Boolean, preview: Boolean,
+    content: @Composable BoxScope.() -> Unit
+) {
+    val theme = LocalStyle.current.theme
+    LiquidPane(modifier, GlassRecipe.Clear, shape) {
+        if (theme.transmission > 0f) {
+            Box(Modifier.matchParentSize().background(Color(theme.accent).copy(alpha = theme.transmission), shape))
+        }
+        content()
+    }
 }

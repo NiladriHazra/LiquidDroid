@@ -350,10 +350,15 @@ internal fun LiquidHome(host: HomeActivity) {
                 if (home.controls > 0f) CompositionLocalProvider(LocalSurface provides HomeSurface.Controls) {
                     ControlCenter(home)
                 }
-                home.menu?.let {
-                    // Dialog content has its own window, and cannot sample the activity layer.
-                    CompositionLocalProvider(LocalGlass provides null, LocalOptics provides null) { AppMenu(home, it) }
+                // Leave the current sheet in composition through its dismissal.
+                // Drop its launcher metadata afterwards, including on cancellation.
+                var departing by remember { mutableStateOf<App?>(null) }
+                val menu = home.menu
+                LaunchedEffect(menu) {
+                    if (menu == null && departing != null && !style.quiet) delay(500)
+                    departing = menu
                 }
+                (menu ?: departing)?.let { AppMenu(home, it, visible = menu != null) }
                 home.dragging?.let { app ->
                     Box(Modifier.graphicsLayer {
                         translationX = home.finger.x - 35.dp.toPx()
@@ -435,6 +440,7 @@ private fun Pages(home: Home, apps: Map<String, App>) {
     BoxWithConstraints(Modifier.fillMaxSize().safeDrawingPadding(), contentAlignment = Alignment.TopCenter) {
         val width = maxWidth.coerceAtMost(536.dp)
         val metrics = homeMetrics(width, maxHeight, home.style)
+        PreloadNeighbors(home, apps)
         HorizontalPager(
             pager, Modifier.fillMaxSize(),
             userScrollEnabled = home.dragging == null,

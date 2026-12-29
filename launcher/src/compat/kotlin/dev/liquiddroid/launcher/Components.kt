@@ -75,3 +75,12 @@ internal fun Playhead(value: Float, modifier: Modifier, seek: (Float) -> Unit, s
 
 @Composable
 internal fun Symbol(icon: Glyph, size: Dp = 24.dp, color: Color = Color.White) = VectorGlyph(icon, size, color)
+
+internal fun iconShape(size: Dp): Shape = androidx.compose.foundation.shape.RoundedCornerShape(size * .245f)
+
+@Composable
+internal fun IconPane(
+    modifier: Modifier, shape: Shape, inDock: Boolean, preview: Boolean,
+    content: @Composable BoxScope.() -> Unit
+) = Box(modifier.crystal(.245f, if (inDock) .38f else .1f, preview, icon = true),
+    contentAlignment = androidx.compose.ui.Alignment.Center, content = content)
