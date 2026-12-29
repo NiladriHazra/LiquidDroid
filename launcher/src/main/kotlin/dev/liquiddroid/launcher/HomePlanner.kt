@@ -44,6 +44,14 @@ internal fun HomePlanner(home: Home, close: () -> Unit) {
             null
         }
     }
+    // Leave both menus in one transition. Applying and undoing should show the
+    // chosen Home immediately, even if panel animations are still in flight.
+    fun showHome() {
+        close()
+        home.settings = false
+        home.finishEdit()
+        home.go(0, instant = true)
+    }
     BackHandler { if (pending != null) proposal = null else close() }
     Column(Modifier.fillMaxSize().blockBackground().background(Slate).safeDrawingPadding()
         .imePadding().padding(horizontal = 20.dp).semantics { paneTitle = "Plan Home" },
@@ -52,7 +60,7 @@ internal fun HomePlanner(home: Home, close: () -> Unit) {
             verticalAlignment = Alignment.CenterVertically) {
             Text("Plan Home", fontSize = 25.sp, color = Color.White, fontWeight = FontWeight.SemiBold,
                 modifier = Modifier.weight(1f).semantics { heading() })
-            Pill("Done", true, close)
+            Pill("Cancel", false, close)
         }
         Column(Modifier.widthIn(max = 600.dp).fillMaxWidth().weight(1f)
             .verticalScroll(scroll).padding(bottom = 24.dp),
@@ -69,8 +77,7 @@ internal fun HomePlanner(home: Home, close: () -> Unit) {
                     if (previous != null) Pill("Undo plan") {
                         home.store.customize(previous.first)
                         home.undoPlan = null
-                        proposal = null
-                        error = "Previous look restored."
+                        showHome()
                     }
                 }
                 Text("Try a plan", color = Color.White, fontSize = 19.sp, fontWeight = FontWeight.SemiBold)
@@ -110,7 +117,7 @@ internal fun HomePlanner(home: Home, close: () -> Unit) {
                         } == apps) {
                         home.store.customize(pending.style)
                         home.undoPlan = style to home.style
-                        close()
+                        showHome()
                     } else error = "Your apps or preferences changed. Preview again."
                 }
             }

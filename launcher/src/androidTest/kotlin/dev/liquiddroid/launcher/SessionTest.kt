@@ -401,7 +401,6 @@ class SessionTest {
                 assertEquals("Preview mutated preferences", previous, Store(host).style)
                 click("Apply plan")
                 await("minimal plan saved") { host.store.style.minimal }
-                click("Done")
                 visible("Search App Library")
                 val minimal = Store(host).style
                 assertEquals(Sky.Midnight, minimal.sky)
@@ -411,9 +410,6 @@ class SessionTest {
                 click("Plan Home")
                 click("Undo plan")
                 await("undo") { host.store.style == previous }
-                click("Done")
-                visible("Selected apps only")
-                click("Done")
                 visible("Search App Library")
                 click("Plan Home")
                 click("Vivid, pearl, depth clock")
@@ -424,7 +420,6 @@ class SessionTest {
                 visible("Review changes")
                 click("Apply plan")
                 await("depth face saved") { host.store.style.face == ClockFace.Depth }
-                click("Done")
                 visible("Search App Library")
                 scenario.recreate()
                 scenario.onActivity { host = it }

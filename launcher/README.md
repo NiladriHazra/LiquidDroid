@@ -108,7 +108,7 @@ Tap the pencil beside Search. Type a request or pick an example and tap **Previe
 | `only Calendar + Files` | Replace the selection with those apps, if their names match exactly |
 | `classic, crystal, show player` | Restore the grid, neutral glass, tray and media panel |
 
-Combine actions with commas. Other actions include **Ocean**, **Iris**, **Ember**, **no clock**, **hide labels**, **show labels**, **large controls**, **hide player** and **full launcher**. Use a package name when an app label is ambiguous. The preview distinguishes **Icon only** from **Icon and app**. Unrecognized or contradictory requests apply nothing. An app or preference refresh can invalidate a pending preview. **Undo plan** restores the previous look while it is still the last applied plan in this Home session. Entering Edit from a text list reveals the grid for exact placement. Both presentations share the same shortcuts.
+Combine actions with commas. Other actions include **Ocean**, **Iris**, **Ember**, **no clock**, **hide labels**, **show labels**, **large controls**, **hide player** and **full launcher**. Use a package name when an app label is ambiguous. The preview distinguishes **Icon only** from **Icon and app**. Unrecognized or contradictory requests apply nothing. An app or preference refresh can invalidate a pending preview. Applying a plan returns directly to Home. **Undo plan** restores the previous look while it is still the last applied plan in this Home session. Entering Edit from a text list reveals the grid for exact placement. Both presentations share the same shortcuts.
 
 ## Installed icon packs
 

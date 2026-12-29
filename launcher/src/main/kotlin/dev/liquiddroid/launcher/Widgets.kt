@@ -181,7 +181,7 @@ private fun HomeClock(
                     val rim = androidx.compose.ui.graphics.drawscope.Stroke(.8.dp.toPx())
                     onDrawWithContent {
                         drawContent()
-                        if (depth && frame != null) {
+                        if (depth) {
                             // Reveal the existing wallpaper only through the lower part
                             // of each numeral. Never capture other views or the keyguard.
                             clipPath(fold) {
