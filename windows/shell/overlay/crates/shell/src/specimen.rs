@@ -26,7 +26,7 @@ pub(super) fn frost(wall: &Bitmap, finish: Finish, dark: bool, w: f32, h: f32) -
     } else {
         finish.diffusion()
     };
-    px.blur((blur / k - 0.5).round().clamp(1., 50.) as usize);
+    px.diffuse(blur / k);
     finish.grade(&mut px.bgra, dark);
     Bitmap::new(px.w, px.h, px.bgra)
 }
@@ -69,11 +69,16 @@ pub(super) fn surface(
             dark: st.pal.dark,
         };
         p.frosted(wall, r, radius);
-        if let Some(lens) = optic.bend(Image {
-            source: wall,
-            extent: size,
-        }) {
-            p.image(
+        let at = r.scale(dpi);
+        let phase = (at.x.rem_euclid(1.), at.y.rem_euclid(1.));
+        if let Some(lens) = optic.bend_on_grid(
+            Image {
+                source: wall,
+                extent: size,
+            },
+            phase,
+        ) {
+            p.grid_image(
                 &lens,
                 r,
                 radius,
@@ -92,12 +97,17 @@ pub(super) fn surface(
         let dye = recipe.tint(&st.pal);
         p.fill_gradient(r, radius, &[(0., dye.0), (1., dye.1)], false);
     }
+    // A calibrated wallpaper lens contains its own specular lobe.
+    // Only Live needs the independent contour over the system blur.
+    if recipe != Finish::Live && back.is_some() {
+        return;
+    }
     let (w, h) = (
         (r.w * dpi).round().max(1.) as u32,
         (r.h * dpi).round().max(1.) as u32,
     );
     let profile = Bitmap::new(w, h, smooth_compose::liquid::edge(w, h, radius * dpi, dpi));
-    p.blit(&profile, r, if recipe == Finish::Live { 1. } else { 0.42 });
+    p.blit(&profile, r, 1.);
     p.stroke(r, radius, 1. / dpi, st.pal.rim);
 }
 
@@ -161,8 +171,8 @@ pub(super) fn scene(gfx: &Rc<Gfx>, st: &State, scale: f32) -> Result<(u32, u32, 
 
 #[derive(Default)]
 struct ErrorStats {
-    hist: [Vec<u64>; 2],
-    sum: [u64; 2],
+    hist: [Vec<u64>; 4],
+    sum: [u64; 4],
 }
 
 impl ErrorStats {
@@ -245,7 +255,7 @@ pub(super) fn gallery(
             let ink = rgb(0x10141b);
             p.text(
                 name,
-                rect(r.x + 24., r.cy() - 30., r.w - 48., 32.),
+                rect(r.x + 24., r.cy() - 31., r.w - 48., 32.),
                 Ui::style(22., 500, ink, Align::Left),
             );
             p.text(
@@ -268,22 +278,48 @@ pub(super) fn gallery(
                 let dx = (x - a.cx()).abs() - a.w * 0.5 + radius;
                 let dy = (y - a.cy()).abs() - a.h * 0.5 + radius;
                 let d = radius - dx.max(0.).hypot(dy.max(0.)) - dx.max(dy).min(0.);
-                // A fixed exclusion covers both text runs on both systems.
-                if d < 0. || (x >= 68. && x <= 411. && (y - a.cy()).abs() <= 64.) {
+                if d < 0. {
                     continue;
                 }
                 let p = ((j * w + i) * 4) as usize;
+                let label = (68.0..=411.).contains(&x) && (y - a.cy()).abs() <= 64.;
                 for k in 0..3 {
-                    errors.push(
-                        usize::from(d < 20. * dpi),
-                        pixels[p + k].abs_diff(reference.bgra[p + k]),
-                    );
+                    let err = pixels[p + k].abs_diff(reference.bgra[p + k]);
+                    // Publish the whole pane including DirectWrite glyphs,
+                    // plus an identical fixed text-free mask on both systems.
+                    errors.push(2, err);
+                    if !label {
+                        errors.push(usize::from(d < 20. * dpi), err);
+                    }
+                    if dx > -0.53 * radius && dy > -0.53 * radius {
+                        errors.push(3, err);
+                    }
                 }
             }
         }
-        for (index, region) in ["face", "rim"].into_iter().enumerate() {
+        for (index, region) in ["face", "rim", "whole", "corners"].into_iter().enumerate() {
             let (count, mean, p95) = errors.stats(index);
-            assert!(count > 20000);
+            let regular = name.starts_with("Regular");
+            match index {
+                0 => {
+                    assert_eq!(count, 73006);
+                    let (average, tail) = if regular { (2.0, 5) } else { (3.5, 10) };
+                    assert!(
+                        mean < average && p95 <= tail,
+                        "{name} face error {mean} / {p95}"
+                    );
+                }
+                1 => {
+                    assert_eq!(count, 60387);
+                    let (average, tail) = if regular { (3.5, 10) } else { (6.5, 24) };
+                    assert!(
+                        mean < average && p95 <= tail,
+                        "{name} rim error {mean} / {p95}"
+                    );
+                }
+                2 => assert_eq!(count, 177640),
+                _ => assert!(count > 20000),
+            }
             writeln!(log, "{name},{region},{count},{mean:.4},{p95}").unwrap();
         }
     }

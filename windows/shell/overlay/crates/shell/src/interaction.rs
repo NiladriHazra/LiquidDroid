@@ -6,6 +6,7 @@ use crate::surface::{Cx, Place, Surface};
 use smooth_compose::{parts::Lens, Backdrop, GlassStyle};
 use smooth_motion::Motion;
 use std::fmt::Write;
+use windows::core::Interface;
 
 fn sample(out: &mut String, phase: &str, scale: f32, values: &mut [u128]) {
     values.sort_unstable();
@@ -36,8 +37,22 @@ pub(super) fn exercise(gfx: &Rc<Gfx>, st: &mut State, file: &str) -> Result<()> 
     let start = st.sound.volume;
     let rect = rect(80., 100., w, h);
     for scale in [1., 1.25, 1.5, 2.] {
-        let mut style = GlassStyle::new(gfx, Backdrop::Live, scale, 0.70)?;
-        style.wallpaper = st.wallpaper.clone();
+        let wall = st.wallpaper.as_ref().expect("test image");
+        let finish = smooth_compose::material::Finish::Regular;
+        let map = specimen::frost(wall, finish, st.pal.dark, ctx.w, ctx.h);
+        let backdrop = gfx.layer()?;
+        backdrop.paint(map.w as f32, map.h as f32, 1., |p| {
+            p.blit(&map, p.area(), 1.)
+        })?;
+        backdrop.stretch()?;
+        let mut style = GlassStyle::new(
+            gfx,
+            Backdrop::Wallpaper(backdrop.brush().cast()?),
+            scale,
+            0.70,
+        )?;
+        style.wallpaper = Some(map);
+        style.finish = finish;
         let mut motion = Motion::default();
         macro_rules! context {
             () => {
@@ -138,6 +153,32 @@ pub(super) fn exercise(gfx: &Rc<Gfx>, st: &mut State, file: &str) -> Result<()> 
             surface.page.press(&context!(), p, None)?;
         }
         surface.page.hover(&context!(), None)?;
+        // Exercise both directions including reversals before the previous
+        // animation settles. Release old pages on the same schedule as tick.
+        let island = What::Island(Island::Status);
+        let (cw, ch) = views::size(st, &gfx.shared, ctx, &island);
+        let compact = smooth_core::rect(rect.cx() - cw * 0.5, rect.bottom() - ch, cw, ch);
+        let (mut open, mut collapse) = (Vec::new(), Vec::new());
+        for i in 0..36 {
+            for (what, at, curve, values) in [
+                (&island, compact, motion.retreat(), &mut collapse),
+                (&panel, rect, motion.panel(), &mut open),
+            ] {
+                let begin = Instant::now();
+                surface.update(&context!(), what, at, views::topic::ALL, curve)?;
+                let submitted = begin.elapsed().as_nanos();
+                if i >= 4 {
+                    values.push(submitted);
+                }
+                // The latest target must win regardless of the last frame.
+                let target = surface.glass.target().rect;
+                assert!((target.w - at.w * scale).abs() <= 1.);
+                assert!((target.bottom() - rect.bottom() * scale).abs() <= 1.);
+                let _ = surface.tick(Instant::now() + Duration::from_secs(3));
+            }
+        }
+        sample(&mut report, "open_submit", scale, &mut open);
+        sample(&mut report, "collapse_submit", scale, &mut collapse);
         motion.reduced = true;
         surface.redo(&context!(), &style)?;
         for (place, kind, _) in points {

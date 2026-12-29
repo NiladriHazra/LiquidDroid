@@ -155,8 +155,21 @@ impl Optic {
     /// A wallpaper lens only writes the curved edge, using the same
     /// transmitted image as the underlay. No copy of any window is taken.
     pub fn bend(self, image: Image<'_>) -> Option<Rc<Bitmap>> {
+        self.bend_on_grid(image, (0., 0.))
+    }
+
+    /// A Direct2D capture can start between pixels. Evaluate at device
+    /// pixel centers before sampling. Resizing a rounded-up texture can shift
+    /// a steep ray tens of source pixels on the bottom and right sides.
+    pub fn bend_on_grid(self, image: Image<'_>, phase: (f32, f32)) -> Option<Rc<Bitmap>> {
         let r = self.bounds;
-        let (w, h) = (r.w.round() as usize, r.h.round() as usize);
+        if ![phase.0, phase.1].iter().all(|d| (0.0..1.0).contains(d)) {
+            return None;
+        }
+        let (w, h) = (
+            (r.w + phase.0).ceil() as usize,
+            (r.h + phase.1).ceil() as usize,
+        );
         let (ew, eh) = image.extent;
         if !(2..=8192).contains(&w)
             || !(2..=8192).contains(&h)
@@ -178,14 +191,14 @@ impl Optic {
         let skip = ((self.radius * 1.5286648).min(short).max(width) + 1.).ceil() as usize;
         let mut data = vec![0; w * h * 4];
         for j in 0..h {
-            let y = j as f32 + 0.5 - b;
+            let y = j as f32 + 0.5 - b - phase.1;
             let mut i = 0;
             while i < w {
                 if i == skip && i * 2 < w && y.abs() < b - width - 1. {
                     i = w - skip;
                     continue;
                 }
-                let x = i as f32 + 0.5 - a;
+                let x = i as f32 + 0.5 - a - phase.0;
                 let (d, [nx, ny]) = self.surface(x, y);
                 if (-1.0..width).contains(&d) {
                     let t = 1. - (d / width).clamp(0., 1.);
@@ -339,4 +352,28 @@ fn liquid_continuous_normal_is_symmetric_at_both_edge_joins() {
         }
         previous = Some(n);
     }
+}
+
+#[test]
+fn liquid_device_grid_subpixel_edges_remain_symmetric() {
+    let (w, h) = (720, 540);
+    let wall = Bitmap::new(w, h, vec![96; w as usize * h as usize * 4]);
+    let lens = Optic {
+        bounds: smooth_shapes::rect(33.75, 33.75, 652.5, 277.5),
+        radius: 60.,
+        dpi: 1.875,
+        finish: Finish::Clear,
+        dark: false,
+    };
+    let input = Image {
+        source: &wall,
+        extent: (w as f32, h as f32),
+    };
+    let rim = lens.bend_on_grid(input, (0.75, 0.75)).unwrap();
+    assert_eq!((rim.w, rim.h), (654, 279));
+    for i in 0..39 {
+        let channel = |y: u32| rim.bgra[((y * rim.w + rim.w / 2) * 4) as usize];
+        assert_eq!(channel(i), channel(rim.h - 1 - i));
+    }
+    assert!(lens.bend_on_grid(input, (f32::NAN, 0.)).is_none());
 }

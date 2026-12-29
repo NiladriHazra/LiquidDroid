@@ -120,7 +120,7 @@
 +        let map=self.wallpaper.borrow().clone()?;
 +        Some(crate::lens::Light{map, size:(v.X,v.Y),origin:(at.x,at.y)})
 +    }
-@@ -205,0 +282,15 @@
+@@ -205,0 +282,18 @@
 +        let active=!matches!(s.backdrop,Backdrop::Solid);
 +        self.active.set(active);
 +        self.finish.set(s.finish);
@@ -133,21 +133,24 @@
 +        self.last_light.set(None);
 +        self.glint.SetOpacity(0.0)?;
 +        self.glint.SetIsVisible(active)?;
-+        self.bevel.SetIsVisible(active)?;
-+        self.bevel.SetOpacity(if s.finish==crate::material::Finish::Live {1.} else {0.42})?;
-+        if active { self.bevel.SetBrush(&s.bevel)?; }
-@@ -211 +302,2 @@
++        // The sampled wallpaper edge already includes its highlight.
++        // Double exposure creates a white contour, especially under Clear.
++        let overlay = matches!(s.backdrop,Backdrop::Live) || s.wallpaper.is_none();
++        self.bevel.SetIsVisible(active && overlay)?;
++        self.rim.SetIsVisible(overlay || !active)?;
++        if active && overlay { self.bevel.SetBrush(&s.bevel)?; }
+@@ -211 +305,2 @@
 -                    let fx = Effect::saturation(src.cast::<IGraphicsEffectSource>()?, if p.dark { 1.55 } else { 1.35 });
 +                    let scatter = Effect::blur(src.cast::<IGraphicsEffectSource>()?, (s.shadow_reach * 0.10).clamp(2.0,8.0));
 +                    let fx = Effect::saturation(scatter.cast::<IGraphicsEffectSource>()?, if p.dark { 1.68 } else { 1.49 });
-@@ -242,0 +335 @@
+@@ -242,0 +338 @@
 +        let dye = if active { s.finish.tint(p) } else { (p.solid,p.solid) };
-@@ -246,2 +339,2 @@
+@@ -246,2 +342,2 @@
 -        tint.ColorStops()?.Append(&c.CreateColorGradientStopWithOffsetAndColor(0.0, ui_color(p.tint.0))?)?;
 -        tint.ColorStops()?.Append(&c.CreateColorGradientStopWithOffsetAndColor(1.0, ui_color(p.tint.1))?)?;
 +        tint.ColorStops()?.Append(&c.CreateColorGradientStopWithOffsetAndColor(0.0, ui_color(dye.0))?)?;
 +        tint.ColorStops()?.Append(&c.CreateColorGradientStopWithOffsetAndColor(1.0, ui_color(dye.1))?)?;
-@@ -251,3 +344,5 @@
+@@ -251,3 +347,5 @@
 -        rim.SetStartPoint(Vector2 { X: 0.0, Y: 0.0 })?;
 -        rim.SetEndPoint(Vector2 { X: 0.0, Y: 1.0 })?;
 -        rim.ColorStops()?.Append(&c.CreateColorGradientStopWithOffsetAndColor(0.0, ui_color(p.rim))?)?;
@@ -156,7 +159,7 @@
 +        rim.ColorStops()?.Append(&c.CreateColorGradientStopWithOffsetAndColor(0.0, ui_color(p.rim.alpha(if active {0.34} else {p.rim.a})))?)?;
 +        rim.ColorStops()?.Append(&c.CreateColorGradientStopWithOffsetAndColor(0.48,ui_color(p.rim.alpha(0.09)))?)?;
 +        rim.ColorStops()?.Append(&c.CreateColorGradientStopWithOffsetAndColor(0.85,ui_color(p.rim.alpha(0.21)))?)?;
-@@ -262,0 +358,38 @@
+@@ -262,0 +361,38 @@
 +    // Follow real input only. Do not submit another compositor change for
 +    // sub-pixel jitter or run any animation while reduced motion is active.
 +    pub fn light(&self, point: Option<(f32,f32)>, motion: Option<Spring>) -> Result<()> {
@@ -189,19 +192,19 @@
 +            return self.bend.SetIsVisible(false);
 +        };
 +        let layer=self.gfx.layer()?;
-+        layer.paint(tex.w as f32,tex.h as f32,1.,|p|p.image(&tex,p.area(),0.,1.))?;
++        layer.paint(tex.w as f32,tex.h as f32,1.,|p|p.blit(&tex,p.area(),1.))?;
 +        layer.stretch()?;
 +        self.bend.SetBrush(layer.brush())?;
 +        self.bend.SetIsVisible(true)
 +    }
 +
-@@ -263,0 +397 @@
+@@ -263,0 +400 @@
 +        self.last_bend.set(None);
-@@ -298,0 +433,3 @@
+@@ -298,0 +436,3 @@
 +        // Recompute only for a new destination. The visual follows the
 +        // existing expression tree during the transition.
 +        self.refract(s)?;
-@@ -349,0 +487,3 @@
+@@ -349,0 +490,3 @@
 +        if self.active.get() && self.last_light.get().is_some() {
 +            go(&self.glint,h!("Opacity"),None,if down{1.0}else{0.72},on,Duration::ZERO)?;
 +        }
@@ -247,7 +250,7 @@
 +    pub fn blit(&self,b:&Bitmap,area:Rect,opacity:f32) {
 +        if let Some(img)=self.upload(b) {
 +            unsafe {self.dc.DrawBitmap(&img,Some(&r(area)),opacity,D2D1_INTERPOLATION_MODE_LINEAR,None,None)}
-@@ -416,0 +444,14 @@
+@@ -416,0 +444,28 @@
 +    // Same crop as image() but reveal only the material's bounds.
 +    pub fn frosted(&self,b:&Bitmap,a:Rect,radius:f32) {
 +        let full=self.area();
@@ -262,7 +265,21 @@
 +            }
 +        }
 +    }
-@@ -449,0 +491 @@
++    /// Pre-sampled optical depth on the device grid. Keep the texture 1:1
++    /// with the target instead of stretching the last partial texel.
++    pub fn grid_image(&self,b:&Bitmap,a:Rect,radius:f32,opacity:f32) {
++        let Some(img)=self.upload(b) else{return};
++        let k=1.0/self.scale;
++        let m=Matrix3x2{M11:k,M12:0.,M21:0.,M22:k,M31:(a.x*self.scale).floor()*k,M32:(a.y*self.scale).floor()*k};
++        unsafe {
++            let props=D2D1_BITMAP_BRUSH_PROPERTIES1{extendModeX:D2D1_EXTEND_MODE_CLAMP,extendModeY:D2D1_EXTEND_MODE_CLAMP,interpolationMode:D2D1_INTERPOLATION_MODE_NEAREST_NEIGHBOR};
++            let bp=D2D1_BRUSH_PROPERTIES{opacity,transform:m};
++            if let Ok(br)=self.dc.CreateBitmapBrush(&img,Some(&props),Some(&bp)){
++                self.dc.FillRoundedRectangle(&D2D1_ROUNDED_RECT{rect:r(a),radiusX:radius,radiusY:radius},&br);
++            }
++        }
++    }
+@@ -449,0 +505 @@
 +        p.light = self.light.as_ref().map(|l|l.offset(r.x*self.scale,r.y*self.scale));
 --- a/crates/compose/src/thumbs.rs
 +++ b/crates/compose/src/thumbs.rs
@@ -617,24 +634,28 @@
 @@ -319 +319 @@
 -            updates: true,
 +            updates: false,
-@@ -328 +328 @@
+@@ -327,2 +327,4 @@
+-            glass: Glass::Live,
 -            tint: 0.62,
++            // Begin with the calibrated, cached wallpaper material.
++            // Existing explicit Live, Clear and Solid choices are preserved.
++            glass: Glass::Wallpaper,
 +            tint: 0.48,
-@@ -334,0 +335 @@
+@@ -334,0 +337 @@
 +            audio_levels: false,
-@@ -343 +344 @@
+@@ -343 +346 @@
 -            order: vec![Disk, Memory, Cpu, Status, Pill, Apps, Ai],
 +            order: vec![Status, Pill, Apps],
-@@ -364 +365 @@
+@@ -364 +367 @@
 -        Self { media: true, timer: true, stash: true, todo: true, notifications: true, calendar: true, focus_minutes: 25 }
 +        Self { media: true, timer: true, stash: true, todo: true, notifications: false, calendar: true, focus_minutes: 25 }
-@@ -379 +380 @@
+@@ -379 +382 @@
 -        Self { do_not_disturb: false, in_pill: true, codes: true, seconds: 6, agents: Agents::Off, shots: true, muted: vec![] }
 +        Self { do_not_disturb: false, in_pill: false, codes: false, seconds: 6, agents: Agents::Off, shots: false, muted: vec![] }
-@@ -389 +390 @@
+@@ -389 +392 @@
 -        Self { github: String::new(), calendars: vec![], clipboard: true }
 +        Self { github: String::new(), calendars: vec![], clipboard: false }
-@@ -395 +396 @@
+@@ -395 +398 @@
 -        Self { t3: true, claude: true, codex: true, sources: vec![], number: Number::Fullest, count: Count::Left, detail: Detail::Rings, warn: true, accounts: BTreeMap::new() }
 +        Self { t3: false, claude: false, codex: false, sources: vec![], number: Number::Fullest, count: Count::Left, detail: Detail::Rings, warn: true, accounts: BTreeMap::new() }
 --- a/crates/core/src/lib.rs
@@ -748,6 +769,98 @@
 -                    }
 -                }
 +                Cmd::Device(_) => { crate::util::open("ms-settings:sound"); }
+--- a/crates/platform/src/image.rs
++++ b/crates/platform/src/image.rs
+@@ -48 +48 @@
+-    /// Three box passes: close to a Gaussian and fast.
++    /// Preserve the original integral radius for thumbnails.
+@@ -49,0 +50,11 @@
++        self.boxes([radius.min(4096);3]);
++    }
++    /// Three separable box passes. Choose neighbouring odd widths to
++    /// approximate sigma in physical image pixels, even below 2x DPI.
++    pub fn diffuse(&mut self, sigma: f32) {
++        let v = sigma.clamp(0., 64.).powi(2);
++        let r = ((v + 0.25).sqrt() - 0.5).floor();
++        let wide = (3. * (v - r*(r+1.)) / (2. * (r+1.))).round() as usize;
++        self.boxes(std::array::from_fn(|i| r as usize + usize::from(i<wide)));
++    }
++    fn boxes(&mut self, radii: [usize;3]) {
+@@ -51,3 +62,2 @@
+-        if w == 0 || h == 0 || radius == 0 {
+-            return;
+-        }
++        if w == 0 || h == 0 || radii == [0;3] {return;}
++        let stride = w*4;
+@@ -55,9 +65,18 @@
+-        let pass = |src: &[u8], dst: &mut [u8], n: usize, lines: usize, step: usize, line: usize| {
+-            for l in 0..lines {
+-                let at = |i: isize| l * line + (i.clamp(0, n as isize - 1) as usize) * step;
+-                for c in 0..4 {
+-                    let r = radius as isize;
+-                    let mut sum: u32 = (-r..=r).map(|i| src[at(i) + c] as u32).sum();
+-                    for i in 0..n as isize {
+-                        dst[at(i) + c] = (sum / (2 * r as u32 + 1)) as u8;
+-                        sum = sum + src[at(i + r + 1) + c] as u32 - src[at(i - r) + c] as u32;
++        let mut columns = vec![0u32; stride];
++        for r in radii {
++            if r == 0 {continue;}
++            let span = (2*r+1) as u32;
++            // Bias each running sum once for nearest rounding. Truncation
++            // would darken the wallpaper on every pass, six times in total.
++            for (src,dst) in self.bgra.chunks_exact(stride).zip(tmp.chunks_exact_mut(stride)) {
++                let mut sum = [r as u32;4];
++                for x in 0..=2*r {
++                    let at = x.saturating_sub(r).min(w-1)*4;
++                    for c in 0..4 {sum[c]+=src[at+c] as u32;}
++                }
++                for x in 0..w {
++                    let drop = x.saturating_sub(r)*4;
++                    let add = (x+r+1).min(w-1)*4;
++                    for c in 0..4 {
++                        dst[x*4+c]=(sum[c]/span) as u8;
++                        sum[c]=sum[c]+src[add+c] as u32-src[drop+c] as u32;
+@@ -67,4 +86,16 @@
+-        };
+-        for _ in 0..3 {
+-            pass(&self.bgra, &mut tmp, w, h, 4, w * 4);
+-            pass(&tmp, &mut self.bgra, h, w, w * 4, 4);
++            // Vertical scans in column order miss the cache on wide screens.
++            // Traverse consecutive rows with one accumulator per byte.
++            columns.fill(r as u32);
++            for y in 0..=2*r {
++                let at = y.saturating_sub(r).min(h-1)*stride;
++                for (acc,v) in columns.iter_mut().zip(&tmp[at..at+stride]) {*acc+=*v as u32;}
++            }
++            for (y,dst) in self.bgra.chunks_exact_mut(stride).enumerate() {
++                let drop = y.saturating_sub(r)*stride;
++                let add = (y+r+1).min(h-1)*stride;
++                let (a,b) = (&tmp[add..add+stride], &tmp[drop..drop+stride]);
++                for i in 0..stride {
++                    dst[i]=(columns[i]/span) as u8;
++                    columns[i]=columns[i]+a[i] as u32-b[i] as u32;
++                }
++            }
+@@ -248,0 +280,19 @@
++    fn liquid_diffusion_treats_highlights_and_shadows_equally() {
++        for (w,h) in [(19,43),(256,1),(1,83),(1,1)] {
++            let data = (0..w*h).flat_map(|i| {
++                let x = ((i*131+i/5)%256) as u8;
++                [x,255-x,121,255]
++            }).collect();
++            let original = Pixels{w,h,bgra:data};
++            for sigma in [0.,0.5,1.45,2.71875,12.25,26.,63.] {
++                let mut p = original.clone();
++                p.diffuse(sigma);
++                for px in p.bgra.chunks_exact(4) {
++                    assert_eq!(px[0] as u16 + px[1] as u16,255);
++                    assert_eq!(&px[2..],&[121,255]);
++                }
++                if sigma==0. {assert_eq!(p.bgra,original.bgra);}
++            }
++        }
++    }
++    #[test]
 --- a/crates/platform/src/keys.rs
 +++ b/crates/platform/src/keys.rs
 @@ -40,0 +41 @@
@@ -1470,25 +1583,28 @@
 @@ -1207 +1234 @@
 -        self.st.cfg.look.glass == Glass::Wallpaper || (self.st.cfg.look.glass == Glass::Live && !util::win11())
 +        matches!(self.st.cfg.look.glass, Glass::Wallpaper | Glass::Clear) || (self.st.cfg.look.glass == Glass::Live && !util::win11())
-@@ -1214 +1241 @@
+@@ -1214 +1241,4 @@
 -            let _ = s.restyle(&self.st, self.motion, solid, wall);
-+            let _ = s.restyle(&self.st, self.motion, solid, wall, self.walls.get(&s.m.id));
-@@ -1219 +1246 @@
++            // Never flash Live behind wallpaper mode while an image is
++            // being decoded, including at startup and during a theme switch.
++            let pending = use_wall && wall.is_none();
++            let _ = s.restyle(&self.st, self.motion, solid || pending, wall, self.walls.get(&s.m.id));
+@@ -1219 +1249 @@
 -        let v = if self.wallpaper_glass() { self.screens.iter().map(|s| (s.m.id, s.m.x, s.m.y, s.m.w, s.m.h)).collect() } else { vec![] };
 +        let v = if !self.solid() { self.screens.iter().map(|s| (s.m.id, s.m.x, s.m.y, s.m.w, s.m.h, s.scale)).collect() } else { vec![] };
-@@ -1221 +1248,3 @@
+@@ -1221 +1251,3 @@
 -        jobs::wallpaper(&self.link, main, v);
 +        use smooth_compose::material::Finish;
 +        let finish=if self.st.cfg.look.glass==Glass::Clear {Finish::Clear} else if self.wallpaper_glass() {Finish::Regular} else {Finish::Live};
 +        jobs::wallpaper(&self.link, main, v, finish, self.st.pal.dark, self.wall_epoch.clone());
-@@ -1258,0 +1288 @@
+@@ -1258,0 +1291 @@
 +            self.work_bounds();
-@@ -1312,0 +1343 @@
+@@ -1312,0 +1346 @@
 +        keys::TRAY.store(on && self.st.replacing, Relaxed);
-@@ -1315 +1346 @@
+@@ -1315 +1349 @@
 -        let alt_tab = !self.run.trial && g.alt_tab;
 +        let alt_tab = on && g.alt_tab;
-@@ -1327,0 +1359,22 @@
+@@ -1327,0 +1362,22 @@
 +    // Explorer owns the real notification area. Reveal it without capturing
 +    // other programs' icon messages, and without persisting any preference.
 +    pub fn toggle_taskbar(&mut self) {
@@ -1511,9 +1627,9 @@
 +        self.work_bounds();
 +        self.after(Tick::Display, 500);
 +    }
-@@ -1330 +1382,0 @@
+@@ -1330 +1385,0 @@
 -        self.take_keys();
-@@ -1333,2 +1385,9 @@
+@@ -1333,2 +1388,9 @@
 -        if on && g.replace_taskbar {
 -            taskbar::hide();
 +        self.st.replacing = on && g.replace_taskbar;
@@ -1525,13 +1641,13 @@
 +                    "Windows could not hand over the taskbar. LiquidDroid is running in preview."));
 +                return;
 +            }
-@@ -1336,3 +1394,0 @@
+@@ -1336,3 +1397,0 @@
 -            // Better before there is a tray host of ours in between, but not at any price.
 -            taskbar::finish(Duration::from_millis(300));
 -            tray::start(self.link.post(Msg::Tray));
-@@ -1343,0 +1400 @@
+@@ -1343,0 +1403 @@
 +        self.take_keys();
-@@ -1344,0 +1402,13 @@
+@@ -1344,0 +1405,13 @@
 +    }
 +    // Preview occupies only the usable work area on each display. Its
 +    // invisible hit region must end before the native taskbar as well.
@@ -1545,17 +1661,17 @@
 +                self.dirty |= topic::ALL;
 +            }
 +        }
-@@ -1347,0 +1418 @@
+@@ -1347,0 +1421 @@
 +        self.work_bounds();
-@@ -1350 +1421 @@
+@@ -1350 +1424 @@
 -        let on = c.bar.reserve_space && c.bar.hide == Hide::Never && c.general.replace_taskbar && !self.run.trial;
 +        let on = c.bar.reserve_space && c.bar.hide == Hide::Never && self.st.replacing && !self.st.reveal_tray;
-@@ -1559 +1630 @@
+@@ -1559 +1633 @@
 -        (util::monitor_at(x, y) == s.m.id).then_some(if self.st.cfg.bar.edge == Edge::Bottom { s.m.y + s.m.h - y } else { y - s.m.y })
 +        (util::monitor_at(x, y) == s.m.id).then_some(if self.st.cfg.bar.edge == Edge::Bottom { s.m.y + (s.ctx.h * s.scale).round() as i32 - y } else { y - s.m.y })
-@@ -1587,0 +1659 @@
+@@ -1587,0 +1662 @@
 +        if !self.st.cfg.bar.order.contains(&Island::ScreenTime) { return; }
-@@ -2122 +2194,2 @@
+@@ -2122 +2197,2 @@
 -            if was.look.glass != now.look.glass {
 +            if was.look.glass != now.look.glass || was.look.theme != now.look.theme {
 +                self.walls.clear();
@@ -1787,7 +1903,7 @@
 +            let mut p = os::wallpaper::pixels(&os::wallpaper::current(x+w/2,y+h/2),
 +                (w as f32*scale).round().max(1.) as u32, (h as f32*scale).round().max(1.) as u32);
 +            if serial.load(Relaxed) != id {return;}
-+            p.blur((finish.diffusion()*dpi*scale-0.5).round().clamp(1.,40.) as usize);
++            p.diffuse(finish.diffusion()*dpi*scale);
 +            finish.grade(&mut p.bgra,dark);
 +            plates.push((monitor,p));
 +        }
@@ -2518,20 +2634,27 @@
 -            l.switch(tr("Start with Windows"), "", st.autostart, Act::Autostart(!st.autostart));
 -            l.toggle(tr("Replace the taskbar"), tr("The Windows taskbar hides while this runs"), cfg.general.replace_taskbar, |c| c.general.replace_taskbar ^= true);
 +            l.toggle(tr("Replace the taskbar"), "Applies after you confirm Replace taskbar", cfg.general.replace_taskbar, |c| c.general.replace_taskbar ^= true);
-@@ -222,2 +219,2 @@
+@@ -222,2 +219,9 @@
 -                tr("Live blurs what is behind; wallpaper costs less"),
 -                picks!(cfg.look.glass, look.glass; tr("Live") => Glass::Live, tr("Wallpaper") => Glass::Wallpaper, tr("Solid") => Glass::Solid),
-+                "Live uses apps. Regular and Clear use wallpaper.",
++                match cfg.look.glass {
++                    _ if !st.look.transparency => "Transparency is off in Windows",
++                    Glass::Live if !smooth_platform::util::win11() => "Wallpaper blur on this Windows version",
++                    Glass::Live => "Blur windows behind the panel",
++                    Glass::Wallpaper => "Softly diffuse your wallpaper",
++                    Glass::Clear => "Keep more of your wallpaper in focus",
++                    Glass::Solid => "Use opaque surfaces",
++                },
 +                picks!(cfg.look.glass, look.glass; tr("Live") => Glass::Live, "Regular" => Glass::Wallpaper, "Clear" => Glass::Clear, tr("Solid") => Glass::Solid),
-@@ -233,0 +231 @@
+@@ -233,0 +238 @@
 +            l.toggle("Audio visualizer", "Sample playback levels when the waveform is visible", cfg.look.audio_levels, |c| c.look.audio_levels ^= true);
-@@ -264 +262,4 @@
+@@ -264 +269,4 @@
 -            l.button(tr("Tray icons"), "", tr("Choose"), Act::Open(What::Quick(Quick::Tray)));
 +            if st.replacing {
 +                let label=if st.reveal_tray {"Hide"} else {"Show"};
 +                l.button("Windows taskbar", "Use the original notification area", label, Act::ToggleTaskbar);
 +            }
-@@ -382,9 +383 @@
+@@ -382,9 +390 @@
 -            let (now, sub) = match (cfg.ai.claude, st.claude_ready, st.found.claude) {
 -                (true, true, _) => (Claude::Code, tr("Connected: limits update while you use it")),
 -                (true, _, true) => (Claude::App, tr("Claude Code also tells when limits start over")),
@@ -2542,13 +2665,13 @@
 -            ways.retain(|w| w.1 != Claude::App || st.found.claude);
 -            l.choose("Claude", sub, &ways.into_iter().map(|(n, c)| (n.to_string(), now == c, Act::Claude(c))).collect::<Vec<_>>());
 +            l.toggle("Claude", "Read local usage limits from the Claude app", cfg.ai.claude, |c| c.ai.claude ^= true);
-@@ -463 +456 @@
+@@ -463 +463 @@
 -            l.note(tr("Login codes are forgotten when Smooth closes, unless you pin one. Notifications are only read while the home panel, the pill or login codes need them."));
 +            l.note("Unpinned codes are forgotten on exit. Windows controls notification access.");
-@@ -466 +459 @@
+@@ -466 +466 @@
 -            l.note(tr("GitHub is asked for new versions, unless you switch that off. The rest only if you switch it on: weather (Open-Meteo), calendars at the addresses you add, public contributions from GitHub. Web searches open in your browser."));
 +            l.note("Optional weather, calendars, public contributions and custom feeds contact the providers you choose. Web searches open in your browser.");
-@@ -471,12 +464 @@
+@@ -471,12 +471 @@
 -            let u = &st.update;
 -            let title = format!("{} {}", tr("Version"), Version::own());
 -            let last = || u.looked.map_or(String::new(), |t| tr("looked at {}").replace("{}", &st.clock(minutes(t))));

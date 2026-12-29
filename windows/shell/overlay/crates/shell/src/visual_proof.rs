@@ -195,6 +195,10 @@ impl Probe<'_> {
         let mut stamp: Option<i64> = None;
         let mut shots: [Option<Pixels>; 5] = std::array::from_fn(|_| None);
         let mut milestones = [0; 5];
+        let mut issued = [0u128; 5];
+        let mut submitted = [0u128; 5];
+        let mut arrived = [0u128; 5];
+        let mut last = [0u128; 5];
         let mut events = String::from("phase,elapsed_ms,system_100ns,changed_pixels\n");
         self.stage = "first compositor frame";
         while start.elapsed() < Duration::from_secs(9) {
@@ -226,6 +230,11 @@ impl Probe<'_> {
                 if changed > 0 {
                     distinct += 1;
                     milestones[phase] += 1;
+                    let us = start.elapsed().as_micros();
+                    if arrived[phase] == 0 {
+                        arrived[phase] = us;
+                    }
+                    last[phase] = us;
                     writeln!(
                         events,
                         "{phase},{},{ticks},{changed}",
@@ -242,6 +251,7 @@ impl Probe<'_> {
             }
             if phase == 0 && shots[0].is_some() && elapsed >= 220 {
                 self.stage = "open actual page";
+                issued[1] = start.elapsed().as_micros();
                 s.update(
                     &cx,
                     &panel,
@@ -260,12 +270,14 @@ impl Probe<'_> {
                 phase = 1;
             } else if phase == 1 && elapsed >= 850 {
                 self.stage = "press actual tile";
+                issued[2] = start.elapsed().as_micros();
                 let (p, at) = selection.ok_or_else(|| Error::from(E_INVALIDARG))?;
                 s.page.hover(&cx, Some(p))?;
                 s.page.press(&cx, p, Some(at))?;
                 phase = 2;
             } else if phase == 2 && elapsed >= 310 {
                 self.stage = "set app-only level";
+                issued[3] = start.elapsed().as_micros();
                 s.page.press(&cx, selection.unwrap().0, None)?;
                 s.page.hover(&cx, None)?;
                 if !s
@@ -277,6 +289,7 @@ impl Probe<'_> {
                 phase = 3;
             } else if phase == 3 && elapsed >= 480 {
                 self.stage = "return to island";
+                issued[4] = start.elapsed().as_micros();
                 s.page
                     .meter(&cx, level.unwrap(), &Slide::Volume, 0.25, None)?;
                 s.update(&cx, &bar, place(&bar), views::topic::ALL, motion.retreat())?;
@@ -290,6 +303,7 @@ impl Probe<'_> {
             }
             phase_at = Instant::now();
             let _submit = c.RequestCommitAsync()?;
+            submitted[phase] = start.elapsed().as_micros();
         }
         session.Close()?;
         pool.Close()?;
@@ -316,7 +330,38 @@ impl Probe<'_> {
         if wide - narrow < 50 {
             return Err(E_FAIL.into());
         }
+        let compact = &shots[0].as_ref().unwrap().bgra;
+        let returned = &shots[4].as_ref().unwrap().bgra;
+        let residual = compact
+            .iter()
+            .zip(returned)
+            .map(|(a, b)| a.abs_diff(*b) as u64)
+            .sum::<u64>() as f64
+            / compact.len() as f64;
+        writeln!(self.log, "return_mae_bgra={residual:.4}").unwrap();
+        if residual > 2.0 {
+            return Err(E_FAIL.into());
+        }
         self.stage = "write proof";
+        let mut latency = String::from(
+            "action,submit_us,first_change_readback_us,last_change_readback_us,changed_frames\n",
+        );
+        for (i, action) in ["open", "press", "release_and_set", "collapse"]
+            .into_iter()
+            .enumerate()
+        {
+            let j = i + 1;
+            writeln!(
+                latency,
+                "{action},{},{},{},{}",
+                submitted[j] - issued[j],
+                arrived[j] - issued[j],
+                last[j] - issued[j],
+                milestones[j]
+            )
+            .unwrap();
+        }
+        std::fs::write(self.folder.join("visual-response.csv"), latency).expect("observed timings");
         for (shot, name) in shots
             .iter()
             .zip(["compact", "expanded", "press", "level", "returned"])
