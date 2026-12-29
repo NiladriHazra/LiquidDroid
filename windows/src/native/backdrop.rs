@@ -7,11 +7,53 @@ use std::{
     time::Duration,
 };
 use windows::{
-    Win32::{Foundation::*, Graphics::Dwm::*, UI::WindowsAndMessaging::*},
-    core::{BOOL, PCWSTR, w},
+    Win32::{Foundation::*, Graphics::Dwm::*, System::Threading::*, UI::WindowsAndMessaging::*},
+    core::{BOOL, HSTRING, PCWSTR, w},
 };
 
 const OWNER: PCWSTR = w!("LiquidDroid.WindowMaterial.Owner.v1");
+
+// SetPropW overwrites an existing property. Serialize the check and install
+// across independent instances, then let the window marker own the session.
+struct Claim(HANDLE);
+impl Claim {
+    fn take(t: Target) -> Result<Self, String> {
+        let name = HSTRING::from(format!("Local\\LiquidDroid.Glass.Claim.{}", t.hwnd));
+        unsafe {
+            let mutex = CreateMutexW(None, false, &name).map_err(|e| e.to_string())?;
+            match WaitForSingleObject(mutex, 0) {
+                WAIT_OBJECT_0 | WAIT_ABANDONED => Ok(Self(mutex)),
+                _ => {
+                    let _ = CloseHandle(mutex);
+                    Err("Another request is in progress. Try again.".into())
+                }
+            }
+        }
+    }
+}
+impl Drop for Claim {
+    fn drop(&mut self) {
+        unsafe {
+            let _ = ReleaseMutex(self.0);
+            let _ = CloseHandle(self.0);
+        }
+    }
+}
+
+#[test]
+fn simultaneous_claims_cannot_both_install_a_marker() {
+    // Exercise the real named kernel object without touching an actual HWND.
+    let target = Target {
+        hwnd: (std::process::id() as usize) << 32,
+        pid: std::process::id(),
+        thread: 1,
+    };
+    let first = Claim::take(target).unwrap();
+    let second = std::thread::spawn(move || Claim::take(target).is_ok());
+    assert!(!second.join().unwrap());
+    drop(first);
+    assert!(Claim::take(target).is_ok());
+}
 
 impl Target {
     pub fn handle(self) -> HWND {
@@ -214,6 +256,7 @@ pub struct Session {
 impl Session {
     pub fn begin(target: Target, desired: i32) -> Result<Self, String> {
         target.eligible()?;
+        let claim = Claim::take(target)?;
         let original = target.read()?;
         if desired == original {
             return Err("Windows already reports this material. No change needed.".into());
@@ -231,6 +274,7 @@ impl Session {
         // window reusing the HWND has no marker, even in the same process.
         unsafe { SetPropW(target.handle(), OWNER, Some(HANDLE(change.owner as _))) }
             .map_err(|e| format!("Windows denied access to this window ({:?}).", e.code()))?;
+        drop(claim);
         let helper = start_guard(change).map_err(|e| {
             let _ = change.release();
             format!("Cannot start recovery helper. {e}")

@@ -18,11 +18,13 @@ A successful readback confirms the requested [DWM backdrop type](https://learn.m
 1. Extract the x64 package and run `liquiddroid-glass.exe` as a regular user on Windows 11 build 22621 or newer. No installation or elevation is required. The CI package is unsigned.
 2. Start with **This window** or choose an open, captioned application window. **Refresh** reloads the list. Titles stay in memory and are never sent to a service.
 3. Choose **Acrylic**, **Mica** or **Mica Alt** and press **Apply**. Only Apply requests a change. Windows may reject an unsupported or protected window. Do not elevate to work around a refusal.
-4. **Restore**, **Close**, Escape and the normal close button end the session. Restore before selecting a different window. If the owner has since changed the material, LiquidDroid leaves that change intact.
+4. **Restore**, **Close**, Escape and the normal close button attempt to restore the previous value. Restore before selecting a different window. LiquidDroid leaves the current material intact if it differs from the one it applied. It cannot detect a change away from and back to that value.
 
 The personalization buttons open [Windows Settings](https://learn.microsoft.com/en-us/windows/apps/develop/launch/launch-settings). Windows owns any changes you make there. Turn off **Personalization → Colors → Transparency effects** to reverse an opt-in made on that page. LiquidDroid never writes global personalization settings.
 
 ## Boundaries and recovery
+
+**Upgrading from the desktop preview** — Restore any temporary wallpaper with the previous utility before closing it. This version never reads its wallpaper receipt. If the earlier utility is gone, the first line of `%LOCALAPPDATA%\LiquidDroidDesktop\previous-picture.txt` may identify your original picture. Select that picture in **Windows Settings → Personalization → Background**.
 
 The utility reads [DWMWA_SYSTEMBACKDROP_TYPE](https://learn.microsoft.com/en-us/windows/win32/api/dwmapi/ne-dwmapi-dwmwindowattribute) before requesting a material and checks the value afterward. It skips layered windows, tool windows, windows without a caption, shell surfaces and cloaked windows. It does not extend frames or paint into another app. The documented DWM materials are Windows implementations. They cannot refract arbitrary application pixels like a shader inside an app.
 
@@ -43,6 +45,8 @@ cargo build --locked --release
 
 The optional Blood 0.0.25 package computes ten light samples for the button. Set `BLOOD` to the compiler path, use `cargo build --locked --release --features blood` and keep `liquid_motion.dll` beside the executable. Pass `--blood` to opt in. Without that flag the executable uses Rust and does not load the DLL. The optional compiler and runtime notices are in `blood/notices`. The Windows workflow verifies the archive checksum and includes dependency licenses in the CI package.
 
-On an isolated Windows test host, `cargo run --locked --release -- --smoke-windows evidence.txt` opens a separate disposable instance and targets only its own test HWND. The probe verifies native control creation, cross-process DWM attribute readback for each offered material, explicit restoration, recovery after pipe disconnect and teardown. It never enumerates personal windows or changes global settings. The separate `--bench-motion` benchmark measures the Rust and optional Blood numerical kernels only. Its 20 paired trials follow four warmups using 4,096 positions per sweep. These timings do not measure Windows presentation latency.
+On an isolated Windows test host, `cargo run --locked --release -- --smoke-windows evidence.txt` opens a separate disposable instance and targets only its own test HWND. The probe verifies native control creation, cross-process DWM attribute readback for each offered material, competing requests, explicit restoration, recovery after pipe disconnect and teardown. It never enumerates personal windows or changes global settings.
+
+The separate `--bench-motion` benchmark requires a `--features blood` build and the matching DLL next to the executable. It measures the Rust and Blood numerical kernels only. Its 20 paired trials follow four warmups using 4,096 positions per sweep. These timings do not measure Windows presentation latency.
 
 For interactive verification, check a standard Win32 frame and a File Explorer folder on Windows 11. Observe whether the title area actually changes, move the window across displays, switch contrast themes, close the selected app before restoring and verify that the next window remains untouched. A readback alone cannot verify the visible result or guarantee support in a specific application.

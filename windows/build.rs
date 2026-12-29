@@ -4,7 +4,9 @@ use std::{env, fs, path::PathBuf, process::Command};
 fn main() {
     println!("cargo:rerun-if-changed=app.manifest");
     println!("cargo:rerun-if-changed=glass.rc");
-    if env::var("TARGET").unwrap().ends_with("-windows-msvc") {
+    if env::var("TARGET").unwrap().ends_with("-windows-msvc")
+        && env::var("HOST").unwrap().contains("windows")
+    {
         // Set DPI awareness before the first HWND, COM object or test starts.
         // MSVC supplies its default asInvoker UAC declaration.
         let manifest =

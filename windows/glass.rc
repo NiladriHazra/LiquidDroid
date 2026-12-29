@@ -20,6 +20,6 @@ BEGIN
     PUSHBUTTON "&Transparency effects", 116, 23, 181, 128, 18
     PUSHBUTTON "&Taskbar", 117, 157, 181, 78, 18
     PUSHBUTTON "&Start", 118, 241, 181, 78, 18
-    LTEXT "Closing restores the selected window.", -1, 14, 224, 225, 13
+    LTEXT "Closing attempts to restore the previous material.", -1, 14, 224, 225, 13
     PUSHBUTTON "Close", IDCANCEL, 258, 220, 70, 19
 END

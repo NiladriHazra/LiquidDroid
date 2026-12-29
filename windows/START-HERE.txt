@@ -7,9 +7,10 @@ Select a window and choose Acrylic, Mica or Mica Alt. Apply changes only that
 window's DWM backdrop. Try “This window” first. An app's opaque title bar or
 client area can hide the effect. Restore before trying another window.
 
-Restore or close the dialog to return to the original backdrop. The recovery
-helper exits with the session. If Windows rejects a change, leave that
-application alone. Do not elevate the program.
+Restore or close the dialog to try to return to the original backdrop.
+A different current material is left alone. If restoration fails, reopen
+the affected window. The recovery helper exits with the session.
+If Windows rejects a change, do not elevate the program.
 
 Windows controls its own Start menu, taskbar and system materials. The
 personalization buttons open Windows Settings. Settings you change there

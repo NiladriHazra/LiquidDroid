@@ -26,6 +26,10 @@ fn verify(t: Target, report: &mut String) -> Result<(), String> {
             continue;
         }
         let mut session = Session::begin(t, desired)?;
+        let other = if desired == 2 { 3 } else { 2 };
+        if Session::begin(t, other).is_ok() || t.read()? != desired {
+            return Err("A competing request replaced the active window material.".into());
+        }
         if session.restore()? != Restore::Write(original) || t.read()? != original {
             return Err(format!("Explicit {label} restoration failed."));
         }
@@ -34,6 +38,7 @@ fn verify(t: Target, report: &mut String) -> Result<(), String> {
         ));
     }
     report.push_str("Explicit restoration verified.\n");
+    report.push_str("Competing requests left the active session intact.\n");
     let desired = MATERIALS
         .iter()
         .map(|&(_, id)| id)
