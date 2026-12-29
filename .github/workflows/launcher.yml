@@ -113,7 +113,7 @@ jobs:
       - name: Exercise launcher gestures and playback on a disposable Android 15 phone
         id: device_suite
         if: github.event_name == 'workflow_dispatch'
-        timeout-minutes: 17
+        timeout-minutes: 22
         shell: bash
         run: |
           set -euo pipefail

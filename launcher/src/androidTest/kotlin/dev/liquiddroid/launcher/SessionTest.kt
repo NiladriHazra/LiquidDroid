@@ -410,6 +410,41 @@ class SessionTest {
         }
     }
 
+    @Test fun symbolTint() {
+        ActivityScenario.launch(HomeActivity::class.java).use { scenario ->
+            lateinit var host: HomeActivity
+            scenario.onActivity { host = it }
+            visible("Search App Library")
+            val original = host.store.style
+            val layout = host.store.layout
+            try {
+                click("Home settings")
+                click("Icons and dock")
+                visible("Large icons")
+                if (node("Tinted") == null) click("Icon finish")
+                click("Tinted")
+                await("tinted finish") { host.store.style.finish == Finish.Tinted }
+                click("Choose symbol color")
+                visible("Spectrum")
+                click("#3A87FD")
+                await("picked swatch") { node("#3A87FD")?.isSelected == true }
+                click("Close")
+                await("symbol color persisted") { host.store.style.symbolTint == 0xff3a87fd.toInt() }
+                assertEquals(host.store.style.symbolTint, Store(host).style.symbolTint)
+                click("Use theme color")
+                await("symbol color reset") { host.store.style.symbolTint == null }
+                assertEquals(original.styling, Store(host).style.styling)
+                assertEquals(layout, host.store.layout)
+                click("Back to Home settings")
+                click("Done")
+                visible("Search App Library")
+                report("gallery color selection, persistence and reset preserved app choices and pins")
+            } finally {
+                scenario.onActivity { it.store.customize(original) }
+            }
+        }
+    }
+
     @Test fun pageNavigation() {
         ActivityScenario.launch(HomeActivity::class.java).use { scenario ->
             lateinit var host: HomeActivity

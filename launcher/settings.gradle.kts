@@ -25,7 +25,7 @@ if (gallery) {
     check(bundle.isFile) {
         "Run ./launcher/prepare.sh to install the pinned LiquidDroid Compose libraries."
     }
-    apply(from = bundle)
+    apply(from = "vendor/liquiddroid/liquiddroid.settings.gradle")
 } else {
     logger.lifecycle("Liquid Home compatibility build. Run ./launcher/prepare.sh for LiquidDroid Compose.")
 }

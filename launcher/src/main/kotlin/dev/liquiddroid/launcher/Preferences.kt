@@ -78,10 +78,11 @@ internal fun PreferencesScreen(home: Home) {
                 animateFloatAsState(if (settled.value || style.quiet) 1f else 0f,
                     tween(if (style.quiet) 0 else 270, easing = HomeEase), label = "Settings detail")
             }
+            val rtl = androidx.compose.ui.platform.LocalLayoutDirection.current == androidx.compose.ui.unit.LayoutDirection.Rtl
             HomeListPage(Modifier.fillMaxWidth().padding(top = if (pinPreview) 124.dp else 0.dp)
                 .graphicsLayer {
                     alpha = .7f + .3f * enter.value
-                    val sign = if (layoutDirection == androidx.compose.ui.unit.LayoutDirection.Rtl) -1 else 1
+                    val sign = if (rtl) -1 else 1
                     translationX = (1f - enter.value) * sign * 42.dp.toPx()
                 }, scroll, PaddingValues(bottom = 26.dp)) {
                 if (preview && !pinPreview) item("preview") { StylePreview(home, intensity) }
