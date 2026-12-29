@@ -15,6 +15,11 @@
         android:label="@string/app_name"
         android:supportsRtl="true"
         android:theme="@style/LauncherTheme">
+        <provider
+            android:name=".AppearanceProvider"
+            android:authorities="dev.liquiddroid.launcher.appearance"
+            android:exported="true"
+            android:grantUriPermissions="false" />
         <service
             android:name=".MusicAccess"
             android:exported="false"

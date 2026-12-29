@@ -18,3 +18,6 @@ dependencyResolutionManagement {
     }
 }
 rootProject.name = "LiquidHome"
+
+// Separate application UIDs for the optional, emulator-only provider check.
+if (providers.gradleProperty("appearanceProbes").isPresent) include(":probe")
