@@ -175,6 +175,48 @@ class InstallerTest(unittest.TestCase):
                            "fun start() { setContent { MyTheme { " + call + " } } }")
                     self.assertEqual(src, adopt.share_theme(src)[0])
 
+    def test_each_activity_keeps_its_own_host_when_another_already_has_one(self):
+        activity = self.screen.with_name("Activities.kt")
+        existing = "fun first() { setContent { MyTheme { Shared { Home() } } } }"
+        bare = "fun second() { setContent { MyTheme { Settings() } } }"
+        src = ("import androidx.activity.compose.setContent\r\n"
+               "import dev.liquiddroid.compose.LiquidDroidApp as Shared\r\n"
+               + existing + "\r\n" + bare + "\r\n")
+        activity.write_bytes(src.encode())
+        self.assertIn("1 app hosts to add", self.invoke())
+        self.assertEqual(src.encode(), activity.read_bytes())
+        self.invoke("--apply")
+        expected = src.replace("Settings()", "dev.liquiddroid.compose.LiquidDroidApp { Settings() }")
+        self.assertEqual(expected.encode(), activity.read_bytes())
+        self.assertEqual((expected, []), adopt.share_theme(expected))
+        self.assertIn("No edits needed", self.invoke("--apply"))
+
+    def test_existing_theme_in_a_later_root_does_not_block_the_first(self):
+        prefix = "import androidx.activity.compose.setContent\n"
+        hosted = "fun details() { setContent { LiquidGlassTheme { Details() } } }"
+        src = prefix + "fun first() { setContent { MyTheme { Home() } } }\n" + hosted
+        changed, notes = adopt.share_theme(src)
+        self.assertEqual(src.replace("Home()", "dev.liquiddroid.compose.LiquidDroidApp { Home() }"), changed)
+        self.assertEqual(1, len(notes))
+        self.assertEqual((changed, []), adopt.share_theme(changed))
+
+    def test_custom_theme_helpers_and_nested_set_content_stay_intact(self):
+        prefix = "import androidx.activity.compose.setContent\n"
+        root = "fun start() { setContent { MyTheme { Root() } } }"
+        helper = "fun Root() { LiquidGlassTheme { Screen() } }"
+        for body in (root + "\n" + helper, helper + "\n" + root):
+            src = prefix + body
+            self.assertEqual((src, []), adopt.share_theme(src))
+        nested = prefix + root.replace("Root()", "setContent { AppTheme { Screen() } }")
+        changed, notes = adopt.share_theme(nested)
+        self.assertEqual(nested, changed)
+        self.assertEqual(["L2: skipped app host (nested setContent)"], notes)
+        activity = self.screen.with_name("Nested.kt")
+        activity.write_bytes(nested.encode())
+        for options in ((), ("--apply",)):
+            self.assertIn("Nested.kt:" + notes[0], self.invoke(*options))
+            self.assertEqual(nested.encode(), activity.read_bytes())
+
     def test_multiple_modules_and_excluding_tests(self):
         module = self.root / "features/feed"
         (module / "src/main/java").mkdir(parents=True)
