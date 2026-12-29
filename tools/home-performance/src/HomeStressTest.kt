@@ -3,6 +3,7 @@ package dev.liquiddroid.launcher
 import android.content.Intent
 import android.graphics.Bitmap
 import android.os.Build
+import android.os.Debug
 import android.os.Handler
 import android.os.HandlerThread
 import android.os.Looper
@@ -83,24 +84,32 @@ class HomeStressTest {
         }
     }
 
+    private fun uiThreadCpu(): Long {
+        var nanos = -1L
+        sync(main) { nanos = Debug.threadCpuTimeNanos() }
+        return nanos
+    }
+
     private fun sample(name: String, work: () -> Unit) {
         sync(metrics) { frames.clear(); lost = 0 }
+        val uiStart = uiThreadCpu()
         val start = SystemClock.elapsedRealtime()
         val cpu = Process.getElapsedCpuTime()
         work()
         val used = Process.getElapsedCpuTime() - cpu
         val elapsed = SystemClock.elapsedRealtime() - start
+        val uiNanos = uiThreadCpu() - uiStart
         sync(metrics) {
             check(frames.all { (total, _) -> total >= 0 }) { "Invalid frame duration" }
             val total = frames.map { it.first }.sorted()
             val deadlines = frames.filter { it.second > 0 }
             val misses = deadlines.count { it.first > it.second }
             val p95 = if (total.isEmpty()) -1 else total[(95 * total.size - 1) / 100]
-            report.appendLine("sample $name $elapsed $used ${total.size} $lost $misses ${deadlines.size} $p95")
+            report.appendLine("sample $name $elapsed $used ${total.size} $lost $misses ${deadlines.size} $p95 $uiNanos")
         }
     }
 
-    private fun pixels(): IntArray {
+    private fun pixels(dockColumn: Int): Pair<IntArray, IntArray> {
         val done = CountDownLatch(1)
         val view = host.window.decorView
         val bitmap = Bitmap.createBitmap(view.width, view.height, Bitmap.Config.ARGB_8888)
@@ -113,9 +122,15 @@ class HomeStressTest {
         val h = bitmap.height * 42 / 100
         val out = IntArray(bitmap.width * h)
         bitmap.getPixels(out, 0, bitmap.width, 0, bitmap.height / 2, bitmap.width, h)
+        // This fixture has four dock columns. Inset the cell to omit its neighbours and system UI.
+        val w = bitmap.width * 15 / 100
+        val height = bitmap.height * 9 / 100
+        val dock = IntArray(w * height)
+        val x = bitmap.width * (10 + 22 * dockColumn) / 100
+        bitmap.getPixels(dock, 0, w, x, bitmap.height * 83 / 100, w, height)
         bitmap.recycle()
         check(out.any { it != out[0] }) { "Flat Home image" }
-        return out
+        return out to dock
     }
 
     @Test fun stress() {
@@ -128,25 +143,40 @@ class HomeStressTest {
                 scenario.onActivity { host = it; it.window.addOnFrameMetricsAvailableListener(listener, metrics) }
                 await("Home") { node("Search App Library") != null && host.apps?.isNotEmpty() == true }
                 val store = host.store
-                val original = store.style.styling
+                val original = store.style
                 val layout = requireNotNull(store.layout)
-                check(original == Styling() && !store.style.quiet && !store.style.solid)
+                check(original.styling == Styling() && !original.quiet && !original.solid)
                 try {
                     val apps = requireNotNull(host.apps)
-                    val target = apps.first { (layout.slotOf(it.id) ?: 99) < 16 }
+                    val target = apps.first { (layout.slotOf(it.id) ?: 99) in dockSlots }
+                    val column = requireNotNull(layout.slotOf(target.id)) - dockSlots.first
                     val plain = Styling(StyleScope.Selected)
                     val mixed = plain.select(target.installation, true)
-                    val modes = listOf("full" to original, "plain" to plain, "mixed" to mixed)
+                    val modes = listOf(
+                        "full" to original,
+                        "plain" to original.copy(styling = plain),
+                        "mixed" to original.copy(styling = mixed),
+                        "reduced" to original.copy(quiet = true, solid = true)
+                    )
                     var reference: IntArray? = null
+                    var androidIcons: IntArray? = null
                     for ((name, mode) in modes + modes.reversed()) {
-                        sync(main) { store.styleApps(mode) }
-                        SystemClock.sleep(1800)
-                        check(node("Search App Library") != null && store.style.styling == mode)
-                        val image = pixels()
+                        sample("settle_$name") {
+                            sync(main) { if (store.style != mode) store.customize(mode) }
+                            SystemClock.sleep(8000)
+                        }
+                        check(node("Search App Library") != null && store.style == mode)
+                        val (image, dock) = pixels(column)
                         if (reference == null) reference = image
                         val base = requireNotNull(reference)
                         val changed = image.indices.count { image[it] != base[it] }
                         report.appendLine("pixels $name $changed ${image.size}")
+                        if (name == "plain") androidIcons = dock
+                        if (name == "mixed") {
+                            val prior = requireNotNull(androidIcons)
+                            val delta = dock.indices.count { dock[it] != prior[it] }
+                            report.appendLine("compared mixed $delta ${dock.size}")
+                        }
                         SystemClock.sleep(500)
                         sample(name) { SystemClock.sleep(6000) }
                         check(node("Search App Library") != null)
@@ -165,23 +195,25 @@ class HomeStressTest {
                         }
                         SystemClock.sleep(500)
                     }
-                    check(layout == store.layout && Store(host).style.styling == original)
+                    check(layout == store.layout && Store(host).style == original)
                     val batch = apps.take(16)
                     for (pass in 1..2) {
                         host.icons.clear()
+                        val loaded = mutableListOf<Artwork>()
                         for (phase in listOf("miss", "hit")) {
                             var hits = 0
+                            var index = 0
                             sample(phase) {
                                 runBlocking {
                                     for (item in batch) for (native in listOf(false, true)) {
-                                        val cache = host.icons[item, native]
                                         val art = requireNotNull(host.icons.load(item, native))
-                                        if (cache === art) hits++
+                                        if (phase == "miss") loaded.add(art)
+                                        else if (loaded[index++] === art) hits++
                                         sync(main)
                                     }
                                 }
                             }
-                            report.appendLine("cache $phase $hits ${2 * batch.size}")
+                            if (phase == "hit") report.appendLine("cache hit $hits ${loaded.size}")
                         }
                     }
                     check(node("Search App Library") != null)
@@ -197,7 +229,10 @@ class HomeStressTest {
                     ui.clearCache()
                     check(ui.rootInActiveWindow?.packageName == mock)
                 } finally {
-                    sync(main) { store.styleApps(original); host.window.removeOnFrameMetricsAvailableListener(listener) }
+                    sync(main) {
+                        if (store.style != original) store.customize(original)
+                        host.window.removeOnFrameMetricsAvailableListener(listener)
+                    }
                 }
             }
             app.cacheDir.resolve("home-perf.txt").writeText(report.toString())

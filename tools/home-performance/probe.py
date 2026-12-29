@@ -13,7 +13,8 @@ from verify_device import Blocked, Device, MAIN, PACKAGE, RUNNER, check_result  
 
 AVD = "HomePerf35"
 MOCK = "dev.liquiddroid.probe.first"
-MODES = ("full", "plain", "mixed")
+MODES = ("full", "plain", "mixed", "reduced")
+SETTLING = tuple(f"settle_{mode}" for mode in MODES)
 
 
 def require(ok, reason):
@@ -37,7 +38,7 @@ def faults(log):
 
 def analyze(report):
     phases = {}
-    mode_order, pictures, cache = [], [], []
+    mode_order, pictures, compared, cache = [], [], [], []
     for row in report.splitlines():
         kind, name, *fields = row.split()
         values = tuple(map(int, fields))
@@ -45,37 +46,50 @@ def analyze(report):
             changed, size = values
             require(size > 0 and 0 <= changed <= size, "Bad image sample")
             pictures.append((name, changed / size))
+        elif kind == "compared":
+            changed, size = values
+            require(name == "mixed" and size > 0 and .01 <= changed / size <= 1,
+                    "No clear mixed/plain icon change")
+            compared.append(changed / size)
         elif kind == "cache":
             hits, requests = values
-            require(0 < requests <= 32 and 0 <= hits <= requests, "Bad cache counts")
-            require(name == "miss" or hits == requests, "Repeated icon request lost a cache entry")
-            cache.append((name, hits, requests))
+            require(name == "hit" and 0 < requests <= 32 and hits == requests,
+                    "Repeated icon request lost a cache entry")
+            cache.append((hits, requests))
         else:
-            require(kind == "sample" and name in (*MODES, "background", "switching", "miss", "hit"),
+            require(kind == "sample" and name in (*MODES, *SETTLING, "background", "switching", "miss", "hit"),
                     "Unknown measurement")
-            elapsed, cpu, drawn, lost, missed, valid, p95 = values
-            require(elapsed > 0 and cpu >= 0 and lost >= 0 and 0 <= missed <= valid <= drawn
+            elapsed, cpu, drawn, lost, missed, valid, p95, ui_ns = values
+            require(elapsed >= 0 and cpu >= 0 and ui_ns >= 0 and lost >= 0 and 0 <= missed <= valid <= drawn
                     and (p95 == -1 if drawn == 0 else p95 >= 0), "Bad frame statistics")
-            if name in MODES or name == "background":
+            if name in SETTLING:
+                mode_order.append(name)
+                require(elapsed >= 8000, "Incomplete settling sample")
+            elif name in MODES or name == "background":
                 mode_order.append(name)
                 require(elapsed >= 6000 and lost == 0, "Incomplete idle sample")
             phases.setdefault(name, []).append(values)
     expected = [*MODES, *reversed(MODES)]
-    require(mode_order == expected + ["background"] and [p[0] for p in pictures] == expected,
+    order = [sample for mode in expected for sample in (f"settle_{mode}", mode)]
+    require(mode_order == order + ["background"] and [p[0] for p in pictures] == expected
+            and len(compared) == 2,
             "Missing comparison")
-    require([c[0] for c in cache] == ["miss", "hit"] * 2, "Missing cache pass")
+    require(len(cache) == 2, "Missing cache pass")
     require([len(phases.get(p, [])) for p in ("switching", "miss", "hit")] == [1, 2, 2],
             "Missing stress phase")
     require(phases["switching"][0][2] > 0, "Frame listener saw no transitions")
     for mode, samples in phases.items():
-        for elapsed, cpu, frames, lost, missed, valid, tail in samples:
+        for elapsed, cpu, frames, lost, missed, valid, tail, ui_ns in samples:
             duration = "n/a" if tail < 0 else f"{tail / 1e6:.2f}"
-            print(f"{mode}: {elapsed} ms, process CPU {cpu} ms ({cpu * 1000 / elapsed:.1f} ms/s), "
+            rate = f"{cpu * 1000 / elapsed:.1f}" if elapsed else "n/a"
+            print(f"{mode}: {elapsed} ms, process CPU {cpu} ms ({rate} ms/s), UI thread CPU {ui_ns / 1e6:.2f} ms, "
                   f"{frames} frames, {lost} missed callbacks, {missed}/{valid} over deadline, p95 {duration} ms")
     print("Home pixels differing from first full draw:",
           " ".join(f"{name}={ratio:.2%}" for name, ratio in pictures))
-    print("Same icon objects:", " ".join(f"{phase}={hits}/{count}" for phase, hits, count in cache))
-    require(all(change > 0 for mode, change in pictures if mode == "plain"), "No plain/full visual change")
+    print("Mixed dock icon pixels differing from plain:", " ".join(f"{ratio:.2%}" for ratio in compared))
+    print("Reused icon objects:", " ".join(f"{hits}/{count}" for hits, count in cache))
+    require(all(change > .001 for mode, change in pictures if mode != "full"), "No visible change from full")
+    require(pictures[0][1] == 0 and pictures[-1][1] <= .001, "Full appearance did not return")
     # A clock boundary can draw a few frames. Sustained redrawing is a different failure.
     for mode in (*MODES, "background"):
         require(all(frames * 1000 < 10 * ms for ms, _, frames, *_ in phases[mode]),
@@ -99,9 +113,13 @@ def state(device):
 
 
 def locks(device):
+    package = device.shell("pm", "list", "packages", "-U", PACKAGE)
+    uid = re.search(r"^package:" + re.escape(PACKAGE) + r"\s+uid:(\d+)$", package, re.M)
+    require(uid, "Missing launcher UID")
     dump = device.shell("dumpsys", "power")
     require("Wake Locks:" in dump, "Power service did not report active locks")
-    return sum(PACKAGE in row and "_WAKE_LOCK" in row for row in dump.splitlines())
+    return sum("_WAKE_LOCK" in row and (PACKAGE in row or
+               bool(re.search(r"\buid=" + uid[1] + r"\b", row))) for row in dump.splitlines())
 
 
 def main():
@@ -135,7 +153,7 @@ def main():
             device.focus()
             print(f"Cold start {number+1}: {totals[-1]} ms, focus retained", flush=True)
         print(f"Cold TotalTime median {median(totals)} ms, max {max(totals)} ms")
-        print("Package-named active wake locks before stress:", locks(device))
+        print("Launcher UID or package-named active wake locks before stress:", locks(device))
         device.identify()
         device.focus()
         output = device.shell("am", "instrument", "-w", "-e", "fixture", AVD, "-e", "class",
@@ -150,7 +168,7 @@ def main():
         report = device.shell("run-as", PACKAGE, "cat", "cache/home-perf.txt")
         (temp / "measurements.txt").write_text(report)
         analyze(report)
-        print("Package-named active wake locks after stress:", locks(device))
+        print("Launcher UID or package-named active wake locks after stress:", locks(device))
         require(initial == state(device), "Permission or notification access changed")
         print("Runtime grants and notification access unchanged")
     finally:
