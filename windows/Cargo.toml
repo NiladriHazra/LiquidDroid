@@ -1,34 +1,23 @@
 [package]
-name = "liquiddroid-desktop"
+name = "liquiddroid-glass"
 version = "0.1.0"
 edition = "2024"
 license = "Apache-2.0"
 publish = false
-description = "A reversible floating desktop for Windows 11"
+description = "Opt-in Windows 11 window backdrops with native controls"
 
 [features]
-preview = ["dep:minifb"]
 blood = []
 
 [dependencies]
 rune-motion = { git = "https://github.com/anomalyco/rune", rev = "0d3b016b85bc78ebecd6634d0bed019a9b364b83", default-features = false }
-tiny-skia = "0.11.4"
-image = { version = "=0.25.10", default-features = false, features = ["jpeg", "png"] }
-fontdue = "0.9.3"
-minifb = { version = "0.28", optional = true, default-features = false, features = ["x11"] }
 
 [target.'cfg(windows)'.dependencies]
-windows-numerics = "0.3.1"
-windows-core = "0.62.2"
 windows = { version = "0.62.2", features = [
-    "Graphics_Effects", "Win32_System_WinRT_Graphics_Direct2D", "Win32_Graphics_Direct2D_Common",
-    "System", "UI_Composition_Desktop", "UI_ViewManagement", "Win32_System_WinRT_Composition",
-    "Win32_UI_Accessibility", "Win32_Security",
-    "Foundation", "Media_Control", "Networking_Connectivity",
-    "Win32_Foundation", "Win32_Graphics_Dwm", "Win32_Graphics_Gdi",
-    "Win32_Media_Audio", "Win32_Media_Audio_Endpoints",
-    "Win32_System_Com", "Win32_System_WinRT", "Win32_System_Com_StructuredStorage", "Win32_System_Variant", "Win32_System_LibraryLoader", "Win32_System_Power",
-    "Win32_System_SystemInformation", "Win32_System_Threading",
+    "UI_ViewManagement", "Win32_Foundation", "Win32_Graphics_Dwm",
+    "Win32_Graphics_Gdi", "Win32_System_WinRT", "Win32_System_LibraryLoader",
+    "Win32_System_Power", "Win32_UI_Accessibility", "Win32_UI_Controls",
+    "Win32_Security", "Win32_System_Threading",
     "Win32_UI_HiDpi", "Win32_UI_Input_KeyboardAndMouse", "Win32_UI_Shell",
     "Win32_UI_WindowsAndMessaging"
 ] }
