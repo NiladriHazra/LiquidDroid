@@ -7,6 +7,7 @@ import android.graphics.Paint
 import android.media.MediaMetadata
 import android.media.session.MediaSession
 import android.media.session.PlaybackState
+import android.os.Build
 import android.os.Handler
 import android.os.Looper
 import android.os.SystemClock
@@ -34,7 +35,11 @@ class SessionTest {
             for (i in 0 until n.childCount) search(n.getChild(i) ?: continue)?.let { return it }
             return null
         }
-        return device.uiAutomation.rootInActiveWindow?.takeIf {
+        // A fast play/pause can reuse the same virtual node across two accessibility
+        // events. Query the live semantics tree instead of a cached transport label.
+        val automation = device.uiAutomation
+        if (Build.VERSION.SDK_INT >= 34) automation.clearCache()
+        return automation.rootInActiveWindow?.takeIf {
             it.packageName == device.targetContext.packageName
         }?.let(::search)
     }
