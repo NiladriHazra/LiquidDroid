@@ -81,6 +81,7 @@ internal fun checkLensReadback() {
             val edge = draw(Lenses(steps, size), Illumination())
             val bend = Color.green(edge.getPixel(4, 64)) - Color.green(rest.getPixel(4, 64))
             report("shader neutral=$base face=$face hueSpread=$hue rim=$rim touchDelta=$response edgeFold=$bend")
+            assertTrue("Excess neutral veil or tint", abs(face - base) <= 5 && hue <= 1)
             assertTrue("Missing refraction at the curved edge", bend > 15)
             assertTrue("Missing specular rim", rim > face + 25)
             assertTrue("No localized light response", response > 3)

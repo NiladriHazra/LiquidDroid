@@ -11,6 +11,9 @@ import android.hardware.SensorEvent
 import android.hardware.SensorEventListener
 import android.hardware.SensorManager
 import android.os.Build
+import android.os.Handler
+import android.os.HandlerThread
+import android.os.Looper
 import android.util.Log
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -52,37 +55,73 @@ internal fun rememberLight(context: Context, quiet: Boolean): Illumination {
     DisposableEffect(light, lifecycle) {
         val manager = context.getSystemService(SensorManager::class.java)
         val sensor = if (!quiet) manager?.getDefaultSensor(Sensor.TYPE_GRAVITY) else null
-        val listener = object : SensorEventListener {
-            private var reference: Offset? = null
-            private var filtered = Offset.Zero
-            override fun onAccuracyChanged(sensor: Sensor?, accuracy: Int) = Unit
-            override fun onSensorChanged(event: SensorEvent) {
-                val reading = Offset(event.values[0], event.values[1])
-                if (reference == null) reference = reading
-                val delta = (reading - (reference ?: reading)) / 4f
-                filtered = filtered * .72f + delta * .28f
-                val next = Offset(filtered.x.coerceIn(-1f, 1f), filtered.y.coerceIn(-1f, 1f))
-                if ((light.tilt - next).getDistance() > .027f) light.tilt = next
-            }
+        var active: Gravity? = null
+        fun stop() {
+            active?.close()
+            active = null
+            light.energy.snap(0f)
         }
         val observer = LifecycleEventObserver { _, event ->
             when (event) {
-                Lifecycle.Event.ON_RESUME -> if (sensor != null) manager.registerListener(listener, sensor, 33_333)
-                Lifecycle.Event.ON_PAUSE -> {
-                    manager?.unregisterListener(listener)
-                    light.energy.snap(0f)
+                Lifecycle.Event.ON_RESUME -> if (manager != null && sensor != null && active == null) {
+                    active = Gravity(manager, sensor, light)
                 }
+                Lifecycle.Event.ON_PAUSE -> stop()
                 else -> Unit
             }
         }
         lifecycle.addObserver(observer)
         onDispose {
-            light.energy.snap(0f)
             lifecycle.removeObserver(observer)
-            manager?.unregisterListener(listener)
+            stop()
         }
     }
     return light
+}
+
+// Only visible, motion-enabled glass needs gravity. Filter on the sensor thread, then
+// deliver changed directions to Compose. Pointer light is immediate and independent.
+private class Gravity(
+    private val manager: SensorManager,
+    private val sensor: Sensor,
+    private val light: Illumination
+) : SensorEventListener {
+    private val thread = HandlerThread("Home gravity").apply { start() }
+    private val worker = Handler(thread.looper)
+    private val ui = Handler(Looper.getMainLooper())
+    private val filter = TiltFilter()
+    @Volatile private var closed = false
+
+    init {
+        worker.post { listen() }
+    }
+
+    private fun listen() {
+        if (!closed) manager.registerListener(this, sensor, filter.periodUs, worker)
+    }
+
+    override fun onSensorChanged(event: SensorEvent) {
+        if (closed) return
+        val rate = filter.periodUs
+        if (filter.accept(event.values[0], event.values[1], event.timestamp)) {
+            val direction = Offset(filter.x, filter.y)
+            ui.post { if (!closed) light.tilt = direction }
+        }
+        if (filter.periodUs != rate) {
+            manager.unregisterListener(this)
+            listen()
+        }
+    }
+
+    override fun onAccuracyChanged(sensor: Sensor?, accuracy: Int) = Unit
+
+    fun close() {
+        closed = true
+        worker.post {
+            manager.unregisterListener(this)
+            thread.quitSafely()
+        }
+    }
 }
 
 @Composable
@@ -214,8 +253,10 @@ half4 main(float2 uv) {
     }
     float y = dot(c,float3(0.213,0.715,0.072));
     float v = clamp(uv.y / (2.0 * extent.y), 0.0, 1.0);
-    float mist = (0.015 + 0.060 * power + 0.195 * (1.0 - v) * (1.0 - v)) * (1.0 - 0.46 * depth);
-    c = mix(float3(y), c, 1.09);
+    // Keep the broad face clear. Concentrate the soft reflection at the shoulder.
+    float sheen = (1.0 - v) * (1.0 - v);
+    float mist = (0.006 + 0.020 * power + 0.108 * sheen * sheen) * (1.0 - 0.46 * depth);
+    c = mix(float3(y), c, 1.035);
     c = mix(c, tint.rgb * (0.38 + 0.68 * y), tint.a);
     c = mix(c, float3(1.0), mist) * (1.0 - depth * 0.19 - (0.29 + depth * 0.70) * max(0.0, y - 0.44));
     float shade = (0.06 + 0.046 * power) * lip * (1.0 - spec);
@@ -226,7 +267,8 @@ half4 main(float2 uv) {
     // lip. The bright and shadowed bands travel together as the light moves.
     float band = max(0.0, 1.0 - abs(d / dp - (1.6 + 1.8 * power)) * 0.52);
     float caustic = band * band * max(-reflected, 0.0) * (0.09 + 0.18 * power);
-    float shine = glow + inner + caustic + 0.13 * touch + rim * touch * 0.37;
+    // The fingertip moves the accent along the curved edge without bleaching the face.
+    float shine = glow + inner + caustic + touch * (0.074 + 0.30 * lip + 0.24 * rim);
     float3 reflection = mix(float3(1.0), tint.rgb, tint.a * 0.76);
     c = mix(c * (1.0 - shade), reflection, clamp(shine, 0.0, 0.96));
     float alpha = smoothstep(-0.5,0.5,d);

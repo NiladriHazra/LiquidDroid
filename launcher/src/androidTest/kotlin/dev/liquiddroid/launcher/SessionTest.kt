@@ -112,7 +112,7 @@ class SessionTest {
     // Deliver the gesture to this Activity only. A system dialog cannot receive any event.
     private fun swipe(
         activity: HomeActivity, x: Float, y: Float, endX: Float, endY: Float,
-        duration: Long = 360, hold: Long = 0, cancel: Boolean = false
+        duration: Long = 360, hold: Long = 0, cancel: Boolean = false, reverse: Boolean = false
     ) {
         val start = SystemClock.uptimeMillis()
         fun send(action: Int, t: Float) {
@@ -130,8 +130,13 @@ class SessionTest {
             SystemClock.sleep(duration / 15)
             send(android.view.MotionEvent.ACTION_MOVE, (it + 1) / 15f)
         }
+        if (reverse) repeat(15) {
+            SystemClock.sleep(duration / 15)
+            send(android.view.MotionEvent.ACTION_MOVE, (14 - it) / 15f)
+        }
         SystemClock.sleep(80)
-        send(if (cancel) android.view.MotionEvent.ACTION_CANCEL else android.view.MotionEvent.ACTION_UP, 1f)
+        send(if (cancel) android.view.MotionEvent.ACTION_CANCEL else android.view.MotionEvent.ACTION_UP,
+            if (reverse) 0f else 1f)
         SystemClock.sleep(650)
     }
 
@@ -152,6 +157,9 @@ class SessionTest {
             assertNull(node("Close Control Center"))
             swipe(host, x * .6f, top, x * .6f, top + 130 * dm.density, cancel = true)
             visible("Search App Library")
+            swipe(host, x, top, x, top + 230 * dm.density, reverse = true)
+            visible("Search App Library")
+            assertNull(node("Close Control Center"))
             swipe(host, x, top, x, top + 48 * dm.density)
             visible("Search App Library")
             assertNull(node("Close Control Center"))
@@ -216,6 +224,55 @@ class SessionTest {
                 handle.exactCenterY() - 220 * dm.density)
             visible("Search App Library")
         }
+    }
+
+    // Measure only the visible Search lens on the disposable emulator. Exclude
+    // status/navigation bars and keep screenshot bytes entirely in this process.
+    private fun searchPixels(): IntArray {
+        val area = bounds("Search App Library")
+        require(device.uiAutomation.rootInActiveWindow?.packageName == device.targetContext.packageName)
+        val frame = requireNotNull(device.uiAutomation.takeScreenshot())
+        val image = if (frame.config == Bitmap.Config.HARDWARE) {
+            requireNotNull(frame.copy(Bitmap.Config.ARGB_8888, false)).also { frame.recycle() }
+        } else frame
+        val w = area.width() * 3 / 4
+        val h = area.height() / 2
+        val pixels = IntArray(w * h)
+        image.getPixels(pixels, 0, w, area.centerX() - w / 2, area.centerY() - h / 2, w, h)
+        image.recycle()
+        return pixels
+    }
+
+    private fun checkWallpaper(scenario: ActivityScenario<HomeActivity>, original: Preferences) {
+        fun delta(a: IntArray, b: IntArray): Double {
+            assertEquals(a.size, b.size)
+            var total = 0L
+            for (i in a.indices) for (shift in 0..16 step 8) {
+                total += kotlin.math.abs(((a[i] ushr shift) and 255) - ((b[i] ushr shift) and 255))
+            }
+            return total.toDouble() / (3 * a.size)
+        }
+        val light = original.copy(sky = Sky.Pearl, theme = GlassTheme.Crystal, styling = Styling())
+        val dark = light.copy(sky = Sky.Midnight)
+        scenario.onActivity { it.store.customize(light) }
+        SystemClock.sleep(1100)
+        val pearl = searchPixels()
+        repeat(11) { index ->
+            scenario.onActivity { it.store.customize(if (index % 2 == 0) dark else light) }
+            SystemClock.sleep(42)
+        }
+        var contrast = 0.0
+        await("visible Pearl to Midnight change", ui = true) {
+            contrast = delta(pearl, searchPixels())
+            contrast > 10
+        }
+        scenario.onActivity { assertEquals(Sky.Midnight, Store(it).style.sky); it.store.customize(light) }
+        var restored = 0.0
+        await("restored Search lens", ui = true) {
+            restored = delta(pearl, searchPixels())
+            restored < 3
+        }
+        report("pixel visible Search lens after 12 changes, mean RGB delta=$contrast, restored=$restored")
     }
 
     @Test fun styleChoices() {
@@ -297,6 +354,7 @@ class SessionTest {
                 visible("Search App Library")
                 val appearance = host.store.style
                 try {
+                    if (!appearance.solid) checkWallpaper(scenario, appearance)
                     scenario.onActivity {
                         it.store.customize(appearance.copy(theme = GlassTheme.Iris, dock = DockShape.Capsule,
                             controls = ControlLayout.Compact, showPlayer = false, finish = Finish.ColorGlass))

@@ -48,7 +48,8 @@ internal fun ControlCenter(home: Home) {
         return
     }
     if (home.style.showPlayer && !home.editingTools) ObserveMusic(host.sessions)
-    LaunchedEffect(host, lifecycle) {
+    LaunchedEffect(host, lifecycle, home.editingTools) {
+        if (home.editingTools) return@LaunchedEffect
         lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
             while (true) {
                 host.readSliders()

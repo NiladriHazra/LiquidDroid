@@ -76,7 +76,7 @@ internal enum class ControlLayout(val label: String, val columns: Int) {
     Tiles("Tiles", 3), Compact("Compact", 4)
 }
 internal enum class GlassTheme(val label: String, val accent: Long, val transmission: Float) {
-    Crystal("Crystal", 0xffe5f6ff, .025f),
+    Crystal("Crystal", 0xffe5f6ff, 0f),
     Ocean("Ocean", 0xff7deaff, .23f),
     Iris("Iris", 0xffdeb0ff, .26f),
     Ember("Ember", 0xffffc181, .23f)
