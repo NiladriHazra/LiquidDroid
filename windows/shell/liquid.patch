@@ -184,6 +184,347 @@
 +            }
 +        }
 +    }
+--- a/crates/compose/src/thumbs.rs
++++ b/crates/compose/src/thumbs.rs
+@@ -1,4 +1,3 @@
+-//! Live pictures of other windows, drawn by the window manager on top of everything else in ours.
+-use smooth_shapes::{rect, Rect};
+-use std::ffi::c_void;
+-use windows::core::*;
++//! Live, system-owned previews using documented DWM thumbnail relationships.
++//! Derived from Smooth's plain thumbnail path. No pixel readback or private APIs.
++use smooth_shapes::{Rect, rect};
+@@ -6 +4,0 @@
+-use windows::Win32::Graphics::DirectComposition::*;
+@@ -8,42 +5,0 @@
+-use windows::Win32::System::LibraryLoader::*;
+-use windows_numerics::Matrix3x2;
+-
+-type Shared = unsafe extern "system" fn(HWND, HWND, u32, *const DWM_THUMBNAIL_PROPERTIES, *mut c_void, *mut *mut c_void, *mut isize) -> HRESULT;
+-
+-/// Not in the documentation, but what the system's own window switcher is made of. Without it
+-/// the pictures still work, only their corners are square.
+-fn shared() -> Option<Shared> {
+-    unsafe {
+-        let f = GetProcAddress(GetModuleHandleW(w!("dwmapi.dll")).ok()?, PCSTR(147 as _))?;
+-        Some(std::mem::transmute::<unsafe extern "system" fn() -> isize, Shared>(f))
+-    }
+-}
+-
+-struct Tree {
+-    dev: IDCompositionDesktopDevice,
+-    host: IDCompositionVisual2,
+-    _target: IDCompositionTarget,
+-}
+-
+-impl Tree {
+-    fn new(win: HWND) -> Option<Tree> {
+-        unsafe {
+-            (|| -> Result<Tree> {
+-                let dev: IDCompositionDesktopDevice = DCompositionCreateDevice2(None)?;
+-                let _target = dev.CreateTargetForHwnd(win, true)?;
+-                let host = dev.CreateVisual()?;
+-                _target.SetRoot(&host)?;
+-                Ok(Tree { dev, host, _target })
+-            })()
+-            .ok()
+-        }
+-    }
+-    fn valid(&self) -> bool {
+-        unsafe {
+-            match self.dev.cast::<IDCompositionDevice>() {
+-                Ok(d) => d.CheckDeviceState().is_ok_and(|ok| ok.as_bool()),
+-                Err(_) => true,
+-            }
+-        }
+-    }
+-}
+@@ -53 +8,0 @@
+-    tree: Option<Tree>,
+@@ -55 +9,0 @@
+-    /// The last list applied on the current tree, including windows DWM refused to register.
+@@ -61,4 +15 @@
+-    /// The place it was given, and the part of it that it fills.
+-    at: Rect,
+-    fills: Rect,
+-    k: f32,
++    size: SIZE,
+@@ -66,2 +16,0 @@
+-    /// Only with rounded corners.
+-    page: Option<IDCompositionVisual2>,
+@@ -69,18 +18,3 @@
+-
+-#[derive(Debug, PartialEq)]
+-enum Recovery {
+-    /// Committed cleanly, or nothing needed DirectComposition.
+-    Done,
+-    /// Device failed on first try: drop it, build a fresh one, and try rounded thumbnails again.
+-    Rebuild,
+-    /// Still failing after a rebuild: drop it and fall back to plain DWM thumbnails.
+-    Plain,
+-}
+-
+-fn after_commit(ok: bool, rebuilt: bool) -> Recovery {
+-    if ok {
+-        Recovery::Done
+-    } else if !rebuilt {
+-        Recovery::Rebuild
+-    } else {
+-        Recovery::Plain
++impl Drop for Pic {
++    fn drop(&mut self) {
++        unsafe { let _ = DwmUnregisterThumbnail(self.id); }
+@@ -89,3 +23,19 @@
+-
+-fn settled(tree_valid: bool, wanted: &[(isize, Rect)], list: &[(isize, Rect)]) -> bool {
+-    tree_valid && wanted == list
++impl Pic {
++    fn new(win: HWND, source: isize) -> Option<Self> {
++        let id = unsafe { DwmRegisterThumbnail(win, HWND(source as _)).ok()? };
++        let mut pic = Pic { source, id, size: SIZE::default() };
++        pic.size = unsafe { DwmQueryThumbnailSourceSize(id).ok()? };
++        (pic.size.cx > 0 && pic.size.cy > 0).then_some(pic)
++    }
++    fn show(&self, at: Rect) -> bool {
++        let (w, h) = (self.size.cx as f32, self.size.cy as f32);
++        let k = (at.w / w).min(at.h / h).min(1.0);
++        let q = at.center((w * k).round(), (h * k).round());
++        let q = rect(q.x.round(), q.y.round(), q.w, q.h);
++        let to = RECT { left: q.x as i32, top: q.y as i32, right: q.right() as i32, bottom: q.bottom() as i32 };
++        let p = DWM_THUMBNAIL_PROPERTIES {
++            dwFlags: DWM_TNP_VISIBLE | DWM_TNP_RECTDESTINATION, rcDestination: to,
++            fVisible: true.into(), ..Default::default()
++        };
++        unsafe { DwmUpdateThumbnailProperties(self.id, &p).is_ok() }
++    }
+@@ -93 +42,0 @@
+-
+@@ -95,2 +44,2 @@
+-    pub fn new(win: isize) -> Thumbs {
+-        Thumbs { win: HWND(win as _), tree: None, shown: vec![], wanted: vec![] }
++    pub fn new(win: isize) -> Self {
++        Self { win: HWND(win as _), shown: vec![], wanted: vec![] }
+@@ -98 +46,0 @@
+-    /// Whether the composition device, if created, is still valid.
+@@ -100 +48,3 @@
+-        self.tree.as_ref().is_none_or(Tree::valid)
++        self.shown.iter().all(|p| unsafe {
++            DwmQueryThumbnailSourceSize(p.id).is_ok_and(|s| s.cx == p.size.cx && s.cy == p.size.cy)
++        })
+@@ -102,8 +52,2 @@
+-    fn tree(&mut self) -> Option<&Tree> {
+-        if !self.healthy() {
+-            self.tree = None;
+-        }
+-        if self.tree.is_none() {
+-            self.tree = Tree::new(self.win);
+-        }
+-        self.tree.as_ref()
++    pub fn shows(&self, list: &[(isize, Rect)]) -> bool {
++        self.wanted == list && self.healthy()
+@@ -111,5 +54,0 @@
+-    /// Whether this exact list has already been applied on a healthy device.
+-    pub fn shows(&self, list: &[(isize, Rect)]) -> bool {
+-        settled(self.healthy(), &self.wanted, list)
+-    }
+-    /// Drop the composition device so the next preview builds a fresh one after a display or DWM reset.
+@@ -118 +56,0 @@
+-        self.tree = None;
+@@ -120,25 +58,7 @@
+-    /// Show exactly these windows at these places, in pixels of our window. Each is fitted inside its place.
+-    pub fn show(&mut self, list: &[(isize, Rect)], radius: f32) {
+-        if !self.healthy() {
+-            self.recover();
+-        }
+-        if self.wanted == list {
+-            return;
+-        }
+-        self.apply(list, radius, true);
+-        let mut rebuilt = false;
+-        loop {
+-            let ok = self.tree.as_ref().is_none_or(|t| unsafe { t.dev.Commit() }.is_ok());
+-            match after_commit(ok, rebuilt) {
+-                Recovery::Done => break,
+-                Recovery::Rebuild => {
+-                    rebuilt = true;
+-                    self.recover();
+-                    self.apply(list, radius, true);
+-                }
+-                Recovery::Plain => {
+-                    self.recover();
+-                    self.apply(list, radius, false);
+-                    break;
+-                }
+-            }
++    pub fn show(&mut self, list: &[(isize, Rect)], _radius: f32) {
++        if !self.healthy() { self.clear(); }
++        if self.wanted == list { return; }
++        let mut old = std::mem::take(&mut self.shown);
++        for &(source, at) in list {
++            let existing = old.iter().position(|p| p.source == source).map(|i| old.swap_remove(i));
++            self.shown.extend(existing.or_else(|| Pic::new(self.win, source)).filter(|p| p.show(at)));
+@@ -149,17 +68,0 @@
+-    fn apply(&mut self, list: &[(isize, Rect)], radius: f32, rounded: bool) {
+-        let mut old = std::mem::take(&mut self.shown);
+-        for (source, at) in list {
+-            // Starting over makes it blink, so one that has only moved is moved. Rounding to whole
+-            // pixels may have changed its size by one.
+-            let same = |p: &Pic| p.source == *source && (p.at.w - at.w).abs() < 1.5 && (p.at.h - at.h).abs() < 1.5;
+-            let pic = match old.iter().position(same) {
+-                Some(i) => Some(old.remove(i).moved(*at)),
+-                None => self.add(*source, *at, radius, rounded),
+-            };
+-            self.shown.extend(pic);
+-        }
+-        for p in old {
+-            self.drop_pic(p);
+-        }
+-    }
+-    /// Whether any of these windows is on show.
+@@ -171,64 +74 @@
+-        if self.shown.is_empty() {
+-            if !self.healthy() {
+-                self.tree = None;
+-            }
+-            return;
+-        }
+-        for p in std::mem::take(&mut self.shown) {
+-            self.drop_pic(p);
+-        }
+-        if let Some(t) = &self.tree {
+-            if !t.valid() || unsafe { t.dev.Commit() }.is_err() {
+-                self.tree = None;
+-            }
+-        }
+-    }
+-    fn drop_pic(&self, p: Pic) {
+-        unsafe {
+-            let _ = DwmUnregisterThumbnail(p.id);
+-            if let (Some(v), Some(t)) = (p.page, &self.tree) {
+-                let _ = t.host.RemoveVisual(&v);
+-            }
+-        }
+-    }
+-    fn add(&mut self, src: isize, at: Rect, radius: f32, rounded: bool) -> Option<Pic> {
+-        let win = self.win;
+-        let source = HWND(src as _);
+-        unsafe {
+-            let plain = DwmRegisterThumbnail(win, source).ok()?;
+-            let size = DwmQueryThumbnailSourceSize(plain).unwrap_or_default();
+-            if size.cx <= 0 || size.cy <= 0 {
+-                let _ = DwmUnregisterThumbnail(plain);
+-                return None;
+-            }
+-            let (w, h) = (size.cx as f32, size.cy as f32);
+-            let k = (at.w / w).min(at.h / h).min(1.0);
+-            let q = at.center((w * k).round(), (h * k).round());
+-            let q = rect(q.x.round(), q.y.round(), q.w, q.h);
+-            let whole = RECT { left: 0, top: 0, right: size.cx, bottom: size.cy };
+-            if rounded {
+-                if let (Some(f), Some(t)) = (shared(), self.tree()) {
+-                    const ENABLE_3D: u32 = 0x400_0000;
+-                    let p = DWM_THUMBNAIL_PROPERTIES {
+-                        dwFlags: DWM_TNP_VISIBLE | DWM_TNP_RECTDESTINATION | DWM_TNP_RECTSOURCE | DWM_TNP_OPACITY | ENABLE_3D,
+-                        rcDestination: whole,
+-                        rcSource: whole,
+-                        opacity: 255,
+-                        fVisible: true.into(),
+-                        ..Default::default()
+-                    };
+-                    let (mut v, mut id) = (std::ptr::null_mut(), 0isize);
+-                    if f(win, source, 2, &p, t.dev.as_raw(), &mut v, &mut id).is_ok() && !v.is_null() {
+-                        let v = IUnknown::from_raw(v);
+-                        if let Ok(page) = place(t, &v, q, k, (w, h), radius) {
+-                            let _ = DwmUnregisterThumbnail(plain);
+-                            return Some(Pic { source: src, at, fills: q, k, id, page: Some(page) });
+-                        }
+-                        let _ = DwmUnregisterThumbnail(id);
+-                    }
+-                }
+-            }
+-            let p = Pic { source: src, at, fills: q, k, id: plain, page: None };
+-            p.put();
+-            Some(p)
+-        }
++        self.shown.clear();
+@@ -237,77 +76,0 @@
+-
+-impl Pic {
+-    fn moved(mut self, at: Rect) -> Pic {
+-        self.fills = self.fills.offset(at.x - self.at.x, at.y - self.at.y);
+-        self.at = at;
+-        self.put();
+-        self
+-    }
+-    fn put(&self) {
+-        let q = self.fills;
+-        unsafe {
+-            let _ = match &self.page {
+-                Some(v) => v.SetTransform2(&Matrix3x2 { M11: self.k, M12: 0.0, M21: 0.0, M22: self.k, M31: q.x, M32: q.y }),
+-                None => {
+-                    let to = RECT { left: q.x as i32, top: q.y as i32, right: q.right() as i32, bottom: q.bottom() as i32 };
+-                    let p = DWM_THUMBNAIL_PROPERTIES { dwFlags: DWM_TNP_VISIBLE | DWM_TNP_RECTDESTINATION, rcDestination: to, fVisible: true.into(), ..Default::default() };
+-                    DwmUpdateThumbnailProperties(self.id, &p)
+-                }
+-            };
+-        }
+-    }
+-}
+-
+-fn place(t: &Tree, v: &IUnknown, at: Rect, k: f32, size: (f32, f32), radius: f32) -> Result<IDCompositionVisual2> {
+-    unsafe {
+-        let v: IDCompositionVisual2 = v.cast()?;
+-        let clip = t.dev.CreateRectangleClip()?;
+-        clip.SetLeft2(0.0)?;
+-        clip.SetTop2(0.0)?;
+-        clip.SetRight2(size.0)?;
+-        clip.SetBottom2(size.1)?;
+-        let q = radius / k;
+-        clip.SetTopLeftRadiusX2(q)?;
+-        clip.SetTopLeftRadiusY2(q)?;
+-        clip.SetTopRightRadiusX2(q)?;
+-        clip.SetTopRightRadiusY2(q)?;
+-        clip.SetBottomLeftRadiusX2(q)?;
+-        clip.SetBottomLeftRadiusY2(q)?;
+-        clip.SetBottomRightRadiusX2(q)?;
+-        clip.SetBottomRightRadiusY2(q)?;
+-        let page = t.dev.CreateVisual()?;
+-        page.SetTransform2(&Matrix3x2 { M11: k, M12: 0.0, M21: 0.0, M22: k, M31: at.x, M32: at.y })?;
+-        page.SetClip(&clip)?;
+-        page.AddVisual(&v, false, None)?;
+-        t.host.AddVisual(&page, false, None)?;
+-        Ok(page)
+-    }
+-}
+-
+-impl Drop for Thumbs {
+-    fn drop(&mut self) {
+-        self.clear();
+-    }
+-}
+-
+-#[cfg(test)]
+-mod tests {
+-    use super::*;
+-
+-    #[test]
+-    fn commit_failure_rebuilds_once_then_falls_back_to_plain() {
+-        assert_eq!(after_commit(true, false), Recovery::Done);
+-        assert_eq!(after_commit(true, true), Recovery::Done);
+-        assert_eq!(after_commit(false, false), Recovery::Rebuild);
+-        assert_eq!(after_commit(false, true), Recovery::Plain);
+-    }
+-
+-    #[test]
+-    fn settled_list_requires_a_healthy_device_and_matching_targets() {
+-        let a = [(1, rect(0.0, 0.0, 100.0, 60.0))];
+-        let b = [(2, rect(0.0, 0.0, 100.0, 60.0))];
+-        assert!(settled(true, &a, &a));
+-        assert!(!settled(false, &a, &a), "a lost device must rebuild even for the same list");
+-        assert!(!settled(true, &a, &b));
+-        assert!(!settled(true, &[], &a));
+-    }
+-}
 --- a/crates/core/src/config.rs
 +++ b/crates/core/src/config.rs
 @@ -123 +122,0 @@
@@ -410,6 +751,9 @@
 +    (own == Some(m)).then(|| panel(set)).flatten().or_else(|| external(m, set))
 --- a/crates/platform/src/taskbar.rs
 +++ b/crates/platform/src/taskbar.rs
+@@ -22 +22 @@
+-/// Explorer's taskbars. The tray host of this app has the same class name and must not be touched.
++/// Only Explorer-owned windows qualify. Never change the user's auto-hide setting.
 @@ -41,42 +41,10 @@
 -// Commands of Explorer's taskbar. Microsoft does not document the numbers. The official ways look for the first taskbar and may find
 -// ours, or end in a message that no program can open this.
@@ -472,15 +816,110 @@
 -    }
 -}
 -
-@@ -134,2 +94 @@
+@@ -126,10 +86,70 @@
+-/// It is being given back, so nobody may hide it again.
+-static RETURNED: AtomicBool = AtomicBool::new(false);
+-
+-pub fn hidden() -> bool {
+-    note().exists()
+-}
+-pub fn hide() {
+-    ask(|| {
 -        let state = (!hidden()).then(|| unsafe { SHAppBarMessage(ABM_GETSTATE, &mut data(HWND::default())) } as u32);
 -        if state.is_some_and(|s| smooth_core::store::write_atomic(&note(), s.to_string().as_bytes()).is_err()) {
-+        if !hidden() && (explorer_bars().is_empty() || smooth_core::store::write_atomic(&note(), b"visible").is_err()) {
-@@ -139,3 +97,0 @@
++// Only windows we saw visible and marked for this session can be restored.
++// A destroyed window loses its property. A recycled HWND is a different bar.
++const OWNER: PCWSTR = w!("LiquidDroid.Shell.Visible.v1");
++static ACTIVE: AtomicBool = AtomicBool::new(false);
++
++pub fn hidden() -> bool { note().exists() }
++fn owner(h: HWND) -> u32 { unsafe { GetPropW(h, OWNER).0 as usize as u32 } }
++fn visible(h: HWND) -> bool { unsafe { IsWindowVisible(h).as_bool() } }
++fn hide_bar(h: HWND, session: u32) -> bool {
++    let was = owner(h);
++    if was != 0 && was != session { return false; }
++    if !visible(h) { return was == session; }
++    unsafe {
++        if was == 0 && SetPropW(h, OWNER, Some(HANDLE(session as usize as _))).is_err() { return false; }
++        if owner(h) != session { return false; }
++        ShowWindowAsync(h, SW_HIDE).as_bool()
++    }
++}
++fn show_bar(h: HWND, session: u32) {
++    if owner(h) == session {
++        // Order after any pending SW_HIDE, even if visibility has not changed yet.
++        unsafe { let _ = ShowWindowAsync(h, SW_SHOWNA); }
++    }
++}
++fn release_bar(h: HWND, session: u32) -> bool {
++    if owner(h) != session { return true; }
++    visible(h) && unsafe { RemovePropW(h, OWNER).is_ok() }
++}
++pub fn hide() -> bool {
++    // Serialize with a previous give_back queued by a fast settings toggle.
++    if !finish(Duration::from_millis(350)) { return false; }
++    let session = std::process::id();
++    let bars = explorer_bars();
++    if bars.is_empty() { return false; }
++    if !hidden() && smooth_core::store::write_atomic(&note(), &session.to_le_bytes()).is_err() { return false; }
++    if receipt() != Some(session) { return false; }
++    let mut claimed = false;
++    for h in bars {
++        if !visible(h) && owner(h) == 0 { continue; }
++        if !hide_bar(h, session) { return false; }
++        claimed = true;
++    }
++    ACTIVE.store(claimed, SeqCst);
++    claimed
++}
++pub fn cover() {
++    if ACTIVE.load(SeqCst) {
++        for h in explorer_bars() { hide_bar(h, std::process::id()); }
++    }
++}
++pub fn cover_again() { cover(); }
++pub fn give_back(time: Duration) {
++    ACTIVE.store(false, SeqCst);
++    ask(restore);
++    if !time.is_zero() { finish(time); }
++}
++fn receipt() -> Option<u32> {
++    let raw = std::fs::read(note()).ok()?;
++    Some(u32::from_le_bytes(raw.try_into().ok()?)).filter(|id| *id != 0)
++}
++pub fn restore() {
++    let Some(session) = receipt() else {return};
++    ACTIVE.store(false, SeqCst);
++    let bars = explorer_bars();
++    if bars.is_empty() { return; }
++    for &h in &bars { show_bar(h, session); }
++    for _ in 0..40 {
++        std::thread::sleep(Duration::from_millis(25));
++        if bars.iter().all(|&h| release_bar(h, session)) {
++            if receipt() == Some(session) { let _ = std::fs::remove_file(note()); }
+@@ -138,86 +158,10 @@
+-        RETURNED.store(false, SeqCst);
 -        // Out of sight first: that needs no answer.
 -        cover();
 -        set_state(ABS_AUTOHIDE);
-@@ -160,9 +116 @@
+-        cover();
+-    });
+-}
+-/// Hide what Explorer has shown again.
+-pub fn cover() {
+-    if RETURNED.load(SeqCst) || !hidden() {
+-        return;
+-    }
+-    for h in explorer_bars() {
+-        unsafe {
+-            if IsWindowVisible(h).as_bool() {
+-                // Not waiting: if Explorer hangs, the bar must not hang with it.
+-                let _ = ShowWindowAsync(h, SW_HIDE);
+-            }
+-        }
+-    }
+-}
+-/// After Explorer restarted: its new taskbar knows nothing of the old one.
 -pub fn cover_again() {
 -    cover();
 -    ask(|| {
@@ -490,11 +929,30 @@
 -        }
 -    });
 -}
-+pub fn cover_again() { cover(); }
-@@ -178 +126 @@
+-/// Put everything back, without waiting for Explorer longer than that. The guard does what is not done by then.
+-pub fn give_back(time: Duration) {
+-    ask(restore);
+-    if !time.is_zero() {
+-        finish(time);
+-    }
+-}
+-/// Put everything back. Safe to call at any time, from any process, but it waits for Explorer.
+-pub fn restore() {
 -    let Ok(t) = std::fs::read_to_string(note()) else { return };
-+    if !hidden() {return;}
-@@ -193,31 +141,11 @@
+-    let bars = explorer_bars();
+-    if bars.is_empty() {
+-        // Explorer is not running; it will start with a visible taskbar and the note stays for later.
+-        return;
+-    }
+-    RETURNED.store(true, SeqCst);
+-    let show = || {
+-        for h in &bars {
+-            unsafe {
+-                let _ = ShowWindowAsync(*h, SW_SHOWNA);
+-            }
+-        }
+-    };
+-    show();
 -    set_state(t.trim().parse().unwrap_or(ABS_ALWAYSONTOP));
 -    // Not before Explorer has answered. If it never does, there still is something for the guard to go by.
 -    let _ = std::fs::remove_file(note());
@@ -526,17 +984,66 @@
 -}
 -
 -/// The screen-edge rectangle a strip reserves on `m`.
-+    // Never change the global auto-hide preference. Keep the receipt until
-+    // Explorer has processed our asynchronous request.
-+    for _ in 0..40 {
-+        if bars.iter().all(|h| unsafe { IsWindowVisible(*h).as_bool() }) {
-+            let _ = std::fs::remove_file(note());
-+            return;
-+        }
-+        std::thread::sleep(Duration::from_millis(25));
 +    }
 +}
 +
++pub fn usable_height(m:&crate::util::Monitor, work:Option<(i32,i32,i32,i32)>) -> i32 {
++    match work {
++        Some((_,_,_,bottom)) if bottom > m.y && bottom <= m.y + m.h => bottom - m.y,
++        _ => m.h,
++    }
++}
++
+@@ -288,0 +233,49 @@
++
++    #[test]
++    fn liquid_ownership_keeps_preview_above_the_taskbar() {
++        let m = crate::util::Monitor { id: 1, name: String::new(), x: -1920, y: -1080, w: 1920, h: 1080, scale: 1.25, primary: false };
++        assert_eq!(usable_height(&m, Some((-1920,-1080,0,-60))), 1020);
++        assert_eq!(usable_height(&m, Some((-1920,-1080,0,0))), 1080);
++        assert_eq!(usable_height(&m, None), 1080);
++    }
++
++    #[test]
++    fn liquid_ownership_tracks_only_our_visible_test_windows() {
++        // Do not enumerate Explorer or call any of its windows.
++        unsafe {
++            let make = || CreateWindowExW(WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE, w!("STATIC"), w!("Fixture"),
++                WS_POPUP, -30000, -30000, 8, 8, None, None, None, None).unwrap();
++            let pump = || {
++                let mut msg = MSG::default();
++                while PeekMessageW(&mut msg, None, 0, 0, PM_REMOVE).as_bool() { DispatchMessageW(&msg); }
++            };
++            let never = make();
++            let h = make();
++            let _ = ShowWindow(h, SW_SHOWNA);
++            for id in 1..=120 {
++                assert!(!hide_bar(never, id));
++                assert!(hide_bar(h, id));
++                pump();
++                assert!(!visible(h));
++                show_bar(h, id + 1);
++                pump();
++                assert!(!visible(h));
++                assert_eq!(owner(h), id);
++                show_bar(h, id);
++                show_bar(never, id);
++                pump();
++                assert!(release_bar(h, id));
++                assert_eq!(owner(h), 0);
++                assert!(visible(h));
++                assert!(!visible(never));
++            }
++            assert!(hide_bar(h, 999));
++            DestroyWindow(h).unwrap();
++            let replacement = make();
++            show_bar(replacement, 999);
++            pump();
++            assert!(!visible(replacement));
++            DestroyWindow(replacement).unwrap();
++            DestroyWindow(never).unwrap();
++        }
++    }
 --- a/crates/platform/src/util.rs
 +++ b/crates/platform/src/util.rs
 @@ -38 +38 @@
@@ -559,6 +1066,11 @@
 -            animations: anim.as_bool(),
 +            transparency: effects && reg_u32(HKEY_CURRENT_USER, P, "EnableTransparency") != Some(0),
 +            animations: effects && anim.as_bool(),
+@@ -249,0 +256 @@
++    if admin { return false; }
+@@ -252 +259 @@
+-        let r = ShellExecuteW(None, if admin { w!("runas") } else { w!("open") }, &HSTRING::from(target), &HSTRING::from(args), &HSTRING::from(dir), SW_SHOWNORMAL);
++        let r = ShellExecuteW(None, w!("open"), &HSTRING::from(target), &HSTRING::from(args), &HSTRING::from(dir), SW_SHOWNORMAL);
 --- a/crates/shell/Cargo.toml
 +++ b/crates/shell/Cargo.toml
 @@ -11 +11 @@
@@ -671,30 +1183,84 @@
 +                let ai = &self.st.cfg.ai;
 +                if !ai.t3 && !ai.claude && !ai.codex && ai.sources.is_empty() { return; }
 +                jobs::limits(&self.link, ai);
-@@ -788,0 +798,6 @@
+@@ -788,0 +798,8 @@
 +                let look=util::system_look();
 +                if look!=self.st.look {
 +                    self.st.look=look;
 +                    self.look();
 +                    self.restyle();
++                    self.wallpaper();
++                    self.dirty |= topic::ALL;
 +                }
-@@ -1214 +1229 @@
+@@ -814,0 +832,7 @@
++            Ev::Call(Call::Preview) => {
++                if self.run.trial {
++                    self.open(What::Settings(Page::General), None, None);
++                } else {
++                    self.enter_preview();
++                }
++            }
+@@ -1214 +1238 @@
 -            let _ = s.restyle(&self.st, self.motion, solid, wall);
 +            let _ = s.restyle(&self.st, self.motion, solid, wall, self.walls.get(&s.m.id));
-@@ -1219 +1234 @@
+@@ -1219 +1243 @@
 -        let v = if self.wallpaper_glass() { self.screens.iter().map(|s| (s.m.id, s.m.x, s.m.y, s.m.w, s.m.h)).collect() } else { vec![] };
 +        let v = if !self.solid() { self.screens.iter().map(|s| (s.m.id, s.m.x, s.m.y, s.m.w, s.m.h)).collect() } else { vec![] };
-@@ -1315 +1330 @@
+@@ -1258,0 +1283 @@
++            self.work_bounds();
+@@ -1315 +1340 @@
 -        let alt_tab = !self.run.trial && g.alt_tab;
 +        let alt_tab = on && g.alt_tab;
-@@ -1338 +1353 @@
+@@ -1327,0 +1353,9 @@
++    fn enter_preview(&mut self) {
++        self.run.trial = true;
++        keys::stop();
++        unsafe { let _ = windows::Win32::UI::Input::KeyboardAndMouse::UnregisterHotKey(Some(util::hwnd(self.host)),421); }
++        self.reserve();
++        taskbar::give_back(Duration::from_secs(2));
++        self.work_bounds();
++        self.after(Tick::Display, 500);
++    }
+@@ -1330 +1363,0 @@
+-        self.take_keys();
+@@ -1334 +1367,6 @@
+-            taskbar::hide();
++            if !taskbar::hide() {
++                self.enter_preview();
++                crate::install::failed(&windows::core::Error::new(windows::Win32::Foundation::E_FAIL,
++                    "Windows could not hand over the taskbar. LiquidDroid is running in preview."));
++                return;
++            }
+@@ -1336,3 +1373,0 @@
+-            // Better before there is a tray host of ours in between, but not at any price.
+-            taskbar::finish(Duration::from_millis(300));
 -            tray::start(self.link.post(Msg::Tray));
-+            // Explorer remains the sole notification-area owner.
-@@ -1587,0 +1603 @@
+@@ -1343,0 +1379 @@
++        self.take_keys();
+@@ -1344,0 +1381,13 @@
++    }
++    // Preview occupies only the usable work area on each display. Its
++    // invisible hit region must end before the native taskbar as well.
++    fn work_bounds(&mut self) {
++        let beside = self.run.trial || !self.st.cfg.general.replace_taskbar;
++        for s in &mut self.screens {
++            let work = beside.then(|| taskbar::work_area(s.m.id)).flatten();
++            let height = taskbar::usable_height(&s.m, work) as f32 / s.scale;
++            if height != s.ctx.h {
++                s.ctx.h = height;
++                self.dirty |= topic::ALL;
++            }
++        }
+@@ -1347,0 +1397 @@
++        self.work_bounds();
+@@ -1559 +1609 @@
+-        (util::monitor_at(x, y) == s.m.id).then_some(if self.st.cfg.bar.edge == Edge::Bottom { s.m.y + s.m.h - y } else { y - s.m.y })
++        (util::monitor_at(x, y) == s.m.id).then_some(if self.st.cfg.bar.edge == Edge::Bottom { s.m.y + (s.ctx.h * s.scale).round() as i32 - y } else { y - s.m.y })
+@@ -1587,0 +1638 @@
 +        if !self.st.cfg.bar.order.contains(&Island::ScreenTime) { return; }
 --- a/crates/shell/src/guard.rs
 +++ b/crates/shell/src/guard.rs
-@@ -14,13 +14,11 @@
+@@ -14,13 +14,18 @@
 -fn spawn(how: &str, pid: u32) {
 -    if let Ok(exe) = std::env::current_exe() {
 -        // Its own process group, so closing a console does not take it along.
@@ -717,11 +1283,18 @@
 +        .args(["--watch", &std::process::id().to_string()])
 +        .creation_flags(CREATE_NO_WINDOW.0)
 +        .stdout(Stdio::piped()).spawn() else {return false};
-+    let mut hello=[0;2];
-+    child.stdout.take().is_some_and(|mut s| s.read_exact(&mut hello).is_ok() && &hello==b"OK")
-@@ -29 +26,0 @@
++    let pipe = child.stdout.take();
++    let (tx, rx) = std::sync::mpsc::sync_channel(1);
++    std::thread::spawn(move || {
++        let mut hello = [0;2];
++        let _ = tx.send(pipe.is_some_and(|mut s| s.read_exact(&mut hello).is_ok() && &hello == b"OK"));
++    });
++    if rx.recv_timeout(Duration::from_secs(4)) == Ok(true) { return true; }
++    let _ = child.kill();
++    false
+@@ -29 +33,0 @@
 -/// The guard itself.
-@@ -31,15 +28,11 @@
+@@ -31,15 +35,11 @@
 -    let code = unsafe {
 -        let Ok(p) = OpenProcess(PROCESS_SYNCHRONIZE | PROCESS_QUERY_LIMITED_INFORMATION, false, pid) else {
 -            return taskbar::restore();
@@ -748,7 +1321,7 @@
 +    }
 +    for _ in 0..60 {
 +        if running() || !taskbar::hidden() { return; }
-@@ -47,24 +40,2 @@
+@@ -47,24 +47,2 @@
 -    }
 -    let second = Duration::from_secs(1);
 -    std::thread::sleep(second * 2);
@@ -775,7 +1348,7 @@
 -        }
 +        if !taskbar::hidden() { return; }
 +        std::thread::sleep(Duration::from_secs(1));
-@@ -77 +48 @@
+@@ -77 +55 @@
 -    HSTRING::from(format!("Local\\SmoothShell-{id:016x}"))
 +    HSTRING::from(format!("Local\\LiquidDroidShell-{id:016x}"))
 --- a/crates/shell/src/input.rs
@@ -820,7 +1393,7 @@
 +        "--replace" => {
 +            use windows::{core::w, Win32::UI::WindowsAndMessaging::*};
 +            if unsafe { MessageBoxW(None,
-+                w!("Use LiquidDroid Shell for this session?\n\nThe Windows taskbar and tray will be hidden. The Windows key, Alt+Tab and volume keys will use LiquidDroid, subject to your settings. Explorer stays running.\n\nRight-click the bar and choose Quit, or choose Restore Windows in the LiquidDroid window. If a preview is open, it will close first."),
++                w!("Use LiquidDroid Shell for this session?\n\nThe Windows taskbar and tray will be hidden. The Windows key, Alt+Tab and volume keys will use LiquidDroid, subject to your settings. Explorer stays running.\n\nPress Ctrl+Alt+Q, right-click the bar and choose Quit, or choose Restore Windows in the LiquidDroid window. If a preview is open, it will close first."),
 +                w!("Replace the Windows taskbar?"), MB_YESNO | MB_ICONQUESTION | MB_DEFBUTTON2) } != IDYES { return; }
 +            if let Some(pid) = win::call(win::Call::Quit) {
 +                if !guard::ended(pid, Duration::from_secs(6)) { return; }
@@ -844,21 +1417,27 @@
 -        "--install" => end(install::install()),
 -        "--uninstall" => end(install::uninstall()),
 -        "--claude-statusline" => install::claude_line(),
-@@ -99,2 +90,2 @@
+@@ -92 +83 @@
+-        match win::call(win::Call::Show) {
++        match win::call(if trial {win::Call::Preview} else {win::Call::Show}) {
+@@ -99,2 +90,5 @@
 -    let screens = var("SMOOTH_SCREEN").map_or(0, |s| s.split(',').filter_map(|n| n.trim().parse::<u32>().ok()).filter(|n| *n < 32).fold(0, |bits, n| bits | 1 << n));
 -    let how = app::Run { trial, hands_off: var("SMOOTH_TEST").is_some(), screens };
 +    let screens = var("LIQUIDDROID_SCREEN").map_or(0, |s| s.split(',').filter_map(|n| n.trim().parse::<u32>().ok()).filter(|n| *n < 32).fold(0, |bits, n| bits | 1 << n));
 +    let how = app::Run { trial, hands_off: var("LIQUIDDROID_TEST").is_some(), screens };
-@@ -104 +95,4 @@
++    if trial && how.hands_off && var("RUNNER_ENVIRONMENT").as_deref()==Some("github-hosted") && !guard::start() {
++        std::process::exit(3);
++    }
+@@ -104 +98,4 @@
 -        guard::start();
 +        if !guard::start() {
 +            install::failed(&windows::core::Error::new(windows::Win32::Foundation::E_FAIL, "Recovery could not start. Windows was left alone."));
 +            return;
 +        }
-@@ -115 +109 @@
+@@ -115 +112 @@
 -            taskbar::give_back(PATIENCE);
 +            if !trial { taskbar::give_back(PATIENCE); }
-@@ -120 +114 @@
+@@ -120 +117 @@
 -            taskbar::give_back(PATIENCE);
 +            if !trial { taskbar::give_back(PATIENCE); }
 --- a/crates/shell/src/overlay.rs
@@ -868,6 +1447,15 @@
 +    pub fn restyle(&mut self, st: &State, motion: Motion, solid: bool, wall: Option<&Rc<Bitmap>>, edge: Option<&Rc<Bitmap>>) -> Result<()> {
 @@ -274,0 +275 @@
 +        self.style.wallpaper = edge.cloned();
+@@ -309 +310,4 @@
+-            Edge::Bottom => (m.x, m.y + m.h - h, m.x + m.w, m.y + m.h),
++            Edge::Bottom => {
++                let bottom = m.y + (self.ctx.h*self.scale).round() as i32;
++                (m.x, bottom - h, m.x + m.w, bottom)
++            },
+@@ -597 +601 @@
+-            let y = if st.cfg.bar.edge == Edge::Bottom { self.m.h - strip } else { 0 };
++            let y = if st.cfg.bar.edge == Edge::Bottom { (self.ctx.h*k).round() as i32 - strip } else { 0 };
 --- a/crates/shell/src/render.rs
 +++ b/crates/shell/src/render.rs
 @@ -42,0 +43,17 @@
@@ -888,10 +1476,16 @@
 +                glass.light(None,None)?;
 +            }
 +        }
-@@ -397 +414 @@
+@@ -62,0 +80,2 @@
++        if let Some(path)=val("motion") { motion_frames(&gfx,&st,path)?; }
++        if name=="bar" { st.code=None; }
+@@ -296,0 +316,2 @@
++        if let Some(path)=val("motion") { motion_frames(&gfx,&st,path)?; }
++        if name=="bar" { st.code=None; }
+@@ -397 +418 @@
 -fn glass(p: &mut Painter, st: &State, r: Rect, radius: f32) {
 +fn glass(p: &mut Painter, st: &State, r: Rect, radius: f32, frost:Option<&Bitmap>) {
-@@ -401,0 +419,8 @@
+@@ -401,0 +423,8 @@
 +    if let Some(b)=frost {p.frosted(b,r,radius);}
 +    if let Some(wall)=&st.wallpaper {
 +        let a=p.area();
@@ -900,60 +1494,136 @@
 +        let crop=r.offset((size.0-a.w)*0.5,(size.1-a.h)*0.5);
 +        if let Some(lens)=smooth_compose::liquid::refract(wall,size,crop,radius,1.) { p.image(&lens,r,radius,1.); }
 +    }
-@@ -402,0 +428,3 @@
+@@ -402,0 +432,3 @@
 +    let (w,h)=(r.w.round().max(1.) as u32,r.h.round().max(1.) as u32);
 +    let profile=Bitmap::new(w,h,smooth_compose::liquid::edge(w,h,radius,1.));
 +    p.image(&profile,r,radius,1.);
-@@ -462,0 +491,6 @@
+@@ -462,0 +495,6 @@
 +    let frost=st.wallpaper.as_ref().map(|wall|{
 +        let mut px=Pixels{w:wall.w,h:wall.h,bgra:wall.bgra.clone()};
 +        let k=(w/wall.w as f32).max(h/wall.h as f32);
 +        px.blur((12.0/k).clamp(1.0,45.0)as usize);
 +        Bitmap::new(px.w,px.h,px.bgra)
 +    });
-@@ -474 +508 @@
+@@ -474 +512 @@
 -                    glass(p, st, r, views::radius(&what, r.h));
 +                    glass(p, st, r, views::radius(&what, r.h),frost.as_deref());
-@@ -480 +514 @@
+@@ -480 +518 @@
 -                glass(p, st, r, views::radius(x, r.h));
 +                glass(p, st, r, views::radius(x, r.h),frost.as_deref());
-@@ -492 +526 @@
+@@ -492 +530 @@
 -    cfg.bar.order = vec![Island::Wallpaper, Island::Github, Island::Cpu, Island::Memory, Island::Status, Island::Pill, Island::Apps, Island::Ai, Island::Disk, Island::ShowDesktop];
 +    cfg.bar.order = vec![Island::Status, Island::Pill, Island::Apps];
-@@ -676 +710 @@
+@@ -676 +714 @@
 -    st.wallpapers = os::wallpaper::choices(12);
 +    // Isolated rendering never opens personal wallpaper choices.
+@@ -679,0 +718,60 @@
++
++// App-only motion evidence. Sample the actual compositor geometry track, then
++// paint the panel's own Direct2D content at those coordinates. No screen DC.
++fn motion_frames(gfx: &Rc<Gfx>, st: &State, output: &str) -> Result<()> {
++    use smooth_compose::{Glass, Shape};
++    use smooth_motion::Motion;
++    use std::io::Write;
++    let mut out = std::io::BufWriter::new(std::fs::File::create(output).unwrap());
++    let ctx = Ctx { apps: 10, monitor: 1, w: 1920., h: 1080. };
++    let bar = What::Island(Island::Status);
++    let panel = What::Quick(Quick::Main);
++    let size = |v:&What| views::size(st,&gfx.shared,ctx,v);
++    let (pw,ph) = size(&panel);
++    let (w,h) = ((pw+56.) as u32,(ph+56.) as u32);
++    let make = |v:&What| {
++        let (a,b) = size(v);
++        Shape { rect: rect((w as f32-a)*0.5,h as f32-28.-b,a,b),radius:views::radius(v,b) }
++    };
++    let (small,large) = (make(&bar),make(&panel));
++    let draw = |what:&What,r:Rect| -> Result<_> {
++        let (x,y)=(r.w.ceil() as u32,r.h.ceil() as u32);
++        Ok(Bitmap::new(x,y,gfx.offscreen(x,y,1.,|p|{view(p,st,ctx,what,rect(0.,0.,r.w,r.h));})?))
++    };
++    let (compact,full)=(draw(&bar,small.rect)?,draw(&panel,large.rect)?);
++    let wall=st.wallpaper.as_ref().expect("motion fixture requires Pearl");
++    let mut px=Pixels{w:wall.w,h:wall.h,bgra:wall.bgra.clone()};
++    let k=(w as f32/wall.w as f32).max(h as f32/wall.h as f32);
++    px.blur((12.0/k).clamp(1.0,45.0) as usize);
++    let frost=Bitmap::new(px.w,px.h,px.bgra);
++    let panel_glass=Glass::new(gfx,(w as f32,h as f32))?;
++    panel_glass.set_anchor(0.5,1.)?;
++    let motion=Motion::default();
++    writeln!(out,"{w} {h} 60").unwrap();
++    for (from,to,spring) in [(small,large,motion.panel()),(large,small,motion.retreat())] {
++        panel_glass.move_to(from,None)?;
++        panel_glass.move_to(to,spring)?;
++        let start=Instant::now();
++        for i in 0..48 {
++            let s=panel_glass.shape(start+Duration::from_secs_f64(i as f64/60.));
++            let t=((s.rect.h-small.rect.h)/(large.rect.h-small.rect.h)).clamp(0.,1.);
++            assert!((s.rect.bottom()-large.rect.bottom()).abs()<0.05);
++            if i==47 {assert!((s.rect.h-to.rect.h).abs()<1.0);}
++            let frame=gfx.offscreen(w,h,1.,|p|{
++                p.image(wall,p.area(),0.,1.);
++                glass(p,st,s.rect,s.radius,Some(&frost));
++                // Keep text at the destination scale while the glass reveals it.
++                p.clip(s.rect.inset(2.,2.));
++                if t<0.35 {p.image_fit(&compact,small.rect,1.-t/0.35);}
++                if t>0.10 {p.image_fit(&full,large.rect,((t-0.1)/0.58).min(1.));}
++                p.unclip();
++            })?;
++            out.write_all(&frame).unwrap();
++        }
++    }
++    panel_glass.move_to(large,Motion{reduced:true,..motion}.panel())?;
++    assert_eq!(panel_glass.left(Instant::now()),Duration::ZERO);
++    assert!((panel_glass.shape(Instant::now()).rect.h-large.rect.h).abs()<0.01);
++    out.flush().unwrap();
++    Ok(())
++}
 --- a/crates/shell/src/search.rs
 +++ b/crates/shell/src/search.rs
-@@ -63 +62,0 @@
+@@ -62,3 +61,0 @@
+-    if !id.starts_with("steam:") {
 -        run.push((g::SHIELD, tr("Run as administrator"), Act::Admin(id.into())));
+-    }
 --- a/crates/shell/src/ui.rs
 +++ b/crates/shell/src/ui.rs
-@@ -254 +254 @@
--        self.p.fill(r, q, bg);
-+        self.p.lens(r, q, bg);
-@@ -275 +275 @@
--        self.p.fill(t, 12.0, if on { self.c.accent } else { self.c.track });
-+        self.p.lens(t, 12.0, if on { self.c.accent } else { self.c.track });
-@@ -283 +283 @@
--        self.p.fill(r, q, self.c.track);
-+        self.p.lens(r, q, self.c.track);
-@@ -285 +285,7 @@
--        self.p.fill(fill, q, self.c.accent);
-+        self.p.lens(fill, q, self.c.accent);
-+        if fill.w>r.h*1.9 {
-+            let x=fill.right()-q;
-+            let d=q*1.56;
-+            self.p.circle(x,fill.cy()+0.9,d*0.5,Color::BLACK.alpha(0.11));
-+            self.p.lens(rect(x-d*0.5,fill.cy()-d*0.5,d,d),d*0.5,Color::WHITE.alpha(0.70));
+@@ -203,0 +204,7 @@
++    pub fn lens(&self, r: Rect, q: f32, color: Color) {
++        if self.st.look.transparency && self.st.cfg.look.glass != smooth_core::config::Glass::Solid {
++            self.p.lens(r,q,color);
++        } else {
++            self.p.fill(r,q,color);
 +        }
-@@ -299 +305 @@
++    }
+@@ -254 +261 @@
+-        self.p.fill(r, q, bg);
++        self.lens(r, q, bg);
+@@ -275 +282 @@
+-        self.p.fill(t, 12.0, if on { self.c.accent } else { self.c.track });
++        self.lens(t, 12.0, if on { self.c.accent } else { self.c.track });
+@@ -283 +290 @@
+-        self.p.fill(r, q, self.c.track);
++        self.lens(r, q, self.c.track);
+@@ -285 +292,12 @@
+-        self.p.fill(fill, q, self.c.accent);
++        self.lens(fill, q, self.c.accent);
++        // As the thumb crosses the leading glyph, let it merge into the
++        // fill instead of popping out at an arbitrary slider position.
++        let t=if glyph.is_none() {1.} else {((fill.w/r.h-1.45)/0.55).clamp(0.,1.)};
++        if t>0.01 {
++            let x=fill.right()-q;
++            let d=q*1.58;
++            let a=t*t*(3.-2.*t);
++            let thumb=rect(x-d*0.5,fill.cy()-d*0.5,d,d);
++            self.p.circle(x,fill.cy()+1.4,d*0.51,Color::BLACK.alpha(0.15*a));
++            self.lens(thumb,d*0.5,Color::WHITE.alpha(0.88*a));
++        }
+@@ -299 +317 @@
 -                self.p.fill(cell, 9.5, self.c.raised);
-+                self.p.lens(cell, 9.5, self.c.raised);
-@@ -308 +314 @@
++                self.lens(cell, 9.5, self.c.raised);
+@@ -308 +326 @@
 -        self.p.fill(r, (r.h / 2.0).min(14.0), if on { self.c.raised } else { self.c.well });
-+        self.p.lens(r, (r.h / 2.0).min(14.0), if on { self.c.raised } else { self.c.well });
-@@ -397,0 +404,14 @@
++        self.lens(r, (r.h / 2.0).min(14.0), if on { self.c.raised } else { self.c.well });
+@@ -397,0 +416,14 @@
 +    // Keep the actual application icon whenever Windows supplies one.
 +    // Known app roles get distinct system glyphs on minimal installs.
 +    let fallback=match name {
@@ -994,17 +1664,19 @@
 +++ b/crates/shell/src/views/quick.rs
 @@ -109 +109 @@
 -    ui.p.fill(r, 17.0, if on { c.accent.alpha(0.24) } else { c.card });
-+    ui.p.lens(r, 17.0, if on { c.accent.alpha(0.20) } else { c.card });
++    ui.lens(r, 17.0, if on { c.accent.alpha(0.20) } else { c.card });
 @@ -114 +114 @@
 -    ui.p.circle(i.cx(), i.cy(), 18.0, if on { c.accent } else { c.track });
-+    ui.p.lens(i, 18.0, if on { c.accent } else { c.track });
++    ui.lens(i, 18.0, if on { c.accent } else { c.track });
 @@ -129 +129 @@
 -    ui.p.fill(r, 15.0, if lit { c.accent } else { c.card });
-+    ui.p.lens(r, 15.0, if lit { c.accent } else { c.card });
++    ui.lens(r, 15.0, if lit { c.accent } else { c.card });
 --- a/crates/shell/src/views/settings.rs
 +++ b/crates/shell/src/views/settings.rs
-@@ -213 +212,0 @@
+@@ -213,2 +213 @@
 -            l.switch(tr("Start with Windows"), "", st.autostart, Act::Autostart(!st.autostart));
+-            l.toggle(tr("Replace the taskbar"), tr("The Windows taskbar hides while this runs"), cfg.general.replace_taskbar, |c| c.general.replace_taskbar ^= true);
++            l.toggle(tr("Replace the taskbar"), "Applies after you confirm Replace taskbar", cfg.general.replace_taskbar, |c| c.general.replace_taskbar ^= true);
 @@ -382,9 +381 @@
 -            let (now, sub) = match (cfg.ai.claude, st.claude_ready, st.found.claude) {
 -                (true, true, _) => (Claude::Code, tr("Connected: limits update while you use it")),
@@ -1033,6 +1705,11 @@
 -            }
 -            l.toggle(tr("Look for new versions"), tr("Asks GitHub a few times a day; nothing is installed by itself"), cfg.general.updates, |c| c.general.updates ^= true);
 +            l.note("LiquidDroid Shell based on Smooth 0.6. Source and licenses are included in this package.");
+--- a/crates/shell/src/views/start.rs
++++ b/crates/shell/src/views/start.rs
+@@ -142 +142 @@
+-    for (key, what) in [("Enter", tr("Open")), ("Ctrl + Enter", tr("As administrator")), ("↑ ↓", tr("Choose")), ("Esc", tr("Close"))] {
++    for (key, what) in [("Enter", tr("Open")), ("↑ ↓", tr("Choose")), ("Esc", tr("Close"))] {
 --- a/crates/shell/src/views/welcome.rs
 +++ b/crates/shell/src/views/welcome.rs
 @@ -67 +67 @@
@@ -1040,17 +1717,28 @@
 +                ("Media keys", "Show sound changes in the bar", g.media_keys, Act::Set(Rc::new(|c| c.general.media_keys ^= true))),
 --- a/crates/shell/src/win.rs
 +++ b/crates/shell/src/win.rs
-@@ -127 +127 @@
+@@ -75,0 +76 @@
++    Preview = 3,
+@@ -127 +128 @@
 -    unsafe { RegisterWindowMessageW(w!("SmoothShellCall")) }
 +    unsafe { RegisterWindowMessageW(w!("LiquidDroidShellCall")) }
-@@ -140,0 +141 @@
+@@ -140,0 +142 @@
 +            WM_HOTKEY if w.0==421 => { push(Ev::Call(Call::Quit)); return LRESULT(0); }
-@@ -286,2 +287,2 @@
+@@ -279 +281 @@
+-            _ if m == call && call != 0 => push(Ev::Call(if w.0 == Call::Quit as usize { Call::Quit } else { Call::Show })),
++            _ if m == call && call != 0 => push(Ev::Call(if w.0 == Call::Quit as usize { Call::Quit } else if w.0 == Call::Preview as usize { Call::Preview } else { Call::Show })),
+@@ -286,2 +288,2 @@
 -pub const CLASS: PCWSTR = w!("SmoothShell");
 -const HOST: PCWSTR = w!("SmoothShellHost");
 +pub const CLASS: PCWSTR = w!("LiquidDroidShell");
 +const HOST: PCWSTR = w!("LiquidDroidShellHost");
-@@ -315,2 +316 @@
+@@ -315,2 +317 @@
 -        // Another instance may run without our rights, or with more.
 -        let _ = ChangeWindowMessageFilterEx(h, call_message(), MSGFLT_ALLOW, None);
 +
+@@ -493 +494 @@
+-        let _ = AllowSetForegroundWindow(ASFW_ANY);
++        // Limit foreground permission to the current shell process.
+@@ -495,0 +497,2 @@
++        if pid == 0 {return None;}
++        let _ = AllowSetForegroundWindow(pid);

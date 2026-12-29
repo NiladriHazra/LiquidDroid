@@ -8,6 +8,7 @@ New-Item -ItemType Directory -Path $shell -Force | Out-Null
 New-Item -ItemType Directory -Path $proof -Force | Out-Null
 cargo test --locked --release -p smooth-motion -p smooth-shapes
 cargo test --locked --release -p smooth-compose liquid_
+cargo test --locked --release -p smooth-platform liquid_ownership
 cargo build --locked --release -p smooth-shell
 $exe = Join-Path $shell 'liquiddroid-shell.exe'
 Copy-Item 'target/release/liquiddroid-shell.exe' $exe
@@ -17,12 +18,16 @@ Copy-Item 'COPYING','README.md' $shell
 foreach ($view in @('bar','home','quick','start','switcher')) {
     $file = "$proof/shell-$view.png"
     $theme = if ($view -in @('start','quick')) { 'light' } else { 'dark' }
-    $p = Start-Process -PassThru -FilePath $exe -ArgumentList @('--render',$view,"`"$file`"",$theme,'scale=1.25',"`"wall=$Pearl`"",'accent=#146de6','probe')
-    if (!$p.WaitForExit(25000)) { $p.Kill(); throw "Shell view timeout $view" }
+    $arguments = @('--render',$view,"`"$file`"",$theme,'scale=1.25',"`"wall=$Pearl`"",'accent=#146de6','probe')
+    if ($view -eq 'quick') { $arguments += 'motion=panel.bgra' }
+    $p = Start-Process -PassThru -FilePath $exe -ArgumentList $arguments
+    if (!$p.WaitForExit(45000)) { $p.Kill(); throw "Shell view timeout $view" }
     if ($p.ExitCode -ne 0 -or !(Test-Path $file) -or (Get-Item $file).Length -lt 2048) {
         throw "Cannot render $view"
     }
 }
+python film.py panel.bgra "$proof/shell-motion.png"
+Remove-Item panel.bgra
 if ($env:RUNNER_ENVIRONMENT -eq 'github-hosted') {
     ./preview-test.ps1 -Executable $exe -Proof $proof
 }
@@ -30,4 +35,4 @@ if ($env:RUNNER_ENVIRONMENT -eq 'github-hosted') {
 New-Item -ItemType Directory .cargo -Force | Out-Null
 cargo vendor --locked --versioned-dirs vendor | Set-Content .cargo/config.toml -Encoding utf8NoBOM
 cargo metadata --offline --locked --format-version 1 | Out-Null
-tar.exe -a -cf "$shell/Source.zip" Cargo.lock Cargo.toml COPYING LICENSE crates blood README.md build.ps1 preview-test.ps1 prepare.py liquid.patch .cargo vendor
+tar.exe -a -cf "$shell/Source.zip" Cargo.lock Cargo.toml COPYING LICENSE crates blood README.md build.ps1 preview-test.ps1 film.py prepare.py liquid.patch .cargo vendor
