@@ -1,0 +1,5 @@
+Package {
+    name: "rune_spring"
+    version: "0.1.0"
+    ffi: Ffi { symbols: ["ld_blood_spring_v1"] }
+}

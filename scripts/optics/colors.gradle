@@ -5,7 +5,9 @@ import javax.inject.Inject
 import kotlin.jvm.functions.Function1
 import org.gradle.api.file.DirectoryProperty
 import org.gradle.api.file.FileSystemOperations
+import org.gradle.api.provider.Property
 import org.gradle.api.tasks.CacheableTask
+import org.gradle.api.tasks.Input
 import org.gradle.api.tasks.InputDirectory
 import org.gradle.api.tasks.OutputDirectory
 import org.gradle.api.tasks.PathSensitive
@@ -14,6 +16,7 @@ import org.gradle.api.tasks.TaskAction
 
 @CacheableTask
 abstract class PrepareLiquidDroidColors extends DefaultTask {
+    @Input abstract Property<Boolean> getBaselineCapture()
     @InputDirectory @PathSensitive(PathSensitivity.RELATIVE)
     abstract DirectoryProperty getOriginal()
 
@@ -95,7 +98,7 @@ import androidx.compose.ui.platform.LocalHapticFeedback''')
         return new String(bytes, 'UTF-8')
     }
 
-    private static String controls(File root) {
+    private static String controls(File root, boolean baseline) {
         String src = checked(root, 'GlassControls.kt',
             'db019c6a4dafce286b8bf796a1bc56a535346fc689555f70e846ede2a5fc3a8f')
         src = replaceOnce(src, '''    val appearance = LocalGlassAppearance.current
@@ -103,7 +106,7 @@ import androidx.compose.ui.platform.LocalHapticFeedback''')
             '''    val requestedAppearance = LocalGlassAppearance.current
     val rowContentAlpha = LocalOptionRowContentAlpha.current''')
         String anchor = '    val isLifted by remember(animation) { derivedStateOf { animation.pressProgress > 0.0001f } }'
-        return replaceOnce(src, anchor, anchor + '''
+        src = replaceOnce(src, anchor, anchor + '''
     // LiquidDroid modification. Refraction can change at pointer-up while the spring is
     // still lifting the knob. Swap its optical layer only after this gesture settles.
     var restingLens by remember { mutableStateOf(requestedAppearance.liquidGlassEnabled) }
@@ -114,6 +117,43 @@ import androidx.compose.ui.platform.LocalHapticFeedback''')
         // Do not subscribe idle switches to the value they write after a theme change.
         androidx.compose.runtime.SideEffect { restingLens = requestedAppearance.liquidGlassEnabled }
     }''')
+        if (baseline) return src
+        // The resting switch already uses a solid thumb. Release its parent capture too.
+        return replaceOnce(src, '''    val lensSource = rememberControlLensSource(backdrop, active = appearance.usesRefraction)
+    val trackBackdrop = rememberLayerBackdrop()''',
+            '''    val lensSource = rememberControlLensSource(backdrop, active = appearance.usesRefraction && isLifted)
+    val trackBackdrop = rememberLayerBackdrop()''')
+    }
+
+    // Backport the capture lifetime from Glasmio 9017164 to the pinned slider.
+    // Keep this version's thumb shader, positions, accessibility, gesture and settling code.
+    private static String slider(File root) {
+        String src = checked(root, 'GlasmioSlider.kt',
+            '29045e03aa3c44322671fe48c22a22543cec727a41b1b4ab24fee958efc6c9b6')
+        int start = src.indexOf('            val scope = rememberCoroutineScope()')
+        int end = src.indexOf('            Box(\n', start)
+        if (start < 0 || end < start) throw new GradleException('Review slider animation lifetime')
+        String animation = src.substring(start, end)
+        String lift = '                val isLifted by remember(animation) { derivedStateOf { animation.pressProgress > 0f } }'
+        src = replaceOnce(src, animation, '')
+        src = replaceOnce(src, lift + '\n', '')
+        src = replaceOnce(src, '    val symbolScope = rememberCoroutineScope()',
+            '''    // Modified by LiquidDroid. Only a lifted lens needs live samples from the track,
+    // the endpoint symbols and the enclosing surface. Keep the animation through release.
+''' + animation.readLines().collect { it.substring(8) }.join('\n') + '\n' +
+            lift.substring(12) + '\n    val captureBackdrop = captureSymbols && isLifted')
+        src = replaceOnce(src, 'symbolScope.launch', 'scope.launch')
+        for (String side in ['minimum', 'maximum']) {
+            String symbol = "SliderSymbol(${side}Clock, ${side}Backdrop"
+            src = replaceOnce(src, symbol, symbol + '.takeIf { captureBackdrop }')
+        }
+        src = replaceOnce(src, 'active = appearance.usesRefraction && !isThumbless', 'active = captureBackdrop')
+        src = replaceOnce(src, 'if (appearance.usesRefraction && !isThumbless) {', 'if (captureBackdrop) {')
+        src = replaceOnce(src, 'val thumbGlassModifier = remember(thumbBackdrop,',
+            '''val activeBackdrop = if (captureBackdrop) thumbBackdrop else emptyBackdrop()
+                val thumbGlassModifier = remember(activeBackdrop,''')
+        return replaceOnce(src, 'backdrop = if (appearance.usesRefraction) thumbBackdrop else emptyBackdrop(),',
+            'backdrop = activeBackdrop,')
     }
 
     private static String choiceMenu(File root) {
@@ -221,7 +261,8 @@ val LocalGlassAppearance = compositionLocalOf''')
         }
         new File(output, TARGET).setText(result, 'UTF-8')
         File dir = new File(output, TARGET).parentFile
-        new File(dir, 'GlassControls.kt').setText(controls(root), 'UTF-8')
+        new File(dir, 'GlassControls.kt').setText(controls(root, baselineCapture.get()), 'UTF-8')
+        if (!baselineCapture.get()) new File(dir, 'GlasmioSlider.kt').setText(slider(root), 'UTF-8')
         new File(dir, 'IosMenus.kt').setText(choiceMenu(root), 'UTF-8')
         new File(dir, 'GlasmioPickerView.kt').setText(wheels(root), 'UTF-8')
         new File(dir, 'GlassBottomBar.kt').setText(navigation(root, false), 'UTF-8')
@@ -250,7 +291,11 @@ allprojects { p ->
         } as Action)
         components.onVariants(components.selector().all(), { variant ->
             String name = 'prepareLiquidDroidColors' + variant.name.capitalize()
+            // Only the debug comparison build may restore v0.4.0's always-on capture.
+            boolean baseline = p.path == ':glasmio-ui' && variant.name == 'debug' &&
+                p.providers.gradleProperty('liquidBaselineCapture').orNull == 'true'
             def generator = p.tasks.register(name, PrepareLiquidDroidColors) { task ->
+                task.baselineCapture.set(baseline)
                 task.original.set(p.layout.projectDirectory.dir('src/main/java'))
             }
             variant.sources.kotlin.addGeneratedSourceDirectory(generator,

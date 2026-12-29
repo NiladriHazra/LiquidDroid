@@ -163,6 +163,37 @@ class LiquidSceneTest {
         }
     }
 
+    @Test fun streamingMenuRecoversFromPartialWritesAndAcceptsAll255Fields() {
+        val maximum = List(51) { i -> MenuEntry(if (i == 50) Int.MAX_VALUE else 90 + i, "音量 $i") }
+        val expected = liquidScene("A") { actionMenu(1, "More", maximum) {} }
+        val afterFailure = liquidScene("A") {
+            for (invalid in listOf(maximum + MenuEntry(500, "Extra"), maximum.take(4) + maximum[1])) {
+                assertThrows(IllegalArgumentException::class.java) { actionMenu(1, "More", invalid) {} }
+            }
+            actionMenu(1, "More", maximum) {}
+        }
+        assertArrayEquals(expected.packet, afterFailure.packet)
+        val packet = ScenePacket()
+        val reference = ScenePacket()
+        for (value in (0..101) + Int.MAX_VALUE) {
+            packet.numberString(value)
+            reference.string(value.toString())
+        }
+        assertArrayEquals(reference.snapshot(), packet.snapshot())
+    }
+
+    @Test fun aRetainedBuilderCannotChangePublishedListeners() {
+        lateinit var retained: SceneBuilder
+        val scene = liquidScene("A") {
+            retained = this
+            button(1, "Open") {}
+        }
+        retained.button(2, "Later") { error("Unexpected callback") }
+        scene.dispatch(batch(2 to ""))
+        assertEquals(setOf(1), scene.listeners.keys)
+        assertEquals(setOf(1, 2), retained.finish().listeners.keys)
+    }
+
     @Test fun wheelDateUsesLocalDatesAndColorWellIsAnAction() {
         val leapDay = LocalDate.of(2024, 2, 29)
         var current = leapDay

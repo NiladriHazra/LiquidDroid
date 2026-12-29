@@ -57,6 +57,9 @@ android {
 }
 androidComponents.onVariants { variant ->
     variant.androidTest?.sources?.kotlin?.addStaticSourceDirectory("src/stage/kotlin")
+    if (providers.gradleProperty("liquidFrameProbe").orNull == "true") {
+        variant.androidTest?.sources?.kotlin?.addStaticSourceDirectory("src/frameProbe/kotlin")
+    }
     val useReview = reviewArt.isPresent && variant.buildType != "release"
     val folder = if (useReview) rootProject.file(reviewArt.get()) else project.file("art")
     val prefix = if (useReview) "ios27_wallpaper" else "rune_pearl"

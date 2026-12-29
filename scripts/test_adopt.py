@@ -148,6 +148,22 @@ class InstallerTest(unittest.TestCase):
             src = "import androidx.activity.compose.setContent\nfun start() { setContent { " + block + " } }"
             self.assertEqual(src, adopt.share_theme(src)[0])
 
+    def test_host_mentions_in_comments_and_strings_do_not_disable_shared_settings(self):
+        src = ('import androidx.activity.compose.setContent\n'
+               '// TODO add LiquidDroidApp\n'
+               'fun start() { setContent { MyTheme { Screen("LiquidGlassTheme") } } }')
+        changed, notes = adopt.share_theme(src)
+        self.assertIn('dev.liquiddroid.compose.LiquidDroidApp { Screen("LiquidGlassTheme") }', changed)
+        self.assertEqual(1, len(notes))
+        self.assertEqual((changed, []), adopt.share_theme(changed))
+
+    def test_existing_live_hosts_are_not_double_wrapped(self):
+        for name in ("LiquidDroidApp", "LiquidGlassTheme", "LiquidGlassHost", "LiquidWallpaperHost"):
+            src = ("import androidx.activity.compose.setContent\n"
+                   f"import dev.liquiddroid.compose.{name} as SurfaceHost\n"
+                   "fun start() { setContent { MyTheme { SurfaceHost(image) { Screen() } } } }")
+            self.assertEqual(src, adopt.share_theme(src)[0])
+
     def test_multiple_modules_and_excluding_tests(self):
         module = self.root / "features/feed"
         (module / "src/main/java").mkdir(parents=True)

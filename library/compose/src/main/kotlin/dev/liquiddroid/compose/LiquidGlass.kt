@@ -15,8 +15,12 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.runtime.compositionLocalOf
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
@@ -263,10 +267,33 @@ public fun LiquidSwitch(
     val request = selectionFeedback(
         checked, enabled, if (checked) HapticFeedbackType.ToggleOn else HapticFeedbackType.ToggleOff,
     )
+    var down by remember(enabled) { mutableStateOf<Key?>(null) }
+    val target = modifier
+        .onFocusChanged { if (!it.isFocused) down = null }
+        .onKeyEvent { event ->
+            if (!enabled || event.isAltPressed || event.isCtrlPressed || event.isMetaPressed || event.isShiftPressed) {
+                down = null
+                return@onKeyEvent false
+            }
+            when (event.key) {
+                Key.Enter, Key.NumPadEnter, Key.DirectionCenter, Key.Spacebar -> {
+                    if (event.type == KeyEventType.KeyDown) {
+                        down = event.key
+                    } else if (event.type == KeyEventType.KeyUp && down == event.key) {
+                        down = null
+                        request(!checked)
+                        onCheckedChange(!checked)
+                    } else return@onKeyEvent false
+                    true
+                }
+                else -> false
+            }
+        }
+        .focusable(enabled)
     GlassSwitch(checked, { next ->
         request(next)
         onCheckedChange(next)
-    }, modifier, enabled)
+    }, target, enabled)
 }
 
 @Composable
