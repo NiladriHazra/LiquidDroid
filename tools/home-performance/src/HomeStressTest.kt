@@ -1,6 +1,5 @@
 package dev.liquiddroid.launcher
 
-import android.content.Intent
 import android.graphics.Bitmap
 import android.os.Build
 import android.os.Debug
@@ -10,6 +9,7 @@ import android.os.Looper
 import android.os.Process
 import android.os.SystemClock
 import android.view.FrameMetrics
+import android.view.KeyEvent
 import android.view.PixelCopy
 import android.view.Window
 import android.view.accessibility.AccessibilityNodeInfo
@@ -104,9 +104,60 @@ class HomeStressTest {
             val total = frames.map { it.first }.sorted()
             val deadlines = frames.filter { it.second > 0 }
             val misses = deadlines.count { it.first > it.second }
-            val p95 = if (total.isEmpty()) -1 else total[(95 * total.size - 1) / 100]
-            report.appendLine("sample $name $elapsed $used ${total.size} $lost $misses ${deadlines.size} $p95 $uiNanos")
+            fun rank(percent: Int) = if (total.isEmpty()) -1L else total[(percent * total.size - 1) / 100]
+            report.appendLine("sample $name $elapsed $used ${total.size} $lost $misses ${deadlines.size} " +
+                "${rank(95)} $uiNanos ${rank(50)}")
         }
+    }
+
+    private fun mockFocused(mock: String): Boolean {
+        ui.clearCache()
+        return ui.rootInActiveWindow?.packageName == mock &&
+            host.lifecycle.currentState == Lifecycle.State.CREATED
+    }
+
+    private fun openFromDock(apps: List<App>, layout: Layout, original: Preferences) {
+        val mock = "dev.liquiddroid.probe.first"
+        val probe = apps.single { it.packageName == mock && it.info.componentName.className == "android.app.Activity" }
+        val slot = dockSlots.first
+        val label = "${probe.name}, Dock, position 1"
+        val store = host.store
+        val pinned = layout.move(probe.id, slot)
+        try {
+            sync(main) { store.arrange(pinned) }
+            for (quiet in listOf(false, true, true, false)) {
+                val suffix = if (quiet) "_quiet" else ""
+                val mode = original.copy(quiet = quiet)
+                sync(main) { if (store.style != mode) store.customize(mode) }
+                await("pinned probe") { node(label) != null && store.layout == pinned && store.style == mode }
+                SystemClock.sleep(1200)
+                sample("open$suffix") {
+                    press(label)
+                    await("stopped Home and focused probe") { mockFocused(mock) }
+                }
+                SystemClock.sleep(1500)
+                check(mockFocused(mock))
+                sample("background$suffix") { SystemClock.sleep(6000) }
+                check(mockFocused(mock))
+                sample("return$suffix") {
+                    check(mockFocused(mock))
+                    val down = SystemClock.uptimeMillis()
+                    for (action in listOf(KeyEvent.ACTION_DOWN, KeyEvent.ACTION_UP)) {
+                        val key = KeyEvent(down, SystemClock.uptimeMillis(), action, KeyEvent.KEYCODE_BACK, 0)
+                        check(ui.injectInputEvent(key, true))
+                    }
+                    await("return from probe") {
+                        host.lifecycle.currentState == Lifecycle.State.RESUMED && node(label) != null
+                    }
+                    // Keep return frames in this sample even after focus has already changed.
+                    SystemClock.sleep(1200)
+                }
+                check(node("Search App Library") != null)
+            }
+        } finally {
+            sync(main) { store.arrange(layout) }
+        }
+        check(Store(host).layout == layout)
     }
 
     private fun settingsRound() {
@@ -235,17 +286,7 @@ class HomeStressTest {
                         }
                     }
                     check(node("Search App Library") != null)
-                    val mock = "dev.liquiddroid.probe.first"
-                    sync(main) { host.startActivity(Intent().setClassName(mock, "android.app.Activity")) }
-                    await("synthetic app focus") {
-                        ui.clearCache()
-                        ui.rootInActiveWindow?.packageName == mock &&
-                            host.lifecycle.currentState == Lifecycle.State.CREATED
-                    }
-                    SystemClock.sleep(1500)
-                    sample("background") { SystemClock.sleep(6000) }
-                    ui.clearCache()
-                    check(ui.rootInActiveWindow?.packageName == mock)
+                    openFromDock(apps, layout, original)
                 } finally {
                     sync(main) {
                         if (store.style != original) store.customize(original)

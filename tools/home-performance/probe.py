@@ -2,6 +2,7 @@
 """Run on the workflow's empty emulator only. Never send input to another package."""
 import os
 from pathlib import Path
+from math import ceil
 import re
 from statistics import median
 import sys
@@ -16,6 +17,8 @@ MOCK = "dev.liquiddroid.probe.first"
 MODES = ("full", "full_quiet", "plain", "mixed", "mixed_quiet", "reduced")
 SETTLING = tuple(f"settle_{mode}" for mode in MODES)
 SWITCHES = ("switching", "switching_quiet")
+TRIPS = tuple(f"{step}{suffix}" for suffix in ("", "_quiet", "_quiet", "")
+              for step in ("open", "background", "return"))
 
 
 def require(ok, reason):
@@ -62,24 +65,29 @@ def analyze(report):
                     "Repeated icon request lost a cache entry")
             cache.append((hits, requests))
         else:
-            require(kind == "sample" and name in (*MODES, *SETTLING, "background", *SWITCHES, "miss", "hit"),
+            require(kind == "sample" and name in (*MODES, *SETTLING, *TRIPS, *SWITCHES, "miss", "hit"),
                     "Unknown measurement")
-            elapsed, cpu, drawn, lost, missed, valid, p95, ui_ns = values
+            elapsed, cpu, drawn, lost, missed, valid, p95, ui_ns, p50 = values
             require(elapsed >= 0 and cpu >= 0 and ui_ns >= 0 and lost >= 0 and 0 <= missed <= valid <= drawn
-                    and (p95 == -1 if drawn == 0 else p95 >= 0), "Bad frame statistics")
+                    and (p50 == p95 == -1 if drawn == 0 else 0 <= p50 <= p95), "Bad frame statistics")
             if name in SWITCHES:
                 mode_order.append(name)
                 require(drawn > 0 and valid > 0, "Frame listener saw no timed transitions")
             elif name in SETTLING:
                 mode_order.append(name)
                 require(elapsed >= 8000, "Incomplete settling sample")
-            elif name in MODES or name == "background":
+            elif name in MODES or name.startswith("background"):
                 mode_order.append(name)
                 require(elapsed >= 6000 and lost == 0, "Incomplete idle sample")
+            elif name in TRIPS:
+                mode_order.append(name)
+                require(elapsed > 0, "Missing app transition")
+                if name.startswith("return"):
+                    require(drawn > 0, "No Home frames on return")
             phases.setdefault(name, []).append(values)
     expected = [*MODES, *reversed(MODES)]
     order = [sample for mode in expected for sample in (f"settle_{mode}", mode)]
-    require(mode_order == order + [*SWITCHES, *reversed(SWITCHES), "background"]
+    require(mode_order == order + [*SWITCHES, *reversed(SWITCHES), *TRIPS]
             and [p[0] for p in pictures] == expected and len(parity) == 2
             and [c[0] for c in compared] == [m for m in expected if m.startswith("mixed")],
             "Missing comparison")
@@ -87,11 +95,11 @@ def analyze(report):
     require([len(phases.get(p, [])) for p in ("miss", "hit")] == [2, 2],
             "Missing stress phase")
     for mode, samples in phases.items():
-        for elapsed, cpu, frames, lost, missed, valid, tail, ui_ns in samples:
-            duration = "n/a" if tail < 0 else f"{tail / 1e6:.2f}"
+        for elapsed, cpu, frames, lost, missed, valid, tail, ui_ns, middle in samples:
+            duration = "n/a" if tail < 0 else f"{middle / 1e6:.2f}/{tail / 1e6:.2f} ms"
             rate = f"{cpu * 1000 / elapsed:.1f}" if elapsed else "n/a"
             print(f"{mode}: {elapsed} ms, process CPU {cpu} ms ({rate} ms/s), UI thread CPU {ui_ns / 1e6:.2f} ms, "
-                  f"{frames} frames, {lost} missed callbacks, {missed}/{valid} over deadline, p95 {duration} ms")
+                  f"{frames} frames, {lost} missed callbacks, {missed}/{valid} over deadline, p50/p95 {duration}")
     print("Home pixels differing from first full draw:",
           " ".join(f"{name}={ratio:.2%}" for name, ratio in pictures))
     print("Mixed dock icon pixels differing from plain:",
@@ -105,7 +113,7 @@ def analyze(report):
             "Reduce motion changed the stationary glass")
     require(pictures[0][1] == 0 and pictures[-1][1] <= .001, "Full appearance did not return")
     # A clock boundary can draw a few frames. Sustained redrawing is a different failure.
-    for mode in (*MODES, "background"):
+    for mode in (*MODES, "background", "background_quiet"):
         require(all(frames * 1000 < 10 * ms for ms, _, frames, *_ in phases[mode]),
                 f"Continuous redraw in {mode}")
 
@@ -166,7 +174,8 @@ def main():
             time.sleep(1)
             device.focus()
             print(f"Cold start {number+1}: {totals[-1]} ms, focus retained", flush=True)
-        print(f"Cold TotalTime median {median(totals)} ms, max {max(totals)} ms")
+        p95 = sorted(totals)[ceil(.95 * len(totals)) - 1]
+        print(f"Cold TotalTime n={len(totals)}, median {median(totals)} ms, p95 {p95} ms, max {max(totals)} ms")
         print("Launcher UID or package-named active wake locks before stress:", locks(device))
         device.identify()
         device.focus()
