@@ -1,0 +1,389 @@
+package dev.liquiddroid.launcher
+
+import androidx.activity.compose.BackHandler
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.*
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
+import androidx.compose.foundation.background
+import androidx.compose.foundation.gestures.*
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.pager.HorizontalPager
+import androidx.compose.foundation.pager.PagerState
+import androidx.compose.foundation.pager.rememberPagerState
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.graphics.*
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.unit.LayoutDirection
+import kotlinx.coroutines.delay
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.unit.IntSize
+import dev.liquiddroid.portable.rememberRuneBackdrop
+import dev.liquiddroid.portable.runeSource
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.launch
+
+@Stable
+internal class Home(
+    val host: HomeActivity,
+    val pager: PagerState,
+    private val scope: CoroutineScope,
+    editMode: MutableState<Boolean>
+) {
+    val store get() = host.store
+    val style get() = store.style
+    val layout get() = store.layout ?: Layout(emptyMap())
+    var editing by editMode
+    var moving by mutableStateOf<String?>(null)
+    var menu by mutableStateOf<App?>(null)
+    var settings by mutableStateOf(false)
+    var query by mutableStateOf("")
+    var focusSearch by mutableStateOf(false)
+    var pickSlot by mutableStateOf<Int?>(null)
+    val library get() = layout.pageCount + if (editing) 1 else 0
+
+    // Only bounds of currently composed slots are kept, in the same root coordinate space.
+    val bounds = mutableStateMapOf<Int, Rect>()
+    val origins = mutableMapOf<Int, Rect>()
+    var dragging by mutableStateOf<App?>(null)
+    var finger by mutableStateOf(Offset.Zero)
+    fun hit(point: Offset) = bounds.entries.firstOrNull {
+        (it.key < 0 || pageOf(it.key) == pager.currentPage) && it.value.contains(point)
+    }?.key
+    val hover by derivedStateOf { if (dragging == null || pager.isScrollInProgress) null else hit(finger) }
+    var arrival by mutableStateOf<Arrival?>(null)
+
+    private val sheet = RuneMotion()
+    val controls get() = sheet.value
+    fun finishSettle() = sheet.finish()
+    var editingTools by mutableStateOf(false)
+    var expandedPlayer by mutableStateOf(false)
+
+    fun dragControls(delta: Float) {
+        // Keep the dismiss handle composed if a finger travels past the closed position.
+        sheet.snap((controls + delta).coerceIn(.001f, 1f))
+    }
+
+    fun releaseControls(velocityDp: Float, startedOpen: Boolean) {
+        val speed = velocityDp.takeIf { it.isFinite() }?.coerceIn(-2400f, 2400f) ?: 0f
+        showControls(keepControlsOpen(controls, speed, startedOpen), speed / 340f)
+    }
+
+    fun showControls(open: Boolean, velocity: Float? = null) {
+        if (open) {
+            focusSearch = false
+            host.readSliders()
+        } else {
+            editingTools = false
+            expandedPlayer = false
+        }
+        sheet.aim(scope, if (open) 1f else 0f, .36f, velocity, style.quiet)
+    }
+
+    fun go(page: Int, instant: Boolean = false) {
+        scope.launch {
+            if (instant || style.quiet) pager.scrollToPage(page)
+            else pager.animateScrollToPage(page, animationSpec = tween(285, easing = FastOutSlowInEasing))
+        }
+    }
+
+    fun browse(search: Boolean, slot: Int? = null) {
+        pickSlot = slot
+        focusSearch = search
+        query = ""
+        go(library)
+    }
+
+    fun closeLibrary() {
+        val slot = pickSlot
+        pickSlot = null
+        focusSearch = false
+        query = ""
+        go(if (slot == null) 0 else pageOf(slot))
+    }
+
+    fun edit(id: String? = null) {
+        val fromLibrary = pager.currentPage == library
+        menu = null
+        settings = false
+        editing = true
+        moving = id
+        if (fromLibrary) go(pageOf(id?.let(layout::slotOf) ?: 0))
+    }
+
+    fun finishEdit() {
+        if (pager.currentPage >= layout.pageCount) go(layout.pageCount - 1, true)
+        editing = false
+        dragging = null
+        arrival = null
+        moving = null
+        pickSlot = null
+    }
+
+    fun place(app: String, slot: Int) {
+        val origin = layout.slotOf(app)
+        val old = origin?.let { bounds[it] }
+        val dest = bounds[slot]
+        if (!style.quiet && dest != null && origin != slot) {
+            val from = if (dragging?.id == app) finger else old?.center
+            if (from != null && (from - dest.center).getDistance() < dest.width * 5f) {
+                arrival = Arrival(slot, from - dest.center, origin, old?.center?.let { dest.center - it })
+            }
+        }
+        store.arrange(layout.move(app, slot))
+        moving = null
+        dragging = null
+        menu = null
+    }
+
+    fun tap(slot: Int, app: App?) {
+        val selected = moving
+        when {
+            editing && selected != null && app?.id != selected -> place(selected, slot)
+            editing && app != null -> menu = app
+            app == null -> browse(false, slot)
+            else -> host.launchApp(app, origins[slot])
+        }
+    }
+
+    fun reset() {
+        showControls(false)
+        settings = false
+        menu = null
+        finishEdit()
+        query = ""
+        focusSearch = false
+        go(0, true)
+    }
+
+    fun back() {
+        when {
+            menu != null -> menu = null
+            settings -> settings = false
+            expandedPlayer -> expandedPlayer = false
+            editingTools -> editingTools = false
+            controls > 0 -> showControls(false)
+            pager.currentPage == library -> closeLibrary()
+            moving != null -> moving = null
+            editing -> finishEdit()
+            else -> go(0)
+        }
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+internal fun LiquidHome(host: HomeActivity) {
+    val style = host.store.style
+    val backdrop = rememberRuneBackdrop()
+    var window by remember { mutableStateOf(IntSize.Zero) }
+    val wall = rememberWallpaper(style.sky, window)
+    val lens = rememberOptics(wall, window)
+    val light = rememberLight(host, style.quiet || style.solid)
+    val scope = rememberCoroutineScope()
+    val density = LocalDensity.current
+    val blur = remember(density, style.solid, style.quiet) {
+        if (android.os.Build.VERSION.SDK_INT >= 31 && !style.solid && !style.quiet)
+            Array(9) { index ->
+                val radius = with(density) { (index * 2.5f).dp.toPx() }
+                if (index == 0) null else BlurEffect(radius, radius, TileMode.Clamp)
+            }
+        else null
+    }
+    val pages = host.store.layout?.pageCount ?: 1
+    // The final page is always the library. Editing inserts one uncommitted page before it.
+    val editing = remember { mutableStateOf(false) }
+    val pager = rememberPagerState { pages + if (editing.value) 2 else 1 }
+    val home = remember { Home(host, pager, scope, editing) }
+    LaunchedEffect(style.quiet) { if (style.quiet) home.finishSettle() }
+    LaunchedEffect(home.arrival) {
+        if (home.arrival != null) { delay(620); home.arrival = null }
+    }
+    LaunchedEffect(host.homePress) { if (host.homePress > 0) home.reset() }
+    // The pager can retain the offscreen text field after navigation. Dismiss the IME
+    // explicitly so the dock remains reachable on both tap and swipe dismissal.
+    val focus = LocalFocusManager.current
+    val keyboard = LocalSoftwareKeyboardController.current
+    val overlay = home.settings || home.controls > 0f
+    val imeOpen = WindowInsets.isImeVisible
+    LaunchedEffect(pager.targetPage, home.library, overlay, imeOpen) {
+        if (pager.targetPage != home.library || overlay) {
+            if (overlay) home.focusSearch = false
+            focus.clearFocus(force = true)
+            keyboard?.hide()
+        }
+    }
+    LaunchedEffect(pager.settledPage) {
+        if (pager.settledPage != home.library) {
+            home.query = ""
+            home.focusSearch = false
+            home.pickSlot = null
+        }
+    }
+    BackHandler(host.isHome || pager.currentPage != 0 || home.settings || home.editing ||
+        home.controls > 0f || home.menu != null) { home.back() }
+
+    MaterialTheme(colorScheme = darkColorScheme(primary = Accent, surface = Slate, onSurface = Color.White)) {
+        CompositionLocalProvider(LocalStyle provides style, LocalGlass provides backdrop, LocalLight provides light, LocalOptics provides lens) {
+            Box(Modifier.fillMaxSize().background(Slate).onSizeChanged { window = it }.illuminate(light).editDrag(home, window.width)) {
+                Box(Modifier.fillMaxSize().runeSource(backdrop).wallpaper(wall))
+                val apps = host.apps
+                val appMap = remember(apps) { apps.orEmpty().associateBy { it.id } }
+                val covered = home.settings || home.controls > 0 || home.menu != null
+                Box(
+                    Modifier.fillMaxSize()
+                        .then(if (covered) Modifier.clearAndSetSemantics {} else Modifier)
+                        .graphicsLayer {
+                            // Keep the actual Home scene faintly visible while the controls
+                            // move in. Reuse a small quantized set of effects during the drag.
+                            renderEffect = blur?.get((home.controls * 8f).toInt().coerceIn(0, 8))
+                            alpha = 1f - home.controls * (if (blur == null) 1f else .66f)
+                            if (!style.quiet) {
+                                scaleX = 1f - home.controls * .06f
+                                scaleY = scaleX
+                            }
+                        }
+                ) {
+                    if (apps.isNullOrEmpty()) {
+                        Column(Modifier.align(Alignment.Center), horizontalAlignment = Alignment.CenterHorizontally) {
+                            if (apps == null && !host.error) CircularProgressIndicator()
+                            else {
+                                Text("No launchable apps available", color = Color.White)
+                                Pill("Try again") { host.refresh() }
+                                Pill("Home app settings") { host.open(Tool.Home) }
+                            }
+                        }
+                    } else {
+                        Pages(home, appMap)
+                    }
+                }
+                val duration = if (style.quiet) 0 else 240
+                AnimatedVisibility(home.settings,
+                    enter = fadeIn(tween(duration)) + slideInVertically(tween(duration)) { it / 8 },
+                    exit = fadeOut(tween(duration)) + slideOutVertically(tween(duration)) { it / 8 }
+                ) { PreferencesScreen(home) }
+                if (home.controls > 0f) ControlCenter(home)
+                home.menu?.let {
+                    // Dialog content has its own window, and cannot sample the activity layer.
+                    CompositionLocalProvider(LocalGlass provides null, LocalOptics provides null) { AppMenu(home, it) }
+                }
+                home.dragging?.let { app ->
+                    Box(Modifier.graphicsLayer {
+                        translationX = home.finger.x - 35.dp.toPx()
+                        translationY = home.finger.y - 46.dp.toPx()
+                    }) { AppIcon(app, 70.dp, host.icons) }
+                }
+            }
+        }
+    }
+}
+
+internal class Arrival(val slot: Int, val shift: Offset, val source: Int?, val swap: Offset?)
+
+// Keep the gesture above the pager. The cell at the starting point can be disposed when
+// switching pages. A canceled drag must never commit its last hover target.
+@Composable
+private fun Modifier.editDrag(home: Home, width: Int): Modifier {
+    if (!home.editing || home.settings || home.controls > 0f || home.menu != null ||
+        home.pager.currentPage == home.library) return this
+    val feedback = LocalHapticFeedback.current
+    val rtl = LocalLayoutDirection.current == LayoutDirection.Rtl
+    val edge = remember(width, rtl) {
+        derivedStateOf {
+            if (home.dragging == null) 0
+            else pageEdge(home.finger.x, width, rtl)
+        }
+    }
+    LaunchedEffect(edge.value, home.pager.settledPage, home.dragging) {
+        val dir = edge.value
+        if (dir != 0) {
+            delay(560)
+            val next = home.pager.settledPage + dir
+            if (home.dragging != null && !home.pager.isScrollInProgress && next in 0 until home.library) {
+                feedback.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                home.go(next)
+            }
+        }
+    }
+    return pointerInput(home) {
+        try {
+            detectDragGesturesAfterLongPress(
+                onDragStart = { point ->
+                    val id = home.hit(point)?.let { home.layout.cells[it] }
+                    val app = home.host.apps?.firstOrNull { it.id == id }
+                    if (app != null) {
+                        feedback.performHapticFeedback(HapticFeedbackType.LongPress)
+                        home.finger = point
+                        home.dragging = app
+                        home.moving = app.id
+                    }
+                },
+                onDragEnd = {
+                    val app = home.dragging
+                    if (app != null) {
+                        home.hover?.let { home.place(app.id, it) }
+                        home.moving = null
+                        home.dragging = null
+                    }
+                },
+                onDragCancel = { if (home.dragging != null) { home.moving = null; home.dragging = null } }
+            ) { event, _ ->
+                if (home.dragging != null) {
+                    event.consume()
+                    home.finger = event.position
+                }
+            }
+        } finally {
+            if (home.dragging != null) {
+                home.dragging = null
+                home.moving = null
+            }
+        }
+    }
+}
+
+@Composable
+private fun Pages(home: Home, apps: Map<String, App>) {
+    val pager = home.pager
+    BoxWithConstraints(Modifier.fillMaxSize().safeDrawingPadding(), contentAlignment = Alignment.TopCenter) {
+        val width = maxWidth.coerceAtMost(536.dp)
+        val metrics = homeMetrics(width, maxHeight, home.style)
+        HorizontalPager(
+            pager, Modifier.fillMaxSize(),
+            userScrollEnabled = home.dragging == null,
+            verticalAlignment = Alignment.Top
+        ) { page ->
+            if (page == home.library) Library(home)
+            else HomePage(home, page, apps, metrics)
+        }
+        // A single dock belongs to Home. Paging moves only the grid underneath it.
+        // The final transition to the library withdraws the dock with the page.
+        if (pager.currentPage != home.library || pager.isScrollInProgress) {
+            Box(Modifier.align(Alignment.BottomCenter).width(width).graphicsLayer {
+                val leave = (pager.currentPage + pager.currentPageOffsetFraction - home.library + 1f)
+                    .coerceIn(0f, 1f)
+                alpha = 1f - leave
+                if (!home.style.quiet) translationY = size.height * leave * .65f
+            }) { Dock(home, apps, metrics) }
+        }
+    }
+}
+
+@Composable
+internal fun Modifier.blockBackground(onBlank: () -> Unit = {}): Modifier =
+    pointerInput(Unit) { detectTapGestures(onTap = { onBlank() }) }

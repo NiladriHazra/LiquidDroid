@@ -1,0 +1,299 @@
+package dev.liquiddroid.launcher
+
+import androidx.compose.foundation.*
+import androidx.compose.animation.core.*
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.Text
+import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.*
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.input.pointer.util.VelocityTracker
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import kotlin.math.abs
+import androidx.compose.ui.layout.boundsInRoot
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.semantics.*
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+
+internal data class HomeMetrics(
+    val width: Dp, val icon: Dp, val row: Dp, val top: Dp, val dock: Dp, val navigation: Dp
+)
+
+@Composable
+internal fun homeMetrics(width: Dp, height: Dp, style: Preferences): HomeMetrics {
+    val icon = (width * if (style.large) .179f else .158f).coerceIn(44.dp, 80.dp)
+    val caption = if (style.labels) with(LocalDensity.current) { 19.sp.toDp() } else 2.dp
+    val dock = (width * .251f).coerceIn(icon + 26.dp, icon + 44.dp)
+    val top = (height * .045f).coerceIn(10.dp, 44.dp)
+    val navigation = (height * .084f).coerceIn(52.dp, 70.dp)
+    val available = (height - dock - 7.dp - navigation - top) / 6
+    val minimum = icon + caption + 5.dp
+    val row = available.coerceIn(minimum, maxOf(minimum, width * .257f))
+    return HomeMetrics(width, icon, row, top, dock, navigation)
+}
+
+@Composable
+internal fun HomePage(home: Home, page: Int, apps: Map<String, App>, m: HomeMetrics) {
+    val scroll = rememberScrollState()
+    val feedback = LocalHapticFeedback.current
+    val rows = if (page == 0) 4 else 6
+    val widgets = page == 0 && home.style.widgets
+    val visibleHeight = m.dock + m.navigation + 7.dp
+    Box(Modifier.fillMaxSize().padding(bottom = visibleHeight), contentAlignment = Alignment.TopCenter) {
+        Column(
+            Modifier.width(m.width).fillMaxHeight()
+                .homeSwipes(home, scroll).verticalScroll(scroll)
+                .pointerInput(home.editing) {
+                    if (home.editing) return@pointerInput
+                    detectTapGestures(onLongPress = {
+                        if (!home.editing) {
+                            feedback.performHapticFeedback(HapticFeedbackType.LongPress)
+                            home.edit()
+                        }
+                    })
+                }
+                .padding(horizontal = m.width * .04f)
+                .graphicsLayer {
+                    if (!home.style.quiet) {
+                        val offset = home.pager.currentPage - page + home.pager.currentPageOffsetFraction
+                        val factor = 1f - .035f * abs(offset).coerceAtMost(1f)
+                        scaleX = factor
+                        scaleY = factor
+                    }
+                },
+            horizontalAlignment = Alignment.CenterHorizontally
+        ) {
+            Spacer(Modifier.height(m.top))
+            if (widgets) {
+                Widgets(home.host, Modifier.fillMaxWidth().height(m.row * 2).padding(horizontal = m.width * .027f))
+            }
+            repeat(rows) { row ->
+                Row(Modifier.fillMaxWidth().height(m.row), verticalAlignment = Alignment.CenterVertically) {
+                    repeat(4) { column ->
+                        val slot = pageStart(page) + row * 4 + column
+                        Cell(home, page, slot, apps[home.layout.cells[slot]], m.icon, Modifier.weight(1f).fillMaxHeight())
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+internal fun Dock(home: Home, apps: Map<String, App>, m: HomeMetrics) {
+    val page = home.pager.currentPage.coerceAtMost(home.library - 1)
+    Column(Modifier.fillMaxWidth().padding(horizontal = m.width * .041f).padding(bottom = 7.dp),
+        horizontalAlignment = Alignment.CenterHorizontally) {
+        Row(Modifier.fillMaxWidth().height(m.navigation),
+            horizontalArrangement = if (home.editing) Arrangement.SpaceBetween else Arrangement.Center,
+            verticalAlignment = Alignment.CenterVertically) {
+            if (home.editing) {
+                GlassButton("Add an app", Glyph.Plus) { home.browse(false) }
+                GlassButton("Home settings", Glyph.Settings) { home.settings = true }
+                if (page > 0) GlassButton("Previous page", Glyph.Left) { home.go(page - 1) }
+                Text(if (home.moving != null) "Place" else if (page == home.layout.pageCount) "New page"
+                    else "Page ${page + 1}", fontSize = 13.sp, color = Color.White, maxLines = 1,
+                    modifier = Modifier.weight(1f, fill = false))
+                if (page < home.layout.pageCount) GlassButton("Next page", Glyph.Right) { home.go(page + 1) }
+                Pill("Done", true) { home.finishEdit() }
+            } else {
+                Box(Modifier.heightIn(min = 48.dp).widthIn(min = 82.dp)
+                    .semantics {
+                        contentDescription = "Search App Library, page ${page + 1} of ${home.layout.pageCount}"
+                        customActions = listOf(
+                            CustomAccessibilityAction("Home settings") { home.settings = true; true },
+                            CustomAccessibilityAction("Control Center") { home.showControls(true); true },
+                            CustomAccessibilityAction("Edit Home Screen") { home.edit(); true }
+                        )
+                    }
+                    .combinedClickable(
+                        role = Role.Button, onLongClickLabel = "Home settings",
+                        onLongClick = { home.settings = true }, onClick = { home.browse(true) },
+                        interactionSource = null, indication = null
+                    ), Alignment.Center) {
+                    Row(Modifier.crystal(.5f, .6f).heightIn(min = 30.dp).widthIn(min = 77.dp)
+                        .padding(horizontal = 11.dp, vertical = 5.dp),
+                        horizontalArrangement = Arrangement.spacedBy(4.dp, Alignment.CenterHorizontally),
+                        verticalAlignment = Alignment.CenterVertically) {
+                        if (home.pager.isScrollInProgress && home.layout.pageCount in 2..10) {
+                            repeat(home.layout.pageCount) {
+                                Box(Modifier.size(6.dp).background(if (page == it) Color.White else Color.White.copy(.4f), CircleShape))
+                            }
+                        } else {
+                            Symbol(Glyph.Search, 13.dp)
+                            Text("Search", fontSize = 12.sp, lineHeight = 15.sp, color = Color.White,
+                                fontWeight = FontWeight.Medium)
+                        }
+                    }
+                }
+            }
+        }
+        Row(Modifier.fillMaxWidth().height(m.dock).crystal(.37f, .18f)
+            .padding(horizontal = m.width * .015f), verticalAlignment = Alignment.CenterVertically) {
+            for (slot in dockSlots) {
+                Cell(home, -1, slot, apps[home.layout.cells[slot]], m.icon, Modifier.weight(1f).fillMaxHeight())
+            }
+        }
+    }
+}
+
+@Composable
+private fun Modifier.iconMotion(home: Home, app: App?, interaction: MutableInteractionSource, slot: Int): Modifier {
+    if (home.style.quiet || app == null) return this
+    val pressed by interaction.collectIsPressedAsState()
+    val hover = home.hover == slot && home.dragging != null
+    val scale = animateFloatAsState(when {
+        hover -> 1.08f
+        pressed -> .924f
+        else -> 1f
+    }, spring(dampingRatio = .72f, stiffness = 710f), label = "Icon lift")
+    val jiggle = if (home.editing && !hover) {
+        val cycle = rememberInfiniteTransition(label = "Editing")
+        cycle.animateFloat(-1.45f, 1.45f, infiniteRepeatable(
+            animation = tween(128 + (slot and 3) * 8, easing = FastOutSlowInEasing),
+            repeatMode = RepeatMode.Reverse,
+            initialStartOffset = StartOffset(22 * (slot and 7), StartOffsetType.FastForward)
+        ), label = "Jiggle")
+    } else null
+    return graphicsLayer {
+        scaleX = scale.value
+        scaleY = scaleX
+        rotationZ = jiggle?.value ?: 0f
+    }
+}
+
+@Composable
+private fun Cell(home: Home, page: Int, slot: Int, app: App?, icon: Dp, modifier: Modifier) {
+    val dock = slot < 0
+    val interaction = remember { MutableInteractionSource() }
+    val editing = home.editing
+    if (!editing && !dock && app == null) {
+        Spacer(modifier)
+        return
+    }
+    val arrival = home.arrival
+    val start = when (slot) {
+        arrival?.slot -> arrival.shift
+        arrival?.source -> arrival.swap
+        else -> null
+    }
+    val shift = remember(slot) { Animatable(Offset.Zero, Offset.VectorConverter) }
+    LaunchedEffect(arrival) {
+        if (start != null && !home.style.quiet) {
+            shift.snapTo(start)
+            shift.animateTo(Offset.Zero, spring(.74f, 510f))
+        } else shift.snapTo(Offset.Zero)
+    }
+    val focused = home.moving != null && home.moving == app?.id
+    val hovered = home.hover == slot
+    val shape = RoundedCornerShape(20)
+    val location = if (dock) "Dock, position ${slot + 5}" else "Page ${page + 1}, position ${slot - pageStart(page) + 1}"
+    val label = app?.name ?: if (home.moving != null) "Place app" else "Add app"
+    DisposableEffect(page, slot) {
+        onDispose { home.bounds.remove(slot); home.origins.remove(slot) }
+    }
+    Box(modifier
+        .onGloballyPositioned { home.bounds[slot] = it.boundsInRoot() }
+        .semantics { contentDescription = "$label, $location" }
+        .then(if (focused || hovered) Modifier.background(Color.White.copy(.21f))
+            .border(1.5.dp, Color.White, shape) else Modifier)
+        .combinedClickable(
+            role = Role.Button, interactionSource = interaction, indication = null,
+            onLongClickLabel = if (editing || app == null) null else "App options",
+            onLongClick = if (editing || app == null) null else ({ home.menu = app }),
+            onClick = { home.tap(slot, app) }
+        ),
+        contentAlignment = Alignment.Center
+    ) {
+        if (app == null) {
+            Box(Modifier.size(icon).background(Frost, RoundedCornerShape(24))
+                .border(1.dp, Color.White.copy(.35f), RoundedCornerShape(24)), Alignment.Center) {
+                Symbol(if (home.moving != null) Glyph.Check else Glyph.Plus, 23.dp, Mist)
+            }
+        } else {
+            Column(horizontalAlignment = Alignment.CenterHorizontally,
+                modifier = Modifier.graphicsLayer {
+                    alpha = if (home.dragging?.id == app.id) .25f else 1f
+                    translationX = shift.value.x
+                    translationY = shift.value.y
+                }) {
+                Box(Modifier.onGloballyPositioned { home.origins[slot] = it.boundsInRoot() }
+                    .iconMotion(home, app, interaction, slot)) {
+                    AppIcon(app, icon, home.host.icons, inDock = dock)
+                    if (editing) {
+                        Box(Modifier.offset((-3).dp, (-3).dp).size(20.dp).background(Color.White, CircleShape),
+                            Alignment.Center) { Symbol(Glyph.Edit, 12.dp, Slate) }
+                    }
+                }
+                if (!dock && home.style.labels) {
+                    Text(app.name, color = Color.White,
+                        style = TextStyle(shadow = Shadow(Color.Black.copy(.64f), Offset(0f, 1.5f), 4f)),
+                        fontSize = 12.sp, lineHeight = 16.sp, fontWeight = FontWeight.Medium,
+                        maxLines = 1, overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.padding(top = 4.dp, start = 2.dp, end = 2.dp).clearAndSetSemantics {})
+                }
+            }
+        }
+    }
+}
+
+// Decide the axis before the scrollable column or pager claims the stream. Preserve scrolling
+// on short/landscape screens. Never intercept a drag that started in Android's status bar.
+private fun Modifier.homeSwipes(home: Home, scroll: ScrollState) = pointerInput(home, home.editing) {
+    if (home.editing) return@pointerInput
+    val travel = 340.dp.toPx()
+    awaitEachGesture {
+        val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
+        val origin = down.position
+        val right = origin.x > size.width * .62f && origin.y < travel * .77f
+        val speed = VelocityTracker()
+        speed.addPosition(down.uptimeMillis, origin)
+        var captured = false
+        var pulling = false
+        var last = 0f
+        while (true) {
+            val event = awaitPointerEvent(PointerEventPass.Initial)
+            val pointer = event.changes.firstOrNull { it.id == down.id } ?: break
+            val delta = pointer.position - origin
+            if (!captured) {
+                if (!pointer.pressed || pointer.isConsumed) return@awaitEachGesture
+                if (delta.getDistance() < viewConfiguration.touchSlop) continue
+                if (abs(delta.x) >= abs(delta.y)) return@awaitEachGesture
+                pulling = right && delta.y > 0
+                if (!pulling && (if (delta.y < 0) scroll.canScrollForward else scroll.canScrollBackward)) {
+                    return@awaitEachGesture
+                }
+                captured = true
+            }
+            pointer.consume()
+            speed.addPosition(pointer.uptimeMillis, pointer.position)
+            if (pulling) home.dragControls((delta.y - last) / travel)
+            last = delta.y
+            if (!pointer.pressed) break
+        }
+        when {
+            pulling -> home.releaseControls(speed.calculateVelocity().y / density, startedOpen = false)
+            last < -travel * .14f -> home.browse(false)
+            last > travel * .14f -> home.browse(true)
+        }
+    }
+}

@@ -1,0 +1,6 @@
+#!/bin/sh
+set -eu
+cd "$(dirname "$0")/.."
+mkdir -p build/tools
+rustc --edition=2021 tools/spring.rs -o build/tools/spring
+exec build/tools/spring "${1:---check}"

@@ -1,0 +1,113 @@
+#!/usr/bin/env python3
+"""Exercise an already installed debug build on a named, disposable Android emulator."""
+import argparse
+import re
+import time
+import xml.etree.ElementTree as xml
+from verify_device import Blocked, Device, PACKAGE
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--serial", required=True)
+    parser.add_argument("--avd", required=True)
+    args = parser.parse_args()
+    device = Device(args.serial, args.avd)
+    device.ready()
+    default_home, focus, start = device.default_home, device.focus, device.start
+    shell, run = device.shell, device.run
+    previous = default_home()
+
+    def find(label, prefix=False, scroll=False):
+        for _ in range(5):
+            time.sleep(.45)
+            focus()
+            raw = run("exec-out", "uiautomator", "dump", "/dev/tty")
+            start_index = raw.find("<hierarchy")
+            end = raw.find("</hierarchy>")
+            if start_index < 0 or end < 0:
+                continue
+            tree = xml.fromstring(raw[start_index:end + len("</hierarchy>")])
+            parents = {child: parent for parent in tree.iter() for child in parent}
+            for node in tree.iter("node"):
+                if node.get("package") != PACKAGE:
+                    continue
+                for key in ("content-desc", "text"):
+                    value = node.get(key, "")
+                    if value == label or (prefix and value.startswith(label)):
+                        parent = parents.get(node)
+                        if parent is not None and parent.get("checkable") == "true":
+                            return parent
+                        return node
+            if scroll:
+                pane = next((n for n in tree.iter("node") if n.get("scrollable") == "true" and
+                             "ScrollView" in n.get("class", "") and "Horizontal" not in n.get("class")), None)
+                if pane is None:
+                    pane = max(tree.iter("node"), key=lambda n: int(re.findall(r"\d+", n.get("bounds"))[3]))
+                x1, y1, x2, y2 = map(int, re.findall(r"\d+", pane.get("bounds")))
+                x = (x1 + x2) // 2
+                focus()
+                shell("input", "swipe", x, y2 - (y2-y1)//4, x, y1 + (y2-y1)//4, 450)
+        raise AssertionError(f"Missing accessible element: {label}")
+
+    def tap(label, prefix=False, scroll=False):
+        node = find(label, prefix, scroll)
+        x1, y1, x2, y2 = map(int, re.findall(r"\d+", node.get("bounds")))
+        focus()
+        shell("input", "tap", (x1 + x2) // 2, (y1 + y2) // 2)
+
+    def hold_search():
+        node = find("Search App Library", prefix=True)
+        x1, y1, x2, y2 = map(int, re.findall(r"\d+", node.get("bounds")))
+        pos = ((x1 + x2) // 2, (y1 + y2) // 2)
+        focus()
+        shell("input", "swipe", *pos, *pos, 1250)
+
+    start()
+    tap("Search App Library", prefix=True)
+    tap("Control Center")
+    tap("Edit")
+    find("Remove ", prefix=True)
+    tap("Done")
+    tap("Close Control Center")
+    tap("Return home")
+    print("PASS  Control Center and edit mode")
+    tap("Search App Library", prefix=True)
+    find("Search apps")
+    focus()
+    shell("input", "text", "zzliquidnonexistent")
+    find("No matching apps")
+    tap("Clear search")
+    tap("Return home")
+    print("PASS  Library search, empty state and clear")
+    hold_search()
+    previous_large = find("Large icons", scroll=True).get("checked")
+    if previous_large not in ("true", "false"):
+        raise AssertionError("Missing switch state for Large icons")
+    tap("Large icons", scroll=True)
+    tap("Done")
+    find("Search App Library", prefix=True)
+    focus()
+    shell("am", "force-stop", PACKAGE)
+    start()
+    hold_search()
+    expected = "false" if previous_large == "true" else "true"
+    if find("Large icons", scroll=True).get("checked") != expected:
+        raise AssertionError("Large icons did not survive relaunch")
+    tap("Large icons", scroll=True)
+    if find("Large icons", scroll=True).get("checked") != previous_large:
+        raise AssertionError("Large icons preference did not restore")
+    tap("Edit Home Screen", scroll=True)
+    find("Add an app")
+    tap("Done")
+    find("Search App Library", prefix=True)
+    if previous != default_home():
+        raise AssertionError("The default Home resolver changed during preview")
+    print("PASS  Persisted settings, Home editing and unchanged default resolver")
+
+
+if __name__ == "__main__":
+    try:
+        main()
+    except Blocked as exc:
+        raise SystemExit(str(exc)) from exc

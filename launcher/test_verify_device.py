@@ -1,0 +1,69 @@
+"""Host-only checks. All device calls are replaced with local fixtures."""
+import unittest
+from unittest.mock import Mock, patch
+
+from verify_device import Blocked, Device, PACKAGE, check_result, focused_component
+
+
+class DeviceTests(unittest.TestCase):
+    def setUp(self):
+        self.device = Device("emulator-5584", "LiquidHomeTest")
+        self.device.run = Mock()
+        self.device.shell = Mock()
+
+    def test_rejects_physical_device_and_wrong_name(self):
+        with self.assertRaises(Blocked):
+            Device("ABC123", "LiquidHomeTest")
+        self.device.run.return_value = "OtherPhone\nOK"
+        with self.assertRaises(Blocked):
+            self.device.identify()
+        self.device.shell.assert_not_called()
+
+    def test_dialog_never_counts_as_launcher_focus(self):
+        for title in ("Application Not Responding: com.android.systemui",
+                      "Application Not Responding: " + PACKAGE,
+                      "Application Error: " + PACKAGE):
+            self.device.shell.return_value = "  mCurrentFocus=Window{123 u0 " + title + "}"
+            with self.assertRaises(Blocked):
+                self.device.focus()
+        self.device.shell.return_value = "mCurrentFocus=Window{2 u0 android/android.app.Dialog}"
+        with self.assertRaises(Blocked):
+            self.device.focus()
+
+    def test_real_component_and_empty_window(self):
+        self.assertEqual("", focused_component("mCurrentFocus=null"))
+        component = PACKAGE + "/" + PACKAGE + ".HomeActivity"
+        self.assertEqual(component, focused_component("  mCurrentFocus=Window{f59e1bf u0 " + component + "}"))
+        self.assertEqual("", focused_component("mCurrentFocus=Window{a1 u10 " + component + "}"))
+
+    @patch("verify_device.time.sleep")
+    def test_waits_through_unlocking(self, sleep):
+        self.device.run.return_value = "LiquidHomeTest\nOK"
+        self.device.shell.side_effect = ["1", "1", "0", "UserInfo{0:Owner}\nState: RUNNING_UNLOCKING",
+                                         "1", "0", "UserInfo{0:Owner}\nState: RUNNING_UNLOCKED",
+                                         "1", "com.google.android.googlesdksetup/.DefaultActivity",
+                                         "1", "0", "UserInfo{0:Owner}\nState: RUNNING_UNLOCKED",
+                                         "1", "stock/.Home"]
+        self.device.ready()
+        self.assertEqual(2, sleep.call_count)
+
+    @patch("verify_device.time.sleep")
+    def test_requires_consecutive_focus(self, sleep):
+        self.device.run.return_value = "LiquidHomeTest\nOK"
+        self.device.shell.side_effect = ["1", "Status: ok"]
+        app = PACKAGE + "/.HomeActivity"
+        self.device.foreground = Mock(side_effect=["stock/.Home", app, "", app, app, app])
+        self.device.start()
+        self.assertEqual(6, self.device.foreground.call_count)
+
+    def test_instrumentation_success_is_explicit(self):
+        check_result("dev.liquiddroid.launcher.SessionTest:.\nTime: 1.03\n\nOK (1 test)")
+        for output in ("", "OK (0 tests)", "FAILURES!!!\nTests run: 1, Failures: 1",
+                       "INSTRUMENTATION_RESULT: shortMsg=failed to attach\nINSTRUMENTATION_CODE: 0",
+                       "INSTRUMENTATION_RESULT: shortMsg=Process crashed.\nINSTRUMENTATION_CODE: 0"):
+            with self.assertRaises(AssertionError):
+                check_result(output)
+
+
+if __name__ == "__main__":
+    unittest.main()

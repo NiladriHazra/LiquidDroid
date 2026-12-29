@@ -1,0 +1,96 @@
+package dev.liquiddroid.launcher
+
+// Velocity is in dp per second. A deliberate reversal wins over distance already covered.
+internal fun keepControlsOpen(progress: Float, velocity: Float, startedOpen: Boolean): Boolean {
+    val speed = velocity.takeIf { it.isFinite() } ?: 0f
+    return when {
+        speed <= -840f -> false
+        speed >= 840f -> true
+        else -> progress >= if (startedOpen) .70f else .30f
+    }
+}
+
+internal fun pageEdge(x: Float, width: Int, rtl: Boolean): Int {
+    if (width <= 0 || !x.isFinite()) return 0
+    val edge = when {
+        x < width * .065f -> -1
+        x > width * .935f -> 1
+        else -> 0
+    }
+    return if (rtl) -edge else edge
+}
+
+internal val dockSlots = -4..-1
+internal fun pageStart(page: Int) = if (page == 0) 0 else 16 + (page - 1) * 24
+internal fun pageOf(slot: Int) = if (slot < 16) 0 else 1 + (slot - 16) / 24
+
+/** Sparse positions let users leave space, including on earlier pages. Negative positions are the dock. */
+internal data class Layout(val cells: Map<Int, String>) {
+    val pageCount get() = pageOf(cells.keys.maxOrNull() ?: 0) + 1
+    fun slotOf(id: String) = cells.entries.firstOrNull { it.value == id }?.key
+    fun vacantHome() = (0..cells.size).first { it !in cells }
+    fun vacantDock() = dockSlots.firstOrNull { it !in cells }
+
+    fun move(id: String, slot: Int): Layout {
+        val origin = slotOf(id)
+        if (slot == origin) return this
+        val result = cells.toMutableMap()
+        if (origin != null) result.remove(origin)
+        val other = result.put(slot, id)
+        if (other != null) result[origin ?: vacantHome()] = other
+        return Layout(result)
+    }
+
+    fun unpin(id: String) = Layout(cells.filterValues { it != id })
+    fun encode() = cells.entries.joinToString("\n") { "${it.key}:${it.value}" }
+
+    companion object {
+        fun restore(encoded: String): Layout {
+            val ids = mutableSetOf<String>()
+            val positions = mutableMapOf<Int, String>()
+            encoded.lineSequence().forEach { line ->
+                val slot = line.substringBefore(':').toIntOrNull() ?: return@forEach
+                val id = line.substringAfter(':', "")
+                if (slot in -4..100_000 && id.isNotBlank() && slot !in positions && ids.add(id)) {
+                    positions[slot] = id
+                }
+            }
+            return Layout(positions)
+        }
+
+        fun initial(ids: List<String>, favorites: List<String>): Layout {
+            val dock = favorites.distinct().filter { it in ids }.take(4)
+            val rest = ids.distinct().filterNot { it in dock }
+            return Layout(dockSlots.zip(dock).toMap() + rest.indices.zip(rest).toMap())
+        }
+    }
+}
+
+internal enum class Finish(val label: String) { Clear("Clear"), Original("Original color") }
+internal enum class Sky { Lagoon, Dusk, Alpine, Ink }
+
+internal enum class Tool(val title: String) {
+    Network("Internet"), Bluetooth("Bluetooth"), Camera("Camera"), Alarm("Alarms"),
+    Battery("Battery"), Display("Display"), Sound("Volume"), Settings("Settings"),
+    Calendar("Calendar"), Airplane("Airplane mode"), Accessibility("Accessibility"),
+    Location("Location"), Notifications("Notifications"), Calculator("Calculator"),
+    Home("Home apps"), Wifi("Wi-Fi")
+}
+
+internal val defaultTools = Tool.entries.take(8)
+
+internal fun <T> List<T>.reorder(from: Int, to: Int): List<T> =
+    if (from !in indices || to !in indices || from == to) this
+    else toMutableList().apply { add(to, removeAt(from)) }
+
+internal data class Preferences(
+    val finish: Finish = Finish.Clear,
+    val sky: Sky = Sky.Lagoon,
+    val strength: Float = .55f,
+    val large: Boolean = false,
+    val labels: Boolean = true,
+    val solid: Boolean = false,
+    val quiet: Boolean = false,
+    val widgets: Boolean = true,
+    val tools: List<Tool> = defaultTools
+)
