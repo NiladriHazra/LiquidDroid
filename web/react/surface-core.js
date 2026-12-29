@@ -97,7 +97,11 @@ function sample(doc, image, rect, target, scale, w, h, options) {
   const buffer = source.getContext('2d', { willReadFrequently: true })
   const iw = image.naturalWidth, ih = image.naturalHeight
   const fit = options.backdropFit ?? 'cover'
-  const ratio = (fit === 'contain' ? Math.min : Math.max)(target.width / iw, target.height / ih)
+  const sx = target.width / iw, sy = target.height / ih
+  const ratio = fit === 'none' ? 1
+    : fit === 'scale-down' ? Math.min(1, sx, sy)
+    : fit === 'contain' ? Math.min(sx, sy)
+    : Math.max(sx, sy)
   const width = fit === 'fill' ? target.width : iw * ratio
   const height = fit === 'fill' ? target.height : ih * ratio
   const [px, py] = options.backdropPosition ?? [.5, .5]
@@ -232,26 +236,44 @@ export function mountGlassSurface(element, initial = {}) {
       settings.onError?.(error)
     }
   }
+  function unbindImage() {
+    boundImage?.removeEventListener('load', reload)
+    boundImage?.removeEventListener('error', imageError)
+    boundImage = null
+  }
+  function reload() {
+    clear()
+    image = boundImage
+    refresh()
+  }
+  function imageError() {
+    failed(new Error('Could not load the glass backdrop image'))
+  }
   async function load(backdrop) {
     const request = ++version
     release?.()
     release = null
-    boundImage?.removeEventListener('load', reload)
-    boundImage = null
+    unbindImage()
     image = null
     clear()
     if (!backdrop) return
-    const own = backdrop instanceof win.Blob
-    const photo = backdrop instanceof win.HTMLImageElement ? backdrop : new win.Image()
-    if (photo === backdrop) {
-      boundImage = photo
+    if (backdrop instanceof win.HTMLImageElement) {
+      // Follow the element through later src/srcset changes, including a
+      // failed request and a subsequent recovery. Avoid racing decode() with
+      // those events when the browser is still fetching its first image.
+      boundImage = backdrop
       boundImage.addEventListener('load', reload)
-    } else {
-      photo.crossOrigin = 'anonymous'
-      const src = own ? win.URL.createObjectURL(backdrop) : String(backdrop)
-      if (own) release = () => win.URL.revokeObjectURL(src)
-      photo.src = src
+      boundImage.addEventListener('error', imageError)
+      if (boundImage.complete && boundImage.naturalWidth) reload()
+      else if (boundImage.complete && (boundImage.currentSrc || boundImage.src)) imageError()
+      return
     }
+    const own = backdrop instanceof win.Blob
+    const photo = new win.Image()
+    photo.crossOrigin = 'anonymous'
+    const src = own ? win.URL.createObjectURL(backdrop) : String(backdrop)
+    if (own) release = () => win.URL.revokeObjectURL(src)
+    photo.src = src
     try {
       await photo.decode()
       if (request !== version) return
@@ -265,10 +287,6 @@ export function mountGlassSurface(element, initial = {}) {
         release = null
       }
     }
-  }
-  function reload() {
-    load(settings.backdrop)
-    refresh()
   }
 
   function align() {
@@ -425,8 +443,7 @@ export function mountGlassSurface(element, initial = {}) {
       resize.disconnect()
       for (const dispose of remove) dispose()
       release?.()
-      boundImage?.removeEventListener('load', reload)
-      boundImage = null
+      unbindImage()
       layer.remove()
       clear()
       image = null

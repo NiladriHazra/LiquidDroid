@@ -1,7 +1,8 @@
 """Send actual pointer and keyboard input, using Rune's semantics for geometry."""
 from argparse import ArgumentParser
-from playwright.sync_api import sync_playwright
+from playwright.sync_api import sync_playwright, expect
 from re import compile, I
+from calendar import month_name
 
 
 def controls(page, url):
@@ -80,9 +81,12 @@ def controls(page, url):
         tap("button", "^Refresh$")
         check("4")
         select("calendar")
+        heading = stage.get_by_text(compile(r"^[A-Z][a-z]+ [0-9]{4}$")).first
+        name, year = heading.text_content().strip().split()
+        month = list(month_name).index(name)
         tap("button", "Next month")
-        page.wait_for_timeout(100)
-        assert page.locator("#scene").is_visible()
+        following = month_name[month % 12 + 1]
+        expect(heading).to_have_text(f"{following} {int(year) + (month == 12)}")
         print("OK calendar navigation", flush=True)
         # Route switches replace the whole accessibility tree. Check the
         # mirror when the new value appears, independent of the host speed.
@@ -107,6 +111,30 @@ def controls(page, url):
           }
         }""")
         print("OK accessibility tree at component change", flush=True)
+        # Pause Pearl's renderer-side decode, then reject a newer choice. The
+        # previously accepted image, selected swatch and React snippet must agree.
+        page.evaluate("""() => {
+          const original=HTMLImageElement.prototype.decode
+          let calls=0
+          HTMLImageElement.prototype.decode=async function () {
+            if (this.src.endsWith('/ink.png')) {
+              HTMLImageElement.prototype.decode=original
+              throw Error('Unreadable wallpaper')
+            }
+            await original.call(this)
+            if (this.src.endsWith('/pearl.png') && ++calls===2) {
+              await new Promise(resolve=>{window.resumePearl=resolve})
+            }
+          }
+        }""")
+        page.locator('[data-art="pearl"]').click()
+        page.wait_for_function("() => typeof window.resumePearl === 'function'")
+        page.locator('[data-art="ink"]').click()
+        page.locator('#code-tab').click()
+        page.evaluate("() => window.resumePearl()")
+        expect(page.locator('[data-art="pearl"]')).to_have_attribute('aria-pressed','true')
+        expect(page.locator('pre code')).to_contain_text('liquiddroid-web/pearl.png')
+        print("OK wallpaper, picker and live source stay in sync", flush=True)
         wasm = page.evaluate("""()=>performance.getEntriesByType('resource')
           .filter(r=>r.name.endsWith('.wasm')).map(r=>r.encodedBodySize)""")
         assert len(wasm) == 1, wasm

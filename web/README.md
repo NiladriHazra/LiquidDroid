@@ -63,9 +63,10 @@ The generated `liquiddroid/index.d.ts` lists valid IDs, options and methods. Giv
 | `pan(0.5)` | Moves to a fractional position in the available image overscan |
 | `metrics()` | Returns cumulative frame and CPU counters |
 | `measure({frames:120, signal})` | Measures a finite backdrop pan in a visible tab |
-| `controlReplay(id)` | Returns the available control test description or `null` |
 | `measure({workload:'control'})` | Replays value changes without firing host change callbacks |
 | `close()` | Cancels measurement, detaches listeners and asks Rune to dispose of the instance |
+
+The named module export `controlReplay(id)` returns the available control test description or `null`. Import it alongside `mount`.
 
 The examples have opinionated data and layouts. Actions such as saving a favorite change in-memory state. Bind the change callback to your own app to persist data. The canvas samples its supplied image. It cannot read arbitrary browser windows or the page behind it. WebGPU runs the optical compositor in supported browsers. A software path uses solid controls and a browser-composited image when no adapter is available. To force it, pass `renderer:'cpu'` on mount. Reduced motion, reduced transparency and higher contrast settings take precedence over presentation preferences.
 

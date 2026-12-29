@@ -22,10 +22,17 @@ def exercise(page, url):
         try {await fn()} catch(error) {assert(String(error).includes(message),String(error));return}
         throw Error('Expected failure: '+message)
       }
+      const other=document.createElement('div')
+      other.id='liquid-1'
+      el.before(other)
       const detached=document.createElement('canvas')
       await shouldFail(()=>mount(detached),'attached')
       await shouldFail(()=>mount(el,{component:'invalid',renderer:'cpu'}),'Unknown')
       assert(!el.id,'The generated id survived a failed mount')
+      assert(document.getElementById('liquid-1')===other, 'Overwrote a host id')
+      el.id='liquid-1'
+      await shouldFail(()=>mount(el),'unique')
+      el.removeAttribute('id')
       const config=window.config={component:'switch',renderer:'cpu',value:true,
         onChange:(value,id)=>changes.push([value,id])}
       window.control=await mount(el,config)

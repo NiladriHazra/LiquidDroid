@@ -198,12 +198,14 @@ export function createLayer(canvas) {
   pixels.style.cssText = 'width:100%;height:100%;display:block'
   host.attachShadow({mode: 'open'}).append(pixels)
   host.style.cssText = 'display:none;position:absolute;pointer-events:none;overflow:hidden;contain:strict;background:#1d364c center/cover no-repeat'
+  host.style.left = host.style.top = '0px'
   const ctx = pixels.getContext('2d')
   const tiles = []
   let width = canvas.clientWidth, height = canvas.clientHeight, pan = .5
   let photo, image, frame = 0, closed = false, unavailable = false
   let panes = [], lens, follow = false, pointer = null, dark, opaque, scene
   let version = 0, active = false
+  let movement, hostWidth, hostHeight
 
   function wallpaper() {
     if (!photo) return
@@ -220,23 +222,69 @@ export function createLayer(canvas) {
     host.style.display = on ? 'block' : 'none'
     wallpaper()
     if (!on) {
+      movement?.disconnect()
+      clipped.disconnect()
+      movement = null
       tiles.length = 0
       pixels.width = pixels.height = 1
     }
   }
-  function place() {
-    if (!host.isConnected) {
+  // A scroller can clip both ends of the canvas, keeping the visible
+  // fraction constant. Only while clipped, watch local changes before it.
+  const clipped = new MutationObserver(records => {
+    if (records.some(({target}) => target !== host &&
+        (target.compareDocumentPosition(canvas) & Node.DOCUMENT_POSITION_FOLLOWING))) place()
+  })
+  // A fixed-size canvas can move when content above it changes. Limit the
+  // intersection root to its current bounds. Leaving that box wakes up JS,
+  // without scheduling animation frames to poll a settled layout.
+  function watchPosition(box) {
+    if (!window.IntersectionObserver) return
+    const root = document.documentElement
+    const margin = [-box.top, box.right - root.clientWidth,
+      box.bottom - root.clientHeight, -box.left].map(n => Math.ceil(n) + 'px').join(' ')
+    if (movement?.rootMargin === margin) return
+    movement?.disconnect()
+    clipped.disconnect()
+    movement = new IntersectionObserver(([entry], observer) => {
+      if (observer !== movement || !active || closed) return
+      const {left, top} = entry.boundingClientRect
+      if (left !== box.left || top !== box.top) place()
+      if (observer !== movement) return
+      clipped.disconnect()
+      if (entry.isIntersecting && entry.intersectionRatio < 1 && canvas.parentNode) {
+        clipped.observe(canvas.parentNode, {childList: true, subtree: true, attributes: true,
+          attributeFilter: ['class', 'style', 'hidden']})
+      }
+    }, {rootMargin: margin, threshold: [0, 1]})
+    movement.observe(canvas)
+  }
+  function place(event) {
+    if (!active || closed || !canvas.isConnected) return
+    if (event?.type === 'scroll' && event.target !== window && !event.target.contains(canvas)) return
+    if (host.parentNode !== canvas.parentNode) {
       const computed = getComputedStyle(canvas)
       if (computed.position === 'static') style.position = 'relative'
-      if (computed.position === 'fixed') host.style.position = 'fixed'
+      host.style.position = computed.position === 'fixed' ? 'fixed' : 'absolute'
       host.style.zIndex = computed.zIndex
       canvas.before(host)
     }
-    host.style.left = canvas.offsetLeft + canvas.clientLeft + 'px'
-    host.style.top = canvas.offsetTop + canvas.clientTop + 'px'
-    host.style.width = width + 'px'
-    host.style.height = height + 'px'
-    host.style.borderRadius = getComputedStyle(canvas).borderRadius
+    if (hostWidth !== width || hostHeight !== height) {
+      hostWidth = width
+      hostHeight = height
+      host.style.width = width + 'px'
+      host.style.height = height + 'px'
+      host.style.borderRadius = getComputedStyle(canvas).borderRadius
+    }
+    // An unpositioned scroller can move the canvas independently of its
+    // absolute sibling. Convert their visible separation to local CSS pixels.
+    const box = canvas.getBoundingClientRect(), back = host.getBoundingClientRect()
+    if (!back.width || !back.height) return
+    const dx = (box.left - back.left) * width / back.width + canvas.clientLeft
+    const dy = (box.top - back.top) * height / back.height + canvas.clientTop
+    if (Math.abs(dx) > .1) host.style.left = parseFloat(host.style.left) + dx + 'px'
+    if (Math.abs(dy) > .1) host.style.top = parseFloat(host.style.top) + dy + 'px'
+    watchPosition(box)
   }
   function paint() {
     frame = 0
@@ -252,7 +300,6 @@ export function createLayer(canvas) {
       Math.sqrt(560_000 / (width * height)), 3584 / Math.max(width, height))
     const w = Math.ceil(width * scale), h = Math.ceil(height * scale)
     if (!active || pixels.width !== w || pixels.height !== h) {
-      place()
       pixels.width = w
       pixels.height = h
       image = null
@@ -301,6 +348,7 @@ export function createLayer(canvas) {
         ctx.drawImage(tile.node, 0, 0, tw, th, x, y, tw, th)
       }
       visible(true)
+      place()
     } catch (error) {
       // Cross-origin images can be displayed but must not be sampled. Keep
       // Rune's original coat and CSS wallpaper until a new backdrop arrives.
@@ -339,6 +387,8 @@ export function createLayer(canvas) {
     request()
   })
   resize.observe(canvas)
+  window.addEventListener('resize', place)
+  window.addEventListener('scroll', place, {capture: true, passive: true})
   // Start transparent. Chromium can retain an opaque compositing layer
   // when the canvas background is cleared in the first frame.
   style.backgroundColor = 'transparent'
@@ -388,6 +438,10 @@ export function createLayer(canvas) {
       if (closed) return
       closed = true
       resize.disconnect()
+      movement?.disconnect()
+      clipped.disconnect()
+      window.removeEventListener('resize', place)
+      window.removeEventListener('scroll', place, true)
       cancelAnimationFrame(frame)
       events.forEach(type => canvas.removeEventListener(type, light))
       host.remove()

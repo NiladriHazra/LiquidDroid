@@ -1,25 +1,33 @@
 // No bundler or CDN. The same standalone ESM distribution powers the gallery.
 import {execFileSync} from 'node:child_process'
 import {brotliCompressSync, gzipSync, constants} from 'node:zlib'
-import {mkdirSync,cpSync,copyFileSync,writeFileSync,readFileSync,readdirSync,rmSync,renameSync,existsSync} from 'node:fs'
+import {mkdirSync,cpSync,copyFileSync,writeFileSync,readFileSync,readdirSync,rmSync,renameSync,existsSync,constants as fsConstants} from 'node:fs'
 import {dirname,resolve,join} from 'node:path'
 import {homedir} from 'node:os'
 import {fileURLToPath} from 'node:url'
 import {notices} from './notices.mjs'
+import {packSite} from './pack.mjs'
 import {reactNames,reactInitialValues} from './react/names.mjs'
 import {components} from '../tools/components/catalog.mjs'
 
 const here = dirname(fileURLToPath(import.meta.url))
 process.chdir(here)
 const live = resolve('build/site')
-const out = process.argv.includes('--site-only') ? live : resolve('build/site-next')
+const siteOnly = process.argv.includes('--site-only')
+const out = resolve('build/site-next')
 const pkg = join(out,'liquiddroid')
 const wasm = resolve('target/wasm32-unknown-unknown/release/liquiddroid_web.wasm')
 const cli = process.env.WASM_BINDGEN || 'wasm-bindgen'
 const run = (cmd,args) => execFileSync(cmd,args,{stdio:'inherit'})
 const src = path => readFileSync(path,'utf8')
 const distribution = process.argv.includes('--distribution')
-if (!process.argv.includes('--site-only')) {
+if (siteOnly) {
+  // Reuse the bindings without mutating the running preview as we refresh it.
+  const bindings=join(live,'liquiddroid')
+  if (!existsSync(join(bindings,'rune_bg.wasm'))) throw new Error('Run the full build first')
+  rmSync(out,{recursive:true,force:true})
+  cpSync(bindings,pkg,{recursive:true,preserveTimestamps:true,mode:fsConstants.COPYFILE_FICLONE})
+} else {
   const version = execFileSync(cli,['--version'],{encoding:'utf8'}).trim()
   if (version!=='wasm-bindgen 0.2.130') throw new Error('Install wasm-bindgen-cli 0.2.130 for the pinned Rust bindings')
   if (!process.argv.includes('--bind-only')) {
@@ -54,7 +62,7 @@ if (!existsSync(join(pkg,'rune_bg.wasm'))) throw new Error('Run the full build f
       "\n        // LiquidDroid adaptation. Refresh only the canvas whose scene was replaced.\n        "+addition))
   }
 }
-if (distribution || !process.argv.includes('--site-only') || !['br','gz'].every(ext=>existsSync(join(pkg,'rune_bg.wasm.'+ext)))) {
+if (distribution || !siteOnly || !['br','gz'].every(ext=>existsSync(join(pkg,'rune_bg.wasm.'+ext)))) {
   const file = join(pkg,'rune_bg.wasm')
   const bytes = readFileSync(file)
   // Spend the extra compression time only when preparing a distribution.
@@ -77,7 +85,7 @@ copyFileSync('index.js',join(pkg,'index.js'))
 copyFileSync('index.d.ts',join(pkg,'index.d.ts'))
 copyFileSync('../LICENSE',join(pkg,'LICENSE'))
 cpSync('../docs/licenses',join(pkg,'licenses'),{recursive:true})
-if(!process.argv.includes('--site-only') || !existsSync(join(pkg,'licenses/dependencies.tsv')))notices(join(pkg,'licenses'))
+if(!siteOnly || !existsSync(join(pkg,'licenses/dependencies.tsv')))notices(join(pkg,'licenses'))
 copyFileSync('NOTICES.md',join(pkg,'NOTICES.md'))
 for(const f of ['react.js','react.d.ts','surface.js','surface.d.ts','surface-core.js','surface-core.d.ts'])copyFileSync('react/'+f,join(pkg,f))
 if(existsSync('react-guide.md'))copyFileSync('react-guide.md',join(pkg,'README.md'))
@@ -102,9 +110,9 @@ const ids=catalog.map(c=>c.id)
 if (JSON.stringify(ids.sort())!==JSON.stringify(names.sort())) throw new Error('Web catalog differs from Android')
 writeFileSync(join(out,'catalog.js'),'export const catalog = '+JSON.stringify(catalog)+'\n')
 writeFileSync(join(out,'source.js'),'export const source = '+JSON.stringify(files)+'\n')
-if (out!==live) {
-  // Compile, bind and compress away from the running preview. A failed
-  // build must not take the last good Wasm module off the server.
+// Do not replace the working gallery until its download has also passed validation.
+try {
+  packSite(out)
   const previous=resolve('build/site-previous')
   rmSync(previous,{recursive:true,force:true})
   if(existsSync(live))renameSync(live,previous)
@@ -114,8 +122,8 @@ if (out!==live) {
     throw error
   }
   rmSync(previous,{recursive:true,force:true})
+} catch(error) {
+  rmSync(out,{recursive:true,force:true})
+  throw error
 }
 console.log('Built '+catalog.length+' Rune previews in '+live)
-
-// Every build that can be served must include the same installable package.
-await import('./pack.mjs')

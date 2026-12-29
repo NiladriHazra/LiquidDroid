@@ -69,10 +69,56 @@ def exercise(page, url, pictures):
       const before=await cornerAlpha(43)
       await cornerAlpha(54)
       const after=await cornerAlpha(43)
+      const parent=test.parentElement
+      const marker=document.createElement('div')
+      const aligned=async()=>{
+        await draw()
+        await draw()
+        const a=test.getBoundingClientRect(), b=glass.getBoundingClientRect()
+        return ['left','top','width','height'].every(k=>Math.abs(a[k]-b[k])<1)
+      }
+      // Neither the canvas nor its fixed-size container changes dimensions.
+      // Move them once without a repaint and once alongside a pan.
+      parent.style.cssText='flex:none;height:540px'
+      test.style.width='320px'
+      glass.before(marker)
+      marker.style.height='70px'
+      parent.style.marginLeft='80px'
+      const moved=await aligned()
+      marker.style.height='42px'
+      parent.style.marginLeft='33px'
+      layer.pan(.3)
+      const panned=await aligned()
+      // This unpositioned scroller does not contain the absolute backing.
+      parent.style.cssText+=';overflow:auto;height:300px'
+      parent.scrollTop=68
+      const scrolled=await aligned() && parent.scrollTop===68
+      marker.style.height='84px'
+      const clipped=await aligned()
+      test.style.width='290px'
+      const resized=await aligned()
+      parent.scrollTop=0
+      parent.removeAttribute('style')
+      marker.remove()
+      test.style.removeProperty('width')
+      const restored=await aligned()
+      const placement={moved,panned,scrolled,clipped,resized,restored}
+      let reads=0
+      const bounds=test.getBoundingClientRect
+      test.getBoundingClientRect=function(){reads++;return bounds.call(this)}
+      await draw()
+      await draw()
+      const idle=reads===0
       layer.layout([])
       const hidden=glass.style.display==='none'
+      layer.layout(pane)
       layer.close()
-      return {flat,curved,shift,sharp,frost,pointer,hidden,before,after,clean:!glass.isConnected &&
+      reads=0
+      window.dispatchEvent(new Event('resize'))
+      parent.dispatchEvent(new Event('scroll'))
+      await draw()
+      delete test.getBoundingClientRect
+      return {flat,curved,shift,sharp,frost,pointer,placement,idle,hidden,before,after,clean:!reads && !glass.isConnected &&
         test.style.backgroundColor==='red'&&!test.style.position}
     }""")
     left, center, right, corner = report["flat"]
@@ -83,6 +129,8 @@ def exercise(page, url, pictures):
     assert 19 < report["shift"] < 27 and report["sharp"] > 200 and report["frost"] < 18, report
     assert report["pointer"] and report["hidden"] and report["clean"], report
     assert abs(report["before"] - report["after"]) <= 2, report
+    assert all(report["placement"].values()), report["placement"]
+    assert report["idle"], "A settled layer continued measuring the canvas"
     print("Wallpaper, edge, pan, blur and restoration passed", report, flush=True)
 
     page.evaluate("""async () => {

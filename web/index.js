@@ -158,8 +158,14 @@ export async function mount(canvas, options={}) {
   if (active.has(canvas)) throw new Error('This canvas is already in use')
   const {component='dock',renderer='auto',backdrop=new URL('./pearl.png',import.meta.url),onChange}=options
   const originalId=canvas.id
-  if (!originalId) canvas.id='liquid-'+(++serial)
-  if (canvas.getRootNode().getElementById(canvas.id)!==canvas) throw new Error('Canvas id must be unique')
+  const root=canvas.getRootNode()
+  if (originalId) {
+    if (root.querySelectorAll('#'+CSS.escape(originalId)).length!==1) throw new Error('Canvas id must be unique')
+  } else {
+    let id
+    do { id='liquid-'+(++serial) } while (root.getElementById(id))
+    canvas.id=id
+  }
   active.add(canvas)
   let surface, layer, sceneShift=.62, closed=false, imageRequest=0, isMeasuring=false, replaying=false, cancelRun
   let detach, lastConfig, lastLens, lastFollow

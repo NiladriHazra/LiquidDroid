@@ -1,6 +1,7 @@
 """Local-only development server. Run next to the built site directory."""
 from argparse import ArgumentParser
 from functools import partial
+from hashlib import sha256
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import urlsplit
@@ -8,6 +9,11 @@ import errno
 import os
 import http.client
 import webbrowser
+
+
+def folder_id(directory):
+    """Identify the served folder without exposing the local path in a header."""
+    return sha256(os.fsencode(Path(directory).resolve())).hexdigest()
 
 
 def encodings(header):
@@ -56,7 +62,10 @@ class Handler(SimpleHTTPRequestHandler):
 
     def end_headers(self):
         self.send_header("X-LiquidDroid-Studio", "1")
-        if urlsplit(self.path).path.endswith(".wasm"):
+        path = urlsplit(self.path).path
+        if path == "/index.html":
+            self.send_header("X-LiquidDroid-Folder", folder_id(self.directory))
+        if path.endswith(".wasm"):
             self.send_header("Vary", "Accept-Encoding")
         self.send_header("Cache-Control", "no-cache")
         self.send_header("X-Content-Type-Options", "nosniff")
@@ -81,14 +90,13 @@ if __name__ == "__main__":
     except OSError as error:
         if error.errno != errno.EADDRINUSE or not options.open:
             raise
-        # Only re-use an identical studio, never an unrelated localhost site.
+        # Extracted builds can have identical HTML but different JS or Wasm.
         existing = http.client.HTTPConnection("127.0.0.1", options.port, timeout=1)
         try:
-            existing.request("GET", "/index.html")
+            existing.request("HEAD", "/index.html")
             response = existing.getresponse()
-            local = (root / "index.html").read_bytes()
             if (response.status == 200 and response.getheader("X-LiquidDroid-Studio") == "1"
-                    and response.read(len(local) + 1) == local):
+                    and response.getheader("X-LiquidDroid-Folder") == folder_id(root)):
                 webbrowser.open(f"http://127.0.0.1:{options.port}/")
                 raise SystemExit(0)
         except (OSError, http.client.HTTPException):

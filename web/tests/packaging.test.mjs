@@ -1,0 +1,73 @@
+import assert from 'node:assert/strict'
+import {spawnSync} from 'node:child_process'
+import {copyFileSync,mkdirSync,mkdtempSync,readFileSync,readdirSync,rmSync,writeFileSync} from 'node:fs'
+import {tmpdir} from 'node:os'
+import {dirname,join} from 'node:path'
+import test from 'node:test'
+
+// Exercise both build paths with tiny generated bindings. Never read or modify build/.
+test('validate the npm download before switching the served site', {skip:process.platform==='win32'}, t=>{
+  const root=mkdtempSync(join(tmpdir(),'liquiddroid-pack-'))
+  t.after(()=>rmSync(root,{recursive:true,force:true}))
+  const cwd=join(root,'web')
+  const put=(name,data='fixture',mode=0o644)=>{
+    const path=join(cwd,name)
+    mkdirSync(dirname(path),{recursive:true})
+    writeFileSync(path,data,{mode})
+  }
+  for(const name of ['site/index.html','static/lagoon.svg','../gallery/art/rune_pearl_light.png',
+    '../gallery/art/rune_pearl_dark.png','../docs/licenses/LICENSE','../LICENSE','NOTICES.md',
+    'soft.js','index.js','index.d.ts','src/lib.rs','src/lists.rs','src/pickers.rs','src/overlays.rs',
+    'src/binding.rs','react/react.js','react/react.d.ts','react/surface.js','react/surface.d.ts',
+    'react/surface-core.js','react/surface-core.d.ts'])put(name)
+  for(const name of ['pack.mjs','build.mjs','package.json'])copyFileSync(new URL('../'+name,import.meta.url),join(cwd,name))
+  put('src/scenes.rs','const NAMES: &[] = [];')
+  put('../tools/components/catalog.mjs','export const components=[]')
+  put('react/names.mjs','export const reactNames={},reactInitialValues={}')
+  put('notices.mjs','export function notices(){}')
+  put('../bin/wasm-bindgen',`#!/bin/sh
+set -eu
+if [ "$1" = --version ]; then echo 'wasm-bindgen 0.2.130'; exit 0; fi
+while [ "$1" != --out-dir ]; do shift; done
+cd "$2"
+mkdir -p snippets/rune-ab/src/platform/web
+echo "listen(a11y, 'focusin', flushA11y);" >snippets/rune-ab/src/platform/web/bridge.js
+echo "$REPORT" >rune_bg.wasm
+echo fixture >rune.js
+`,0o755)
+  put('../bin/npm',`#!/usr/bin/env node
+const fs=require('node:fs')
+const mode=process.env.REPORT
+const filename='package.tgz'
+const out=process.argv[process.argv.indexOf('--pack-destination')+1]
+fs.writeFileSync(require('node:path').join(out,filename),mode)
+if(mode==='fail')process.exit(1)
+const files=fs.readdirSync('.').filter(path=>!path.match(/\\.(gz|br)$/)).map(path=>({path}))
+const record={filename,files:mode==='missing'?[]:files}
+console.log(JSON.stringify(mode==='array'?[record]:{'liquiddroid-web':record}))
+`,0o755)
+  const run=(flag,report)=>spawnSync(process.execPath,['build.mjs',flag],{
+    cwd,encoding:'utf8',env:{...process.env,PATH:join(root,'bin')+':'+process.env.PATH,
+      WASM_BINDGEN:join(root,'bin/wasm-bindgen'),REPORT:report}
+  })
+  const read=name=>readFileSync(join(cwd,'build/site',name),'utf8')
+  const first=run('--bind-only','array')
+  assert.equal(first.status,0,first.stderr)
+  put('site/index.html','changed')
+  put('index.js','changed')
+  for(const [flag,report] of [['--bind-only','fail'],['--site-only','missing']]){
+    const result=run(flag,report)
+    assert.notEqual(result.status,0)
+    if(report==='missing')assert.match(result.stderr,/Packaging missed/)
+    assert.deepEqual(readdirSync(join(cwd,'build')),['site'])
+    assert.equal(read('index.html'),'fixture')
+    assert.equal(read('liquiddroid/index.js'),'fixture')
+    assert.equal(read('liquiddroid-web.tgz'),'array')
+  }
+  const next=run('--site-only','object')
+  assert.equal(next.status,0,next.stderr)
+  assert.equal(read('index.html'),'changed')
+  assert.equal(read('liquiddroid/index.js'),'changed')
+  assert.equal(read('liquiddroid/rune_bg.wasm').trim(),'array')
+  assert.equal(read('liquiddroid-web.tgz'),'object')
+})

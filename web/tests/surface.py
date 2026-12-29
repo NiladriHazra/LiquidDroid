@@ -120,6 +120,18 @@ def check(page, address, picture):
     wait("() => read(32,30)[0] === 117")
     js("photo.style.objectPosition='left top'; lens.update()")
     wait("() => read(32,30)[0] === 132")
+    # The 480 x 320 coordinate image must not be enlarged to fill a wider box.
+    js("photo.style.width='960px'; photo.style.objectFit='none'; lens.update()")
+    wait("() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve(true))))")
+    assert js("read(32,30)") == [132, 150, 27, 255], js("read(32,30)")
+    js("photo.style.objectFit='scale-down'; lens.update()")
+    js("() => new Promise(resolve => requestAnimationFrame(() => resolve()))")
+    assert js("read(32,30)") == [132, 150, 27, 255], js("read(32,30)")
+    # The same image now fits inside 240 x 160. Below that it is transparent.
+    js("photo.style.width='240px'; lens.update()")
+    wait("() => read(32,70)[3] === 0")
+    js("photo.style.objectFit='none'; lens.update()")
+    wait("() => read(32,70)[3] === 255")
     js("host.style.transition='transform 120ms linear'; host.style.transform='translateX(5px)'")
     wait("() => read(32,30)[0] === 137")
     js("""() => {
@@ -132,13 +144,23 @@ def check(page, address, picture):
       photo.src = next.toDataURL()
     }""")
     wait("() => read(32,30)[0] === 55")
+    js("photo.src='data:image/png;base64,AA=='")
+    wait("() => errors.length === 1 && !!host.querySelector('[data-liquid-surface=blur]')")
+    assert js("host.querySelector('canvas').width === 1")
+    js("photo.src=url")
+    wait("() => !!host.querySelector('[data-liquid-surface=refracted]') && read(32,30)[0] === 137")
     js("lens.update({opaque:true})")
     wait("() => !!host.querySelector('[data-liquid-surface=opaque]')")
     js("lens.update({opaque:false, backdrop:new Blob(['invalid'])})")
-    wait("() => errors.length === 1 && !!host.querySelector('[data-liquid-surface=blur]')")
+    wait("() => errors.length === 2 && !!host.querySelector('[data-liquid-surface=blur]')")
+    js("photo.dispatchEvent(new Event('error'))")
+    assert js("errors.length") == 2
     js("lens.update({backdrop:url}); lens.update({backdrop:null}); lens.destroy(); lens.destroy()")
     assert js("host.children.length === 1 && !host.style.isolation && host.firstChild.value === 'Real input'")
-    js("mountGlassSurface(host).destroy(); closeApp()")
+    js("""mountGlassSurface(host, {backdrop:photo, onError:err => errors.push(String(err))}).destroy()
+          photo.dispatchEvent(new Event('error'))
+          closeApp()""")
+    assert js("errors.length") == 2
     assert js("!document.querySelector('[data-liquid-surface]') && !pill.current")
     assert not faults, faults
     print("Passed typed React and DOM surfaces, native controls, alignment, refraction, "
@@ -150,8 +172,9 @@ def main():
     parser.add_argument("--source", action="store_true")
     parser.add_argument("--browser", choices=("chrome", "webkit"), default="chrome")
     parser.add_argument("--picture", type=Path)
+    parser.add_argument("--deps", type=Path, default=WEB / "build/react-check")
     args = parser.parse_args()
-    with tempfile.TemporaryDirectory(dir=WEB / "build/react-check") as tmp, sync_playwright() as pw:
+    with tempfile.TemporaryDirectory(dir=args.deps.resolve()) as tmp, sync_playwright() as pw:
         work = Path(tmp)
         prepare(work, args.source)
         with ThreadingHTTPServer(("127.0.0.1", 0), partial(Quiet, directory=tmp)) as server:

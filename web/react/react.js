@@ -36,17 +36,31 @@ function equal(id, a, b) {
   return false
 }
 
+// The bridge enqueues observer callbacks in microtasks. Give each committed
+// write its own lifetime through that checkpoint. Coalesced or unchanged
+// writes may emit nothing, so never wait for a matching callback to expire it.
+function written(session, value) {
+  session.actual = value
+  if (value === undefined) return
+  const write = { value }
+  session.pendingWrites.add(write)
+  queueMicrotask(() => session.pendingWrites.delete(write))
+}
+
 function changed(session, value, id) {
   if (session.closed || !session.canvas.isConnected || session.props.component !== id) return
-  const previous = session.actual
-  session.actual = value
   // Rune emits the initial snapshot and echoes programmatic writes. Neither
   // constitutes a user edit. In particular, do not reset a text field's caret.
   if (session.first) {
     session.first = false
+    if (!session.pendingWrites.size) session.actual = value
     return
   }
-  if (equal(id, previous, value)) return
+  for (const write of session.pendingWrites) {
+    if (equal(id, write.value, value)) return
+  }
+  if (equal(id, session.actual, value)) return
+  session.actual = value
   const { onChange, value: controlled } = session.props
   onChange?.(value, id)
   // React batches this with setState in onChange. Reconcile after the parent
@@ -64,15 +78,17 @@ function reconcile(session) {
   }
   if (applied.component !== props.component) {
     session.first = true
-    session.actual = props.value ?? props.defaultValue
-    surface.show(props.component, { ...next, value: session.actual })
+    session.pendingWrites.clear()
+    const value = props.value ?? props.defaultValue
+    surface.show(props.component, { ...next, value })
+    written(session, value)
   } else {
     if (settings.some(key => next[key] !== before[key])) {
       surface.configure(next)
     }
     if (props.value !== undefined && !equal(props.component, props.value, session.actual)) {
       surface.setValue(props.value)
-      session.actual = props.value
+      written(session, props.value)
     }
   }
   session.applied = props
@@ -138,7 +154,7 @@ export const LiquidControl = forwardRef(function LiquidControl(props, ref) {
     const previous = session.current
     const state = {
       canvas: canvas.current, props: committed.current,
-      refresh, image: 0, first: true, closed: false,
+      refresh, image: 0, first: true, closed: false, pendingWrites: new Set(),
     }
     session.current = state
     // If React reconnects this exact node mid-initialization, let the prior

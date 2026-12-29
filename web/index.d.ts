@@ -31,7 +31,7 @@ export interface Options extends Settings {
   renderer?:'auto'|'cpu'
   component?:Component|'launcher'
   backdrop?:URL|string|Blob|null
-  onChange?:(value:Value,component:Component)=>void
+  onChange?:(value:Value,component:Component|'launcher')=>void
 }
 export interface Samples {
   intervals:number[]

@@ -78,6 +78,44 @@ def build_client(work, source):
       <main id="app"></main><script type="module" src="./app.js"></script>""")
 
 
+def observer_timing(page, server):
+    # The real renderer can coalesce writes before the next paint. Exercise the
+    # other legal delivery orders deterministically in a separate client.
+    page.route("**/liquiddroid-web/index.js", lambda route: route.fulfill(
+        content_type="text/javascript", body="""
+        export async function mount(canvas, options) {
+          let value = options.value
+          const emit = next => options.onChange(next, options.component)
+          window.writes = []
+          window.edit = next => { value = next; emit(next) }
+          queueMicrotask(() => emit(value))
+          return {
+            setValue(next) {
+              writes.push(next)
+              if (next === value) return
+              value = next
+              if (window.delivery === 'each') queueMicrotask(() => emit(next))
+              if (window.delivery === 'latest' && !next) queueMicrotask(() => emit(value))
+            },
+            async setBackdrop() {}, close() {}
+          }
+        }
+        """))
+    page.goto(f"http://127.0.0.1:{server.server_port}/")
+    page.wait_for_function("() => window.demo?.ref.current?.surface")
+    for delivery in ("each", "latest", "silent"):
+        page.evaluate("mode => { window.delivery = mode; writes.length = 0 }", delivery)
+        page.get_by_role("button", name="Pulse from React").click()
+        assert page.evaluate("writes") == [True, False]
+        assert not page.evaluate("demo.events"), page.evaluate("demo.events")
+        # Suppression must expire even if one or both writes were coalesced.
+        page.evaluate("edit(true)")
+        page.wait_for_function("() => document.querySelector('output').textContent === 'true'")
+        assert page.evaluate("demo.events.splice(0)") == [[True, "switch", "Spatial audio"]]
+        page.get_by_role("button", name="Toggle from React").click()
+    page.close()
+
+
 def exercise(page, server):
     failures, requests = [], []
     def failed(error):
@@ -121,6 +159,9 @@ def exercise(page, server):
     wait("() => demo.ref.current.canvas.style.backgroundImage.includes('pearl.png')")
     assert js("demo.surfaces.length === 1 && !demo.events.length")
     assert js("demo.ref.current.surface === demo.surfaces[0]")
+    page.get_by_role("button", name="Pulse from React").click()
+    switch("Spatial audio", False)
+    assert not js("demo.events"), js("demo.events")
     press("switch", "Spatial audio")
     wait("() => document.querySelector('output').textContent === 'true'")
     switch("Spatial audio", True)
@@ -241,6 +282,7 @@ def main():
                 browser = engine.launch(channel="chrome" if args.browser == "chrome" else None)
                 page = browser.new_page()
                 try:
+                    observer_timing(browser.new_page(), server)
                     exercise(page, server)
                 except Exception:
                     print(page.evaluate("""() => [window.demo?.errors, window.demo?.events?.slice(-3),

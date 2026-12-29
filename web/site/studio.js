@@ -370,6 +370,9 @@ for(const key of ['quality','appearance']){
     jobs.reset()
   }
 }
+// Decode concurrently. Once the renderer starts applying an image, commit
+// that same image to the controls and code before starting the next one.
+let applyingArt=Promise.resolve()
 async function setArt(btn,file) {
   const seq=++update
   const art=btn.dataset.art
@@ -380,17 +383,21 @@ async function setArt(btn,file) {
     const img=new Image()
     img.src=path
     await img.decode()
-    if(seq!==update)return
-    await engine?.setBackdrop(path)
-    if(seq!==update)return
-    if(artUrl) URL.revokeObjectURL(artUrl)
-    artUrl=fileUrl
-    pendingArt=path
-    view.style.backgroundImage='url("'+path+'")'
-    pressed(btn)
-    artwork=art
-    if(current===surfaceItem)paintSurface()
-    jobs.reset()
+    const commit=applyingArt.then(async()=>{
+      if(seq!==update)return
+      await engine?.setBackdrop(path)
+      if(artUrl) URL.revokeObjectURL(artUrl)
+      artUrl=fileUrl
+      pendingArt=path
+      view.style.backgroundImage='url("'+path+'")'
+      pressed(btn)
+      artwork=art
+      if(current===surfaceItem)paintSurface()
+      if(!$('#code').hidden)writeCode()
+      jobs.reset()
+    })
+    applyingArt=commit.catch(()=>{})
+    await commit
   } catch(e) {
     if(seq===update)notify(e.message||'Unable to load this image')
   } finally {if(fileUrl && fileUrl!==artUrl)URL.revokeObjectURL(fileUrl)}

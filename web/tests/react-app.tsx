@@ -27,6 +27,13 @@ function Audio({ label, accept = true, plain = false }: {
   label: string, accept?: boolean, plain?: boolean,
 }) {
   const [enabled, setEnabled] = React.useState(false)
+  const [pulse, setPulse] = React.useState(false)
+  React.useLayoutEffect(() => {
+    if (!pulse) return
+    // A second commit before the first setter's observer microtask runs.
+    setEnabled(false)
+    setPulse(false)
+  }, [pulse])
   return <>
     <LiquidSwitch {...common} label={label} value={enabled}
       backdrop={plain ? null : undefined}
@@ -36,6 +43,7 @@ function Audio({ label, accept = true, plain = false }: {
       }}
     />
     <button onClick={() => setEnabled(value => !value)}>Toggle from React</button>
+    <button onClick={() => { setEnabled(true); setPulse(true) }}>Pulse from React</button>
     <output>{String(enabled)}</output>
   </>
 }
