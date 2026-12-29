@@ -1,0 +1,295 @@
+//! LiquidDroid Windows. Port of the display-space optical equations in
+//! library/glass/src/lens.wgsl (Apache-2.0), adapted 2026-12-29.
+//! Put the flat part in a monitor texture. Only the curved band needs a
+//! separate image. Text never enters either pass. All coordinates here
+//! are physical pixels including on displays to the left of the primary.
+use crate::{Bitmap, liquid::sample};
+use smooth_shapes::Rect;
+use smooth_shapes::color::{Color, Palette};
+use std::rc::Rc;
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Finish {
+    // System compositor provides the blurred face in this mode.
+    #[default]
+    Live,
+    Regular,
+    Clear,
+}
+
+impl Finish {
+    /// Diffusion in DIPs, before transmission. A system brush supplies its
+    /// own diffusion. Live only needs a soft copy for the glass perimeter.
+    pub fn diffusion(self) -> f32 {
+        match self {
+            Self::Clear => 1.45,
+            Self::Regular => 12.25,
+            Self::Live => 5.,
+        }
+    }
+
+    /// Surface dye is independent of the incoming rays. In wallpaper
+    /// modes the transmission pass has already compressed the luminance.
+    pub fn tint(self, p: &Palette) -> (Color, Color) {
+        let v = p.tint.0.a;
+        let a = match (self, p.dark) {
+            (Self::Live, _) => return p.tint,
+            (Self::Regular, true) => ((v - 0.46) * 1.21).clamp(0.07, 0.92),
+            (Self::Regular, false) => ((v - 0.71) * 1.42).clamp(0., 0.86),
+            (Self::Clear, true) => (v - 0.07).max(0.38),
+            (Self::Clear, false) => (v - 0.27).max(0.25),
+        };
+        (p.tint.0.alpha(a), p.tint.1.alpha((a + 0.058).min(0.97)))
+    }
+
+    /// BGRA, sRGB display space. Separate chroma from luminance before
+    /// reducing highlights. One pass per wallpaper or theme, never per tick.
+    pub fn grade(self, data: &mut [u8], dark: bool) {
+        for px in data.chunks_exact_mut(4) {
+            let [b, g, r] = [px[0], px[1], px[2]].map(|v| v as f32 * (1. / 255.));
+            let y = 0.2126 * r + 0.7152 * g + 0.0722 * b;
+            let (level, saturation) = match (self, dark) {
+                (Self::Live, true) => (y, 1.68),
+                (Self::Live, false) => (y, 1.49),
+                (Self::Clear, _) => (0.125 + y * 0.955, 1.06),
+                (Self::Regular, true) => {
+                    let reduce = 0.65 * y;
+                    let gain = 1. - reduce;
+                    (0.116 + y * gain, gain * (1.3 + 0.39 * reduce))
+                }
+                (Self::Regular, false) => (0.550 + y * 0.472, 0.928),
+            };
+            for (component, c) in px.iter_mut().zip([b, g, r]) {
+                *component = ((level + saturation * (c - y)) * 255.).round() as u8;
+            }
+        }
+    }
+}
+
+/// One centered crop. A local lens on a moving panel and a full screen
+/// backdrop must agree on this transform, including half-pixel centers.
+#[derive(Clone, Copy)]
+pub struct Image<'a> {
+    pub source: &'a Bitmap,
+    pub extent: (f32, f32),
+}
+
+impl Image<'_> {
+    pub(crate) fn bilinear(&self, x: f32, y: f32) -> [f32; 3] {
+        let b = self.source;
+        let u = (x * b.w as f32 / self.extent.0 - 0.5).clamp(0., (b.w - 1) as f32);
+        let v = (y * b.h as f32 / self.extent.1 - 0.5).clamp(0., (b.h - 1) as f32);
+        let (i, j) = (u as usize, v as usize);
+        let base = (j * b.w as usize + i) * 4;
+        let right = if i + 1 < b.w as usize { 4 } else { 0 };
+        let down = if j + 1 < b.h as usize {
+            b.w as usize * 4
+        } else {
+            0
+        };
+        let (tx, ty) = (u - i as f32, v - j as f32);
+        std::array::from_fn(|k| {
+            let row = |at: usize| {
+                let a = b.bgra[at + k] as f32;
+                a + (b.bgra[at + k + right] as f32 - a) * tx
+            };
+            let a = row(base);
+            a + (row(base + down) - a) * ty
+        })
+    }
+}
+
+#[derive(Clone, Copy)]
+pub struct Optic {
+    pub bounds: Rect,
+    pub radius: f32,
+    pub dpi: f32,
+    pub finish: Finish,
+    pub dark: bool,
+}
+
+impl Optic {
+    /// Relative depth in physical pixels and outward unit normal. Keeping
+    /// the signed axial term is essential on small or very round controls.
+    pub(crate) fn normal(self, local: [f32; 2]) -> (f32, [f32; 2]) {
+        let [x, y] = local;
+        let (a, b) = (self.bounds.w * 0.5, self.bounds.h * 0.5);
+        let r = self.radius.min(a.min(b));
+        let (u, v) = (x.abs() - a + r, y.abs() - b + r);
+        let len = (u.max(0.).powi(2) + v.max(0.).powi(2)).sqrt();
+        let normal = if len > 0.0001 {
+            [x.signum() * u.max(0.) / len, y.signum() * v.max(0.) / len]
+        } else if u > v {
+            [x.signum(), 0.]
+        } else {
+            [0., y.signum()]
+        };
+        (r - len - u.max(v).min(0.), normal)
+    }
+
+    /// A wallpaper lens only writes the curved edge, using the same
+    /// transmitted image as the underlay. No copy of any window is taken.
+    pub fn bend(self, image: Image<'_>) -> Option<Rc<Bitmap>> {
+        let r = self.bounds;
+        let (w, h) = (r.w.round() as usize, r.h.round() as usize);
+        let (ew, eh) = image.extent;
+        if !(2..=8192).contains(&w)
+            || !(2..=8192).contains(&h)
+            || w * h > 4_500_000
+            || image.source.w == 0
+            || image.source.h == 0
+            || ![self.dpi, ew, eh, self.radius]
+                .iter()
+                .all(|v| v.is_finite() && *v > 0.)
+            || !r.x.is_finite()
+            || !r.y.is_finite()
+        {
+            return None;
+        }
+        let (a, b) = (r.w * 0.5, r.h * 0.5);
+        let short = a.min(b);
+        let width = (20. * self.dpi).min(0.5 * short);
+        let peak = (60. * self.dpi).min(short);
+        let skip = (self.radius.min(short).max(width) + 1.).ceil() as usize;
+        let mut data = vec![0; w * h * 4];
+        for j in 0..h {
+            let y = j as f32 + 0.5 - b;
+            let mut i = 0;
+            while i < w {
+                if i == skip && i * 2 < w && y.abs() < b - width - 1. {
+                    i = w - skip;
+                    continue;
+                }
+                let x = i as f32 + 0.5 - a;
+                let (d, [nx, ny]) = self.normal([x, y]);
+                if (-1.0..width).contains(&d) {
+                    let t = 1. - (d / width).clamp(0., 1.);
+                    let shift = sample(d / width)[0] * peak;
+                    let sx = (r.cx() + x - nx * shift).clamp(r.x + 0.5, r.right() - 0.5);
+                    let sy = (r.cy() + y - ny * shift).clamp(r.y + 0.5, r.bottom() - 0.5);
+                    let mut color = image.bilinear(sx, sy);
+                    if self.finish == Finish::Clear {
+                        // Same four neighbouring rays as the Rune gallery.
+                        let (dx, dy) = (4.1 * self.dpi, 1.9 * self.dpi);
+                        for (ox, oy) in [(dx, dy), (-dx, -dy), (dy, -dx), (-dy, dx)] {
+                            let tap = image.bilinear(
+                                (sx + ox).clamp(r.x + 0.5, r.right() - 0.5),
+                                (sy + oy).clamp(r.y + 0.5, r.bottom() - 0.5),
+                            );
+                            for k in 0..3 {
+                                color[k] += 0.0675 * tap[k];
+                            }
+                        }
+                        let c = image.bilinear(sx, sy);
+                        for k in 0..3 {
+                            color[k] -= 0.27 * c[k];
+                        }
+                    }
+                    let shoulder = if self.finish == Finish::Regular {
+                        (0.015 + ((if self.dark { 0.050 } else { 0. }) - 0.015) * ny.abs()) * t * t
+                    } else {
+                        0.
+                    };
+                    // These are clipped by the actual rounded window. Fade
+                    // completely to the unshifted face as the slope vanishes.
+                    let a = (t * 8.).min(1.)
+                        * if self.finish == Finish::Live {
+                            t * t * (3. - 2. * t)
+                        } else {
+                            1.
+                        };
+                    let n = (j * w + i) * 4;
+                    for k in 0..3 {
+                        data[n + k] =
+                            ((color[k] - 255. * shoulder).clamp(0., 255.) * a).round() as u8;
+                    }
+                    data[n + 3] = (255. * a).round() as u8;
+                }
+                i += 1;
+            }
+        }
+        Some(Bitmap::new(w as u32, h as u32, data))
+    }
+}
+
+/// A thin directional highlight in physical pixels. Pale blue on the
+/// incident edge and warm on the return. A glazed surface has no white
+/// outline on vertical edges and no dark inner border.
+pub fn gloss(depth: f32, vertical: f32, pixel: f32) -> f32 {
+    if depth >= 8. {
+        return 0.;
+    }
+    let fall = (0.5 + (1. - depth) / pixel).clamp(0., 1.);
+    let direct = if depth < 1. {
+        fall * (1. - 0.75 * depth.max(0.))
+    } else {
+        0.
+    };
+    let key = direct * ((vertical - 0.173648) / 0.826352).clamp(0., 1.);
+    let diffuse =
+        ((vertical - 0.615661) / 0.384339).clamp(0., 1.) * (1. - depth * 0.125).clamp(0., 1.);
+    (key + diffuse / (1. + 11.333333 * (1. - diffuse))).min(1.)
+}
+
+#[test]
+fn liquid_rays_match_the_android_rolloff_and_land_on_the_original_image() {
+    for i in 0..=8192 {
+        let z = i as f32 / 8192.;
+        let v = 1. - z;
+        let exact = v * v / (1. + (1. - v * v).sqrt());
+        assert!((sample(z)[0] - exact).abs() * 60. < 0.025, "z={z}");
+    }
+    for dpi in [1., 1.25, 1.5, 2., 3.] {
+        let w = (320. * dpi) as u32;
+        let h = (180. * dpi) as u32;
+        let mut data = vec![255; w as usize * h as usize * 4];
+        for px in data[..(44. * dpi) as usize * w as usize * 4].chunks_exact_mut(4) {
+            px[..3].fill(0);
+        }
+        let wall = Bitmap::new(w, h, data);
+        let lens = Optic {
+            bounds: smooth_shapes::rect(40. * dpi, 20. * dpi, 240. * dpi, 140. * dpi),
+            radius: 32. * dpi,
+            dpi,
+            finish: Finish::Regular,
+            dark: false,
+        };
+        let rim = lens
+            .bend(Image {
+                source: &wall,
+                extent: (w as f32, h as f32),
+            })
+            .unwrap();
+        assert!(rim.bgra[rim.w as usize * 2] > 190);
+        assert_eq!(
+            rim.bgra[(rim.h as usize / 2 * rim.w as usize + rim.w as usize / 2) * 4 + 3],
+            0
+        );
+        assert!(
+            rim.bgra
+                .chunks_exact(4)
+                .all(|p| p[..3].iter().all(|&c| c <= p[3]))
+        );
+        assert!(
+            Optic { dpi: 0., ..lens }
+                .bend(Image {
+                    source: &wall,
+                    extent: (1., 1.)
+                })
+                .is_none()
+        );
+    }
+}
+
+#[test]
+fn liquid_grade_preserves_color_and_opaque_alpha() {
+    for dark in [false, true] {
+        for finish in [Finish::Regular, Finish::Clear, Finish::Live] {
+            let mut px = [80, 140, 185, 255, 145, 145, 145, 255];
+            finish.grade(&mut px, dark);
+            assert!(px[0] < px[1] && px[1] < px[2]);
+            assert_eq!(px[3], 255);
+            assert!(px[4..7].windows(2).all(|pair| pair[0] == pair[1]));
+        }
+    }
+}

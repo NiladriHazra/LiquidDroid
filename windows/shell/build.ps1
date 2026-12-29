@@ -1,5 +1,5 @@
 # Run in a fresh, prepared source tree from a Windows x64 developer shell.
-param([Parameter(Mandatory=$true)][string]$Distribution, [Parameter(Mandatory=$true)][string]$Pearl)
+param([Parameter(Mandatory=$true)][string]$Distribution, [Parameter(Mandatory=$true)][string]$Pearl, [string]$Night, [string]$Lagoon, [string]$Reference)
 $ErrorActionPreference = 'Stop'
 $PSNativeCommandUseErrorActionPreference = $true
 $shell = Join-Path $Distribution 'Shell'
@@ -14,17 +14,34 @@ $exe = Join-Path $shell 'liquiddroid-shell.exe'
 Copy-Item 'target/release/liquiddroid-shell.exe' $exe
 Copy-Item "$Distribution/liquid_motion.dll" $shell
 Copy-Item 'COPYING','README.md' $shell
-# Use only the built-in synthetic state and the project's own Pearl art.
-foreach ($view in @('bar','home','quick','start','switcher')) {
-    $file = "$proof/shell-$view.png"
-    $theme = if ($view -in @('start','quick')) { 'light' } else { 'dark' }
-    $arguments = @('--render',$view,"`"$file`"",$theme,'scale=1.25',"`"wall=$Pearl`"",'accent=#146de6','probe')
-    if ($view -eq 'quick') { $arguments += 'motion=panel.bgra' }
+# Render only app-owned fixtures. User windows never enter these images.
+function Invoke-ShellFrame {
+    param([string]$View, [string]$Name, [string]$Theme, [string]$Wall, [string]$Scale, [string[]]$Options)
+    $file = "$proof/shell-$Name.png"
+    $arguments = @('--render',$View,"`"$file`"",$Theme,"scale=$Scale","`"wall=$Wall`"",'accent=#146de6')
+    if ($Lagoon) { $arguments += "`"cover=$Lagoon`"" }
+    $arguments += $Options
     $p = Start-Process -PassThru -FilePath $exe -ArgumentList $arguments
-    if (!$p.WaitForExit(45000)) { $p.Kill(); throw "Shell view timeout $view" }
+    if (!$p.WaitForExit(60000)) { $p.Kill(); throw "Shell view timeout $Name" }
     if ($p.ExitCode -ne 0 -or !(Test-Path $file) -or (Get-Item $file).Length -lt 2048) {
-        throw "Cannot render $view"
+        throw "Cannot render $Name with exit code $($p.ExitCode)"
     }
+}
+foreach ($view in @('bar','home','quick','start','switcher')) {
+    $theme = if ($view -in @('start','quick')) { 'light' } else { 'dark' }
+    $options = @('probe')
+    if ($view -eq 'quick') { $options += 'motion=panel.bgra' }
+    Invoke-ShellFrame $view $view $theme $Pearl 1.25 $options
+}
+if ($Night -and $Lagoon -and $Reference) {
+    Invoke-ShellFrame scene desktop dark $Night 1.25 @('regular')
+    Invoke-ShellFrame scene day light $Lagoon 1.25 @('regular')
+    Invoke-ShellFrame quick control dark $Night 2 @('regular')
+    Invoke-ShellFrame home today dark $Night 2 @('regular')
+    Invoke-ShellFrame quick coast light $Lagoon 2 @('clear')
+    Invoke-ShellFrame settings-look look dark $Night 1.5 @('regular')
+    Invoke-ShellFrame chart optics light $Lagoon 1.875 @("`"reference=$Reference`"","`"report=$proof/optics.csv`"")
+    Get-Content "$proof/optics.csv"
 }
 # Confirm the actual packaged shell can draw a solid surface without the DLL.
 Move-Item "$shell/liquid_motion.dll" "$shell/liquid_motion.dll.away"
