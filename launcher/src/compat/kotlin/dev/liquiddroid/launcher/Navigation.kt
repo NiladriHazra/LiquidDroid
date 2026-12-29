@@ -11,7 +11,6 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
-import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -25,12 +24,7 @@ internal fun HomeSearch(
     query: String, change: (String) -> Unit, title: String, modifier: Modifier,
     enabled: Boolean = true, requester: FocusRequester = remember { FocusRequester() }, submit: () -> Unit
 ) {
-    OutlinedTextField(query, change, modifier.focusRequester(requester).semantics { contentDescription = title },
-        enabled = enabled, singleLine = true, label = { Text(title) }, shape = RoundedCornerShape(22.dp),
-        keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
-        keyboardActions = KeyboardActions(onSearch = { submit() }),
-        leadingIcon = { Symbol(Glyph.Search, 20.dp) },
-        trailingIcon = { if (query.isNotEmpty()) GlassButton("Clear search", Glyph.Close) { change("") } })
+    PlainSearch(query, change, title, modifier, enabled, requester, submit)
 }
 
 @Composable
@@ -66,4 +60,19 @@ internal fun HomeConfirmation(
     if (visible) AlertDialog(onDismissRequest = close, title = { Text(title) }, text = { Text(message) },
         confirmButton = { TextButton(onClick = action) { Text(confirm) } },
         dismissButton = { TextButton(onClick = close) { Text(cancel) } })
+}
+
+@Composable
+internal fun GalleryToolbar(
+    title: String, navigation: (@Composable () -> Unit)?, actions: @Composable RowScope.() -> Unit
+) {
+    PlainHeader(title, navigation, actions)
+}
+
+@Composable
+internal fun PlanField(request: String, change: (String) -> Unit, preview: () -> Unit) {
+    OutlinedTextField(request, change, Modifier.fillMaxWidth(),
+        label = { Text("What should change?") }, singleLine = true,
+        keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
+        keyboardActions = KeyboardActions(onDone = { preview() }))
 }

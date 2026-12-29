@@ -35,20 +35,17 @@ internal fun NotificationSettings(home: Home, back: () -> Unit) {
     LaunchedEffect(query) { list.scrollToItem(0) }
     BackHandler { back() }
     Column(Modifier.fillMaxSize().blockBackground().background(Slate).safeDrawingPadding()
-        .imePadding().padding(horizontal = 18.dp).semantics { paneTitle = "Notification settings" },
+        .imePadding().semantics { paneTitle = "Notification settings" },
         horizontalAlignment = Alignment.CenterHorizontally) {
-        Row(Modifier.widthIn(max = 560.dp).fillMaxWidth().padding(vertical = 10.dp),
-            verticalAlignment = Alignment.CenterVertically) {
-            Text("Notifications", fontSize = 24.sp, color = Color.White, fontWeight = FontWeight.SemiBold,
-                modifier = Modifier.weight(1f).semantics { heading() })
+        HomeHeader("Notifications", Modifier.widthIn(max = 560.dp).fillMaxWidth().padding(vertical = 6.dp)) {
             Pill("Done", true, back)
         }
         val focus = androidx.compose.ui.platform.LocalFocusManager.current
-        HomeSearch(query, { query = it }, "Find an app", Modifier.widthIn(max = 560.dp).fillMaxWidth()) {
+        HomeSearch(query, { query = it }, "Find an app", Modifier.widthIn(max = 560.dp).fillMaxWidth().padding(horizontal = 18.dp)) {
             focus.clearFocus()
         }
         LazyColumn(Modifier.widthIn(max = 560.dp).fillMaxWidth().weight(1f), list,
-            contentPadding = PaddingValues(vertical = 12.dp)) {
+            contentPadding = PaddingValues(horizontal = 18.dp, vertical = 12.dp)) {
             item {
                 HomeGroup {
                     Text("Choose an app to change its alerts in Android. Liquid Home never reads your notifications.",

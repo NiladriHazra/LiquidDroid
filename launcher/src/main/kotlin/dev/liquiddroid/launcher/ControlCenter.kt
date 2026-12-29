@@ -6,7 +6,6 @@ import androidx.compose.animation.core.spring
 import androidx.compose.foundation.gestures.*
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -16,7 +15,6 @@ import androidx.lifecycle.repeatOnLifecycle
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.zIndex
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.*
@@ -65,7 +63,7 @@ internal fun ControlCenter(home: Home) {
         .background(if (style.solid || !style.glassFor(HomeSurface.Controls)) Slate else Color.Black.copy(.24f))
         .safeDrawingPadding(), contentAlignment = Alignment.TopCenter) {
         Column(
-            Modifier.widthIn(max = 560.dp).fillMaxSize().padding(horizontal = 18.dp)
+            Modifier.widthIn(max = 560.dp).fillMaxSize()
                 .graphicsLayer {
                     if (!style.quiet) {
                         translationY = (home.controls - 1) * 120.dp.toPx()
@@ -75,20 +73,17 @@ internal fun ControlCenter(home: Home) {
                     }
                 }
         ) {
-            Row(Modifier.fillMaxWidth().then(dragHandle).padding(vertical = 12.dp),
-                verticalAlignment = Alignment.CenterVertically) {
-                Text(if (editing) "Edit controls" else "Control Center", color = Color.White,
-                    fontSize = 24.sp, fontWeight = FontWeight.SemiBold, letterSpacing = (-.8).sp,
-                    modifier = Modifier.weight(1f).semantics { heading() })
+            HomeHeader(if (editing) "Edit controls" else "Control Center",
+                Modifier.fillMaxWidth().then(dragHandle).padding(vertical = 9.dp),
+                navigation = { GlassButton("Close Control Center", Glyph.Close) { home.showControls(false) } }) {
                 Pill(if (editing) "Done" else "Edit", editing) {
                     home.expandedPlayer = false
                     home.editingTools = !editing
                 }
-                Spacer(Modifier.width(6.dp))
-                GlassButton("Close Control Center", Glyph.Close) { home.showControls(false) }
             }
             Column(
-                Modifier.weight(1f).verticalScroll(if (editing) editor else body).padding(bottom = 20.dp),
+                Modifier.weight(1f).verticalScroll(if (editing) editor else body)
+                    .padding(horizontal = 18.dp).padding(bottom = 20.dp),
                 horizontalAlignment = Alignment.CenterHorizontally
             ) {
                 if (!editing) {
@@ -199,7 +194,7 @@ private fun ToolGrid(home: Home, notifications: () -> Unit) {
                         if (tile) {
                             HomePane(
                                 Modifier.weight(1f).heightIn(min = 88.dp),
-                                shape = RoundedCornerShape(27.dp), onClick = open
+                                onClick = open
                             ) {
                                 Column(Modifier.padding(vertical = 12.dp, horizontal = 4.dp),
                                     horizontalAlignment = Alignment.CenterHorizontally) {
@@ -218,12 +213,13 @@ private fun ToolGrid(home: Home, notifications: () -> Unit) {
                             }
                         }
                     } else {
-                        val shape = RoundedCornerShape(21.dp)
                         val highlighted = picked == tool || target == tool
                         val lifted = picked == tool && grab != null
                         val scale = animateFloatAsState(if (lifted && !style.quiet) 1.055f else 1f,
                             spring(.77f, 645f), label = "Control lift")
-                        Row(
+                        // Keep drag, tap and keyboard actions on one stable parent. The
+                        // surface underneath uses the same material as a live control.
+                        HomePane(
                             Modifier.weight(1f).heightIn(min = 76.dp).zIndex(if (lifted) 1f else 0f)
                                 .onGloballyPositioned { bounds[tool] = it.boundsInRoot() }
                                 .pointerInput(tool, tools) {
@@ -238,13 +234,14 @@ private fun ToolGrid(home: Home, notifications: () -> Unit) {
                                         onDragEnd = {
                                             grab = null
                                             target?.let { move(index, tools.indexOf(it)) }
+                                            target = null
                                             picked = null
                                         },
                                         onDragCancel = { picked = null; target = null; grab = null }
                                     ) { change, delta ->
                                         change.consume()
                                         point += delta
-                                        target = bounds.entries.firstOrNull { it.value.contains(point) }?.key
+                                        target = bounds.entries.firstOrNull { it.key != tool && it.value.contains(point) }?.key
                                     }
                                 }
                                 .graphicsLayer {
@@ -254,12 +251,6 @@ private fun ToolGrid(home: Home, notifications: () -> Unit) {
                                     scaleX = scale.value
                                     scaleY = scaleX
                                 }
-                                .clip(shape)
-                                .background(when {
-                                    lifted -> Slate
-                                    highlighted -> Color.White.copy(.3f)
-                                    else -> Frost
-                                }).border(1.dp, if (highlighted) Accent else Frost, shape)
                                 .semantics {
                                     selected = picked == tool
                                     stateDescription = "Position ${index + 1} of ${tools.size}"
@@ -268,18 +259,23 @@ private fun ToolGrid(home: Home, notifications: () -> Unit) {
                                         if (index < tools.lastIndex) add(CustomAccessibilityAction("Move later") { move(index, index + 1); true })
                                     }
                                 }
-                                .clickable {
+                                .clickable(interactionSource = null, indication = null, role = Role.Button) {
                                     if (picked == null) picked = tool else move(tools.indexOf(picked), index)
-                                }.padding(start = 12.dp, top = 7.dp, bottom = 7.dp),
-                            verticalAlignment = Alignment.CenterVertically
+                                },
+                            clear = highlighted
                         ) {
-                            Column(Modifier.weight(1f)) {
-                                Symbol(glyph, 22.dp)
-                                Text(tool.title, color = Mist, fontSize = 13.sp, lineHeight = 16.sp)
+                            Row(Modifier.fillMaxWidth().padding(start = 16.dp, top = 9.dp, bottom = 9.dp, end = 9.dp),
+                                verticalAlignment = Alignment.CenterVertically) {
+                                Column(Modifier.weight(1f).padding(end = 4.dp)) {
+                                    Symbol(if (highlighted) Glyph.Check else glyph, 22.dp,
+                                        if (highlighted) Accent else Color.White)
+                                    Text(tool.title, color = Color.White, fontSize = 14.sp, lineHeight = 17.sp,
+                                        modifier = Modifier.padding(top = 4.dp))
+                                }
+                                GlassButton("Remove ${tool.title}", Glyph.Minus) {
+                                    home.store.customize(style.copy(tools = tools - tool))
+                                }
                             }
-                            Box(Modifier.size(48.dp).semantics { contentDescription = "Remove ${tool.title}" }
-                                .press { home.store.customize(style.copy(tools = tools - tool)) },
-                                Alignment.Center) { Symbol(Glyph.Minus, 20.dp) }
                         }
                     }
                 }

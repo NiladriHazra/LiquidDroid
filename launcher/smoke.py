@@ -40,11 +40,16 @@ def main():
                             return parent
                         return node
             if scroll:
-                pane = next((n for n in tree.iter("node") if n.get("scrollable") == "true" and
-                             "ScrollView" in n.get("class", "") and "Horizontal" not in n.get("class")), None)
-                if pane is None:
-                    pane = max(tree.iter("node"), key=lambda n: int(re.findall(r"\d+", n.get("bounds"))[3]))
-                x1, y1, x2, y2 = map(int, re.findall(r"\d+", pane.get("bounds")))
+                # Compose LazyColumn is a RecyclerView, not a ScrollView. Restrict
+                # input to the largest launcher-owned vertical viewport.
+                panes = [n for n in tree.iter("node") if n.get("package") == PACKAGE
+                         and n.get("scrollable") == "true" and "Horizontal" not in n.get("class", "")]
+                if not panes:
+                    continue
+                bounds = [tuple(map(int, re.findall(r"-?\d+", n.get("bounds")))) for n in panes]
+                x1, y1, x2, y2 = max(bounds, key=lambda b: b[3] - b[1])
+                if y2 - y1 < 150 or x1 < 0 or y1 < 0:
+                    continue
                 x = (x1 + x2) // 2
                 focus()
                 shell("input", "swipe", x, y2 - (y2-y1)//4, x, y1 + (y2-y1)//4, 450)
@@ -81,6 +86,7 @@ def main():
     tap("Return home")
     print("PASS  Library search, empty state and clear")
     hold_search()
+    print("Checking settings scroll and accessible switches")
     previous_large = find("Large icons", scroll=True).get("checked")
     if previous_large not in ("true", "false"):
         raise AssertionError("Missing switch state for Large icons")
@@ -88,6 +94,7 @@ def main():
     tap("Done")
     find("Search App Library", prefix=True)
     focus()
+    print("Checking saved preferences after cold start")
     shell("am", "force-stop", PACKAGE)
     start()
     hold_search()
@@ -97,6 +104,7 @@ def main():
     tap("Large icons", scroll=True)
     if find("Large icons", scroll=True).get("checked") != previous_large:
         raise AssertionError("Large icons preference did not restore")
+    print("Checking Home editing and unchanged default")
     tap("Edit Home Screen", scroll=True)
     find("Add an app")
     tap("Done")

@@ -88,26 +88,23 @@ internal fun AppStylePicker(home: Home, close: () -> Unit) {
     LaunchedEffect(query, filter) { list.scrollToItem(0) }
     BackHandler { close() }
     Column(Modifier.fillMaxSize().blockBackground().background(Slate).safeDrawingPadding()
-        .padding(horizontal = 20.dp).semantics { paneTitle = "Choose apps" },
+        .semantics { paneTitle = "Choose apps" },
         horizontalAlignment = Alignment.CenterHorizontally) {
-        Row(Modifier.widthIn(max = 600.dp).fillMaxWidth().padding(vertical = 8.dp),
-            verticalAlignment = Alignment.CenterVertically) {
-            Text("Choose apps", fontWeight = FontWeight.SemiBold, fontSize = 23.sp,
-                color = Color.White, modifier = Modifier.weight(1f).semantics { heading() })
+        HomeHeader("Choose apps", Modifier.widthIn(max = 600.dp).fillMaxWidth().padding(vertical = 6.dp)) {
             Pill("Done", true, close)
         }
-        HomeSearch(query, { query = it }, "Find an app", Modifier.widthIn(max = 600.dp).fillMaxWidth()) {
+        HomeSearch(query, { query = it }, "Find an app", Modifier.widthIn(max = 600.dp).fillMaxWidth().padding(horizontal = 20.dp)) {
             focus.clearFocus()
         }
         Spacer(Modifier.height(12.dp))
-        Box(Modifier.widthIn(max = 600.dp).fillMaxWidth()) {
+        Box(Modifier.widthIn(max = 600.dp).fillMaxWidth().padding(horizontal = 20.dp)) {
             Choices("Filter installed apps", AppFilter.entries, filter, { it.title }) {
                 filter = it
                 focus.clearFocus()
             }
         }
         LazyColumn(Modifier.widthIn(max = 600.dp).fillMaxWidth().weight(1f), list,
-            contentPadding = PaddingValues(vertical = 12.dp)) {
+            contentPadding = PaddingValues(horizontal = 20.dp, vertical = 12.dp)) {
             item {
                 Text("$count selected · Current profile", color = Accent, fontSize = 15.sp,
                     modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite })

@@ -5,7 +5,6 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -54,24 +53,18 @@ internal fun HomePlanner(home: Home, close: () -> Unit) {
     }
     BackHandler { if (pending != null) proposal = null else close() }
     Column(Modifier.fillMaxSize().blockBackground().background(Slate).safeDrawingPadding()
-        .imePadding().padding(horizontal = 20.dp).semantics { paneTitle = "Plan Home" },
+        .imePadding().semantics { paneTitle = "Plan Home" },
         horizontalAlignment = Alignment.CenterHorizontally) {
-        Row(Modifier.widthIn(max = 600.dp).fillMaxWidth().padding(vertical = 8.dp),
-            verticalAlignment = Alignment.CenterVertically) {
-            Text("Plan Home", fontSize = 25.sp, color = Color.White, fontWeight = FontWeight.SemiBold,
-                modifier = Modifier.weight(1f).semantics { heading() })
-            Pill("Cancel", false, close)
-        }
+        HomeHeader("Plan Home", Modifier.widthIn(max = 600.dp).fillMaxWidth().padding(vertical = 6.dp),
+            navigation = { Pill("Cancel", false, close) })
         Column(Modifier.widthIn(max = 600.dp).fillMaxWidth().weight(1f)
-            .verticalScroll(scroll).padding(bottom = 24.dp),
+            .verticalScroll(scroll).padding(horizontal = 20.dp).padding(bottom = 24.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp)) {
             error?.let { Text(it, color = Color.White, modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite }) }
             if (pending == null) {
                 Text("Combine local actions with commas. Nothing changes until you apply the plan.",
                     color = Mist, fontSize = 15.sp, lineHeight = 21.sp)
-                OutlinedTextField(request, { request = it.take(300); proposal = null; error = null },
-                    label = { Text("What should change?") }, placeholder = { Text("minimal, midnight, hide player") },
-                    minLines = 2, maxLines = 4, modifier = Modifier.fillMaxWidth())
+                PlanField(request, { request = it.take(300); proposal = null; error = null }) { preview(request) }
                 Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                     Pill("Preview plan", true) { preview(request) }
                     if (previous != null) Pill("Undo plan") {
@@ -108,7 +101,7 @@ internal fun HomePlanner(home: Home, close: () -> Unit) {
             }
         }
         if (pending != null) {
-            Row(Modifier.widthIn(max = 600.dp).fillMaxWidth().padding(vertical = 8.dp),
+            Row(Modifier.widthIn(max = 600.dp).fillMaxWidth().padding(horizontal = 20.dp, vertical = 8.dp),
                 horizontalArrangement = Arrangement.SpaceBetween) {
                 Pill("Edit plan") { proposal = null }
                 if (pending.changes.isNotEmpty()) Pill("Apply plan", true) {
@@ -136,7 +129,7 @@ private fun PlanPreview(home: Home, style: Preferences) {
     val source = rememberPhoto(style.sky.file, miniature = true)
     val wall = rememberWallpaper(style.sky, window, source)
     val frame = remember(wall, window) { wall?.let { WallpaperFrame(it.asImageBitmap(), window) } }
-    val lens = rememberOptics(if (style.needsGlass && !style.solid) wall else null, window)
+    val lens = if (PortableLenses && style.needsGlass && !style.solid) rememberOptics(wall, window) else null
     CompositionLocalProvider(LocalWallpaperFrame provides frame, LocalOptics provides lens) {
         StylePreview(home, style.strength, style)
     }

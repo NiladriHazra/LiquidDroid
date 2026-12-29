@@ -2,7 +2,7 @@
 import unittest
 from unittest.mock import Mock, patch
 
-from verify_device import Blocked, Device, PACKAGE, check_result, exercise_windows, focused_component
+from verify_device import Blocked, Device, PACKAGE, check_result, exercise_windows, focused_component, launcher_failures
 
 
 class DeviceTests(unittest.TestCase):
@@ -29,6 +29,20 @@ class DeviceTests(unittest.TestCase):
         self.device.shell.return_value = "mCurrentFocus=Window{2 u0 android/android.app.Dialog}"
         with self.assertRaises(Blocked):
             self.device.focus()
+
+    def test_sanitizes_dialog_and_launcher_failure_reports(self):
+        with self.assertRaisesRegex(Blocked, "ANR in Liquid Home"):
+            focused_component("mCurrentFocus=Window{abcd u0 Application Not Responding: " + PACKAGE + "}")
+        events = ("I/am_anr( 800): [0,18,private.other,0,reason]\n"
+                  "I/am_crash( 800): [0,77," + PACKAGE + ",0,private.message]")
+        trace = ("Process: private.other, PID: 18\nprivate.OtherException: confidential\n"
+                 f"Process: {PACKAGE}, PID: 77\njava.lang.IllegalStateException: confidential\n"
+                 f"    at {PACKAGE}.Home.onCreate(Home.kt:38)\n")
+        failed, report = launcher_failures(events, trace)
+        self.assertTrue(failed)
+        self.assertEqual(["Liquid Home ANRs=0 crashes=1", "java.lang.IllegalStateException",
+                          "at " + PACKAGE + ".Home.onCreate(Home.kt:38)"], report)
+        self.assertFalse(launcher_failures("I/am_anr( 800): [0,18,private.other,0,reason]", "")[0])
 
     def test_real_component_and_empty_window(self):
         self.assertEqual("", focused_component("mCurrentFocus=null"))

@@ -169,6 +169,14 @@ class SessionTest {
             visible("Close Control Center")
             visible("Not Playing")
             assertNull("No empty artwork to expand", node("Expand player"))
+            assertFalse(host.sessions.granted)
+            click("Connect")
+            visible("Show Now Playing")
+            visible("Open Android settings")
+            click("Not now")
+            visible("Close Control Center")
+            await("permission alert dismissed") { node("Not now") == null }
+            assertFalse("A preview must never change access", host.sessions.granted)
             val level = bounds("Home brightness")
             assertFalse(host.overridesBrightness)
             swipe(host, level.exactCenterX(), level.exactCenterY(), level.exactCenterX(),
@@ -303,8 +311,22 @@ class SessionTest {
             scenario.onActivity { host = it }
             visible("Search App Library")
             val original = host.store.style.styling
-            val layout = host.store.layout
+            val layout = requireNotNull(host.store.layout)
             val apps = requireNotNull(host.apps)
+            // Open a genuine pinned activity's sheet, then leave without launching
+            // or changing the selection. Send no global event to the system.
+            val slot = (0 until pageStart(1)).first { layout.cells[it] != null }
+            val pinned = apps.first { it.id == layout.cells[slot] }
+            val label = "${pinned.name}, Page 1, position ${slot + 1}"
+            val cell = actionOwner(label) { it.isLongClickable }
+            assertTrue(cell.performAction(AccessibilityNodeInfo.ACTION_LONG_CLICK))
+            visible("Move to a position")
+            visible("App info")
+            click("Close")
+            visible("Search App Library")
+            assertEquals(layout, host.store.layout)
+            assertEquals(original, host.store.style.styling)
+            report("app sheet dismissed without changing pins or style")
             val first = apps.first()
             val other = apps.first { it.packageName != first.packageName }
             assertTrue(apps.all { it.info.user == android.os.Process.myUserHandle() })

@@ -3,6 +3,13 @@ package dev.liquiddroid.launcher
 import androidx.compose.foundation.background
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.unit.sp
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.*
 import androidx.compose.runtime.Composable
@@ -55,4 +62,52 @@ internal fun PlainLevel(
 @Composable
 internal fun PlainTransport(label: String, enabled: Boolean, action: () -> Unit, content: @Composable () -> Unit) {
     IconButton(action, Modifier.size(52.dp).semantics { contentDescription = label }, enabled, content = content)
+}
+
+@Composable
+internal fun PlainSearch(
+    query: String, change: (String) -> Unit, title: String, modifier: Modifier,
+    enabled: Boolean, requester: FocusRequester, submit: () -> Unit
+) {
+    OutlinedTextField(query, change, modifier.focusRequester(requester).semantics { contentDescription = title },
+        enabled = enabled, singleLine = true, label = { Text(title) }, shape = RoundedCornerShape(22.dp),
+        keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+        keyboardActions = KeyboardActions(onSearch = { submit() }),
+        leadingIcon = { Symbol(Glyph.Search, 20.dp) },
+        trailingIcon = { if (query.isNotEmpty()) GlassButton("Clear search", Glyph.Close) { change("") } })
+}
+
+// Leave a full line for a large accessibility title instead of clipping it
+// between the two action groups or making it scroll continuously.
+@Composable
+internal fun HomeHeader(
+    title: String, modifier: Modifier,
+    navigation: (@Composable () -> Unit)? = null, actions: @Composable RowScope.() -> Unit = {}
+) {
+    BoxWithConstraints(modifier) {
+        val stacked = maxWidth < 288.dp || LocalDensity.current.fontScale > 1.22f
+        if (!stacked && usesGlass()) {
+            GalleryToolbar(title, navigation, actions)
+        } else {
+            PlainHeader(title, navigation, actions, stacked)
+        }
+    }
+}
+
+@Composable
+internal fun PlainHeader(
+    title: String, navigation: (@Composable () -> Unit)?, actions: @Composable RowScope.() -> Unit,
+    stacked: Boolean = false
+) {
+    Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp)) {
+        Row(Modifier.fillMaxWidth().heightIn(min = 54.dp), verticalAlignment = Alignment.CenterVertically) {
+            navigation?.invoke()
+            if (stacked) Spacer(Modifier.weight(1f)) else Text(title,
+                modifier = Modifier.weight(1f).padding(horizontal = 8.dp).semantics { heading() },
+                color = Color.White, fontSize = 20.sp)
+            actions()
+        }
+        if (stacked) Text(title, color = Color.White, fontSize = 20.sp,
+            modifier = Modifier.padding(top = 4.dp).semantics { heading() })
+    }
 }

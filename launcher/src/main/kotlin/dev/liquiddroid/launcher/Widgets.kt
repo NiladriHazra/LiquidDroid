@@ -12,9 +12,10 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.*
 import androidx.compose.ui.draw.drawWithCache
-import androidx.compose.ui.graphics.drawscope.clipPath
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.text.style.TextAlign
-import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.graphics.drawscope.rotate
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalDensity
@@ -152,7 +153,9 @@ private fun HomeClock(
     modifier: Modifier, face: ClockFace, display: String, caption: String, time: String, host: HomeActivity
 ) {
     val frame = LocalWallpaperFrame.current
-    val depth = face == ClockFace.Depth && !LocalStyle.current.solid && frame != null
+    val style = LocalStyle.current
+    val depth = face == ClockFace.Depth && !style.solid && frame != null &&
+        (style.sky == Sky.Pearl || style.sky == Sky.Midnight)
     val textShadow = Shadow(Color.Black.copy(.62f), Offset(0f, 2f), 7f)
     Column(modifier, horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
         Text(caption, color = Color.White, fontWeight = FontWeight.Medium, maxLines = 1,
@@ -167,32 +170,36 @@ private fun HomeClock(
             Text(display, color = Color.White, fontSize = typeSize, lineHeight = typeSize * 1.11f,
                 fontWeight = if (depth) FontWeight.Bold else FontWeight.Light,
                 letterSpacing = (-.045).em, maxLines = 1, style = TextStyle(shadow = textShadow),
-                modifier = Modifier.clearAndSetSemantics {}.graphicsLayer {
-                    compositingStrategy = CompositingStrategy.Offscreen
-                }.drawWithCache {
-                    val fold = Path().apply {
-                        moveTo(0f, size.height * .77f)
-                        cubicTo(size.width * .3f, size.height * .92f, size.width * .68f,
-                            size.height * .73f, size.width, size.height * .78f)
-                        lineTo(size.width, size.height)
-                        lineTo(0f, size.height)
-                        close()
-                    }
-                    val rim = androidx.compose.ui.graphics.drawscope.Stroke(.8.dp.toPx())
-                    onDrawWithContent {
-                        drawContent()
-                        if (depth) {
-                            // Reveal the existing wallpaper only through the lower part
-                            // of each numeral. Never capture other views or the keyguard.
-                            clipPath(fold) {
-                                drawImage(frame.image, dstSize = frame.window,
-                                    dstOffset = IntOffset(-frame.window.width / 4, -frame.window.height / 3),
-                                    alpha = .74f, blendMode = BlendMode.SrcAtop)
-                                drawPath(fold, Color.White.copy(.76f), style = rim, blendMode = BlendMode.SrcAtop)
-                            }
-                        }
-                    }
-                })
+                modifier = Modifier.clearAndSetSemantics {}
+                    .then(if (depth) Modifier.pearlDepth(frame) else Modifier))
         }
     }
+}
+
+@Composable
+private fun Modifier.pearlDepth(frame: WallpaperFrame): Modifier {
+    val fold = remember(frame.window) { PearlFold(frame.window.width, frame.window.height) }
+    val origin = remember { mutableStateOf(Offset.Zero) }
+    return onGloballyPositioned { origin.value = it.positionInRoot() }
+        .graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }
+        .drawWithCache {
+            val position = origin.value
+            val foreground = Path().apply {
+                moveTo(-4f, -4f)
+                for (step in 0..32) {
+                    val y = (size.height + 8f) * step / 32f - 4f
+                    lineTo(fold.edge(position.y + y) - position.x, y)
+                }
+                lineTo(-4f, size.height + 4f)
+                close()
+            }
+            val rim = Stroke(3.dp.toPx())
+            onDrawWithContent {
+                drawContent()
+                // Remove ink only from the numeral layer. The real Pearl ridge
+                // shows through at its exact location without duplicating the image.
+                drawPath(foreground, Color.Black.copy(.22f), blendMode = BlendMode.DstOut)
+                drawPath(foreground, Color.Black.copy(.86f), style = rim, blendMode = BlendMode.DstOut)
+            }
+        }
 }

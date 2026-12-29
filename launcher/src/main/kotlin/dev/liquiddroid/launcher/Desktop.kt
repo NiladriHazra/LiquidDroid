@@ -186,7 +186,8 @@ private fun Modifier.iconMotion(home: Home, app: App?, interaction: MutableInter
         pressed -> .924f
         else -> 1f
     }, spring(dampingRatio = .72f, stiffness = 710f), label = "Icon lift")
-    val jiggle = if (home.editing && !hover) {
+    val jiggle = if (home.editing && !hover && !home.settings && !home.controlsVisible &&
+        home.menu == null && (slot < 0 || pageOf(slot) == home.pager.currentPage)) {
         val cycle = rememberInfiniteTransition(label = "Editing")
         cycle.animateFloat(-1.45f, 1.45f, infiniteRepeatable(
             animation = tween(128 + (slot and 3) * 8, easing = FastOutSlowInEasing),
@@ -234,7 +235,7 @@ private fun Cell(home: Home, page: Int, slot: Int, app: App?, icon: Dp, modifier
     Box(modifier
         .onGloballyPositioned { home.bounds[slot] = it.boundsInRoot() }
         .semantics { contentDescription = "$label, $location" }
-        .then(if (focused || hovered) Modifier.background(Color.White.copy(.21f))
+        .then(if (focused || hovered) Modifier.background(Color.White.copy(.21f), shape)
             .border(1.5.dp, Color.White, shape) else Modifier)
         .combinedClickable(
             role = Role.Button, interactionSource = interaction, indication = null,
@@ -245,8 +246,7 @@ private fun Cell(home: Home, page: Int, slot: Int, app: App?, icon: Dp, modifier
         contentAlignment = Alignment.Center
     ) {
         if (app == null) {
-            Box(Modifier.size(icon).background(Frost, RoundedCornerShape(24))
-                .border(1.dp, Color.White.copy(.35f), RoundedCornerShape(24)), Alignment.Center) {
+            HomePane(Modifier.size(icon), iconShape(icon), clear = true) {
                 Symbol(if (home.moving != null) Glyph.Check else Glyph.Plus, 23.dp, Mist)
             }
         } else {

@@ -354,7 +354,9 @@ internal fun LiquidHome(host: HomeActivity) {
                 ) {
                     if (apps.isNullOrEmpty()) {
                         Column(Modifier.align(Alignment.Center), horizontalAlignment = Alignment.CenterHorizontally) {
-                            if (apps == null && !host.error) CircularProgressIndicator()
+                            if (apps == null && !host.error) {
+                                if (style.quiet) Text("Loading apps…", color = Color.White) else CatalogProgress()
+                            }
                             else {
                                 Text("No launchable apps available", color = Color.White)
                                 Pill("Try again") { host.refresh() }

@@ -237,3 +237,6 @@ internal fun IconPane(
         content()
     }
 }
+
+@Composable
+internal fun CatalogProgress() = io.github.neoruaa.glasmio.ui.GlasmioActivityIndicator()

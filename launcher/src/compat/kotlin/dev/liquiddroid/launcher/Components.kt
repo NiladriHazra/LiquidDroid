@@ -90,3 +90,6 @@ internal fun IconPane(
     content: @Composable BoxScope.() -> Unit
 ) = Box(modifier.crystal(.245f, if (inDock) .38f else .1f, preview, icon = true),
     contentAlignment = androidx.compose.ui.Alignment.Center, content = content)
+
+@Composable
+internal fun CatalogProgress() = CircularProgressIndicator()

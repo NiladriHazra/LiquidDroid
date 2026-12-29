@@ -39,18 +39,14 @@ internal fun PreferencesScreen(home: Home) {
     }
     Column(
         Modifier.fillMaxSize().blockBackground().background(Slate.copy(if (style.solid || !style.styling.full) 1f else .97f))
-            .safeDrawingPadding().padding(horizontal = 20.dp),
+            .safeDrawingPadding(),
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
-        Row(Modifier.widthIn(max = 600.dp).fillMaxWidth().padding(vertical = 8.dp),
-            verticalAlignment = Alignment.CenterVertically) {
-            Text("Home settings", fontSize = 25.sp, letterSpacing = (-.7).sp, color = Color.White,
-                fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
-            GlassButton("Plan Home", Glyph.Edit) { home.planning = true }
-            Spacer(Modifier.width(8.dp))
+        HomeHeader("Home settings", Modifier.widthIn(max = 600.dp).fillMaxWidth().padding(vertical = 6.dp),
+            navigation = { GlassButton("Plan Home", Glyph.Edit) { home.planning = true } }) {
             Pill("Done", true) { home.settings = false }
         }
-        BoxWithConstraints(Modifier.widthIn(max = 600.dp).fillMaxWidth().weight(1f)) {
+        BoxWithConstraints(Modifier.widthIn(max = 600.dp).fillMaxWidth().padding(horizontal = 20.dp).weight(1f)) {
             val pinPreview = maxHeight >= 510.dp
             var intensity by remember(style.strength) { mutableFloatStateOf(style.strength) }
             if (pinPreview) StylePreview(home, intensity)
@@ -112,7 +108,7 @@ internal fun PreferencesScreen(home: Home) {
                             val active = sky == style.sky
                             val shape = RoundedCornerShape(17.dp)
                             Box(Modifier.width(57.dp).height(76.dp).clip(shape).landscape(sky, previews[sky.file])
-                                .border(if (active) 2.dp else 1.dp, if (active) Color.White else Frost, shape)
+                                .then(if (active) Modifier.border(2.dp, Color.White, shape) else Modifier)
                                 .semantics { contentDescription = sky.name }
                                 .selectable(active, role = Role.RadioButton) { save(style.copy(sky = sky)) },
                                 Alignment.Center) {
@@ -251,7 +247,7 @@ private fun ThemePicker(selected: GlassTheme, choose: (GlassTheme) -> Unit) {
                 horizontalAlignment = Alignment.CenterHorizontally) {
                 Box(Modifier.size(43.dp).background(Brush.linearGradient(
                     listOf(Color.White, hue, hue.copy(.27f), hue)), CircleShape)
-                    .border(if (on) 2.dp else .6.dp, if (on) Color.White else Mist.copy(.4f), CircleShape),
+                    .then(if (on) Modifier.border(2.dp, Color.White, CircleShape) else Modifier),
                     Alignment.Center) {
                     if (on) Symbol(Glyph.Check, 21.dp, Slate)
                 }

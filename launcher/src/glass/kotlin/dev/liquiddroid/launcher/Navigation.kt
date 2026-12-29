@@ -1,6 +1,11 @@
 package dev.liquiddroid.launcher
 
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.text.input.ImeAction
+import io.github.neoruaa.glasmio.ui.GlasmioTextField
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Text
@@ -25,6 +30,10 @@ internal fun HomeSearch(
     query: String, change: (String) -> Unit, title: String, modifier: Modifier,
     enabled: Boolean = true, requester: FocusRequester = remember { FocusRequester() }, submit: () -> Unit
 ) {
+    if (LocalSurface.current != null && !usesGlass()) {
+        PlainSearch(query, change, title, modifier, enabled, requester, submit)
+        return
+    }
     val focus = LocalFocusManager.current
     var editing by remember(enabled) { mutableStateOf(false) }
     // Retain the IME's selection and composing region while text changes. An
@@ -84,4 +93,24 @@ internal fun HomeConfirmation(
         else GlassAlertButton(confirm, action)
     LiquidAlert(visible, close, title,
         buttons = listOf(GlassAlertButton(cancel, close, GlassAlertRole.Cancel), accept), message = message)
+}
+
+@Composable
+internal fun GalleryToolbar(
+    title: String, navigation: (@Composable () -> Unit)?, actions: @Composable RowScope.() -> Unit
+) {
+    LiquidToolbar(title, Modifier.fillMaxWidth().semantics { heading() },
+        navigation = navigation, actions = actions)
+}
+
+@Composable
+internal fun PlanField(request: String, change: (String) -> Unit, preview: () -> Unit) {
+    GlasmioGroupedList {
+        GlasmioTextField(
+            value = request, onValueChange = change, placeholder = "What should change?",
+            modifier = Modifier.semantics { contentDescription = "What should change?" },
+            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
+            keyboardActions = KeyboardActions(onDone = { preview() })
+        )
+    }
 }

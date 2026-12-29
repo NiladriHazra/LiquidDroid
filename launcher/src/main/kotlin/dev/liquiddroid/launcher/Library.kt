@@ -61,23 +61,20 @@ internal fun Library(home: Home) {
         }
     }
 
-    Column(Modifier.fillMaxSize().background(Slate.copy(if (home.style.solid || !home.style.glassFor(HomeSurface.Library)) 1f else .73f))
-        .padding(horizontal = 18.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-        Row(Modifier.widthIn(max = 610.dp).fillMaxWidth().padding(vertical = 10.dp),
-            verticalAlignment = Alignment.CenterVertically) {
-            Text(if (home.pickSlot == null) "App Library" else "Choose an app", fontSize = 24.sp,
-                fontWeight = FontWeight.SemiBold, letterSpacing = (-.9).sp, color = Color.White,
-                modifier = Modifier.weight(1f))
+    Column(Modifier.fillMaxSize().background(Slate.copy(if (home.style.solid || !home.style.glassFor(HomeSurface.Library)) 1f else .73f)),
+        horizontalAlignment = Alignment.CenterHorizontally) {
+        HomeHeader(if (home.pickSlot == null) "App Library" else "Choose an app",
+            Modifier.widthIn(max = 610.dp).fillMaxWidth().padding(vertical = 6.dp),
+            navigation = { GlassButton("Return home", Glyph.Close) { home.closeLibrary() } }) {
             GlassButton("Home settings", Glyph.Settings) { home.settings = true }
             GlassButton("Control Center", Glyph.Controls) { home.showControls(true) }
-            GlassButton("Return home", Glyph.Close) { home.closeLibrary() }
         }
         HomeSearch(home.query, { home.query = it }, "Search apps",
-            Modifier.widthIn(max = 610.dp).fillMaxWidth(), enabled = !covered && home.pager.settledPage == home.library, requester = requester) {
+            Modifier.widthIn(max = 610.dp).fillMaxWidth().padding(horizontal = 18.dp), enabled = !covered && home.pager.settledPage == home.library, requester = requester) {
             items.firstOrNull()?.let { choose(it) }
         }
         if (items.isEmpty()) Text("No matching apps", color = Mist, modifier = Modifier.padding(32.dp))
-        Row(Modifier.widthIn(max = 610.dp).fillMaxWidth().weight(1f)) {
+        Row(Modifier.widthIn(max = 610.dp).fillMaxWidth().padding(horizontal = 18.dp).weight(1f)) {
             LazyColumn(Modifier.weight(1f).fillMaxHeight(), state,
                 contentPadding = PaddingValues(vertical = 12.dp)) {
                 items(items, key = { it.id }) { app ->
@@ -155,8 +152,7 @@ private fun Alphabet(apps: List<App>, list: LazyListState) {
             }
         }
         if (highlight in entries.indices) {
-            Box(Modifier.offset(x = (-55).dp).size(56.dp).background(Slate, CircleShape)
-                .border(1.dp, Frost, CircleShape), Alignment.Center) {
+            HomePane(Modifier.offset(x = (-55).dp).size(56.dp), CircleShape) {
                 Text(entries[highlight].first, color = Color.White, fontSize = 24.sp)
             }
         }

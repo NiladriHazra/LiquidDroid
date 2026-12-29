@@ -63,7 +63,7 @@ jobs:
     needs: planner
     name: Build, lint and test Liquid Home
     runs-on: ubuntu-24.04
-    timeout-minutes: 40
+    timeout-minutes: 48
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -111,6 +111,7 @@ jobs:
           ./launcher/gradlew --no-daemon -PliquidHome -PappearanceProbes "${init[@]}" \
             :assembleDebug :assembleDebugAndroidTest :testDebugUnitTest :lintDebug :probe:assembleDebug
       - name: Exercise launcher gestures and playback on a disposable Android 15 phone
+        id: device_suite
         if: github.event_name == 'workflow_dispatch'
         timeout-minutes: 17
         shell: bash
@@ -126,7 +127,11 @@ jobs:
           fi
           ./launcher/tools/cloud-check LiquidHomeCi 5584
       - name: Measure the same APK on a fresh Android 15 AVD
-        if: github.event_name == 'workflow_dispatch' && inputs.stress
+        # Retain independent measurements even if a UI assertion fails.
+        # APK verification and upload still require both device runs to pass.
+        if: >-
+          !cancelled() && github.event_name == 'workflow_dispatch' && inputs.stress &&
+          (steps.device_suite.outcome == 'success' || steps.device_suite.outcome == 'failure')
         timeout-minutes: 12
         shell: bash
         run: |

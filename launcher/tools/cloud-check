@@ -25,11 +25,29 @@ emulator -avd "$name" -port "$port" -accel on -cores 2 -memory 2560 -gpu swiftsh
     -no-boot-anim -no-window -no-snapshot -no-audio -no-metrics -camera-front none -camera-back none \
     >"$RUNNER_TEMP/$name-emulator.log" 2>&1 &
 emulator_pid=$!
-trap 'kill "$emulator_pid" 2>/dev/null || true; wait "$emulator_pid" || true' EXIT
+finish_avd() {
+    local status=$?
+    trap - EXIT
+    PYTHONPATH=launcher python3 -B - "$serial" "$name" <<'CHECK' || status=1
+import sys
+from verify_device import Device, launcher_failures
+avd = Device(*sys.argv[1:])
+avd.identify()
+events = avd.run("logcat", "-b", "events", "-d", "-v", "brief", "am_anr:I", "am_crash:I", "*:S")
+trace = avd.run("logcat", "-b", "crash", "-d", "-v", "raw")
+failed, report = launcher_failures(events, trace)
+print(*report, sep="\n")
+sys.exit(int(failed))
+CHECK
+    kill "$emulator_pid" 2>/dev/null || true
+    wait "$emulator_pid" || true
+    exit "$status"
+}
+trap finish_avd EXIT
 if [[ $name == HomePerf35 ]]; then
     python3 -B -u tools/home-performance/probe.py
 else
     python3 -B launcher/verify_device.py --serial "$serial" --avd "$name" --install --gallery
-    python3 -B launcher/smoke.py --serial "$serial" --avd "$name"
+    python3 -B -u launcher/smoke.py --serial "$serial" --avd "$name"
     python3 -B launcher/verify_appearance.py --serial "$serial" --avd "$name"
 fi

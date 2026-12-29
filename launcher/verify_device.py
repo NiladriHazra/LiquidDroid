@@ -19,10 +19,33 @@ class Blocked(RuntimeError):
 
 def focused_component(dump):
     line = next((row for row in dump.splitlines() if "mCurrentFocus=" in row), "")
-    if "Application Not Responding:" in line or "Application Error:" in line:
-        raise Blocked("Android has a crash or ANR dialog in front. No input sent.")
+    for phrase, issue in (("Application Not Responding:", "ANR"), ("Application Error:", "crash")):
+        if phrase in line:
+            owner = line.partition(phrase)[2].strip().rstrip("}")
+            source = "Liquid Home" if owner == PACKAGE else "another process"
+            raise Blocked(f"Android reports {issue} in {source}. No input sent.")
     match = re.search(r"mCurrentFocus=Window\{\S+\s+u0\s+([.\w]+/[.$\w]+)[ }]", line)
     return match.group(1) if match else ""
+
+
+def launcher_failures(events, trace):
+    # Only emit aggregate counts, exception type and locations in the launcher.
+    # Keep raw logcat, other processes and message text off the CI log.
+    owned = re.compile(r"am_(anr|crash)\b[^\n]*?\[\d+,\d+," + re.escape(PACKAGE) + r"(?:,|:)")
+    matches = owned.findall(events)
+    counts = f"Liquid Home ANRs={matches.count('anr')} crashes={matches.count('crash')}"
+    frames = []
+    inside = False
+    for line in trace.splitlines():
+        if line.startswith("Process: "):
+            inside = line.startswith(f"Process: {PACKAGE},")
+        if not inside:
+            continue
+        location = re.match(r"\s*at dev\.liquiddroid\.launcher\.[\w.$]+\(\w+\.kt:\d+\)", line)
+        cause = re.match(r"(?:Caused by: )?(?:\w+\.)*\w+(?:Error|Exception)\b", line)
+        if location or cause:
+            frames.append((location or cause).group().strip())
+    return bool(matches or frames), [counts] + list(dict.fromkeys(frames))[:12]
 
 
 def check_result(output):

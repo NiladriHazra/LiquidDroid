@@ -22,6 +22,8 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import dev.liquiddroid.compose.*
 import dev.liquiddroid.liquid.ButtonStyle
 import dev.liquiddroid.liquid.GlassAppearance
+import io.github.neoruaa.glasmio.ui.GlasmioGroupedList
+import io.github.neoruaa.glasmio.ui.GlasmioTextField
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 import kotlin.math.abs
@@ -56,6 +58,16 @@ class GalleryTest {
         val track = Modifier.fillMaxWidth().heightIn(min = 48.dp)
         val choices = listOf(0 to "Studio", 1 to "Hall", 2 to "Live")
         Column(Modifier.widthIn(max = 296.dp).fillMaxWidth()) {
+            Region("toolbar") {
+                if (reference) LiquidToolbar("Audio", Modifier.fillMaxWidth())
+                else HomeHeader("Audio", Modifier.fillMaxWidth())
+            }
+            Region("command") {
+                val command = if (high) "Vivid, Pearl" else "Minimal, Midnight"
+                if (reference) GlasmioGroupedList {
+                    GlasmioTextField(command, {}, placeholder = "What should change?")
+                } else PlanField(command, {}) {}
+            }
             Region("level") {
                 if (reference) LiquidSlider(value, {}, track, valueRange = .08f..1f)
                 else HomeLevel(value, {}, track, .08f..1f)
@@ -137,7 +149,7 @@ class GalleryTest {
             check(host.hasWindowFocus())
             val root = host.window.decorView
             rects.putAll(areas)
-            check(rects.size == 7 && rects.values.none { it.isEmpty })
+            check(rects.size == 9 && rects.values.none { it.isEmpty })
             frame = Bitmap.createBitmap(root.width, root.height, Bitmap.Config.ARGB_8888)
             PixelCopy.request(host.window, frame, { code -> result = code; ready.countDown() }, Handler(Looper.getMainLooper()))
         }
@@ -176,7 +188,7 @@ class GalleryTest {
                     val delta = difference(pixels, bound.getValue(name))
                     report("gallery $name high=$high meanChannelDelta=$delta pixels=${pixels.size}")
                     assertTrue("Home $name drifted from the gallery by $delta", delta < 1.0)
-                    if (high) assertTrue("Unchanged $name after changing the sample",
+                    if (high && name != "command") assertTrue("Unchanged $name after changing the sample",
                         difference(baseline.getValue(name), pixels) > 10)
                 }
             }
