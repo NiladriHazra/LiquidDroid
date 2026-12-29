@@ -235,6 +235,7 @@ class SessionTest {
                 node.endRecording()
             }
             assertTrue(node.hasDisplayList())
+            checkLensReadback()
         }
         ActivityScenario.launch(HomeActivity::class.java).use { scenario ->
             lateinit var host: HomeActivity
