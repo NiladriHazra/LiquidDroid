@@ -7,7 +7,7 @@ $proof = Join-Path $Distribution 'evidence'
 New-Item -ItemType Directory -Path $shell -Force | Out-Null
 New-Item -ItemType Directory -Path $proof -Force | Out-Null
 cargo test --locked --release -p smooth-motion -p smooth-shapes
-cargo test --locked --release -p smooth-compose liquid_bevel
+cargo test --locked --release -p smooth-compose liquid_
 cargo build --locked --release -p smooth-shell
 $exe = Join-Path $shell 'liquiddroid-shell.exe'
 Copy-Item 'target/release/liquiddroid-shell.exe' $exe
@@ -23,8 +23,11 @@ foreach ($view in @('bar','home','quick','start','switcher')) {
         throw "Cannot render $view"
     }
 }
+if ($env:RUNNER_ENVIRONMENT -eq 'github-hosted') {
+    ./preview-test.ps1 -Executable $exe -Proof $proof
+}
 # Include all matching source, licenses and Cargo dependencies beside the independent executable.
 New-Item -ItemType Directory .cargo -Force | Out-Null
 cargo vendor --locked --versioned-dirs vendor | Set-Content .cargo/config.toml -Encoding utf8NoBOM
 cargo metadata --offline --locked --format-version 1 | Out-Null
-tar.exe -a -cf "$shell/Source.zip" Cargo.lock Cargo.toml COPYING LICENSE crates blood README.md build.ps1 prepare.py liquid.patch .cargo vendor
+tar.exe -a -cf "$shell/Source.zip" Cargo.lock Cargo.toml COPYING LICENSE crates blood README.md build.ps1 preview-test.ps1 prepare.py liquid.patch .cargo vendor

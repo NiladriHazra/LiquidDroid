@@ -122,3 +122,89 @@ fn liquid_bevel_does_not_wash_out_content() {
         );
     }
 }
+
+// Static, app-owned image material. Live backdrops stay in the compositor.
+// Only a narrow perimeter is sampled. Share one image per monitor and reuse
+// the texture across every frame of a move, expansion or collapse.
+use crate::Bitmap;
+use smooth_shapes::Rect;
+use std::rc::Rc;
+pub fn refract(
+    wall: &Bitmap,
+    screen: (f32, f32),
+    r: Rect,
+    radius: f32,
+    scale: f32,
+) -> Option<Rc<Bitmap>> {
+    let (w, h) = (r.w.round() as usize, r.h.round() as usize);
+    if w < 2
+        || h < 2
+        || w > 4096
+        || h > 4096
+        || w * h > 2_000_000
+        || screen.0 <= 0.
+        || screen.1 <= 0.
+        || wall.w == 0
+        || wall.h == 0
+    {
+        return None;
+    }
+    let (a, b) = (r.w * 0.5, r.h * 0.5);
+    let radius = radius.min(a.min(b));
+    let band = (14. * scale).min(0.84 * radius).max(1.);
+    let mut data = vec![0u8; w * h * 4];
+    let get = |x: f32, y: f32, k: usize| {
+        let u = (x / screen.0 * wall.w as f32 - 0.5).clamp(0., (wall.w - 1) as f32);
+        let v = (y / screen.1 * wall.h as f32 - 0.5).clamp(0., (wall.h - 1) as f32);
+        let row = |y: u32| {
+            let start = y as usize * wall.w as usize;
+            let c = |x: u32| wall.bgra[(start + x as usize) * 4 + k] as f32;
+            let x = u as u32;
+            c(x) + (c((x + 1).min(wall.w - 1)) - c(x)) * u.fract()
+        };
+        let y = v as u32;
+        row(y) + (row((y + 1).min(wall.h - 1)) - row(y)) * v.fract()
+    };
+    for j in 0..h {
+        let y = j as f32 + 0.5 - b;
+        let t = (y.abs() - b + radius).max(0.);
+        let mut i = 0;
+        while i < w {
+            let x = i as f32 + 0.5 - a;
+            let q = (x.abs() - a + radius).max(0.);
+            if q == 0. && t < radius - band && x < 0. {
+                i = ((r.w - radius).floor() as usize).max(i + 1);
+                continue;
+            }
+            let len = (q * q + t * t).sqrt().max(0.001);
+            let d = radius - len;
+            if (-0.5..band).contains(&d) {
+                let normal = (x.signum() * q / len, y.signum() * t / len);
+                let lip = sample(d / band)[0];
+                let alpha = (lip * 2.6).min(1.) * (d + 0.5).clamp(0., 1.);
+                let n = (j * w + i) * 4;
+                for k in 0..3 {
+                    // Caustic and sub-pixel spectral split use the same normal.
+                    let shift = (11.4 + (k as f32 - 1.) * 0.62) * scale * lip;
+                    let sx = r.x + a + x * 0.982 - normal.0 * shift;
+                    let sy = r.y + b + y * 0.982 - normal.1 * shift;
+                    data[n + k] = (get(sx, sy, k) * alpha).round() as u8;
+                }
+                data[n + 3] = (255. * alpha).round() as u8;
+            }
+            i += 1;
+        }
+    }
+    Some(Bitmap::new(w as u32, h as u32, data))
+}
+
+#[test]
+fn liquid_edge_moves_real_source_details_without_filling_the_center() {
+    let mut data = vec![255; 200 * 100 * 4];
+    data[..27 * 200 * 4].fill(0);
+    let wall = Bitmap::new(200, 100, data);
+    let r = smooth_shapes::rect(20., 20., 160., 60.);
+    let lens = refract(&wall, (200., 100.), r, 22., 1.).unwrap();
+    assert!(lens.bgra[80 * 4] > 180);
+    assert_eq!(lens.bgra[4 * (30 * 160 + 80) + 3], 0);
+}

@@ -1,6 +1,7 @@
 //! One ordinary dialog. No replacement desktop, global hotkeys or shell hooks.
 pub(super) mod backdrop;
 mod button;
+mod pointer;
 #[cfg(all(test, not(feature = "blood")))]
 mod proof;
 use crate::{
@@ -47,6 +48,10 @@ const STATUS: i32 = 115;
 const SAMPLE: i32 = 119;
 const TRIAL: i32 = 120;
 const CURRENT: i32 = 121;
+const PREVIEW: i32 = 128;
+const REPLACE: i32 = 129;
+const EXIT_SHELL: i32 = 130;
+const SHELL_NOTE: i32 = 131;
 const TRIAL_TIMER: usize = 4;
 pub(super) const MATERIALS: [(&str, i32); 3] = [
     ("Acrylic", DWMSBT_TRANSIENTWINDOW.0),
@@ -125,6 +130,43 @@ fn append(h: HWND, id: i32, label: &str) -> isize {
 fn note(h: HWND, text: &str) {
     unsafe {
         let _ = SetDlgItemTextW(h, STATUS, &HSTRING::from(text));
+    }
+}
+// The GPL shell is an independent program. Never search PATH or launch
+// it from a probe. Replacement confirms inside the shell before activation.
+fn shell_command(id: i32) -> Option<(&'static str, &'static str)> {
+    match id {
+        PREVIEW => Some((
+            "--try",
+            "Preview leaves the taskbar and Windows shortcuts available.",
+        )),
+        REPLACE => Some((
+            "--replace",
+            "Confirm in the shell. Restore Windows ends the shell session.",
+        )),
+        EXIT_SHELL => Some((
+            "--restore",
+            "Asked the shell to close and return the taskbar to Windows.",
+        )),
+        _ => None,
+    }
+}
+fn launch_shell(h: HWND, id: i32) {
+    let Some((arg, success)) = shell_command(id) else {
+        return;
+    };
+    let result = std::env::current_exe().and_then(|exe| {
+        std::process::Command::new(exe.with_file_name("Shell").join("liquiddroid-shell.exe"))
+            .arg(arg)
+            .spawn()
+    });
+    let text = if result.is_ok() {
+        success
+    } else {
+        "Shell unavailable. Extract the full Windows package to use the bar."
+    };
+    unsafe {
+        let _ = SetDlgItemTextW(h, SHELL_NOTE, &HSTRING::from(text));
     }
 }
 fn open_settings(h: HWND, uri: PCWSTR) {
@@ -322,6 +364,7 @@ impl Dialog {
             && let Some(sample) = &mut self.sample
         {
             sample.select(t, sample.clear, false);
+            sample.interact(t, None, false, false);
         }
         self.animate(t);
     }
@@ -329,6 +372,8 @@ impl Dialog {
         self.light.moving(t) || self.sample.as_ref().is_some_and(|s| s.moving(t))
     }
     fn animate(&mut self, t: f64) {
+        // Reuse the timer across rapid input. Repeated SetTimer calls reset
+        // its deadline and can starve the animation while the mouse moves.
         if self.moving(t) && !unsafe { IsIconic(self.hwnd) }.as_bool() {
             if !self.animating {
                 self.animating = unsafe { SetTimer(Some(self.hwnd), 1, 16, None) } != 0;
@@ -569,6 +614,7 @@ impl Dialog {
             WM_INITDIALOG => {
                 unsafe {
                     let _ = CheckRadioButton(h, FIRST, LAST, FIRST);
+                    pointer::attach(h);
                 }
                 self.refresh();
                 if self.probe {
@@ -604,6 +650,7 @@ impl Dialog {
             }
             WM_COMMAND => match (w.0 & 65535) as i32 {
                 2 => self.close(),
+                PREVIEW..=EXIT_SHELL if !self.probe => launch_shell(h, (w.0 & 65535) as i32),
                 SAMPLE => self.toggle_sample(),
                 TRIAL
                     if self.deadline.is_some()
