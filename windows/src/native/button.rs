@@ -64,7 +64,7 @@ pub fn paint(
     let mut text = if item.CtlID == super::SAMPLE as u32 {
         "Sample unavailable"
     } else {
-        "Apply"
+        "A&pply"
     };
     let (w, h) = (r.right - r.left, r.bottom - r.top);
     let selected = item.itemState.0 & ODS_SELECTED.0 != 0;
@@ -144,7 +144,14 @@ pub fn paint(
             dc,
             &mut text.encode_utf16().collect::<Vec<_>>(),
             &mut r,
-            DT_CENTER | DT_VCENTER | DT_SINGLELINE,
+            DT_CENTER
+                | DT_VCENTER
+                | DT_SINGLELINE
+                | if item.itemState.0 & ODS_NOACCEL.0 != 0 {
+                    DT_HIDEPREFIX
+                } else {
+                    DT_LEFT
+                },
         );
         if item.itemState.0 & ODS_FOCUS.0 != 0 && item.itemState.0 & ODS_NOFOCUSRECT.0 == 0 {
             let _ = InflateRect(&mut r, -3, -3);

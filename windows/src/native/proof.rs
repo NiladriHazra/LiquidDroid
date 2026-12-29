@@ -27,6 +27,12 @@ fn print_client(h: HWND, name: &str) -> Result<(), String> {
     let mut pixels = std::ptr::null_mut();
     // Initialize all bytes first. Only the app's own client is asked to paint.
     let bytes = unsafe {
+        let mut frame = RECT::default();
+        GetWindowRect(h, &mut frame).map_err(|e| e.to_string())?;
+        let mut origin = POINT::default();
+        ClientToScreen(h, &mut origin)
+            .ok()
+            .map_err(|e| e.to_string())?;
         let bitmap = CreateDIBSection(None, &info, DIB_RGB_COLORS, &mut pixels, None, 0)
             .map_err(|e| e.to_string())?;
         let dc = CreateCompatibleDC(None);
@@ -36,6 +42,8 @@ fn print_client(h: HWND, name: &str) -> Result<(), String> {
         }
         std::ptr::write_bytes(pixels.cast::<u8>(), 0, size as usize);
         let previous = SelectObject(dc, bitmap.into());
+        // DefWindowProc offsets child printing by the non-client frame.
+        let _ = SetViewportOrgEx(dc, frame.left - origin.x, frame.top - origin.y, None);
         SendMessageW(
             h,
             WM_PRINT,
@@ -93,6 +101,20 @@ fn render(h: HWND) -> Result<(), String> {
         }
         Ok(())
     })?;
+    unsafe {
+        let first = GetDlgItem(Some(h), FIRST).map_err(|e| e.to_string())?;
+        let next = GetNextDlgGroupItem(h, Some(first), false).map_err(|e| e.to_string())?;
+        if GetDlgCtrlID(next) != FIRST + 1 {
+            return Err("Broken material radio group".into());
+        }
+        let next = GetNextDlgTabItem(h, Some(first), false).map_err(|e| e.to_string())?;
+        if GetDlgCtrlID(next) != TRIAL
+            && IsDlgButtonChecked(h, FIRST) == BST_CHECKED.0
+            && DIALOG.with(|c| c.borrow().as_ref().unwrap().access.effects)
+        {
+            return Err("Broken tab navigation".into());
+        }
+    }
     print_client(h, "system")?;
     for effects in [true, false] {
         DIALOG.with(|cell| {
@@ -102,11 +124,12 @@ fn render(h: HWND) -> Result<(), String> {
                 effects,
                 animate: false,
             };
-            note(h, "Ready. Nothing has been changed.");
+            note(h, READY);
             d.update();
         });
         if effects {
             print_client(h, "regular")?;
+            message(h, LAST, BM_CLICK, 0);
             message(h, SAMPLE, BM_CLICK, 0);
             print_client(h, "clear")?;
         } else {

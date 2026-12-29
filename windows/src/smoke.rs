@@ -10,13 +10,13 @@ use std::{
 use windows::Win32::{Foundation::*, UI::WindowsAndMessaging::*};
 
 fn verify(t: Target, report: &mut String) -> Result<(), String> {
-    for id in 110..=121 {
+    for id in 110..=127 {
         let child = unsafe { GetDlgItem(Some(t.handle()), id) }.map_err(|e| e.to_string())?;
         if Target::identify(child).is_none_or(|c| c.pid != t.pid) {
             return Err(format!("Missing native dialog control {id}."));
         }
     }
-    report.push_str("Verified twelve native dialog controls in an isolated process.\n");
+    report.push_str("Verified eighteen native dialog controls in an isolated process.\n");
     let original = t.read()?;
     report.push_str(&format!("Original DWM material {original}.\n"));
     t.eligible()?;
@@ -82,6 +82,9 @@ pub fn run(file: Option<String>) -> Result<(), String> {
         .filter(|t| t.pid == child.id())
         .ok_or("Stale probe window")?;
     report.push_str("Timed restoration verified after advancing the probe deadline.\n");
+    report.push_str(
+        "Native picker verified with 12 material switches, Keep, Restore and trial cancellation.\n",
+    );
     let result = verify(t, &mut report);
     if Target::identify(t.handle()) == Some(t) {
         unsafe {

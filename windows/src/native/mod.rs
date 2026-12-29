@@ -25,8 +25,8 @@ use windows::{
         System::{LibraryLoader::GetModuleHandleW, Power::*, WinRT::*},
         UI::{
             Accessibility::*,
-            Controls::DRAWITEMSTRUCT,
-            Input::KeyboardAndMouse::{EnableWindow, SetFocus},
+            Controls::{BST_CHECKED, CheckRadioButton, DRAWITEMSTRUCT, IsDlgButtonChecked},
+            Input::KeyboardAndMouse::{EnableWindow, GetFocus},
             Shell::ShellExecuteW,
             WindowsAndMessaging::*,
         },
@@ -36,7 +36,11 @@ use windows::{
 
 const WINDOWS: i32 = 110;
 const REFRESH: i32 = 111;
-const MATERIAL: i32 = 112;
+const HINT: i32 = 112;
+const FIRST: i32 = 122;
+const LAST: i32 = FIRST + 2;
+const READY: &str =
+    "Try a backdrop for 15 seconds or apply it until close. Apps can cover the effect.";
 const APPLY: i32 = 113;
 const RESTORE: i32 = 114;
 const STATUS: i32 = 115;
@@ -101,6 +105,7 @@ fn accessibility() -> Access {
 struct Dialog {
     hwnd: HWND,
     start: Instant,
+    animating: bool,
     light: Light,
     sample: Option<Sample>,
     deadline: Option<Instant>,
@@ -139,58 +144,114 @@ fn open_settings(h: HWND, uri: PCWSTR) {
     }
 }
 impl Dialog {
+    fn selected(&self) -> Option<&(Target, String)> {
+        self.targets
+            .get(message(self.hwnd, WINDOWS, CB_GETCURSEL, 0) as usize)
+    }
     fn refresh(&mut self) {
+        if self.active.is_some() {
+            return;
+        }
         let h = self.hwnd;
-        self.targets.clear();
-        message(h, WINDOWS, CB_RESETCONTENT, 0);
+        let previous = self.selected().map(|v| v.0);
         let me = Target::identify(h).unwrap();
         let others = if self.probe {
             vec![]
         } else {
             backdrop::windows()
         };
-        for (target, name) in std::iter::once((me, backdrop::title(h))).chain(others) {
+        let mut candidates = std::iter::once((me, backdrop::title(h)))
+            .chain(others)
+            .collect::<Vec<_>>();
+        let mut duplicates = std::collections::HashMap::new();
+        for (_, name) in &candidates {
+            *duplicates.entry(name.clone()).or_insert(0) += 1;
+        }
+        self.targets.clear();
+        message(h, WINDOWS, CB_RESETCONTENT, 0);
+        for (target, name) in candidates.drain(..) {
             let label = if target == me {
-                "This window".to_string()
+                "This window   ·   LiquidDroid".to_owned()
+            } else if duplicates[&name] > 1 {
+                format!("{}   ·   {}", target.pid, name)
             } else {
-                format!("{}  ({})", name, target.pid)
+                name.clone()
             };
             if append(h, WINDOWS, &label) >= 0 {
                 self.targets.push((target, name));
             }
         }
-        message(h, WINDOWS, CB_SETCURSEL, 0);
-        self.read_current();
+        let choice = self
+            .targets
+            .iter()
+            .position(|v| v.0 == previous.unwrap_or(me));
+        message(h, WINDOWS, CB_SETCURSEL, choice.unwrap_or(usize::MAX));
+        self.selection_changed();
     }
-    fn read_current(&self) {
-        let index = message(self.hwnd, WINDOWS, CB_GETCURSEL, 0) as usize;
-        let value = self.targets.get(index).and_then(|(t, _)| t.read().ok());
-        let name = match value {
-            Some(0) => "Automatic",
-            Some(1) => "None",
-            Some(id) => MATERIALS
+    fn selection_changed(&mut self) {
+        note(
+            self.hwnd,
+            if self.selected().is_some() {
+                READY
+            } else {
+                "The previous window has closed. Choose another window."
+            },
+        );
+        self.update();
+    }
+    fn read_current(&self) -> Option<i32> {
+        let value = self.selected().and_then(|(t, _)| t.read().ok());
+        let name = |v| match v {
+            0 => "Automatic",
+            1 => "None",
+            id => MATERIALS
                 .iter()
                 .find(|m| m.1 == id)
                 .map_or("Unknown", |m| m.0),
-            None => "Unavailable",
+        };
+        let label = match (self.active.as_ref(), value) {
+            (Some(session), Some(v)) => format!(
+                "{}   ·   Restore to {}",
+                name(v),
+                name(session.change.original)
+            ),
+            (_, Some(v)) => format!("Current   ·   {}", name(v)),
+            _ => "No backdrop available".into(),
         };
         unsafe {
-            let _ = SetDlgItemTextW(
-                self.hwnd,
-                CURRENT,
-                &HSTRING::from(format!("Windows reports: {name}")),
-            );
+            let _ = SetDlgItemTextW(self.hwnd, CURRENT, &HSTRING::from(label));
         }
+        value
     }
     fn update(&mut self) {
         let h = self.hwnd;
         let current = self.active.is_some();
-        let trial = self.deadline.is_some();
+        let desired = MATERIALS[self.option()].1;
+        let value = self.read_current();
+        let same = value == Some(desired);
+        let original = self
+            .active
+            .as_ref()
+            .is_some_and(|s| s.change.original == desired);
+        let keep = self.deadline.is_some() && same;
+        let change = self.access.effects && value.is_some() && !same && !original;
+        let hint = if original {
+            "Choose Restore to return to this window’s original backdrop."
+        } else if same {
+            "This window already uses the selected material."
+        } else {
+            [
+                "Acrylic blurs the content behind the window.",
+                "Mica uses a subtle tint from your desktop wallpaper.",
+                "Mica Alt adds stronger contrast for tabbed windows.",
+            ][self.option()]
+        };
         unsafe {
+            let _ = SetDlgItemTextW(h, HINT, &HSTRING::from(hint));
             let _ = SetDlgItemTextW(
                 h,
                 TRIAL,
-                if trial {
+                if keep {
                     w!("&Keep until close")
                 } else {
                     w!("Try for &15 s")
@@ -199,12 +260,11 @@ impl Dialog {
         }
         for (id, enabled) in [
             (SAMPLE, self.access.effects && self.sample.is_some()),
-            (TRIAL, self.access.effects && (trial || !current)),
+            (TRIAL, change || keep),
             (RESTORE, current),
-            (APPLY, !current && self.access.effects),
+            (APPLY, change),
             (REFRESH, !current),
             (WINDOWS, !current),
-            (MATERIAL, !current),
         ] {
             if let Ok(child) = unsafe { GetDlgItem(Some(h), id) } {
                 unsafe {
@@ -215,7 +275,12 @@ impl Dialog {
         if !self.access.effects && !current {
             note(
                 h,
-                "Effects are unavailable. Check Windows transparency, contrast themes or battery saver.",
+                "Effects unavailable. Check Transparency effects, contrast themes or battery saver.",
+            );
+        } else if value.is_none() && !current && self.selected().is_some() {
+            note(
+                h,
+                "No supported backdrop. Refresh the list or choose another window.",
             );
         }
         self.repaint();
@@ -236,12 +301,19 @@ impl Dialog {
             if GetForegroundWindow() == self.hwnd
                 && let Ok(child) = GetDlgItem(Some(self.hwnd), id)
             {
-                let _ = SetFocus(Some(child));
+                let _ = PostMessageW(
+                    Some(self.hwnd),
+                    WM_NEXTDLGCTL,
+                    WPARAM(child.0 as usize),
+                    LPARAM(1),
+                );
             }
         }
     }
     fn option(&self) -> usize {
-        message(self.hwnd, MATERIAL, CB_GETCURSEL, 0) as usize
+        (FIRST..=LAST)
+            .position(|id| unsafe { IsDlgButtonChecked(self.hwnd, id) == BST_CHECKED.0 })
+            .unwrap_or(0)
     }
     fn move_light(&mut self) {
         let t = self.start.elapsed().as_secs_f64();
@@ -256,13 +328,25 @@ impl Dialog {
     fn moving(&self, t: f64) -> bool {
         self.light.moving(t) || self.sample.as_ref().is_some_and(|s| s.moving(t))
     }
-    fn animate(&self, t: f64) {
-        if self.moving(t) {
-            unsafe {
-                SetTimer(Some(self.hwnd), 1, 16, None);
+    fn animate(&mut self, t: f64) {
+        if self.moving(t) && !unsafe { IsIconic(self.hwnd) }.as_bool() {
+            if !self.animating {
+                self.animating = unsafe { SetTimer(Some(self.hwnd), 1, 16, None) } != 0;
+            }
+            if self.animating {
+                return;
             }
         }
+        self.stop_animation();
         self.repaint();
+    }
+    fn stop_animation(&mut self) {
+        if self.animating {
+            self.animating = false;
+            unsafe {
+                let _ = KillTimer(Some(self.hwnd), 1);
+            }
+        }
     }
     fn toggle_sample(&mut self) {
         if self.access.effects
@@ -285,10 +369,12 @@ impl Dialog {
         }
     }
     fn apply(&mut self, timed: bool) -> Result<(), String> {
-        if self.active.is_some() || self.probe {
+        if self.probe && self.selected().is_none_or(|v| v.0.handle() != self.hwnd) {
             return Ok(());
         }
-        self.access = accessibility();
+        if !self.probe {
+            self.access = accessibility();
+        }
         if !self.access.effects {
             self.update();
             return Ok(());
@@ -304,8 +390,17 @@ impl Dialog {
             return Err("The window changed. Refresh the list and select it again.".into());
         }
         let (label, value) = *MATERIALS.get(self.option()).ok_or("Choose a material.")?;
-        self.begin_change(*target, value, timed)?;
-        self.read_current();
+        let target = *target;
+        if let Some(active) = &self.active {
+            if target != active.change.target || active.change.applied == value {
+                return Ok(());
+            }
+            if self.deadline.is_some_and(|d| Instant::now() >= d) {
+                self.tick();
+                return Ok(());
+            }
+        }
+        self.begin_change(target, value, timed)?;
         if timed {
             self.update();
             self.tick();
@@ -315,7 +410,7 @@ impl Dialog {
         note(
             h,
             &format!(
-                "Windows reports {label}. If nothing looks different, the app may paint over the backdrop. Restore before trying another window."
+                "{label} applied until close. Choose another material to compare, or Restore to finish."
             ),
         );
         self.update();
@@ -323,11 +418,23 @@ impl Dialog {
         Ok(())
     }
     fn begin_change(&mut self, target: Target, value: i32, timed: bool) -> Result<(), String> {
+        let previous = if let Some(active) = self.active.as_mut() {
+            let old = active.change.original;
+            let restored = active.restore()?;
+            self.active = None;
+            self.stop_trial();
+            if restored != Restore::Write(old) {
+                return Err("The window changed. No new material was applied.".into());
+            }
+            Some(old)
+        } else {
+            None
+        };
         // Never start a timed request if we cannot schedule its restoration.
         if timed && unsafe { SetTimer(Some(self.hwnd), TRIAL_TIMER, 1000, None) } == 0 {
             return Err("Could not schedule automatic restoration. No change made.".into());
         }
-        let request = Session::begin(target, value);
+        let request = Session::begin_checked(target, value, previous);
         self.active = Some(request.inspect_err(|_| {
             if timed {
                 self.stop_trial();
@@ -364,6 +471,24 @@ impl Dialog {
             let _ = KillTimer(Some(self.hwnd), TRIAL_TIMER);
         }
     }
+    fn validate_active(&mut self) -> bool {
+        let Some(session) = &self.active else {
+            return false;
+        };
+        match session.still_applied() {
+            Ok(true) => true,
+            Ok(false) => {
+                if let Err(e) = self.undo() {
+                    note(self.hwnd, &e);
+                }
+                false
+            }
+            Err(e) => {
+                note(self.hwnd, &e);
+                false
+            }
+        }
+    }
     fn tick(&mut self) {
         let Some(deadline) = self.deadline else {
             return;
@@ -380,20 +505,28 @@ impl Dialog {
             note(
                 self.hwnd,
                 &format!(
-                    "Restoring in {left} s. Keep until close cancels the countdown. Restore ends the trial now."
+                    "Restoring in {left} s. Choose Restore to finish now or select a different material to compare."
                 ),
             );
         }
     }
     fn undo(&mut self) -> Result<(), String> {
+        let focus = unsafe { GetFocus() };
+        let move_focus = [TRIAL, RESTORE]
+            .iter()
+            .any(|id| unsafe { GetDlgItem(Some(self.hwnd), *id).ok() == Some(focus) });
         if self.deadline.is_some() {
             self.stop_trial();
-            self.update();
         }
         if let Some(session) = self.active.as_mut() {
-            let result = session.restore()?;
+            let result = match session.restore() {
+                Ok(r) => r,
+                Err(e) => {
+                    self.update();
+                    return Err(e);
+                }
+            };
             self.active = None;
-            self.read_current();
             note(
                 self.hwnd,
                 match result {
@@ -403,6 +536,9 @@ impl Dialog {
                 },
             );
             self.update();
+            if move_focus {
+                self.focus_control(WINDOWS);
+            }
         }
         Ok(())
     }
@@ -431,12 +567,10 @@ impl Dialog {
         let h = self.hwnd;
         match msg {
             WM_INITDIALOG => {
-                for (label, _) in MATERIALS {
-                    append(h, MATERIAL, label);
+                unsafe {
+                    let _ = CheckRadioButton(h, FIRST, LAST, FIRST);
                 }
-                message(h, MATERIAL, CB_SETCURSEL, 0);
                 self.refresh();
-                self.update();
                 if self.probe {
                     unsafe {
                         SetTimer(Some(h), 2, 30000, None);
@@ -471,10 +605,19 @@ impl Dialog {
             WM_COMMAND => match (w.0 & 65535) as i32 {
                 2 => self.close(),
                 SAMPLE => self.toggle_sample(),
-                TRIAL if self.deadline.is_some() => {
+                TRIAL
+                    if self.deadline.is_some()
+                        && self
+                            .active
+                            .as_ref()
+                            .is_some_and(|s| s.change.applied == MATERIALS[self.option()].1) =>
+                {
                     // A queued click can arrive before an overdue WM_TIMER.
                     self.tick();
                     if self.deadline.is_none() {
+                        return 1;
+                    }
+                    if !self.validate_active() {
                         return 1;
                     }
                     self.stop_trial();
@@ -487,20 +630,21 @@ impl Dialog {
                 }
                 APPLY | TRIAL => {
                     if let Err(e) = self.apply((w.0 & 65535) as i32 == TRIAL) {
-                        self.read_current();
+                        self.update();
                         note(h, &e)
                     }
                 }
                 RESTORE => {
                     if let Err(e) = self.undo() {
                         note(h, &e)
-                    } else {
-                        self.focus_control(WINDOWS);
                     }
                 }
                 REFRESH => self.refresh(),
-                WINDOWS if (w.0 >> 16) as u32 == CBN_SELCHANGE => self.read_current(),
-                MATERIAL if (w.0 >> 16) as u32 == CBN_SELCHANGE => self.move_light(),
+                WINDOWS if (w.0 >> 16) as u32 == CBN_SELCHANGE => self.selection_changed(),
+                FIRST..=LAST if (w.0 >> 16) == 0 => {
+                    self.move_light();
+                    self.update();
+                }
                 116 => open_settings(h, w!("ms-settings:personalization-colors")),
                 117 => open_settings(h, w!("ms-settings:taskbar")),
                 118 => open_settings(h, w!("ms-settings:personalization-start")),
@@ -510,11 +654,26 @@ impl Dialog {
             WM_TIMER if w.0 == TRIAL_TIMER => self.tick(),
             WM_TIMER if w.0 == 1 => {
                 if !self.moving(self.start.elapsed().as_secs_f64()) {
-                    unsafe {
-                        let _ = KillTimer(Some(h), 1);
-                    }
+                    self.stop_animation();
                 }
                 self.repaint();
+            }
+            WM_ACTIVATE if w.0 & 65535 != 0 => {
+                if self.active.is_some() {
+                    self.validate_active();
+                } else {
+                    self.update();
+                }
+                return 0;
+            }
+            WM_DISPLAYCHANGE | WM_DPICHANGED | WM_SIZE => {
+                if msg == WM_SIZE && w.0 == SIZE_MINIMIZED as usize {
+                    self.stop_animation();
+                } else {
+                    self.animate(self.start.elapsed().as_secs_f64());
+                }
+                // PerMonitorV2 delegates layout and font changes to DefDlgProc.
+                return 0;
             }
             WM_SETTINGCHANGE | WM_THEMECHANGED | WM_POWERBROADCAST | WM_DWMCOMPOSITIONCHANGED => {
                 let was = self.access;
@@ -538,11 +697,99 @@ impl Dialog {
     }
 }
 
+// Drive real Win32 button notifications with the dialog borrow released.
+// This self-test never lists other windows or changes a global setting.
+fn probe_controls(h: HWND) -> Result<(), String> {
+    let t = Target::identify(h).ok_or("No test dialog")?;
+    let original = t.read()?;
+    let old = DIALOG.with(|c| {
+        let mut state = c.borrow_mut();
+        let d = state.as_mut().ok_or("No test state")?;
+        if !d.probe || d.hwnd != h || d.targets.len() != 1 || d.selected().is_none_or(|v| v.0 != t)
+        {
+            return Err("Invalid probe scope");
+        }
+        let original = d.access;
+        d.access = Access {
+            effects: true,
+            animate: false,
+        };
+        d.update();
+        Ok(original)
+    })?;
+    let trial = || DIALOG.with(|c| c.borrow().as_ref().is_some_and(|d| d.deadline.is_some()));
+    let click = |id| {
+        message(h, id, BM_CLICK, 0);
+    };
+    let options = MATERIALS
+        .iter()
+        .enumerate()
+        .filter(|(_, m)| m.1 != original)
+        .collect::<Vec<_>>();
+    for (i, (index, (_, desired))) in options.iter().cycle().take(12).enumerate() {
+        let radio = FIRST + *index as i32;
+        let before = t.read()?;
+        click(radio);
+        if message(h, radio, BM_GETCHECK, 0) != 1 || t.read()? != before {
+            return Err("Radio selection changed the material prematurely".into());
+        }
+        let timed = i % 2 == 0;
+        click(if timed { TRIAL } else { APPLY });
+        if t.read()? != *desired || trial() != timed {
+            return Err(format!("Native switch failed at {i}"));
+        }
+        if i == 0 {
+            click(TRIAL);
+            if trial() || t.read()? != *desired {
+                return Err("Keep failed".into());
+            }
+        }
+    }
+    click(RESTORE);
+    if trial() || t.read()? != original || t.owner() != 0 {
+        return Err("Restore after comparison failed".into());
+    }
+    click(TRIAL);
+    if !trial() {
+        return Err("No trial to cancel".into());
+    }
+    click(RESTORE);
+    if trial() || t.read()? != original || t.owner() != 0 {
+        return Err("Trial cancellation failed".into());
+    }
+    DIALOG.with(|c| {
+        let mut state = c.borrow_mut();
+        let d = state.as_mut().unwrap();
+        d.access = old;
+        d.update();
+    });
+    Ok(())
+}
+
 unsafe extern "system" fn proc(h: HWND, msg: u32, w: WPARAM, l: LPARAM) -> isize {
     #[cfg(all(test, not(feature = "blood")))]
     if msg == WM_TIMER && w.0 == 3 && unsafe { IsWindowVisible(h).as_bool() } {
         proof::run_on_timer(h);
         return 1;
+    }
+    if msg == WM_TIMER
+        && w.0 == 3
+        && unsafe { IsWindowVisible(h).as_bool() }
+        && DIALOG.with(|c| {
+            c.try_borrow()
+                .is_ok_and(|s| s.as_ref().is_some_and(|d| d.probe && d.hwnd == h))
+        })
+    {
+        unsafe {
+            let _ = KillTimer(Some(h), 3);
+        }
+        if let Err(error) = probe_controls(h) {
+            let _ = writeln!(std::io::stdout(), "Trial probe failed: {error}");
+            unsafe {
+                let _ = EndDialog(h, 1);
+            }
+            return 1;
+        }
     }
     if msg == WM_DRAWITEM && matches!(w.0 as i32, APPLY | SAMPLE) && l.0 != 0 {
         // WM_DRAWITEM supplies a valid, borrowed DRAWITEMSTRUCT for this callback.
@@ -574,6 +821,7 @@ unsafe extern "system" fn proc(h: HWND, msg: u32, w: WPARAM, l: LPARAM) -> isize
             state.replace(Dialog {
                 hwnd: h,
                 start: Instant::now(),
+                animating: false,
                 light: Light::default(),
                 sample: button::pearl(),
                 deadline: None,

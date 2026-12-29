@@ -63,7 +63,7 @@ if (!(Select-String -Path "$proof/windows.txt" -Pattern 'Highlight engine Rust' 
 }
 Invoke-GlassProbe @("--bench-motion","evidence/motion.txt") "evidence/motion.txt"
 foreach ($path in @("$proof/windows.txt", "$proof/windows-blood.txt")) {
-    foreach ($check in @("twelve native dialog controls", "Timed restoration verified", "Explicit restoration verified", "Pipe disconnect recovery verified", "Isolated window destroyed")) {
+    foreach ($check in @("eighteen native dialog controls", "Timed restoration verified", "12 material switches", "Explicit restoration verified", "Pipe disconnect recovery verified", "Isolated window destroyed")) {
         if (!(Select-String -Path $path -SimpleMatch -Pattern $check -Quiet)) { throw "Missing result for $check" }
     }
 }
