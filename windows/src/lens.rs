@@ -49,7 +49,7 @@ impl Sample {
         let w = width as f32;
         let h = height as f32;
         let center = w * (0.27 + 0.46 * t);
-        let stretch = (velocity * 0.11).clamp(-1., 1.);
+        let stretch = stretch(velocity);
         let radius = h * if pressed { 0.27 } else { 0.31 };
         let stem = (w * 0.163 - radius).max(0.);
         let mut row = [0.; 10];
@@ -85,8 +85,8 @@ impl Sample {
             let light = (edge * (0.47 + 0.5 * focus) + bevel * (0.12 + 0.27 * wave)).min(1.);
             let rim = 1. - 0.29 * (1. - (bevel - 0.55).abs() * 4.).max(0.);
             // Preserve a readable center under the GDI label at both endpoints.
-            let veil = ((0.71 - 0.45 * t) * (1. - bevel))
-                .max(0.66 * (1. - (px.abs() / w - 0.066).max(0.) * 17.).max(0.) * (1. - bevel));
+            let veil = ((0.58 - 0.42 * t) * (1. - bevel))
+                .max(0.57 * (1. - (px.abs() / w - 0.059).max(0.) * 15.).max(0.) * (1. - bevel));
             let coverage = (depth + 0.5).clamp(0., 1.);
             for k in 0..3 {
                 let shade = sample[k] as f32 * rim;
@@ -103,6 +103,12 @@ impl Sample {
     }
 }
 
+fn stretch(velocity: f32) -> f32 {
+    // At the peak of the toggle spring the back edge briefly sticks. Keep
+    // the extension bounded even when the spring reverses before settling.
+    (velocity * 0.20).clamp(-1., 1.)
+}
+
 // Smooth union of the main capsule and a trailing droplet. Both the distance
 // and surface normal use the same blend, so the highlight crosses the neck.
 fn profile(x: f32, y: f32, radius: f32, stem: f32, stretch: f32) -> (f32, f32, f32) {
@@ -112,10 +118,10 @@ fn profile(x: f32, y: f32, radius: f32, stem: f32, stretch: f32) -> (f32, f32, f
     if stretch.abs() < 0.001 {
         return (front, dx / a, y / a);
     }
-    let tail = x + stretch * (stem + 1.22 * radius);
+    let tail = x + stretch * (stem + 1.72 * radius);
     let b = (tail * tail + y * y).sqrt().max(0.0001);
-    let rear = radius * 0.63 * stretch.abs() - b;
-    let softness = radius * 0.72;
+    let rear = radius * 0.69 * stretch.abs() - b;
+    let softness = radius * 0.88;
     let k = (0.5 + 0.5 * (rear - front) / softness).clamp(0., 1.);
     let nx = (1. - k) * dx / a + k * tail / b;
     let ny = (1. - k) * y / a + k * y / b;
@@ -166,6 +172,15 @@ mod tests {
     }
     #[test]
     fn only_the_trailing_edge_stretches() {
+        let mut sample = fixture();
+        sample.select(0., true, true);
+        let peak = (1..20)
+            .map(|i| stretch(sample.position.sample(i as f64 * 0.016).1))
+            .fold(0., f32::max);
+        // Verify actual sampled motion, including the narrow neck that
+        // connects the droplet to the moving control.
+        assert!((78..=126).all(|x| profile(-(x as f32), 0., 24., 78., peak).0 > 0.));
+        assert_eq!(stretch(sample.position.sample(2.).1), 0.);
         let rest = profile(-111., 0., 24., 78., 0.).0;
         assert!(rest < 0.);
         assert!(profile(-111., 0., 24., 78., 1.).0 > 0.);

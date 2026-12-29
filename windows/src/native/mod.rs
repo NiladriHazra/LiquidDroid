@@ -302,20 +302,9 @@ impl Dialog {
             return Err("The window changed. Refresh the list and select it again.".into());
         }
         let (label, value) = *MATERIALS.get(self.option()).ok_or("Choose a material.")?;
-        // Never start a timed request if we cannot schedule its restoration.
-        let deadline = Instant::now() + Duration::from_secs(15);
-        if timed && unsafe { SetTimer(Some(h), TRIAL_TIMER, 1000, None) } == 0 {
-            return Err("Could not schedule automatic restoration. No change made.".into());
-        }
-        let request = Session::begin(*target, value);
-        self.active = Some(request.inspect_err(|_| {
-            if timed {
-                self.stop_trial();
-            }
-        })?);
+        self.begin_change(*target, value, timed)?;
         self.read_current();
         if timed {
-            self.deadline = Some(deadline);
             self.update();
             self.tick();
             self.focus_control(TRIAL);
@@ -329,6 +318,42 @@ impl Dialog {
         );
         self.update();
         self.focus_control(RESTORE);
+        Ok(())
+    }
+    fn begin_change(&mut self, target: Target, value: i32, timed: bool) -> Result<(), String> {
+        // Never start a timed request if we cannot schedule its restoration.
+        if timed && unsafe { SetTimer(Some(self.hwnd), TRIAL_TIMER, 1000, None) } == 0 {
+            return Err("Could not schedule automatic restoration. No change made.".into());
+        }
+        let request = Session::begin(target, value);
+        self.active = Some(request.inspect_err(|_| {
+            if timed {
+                self.stop_trial();
+            }
+        })?);
+        self.deadline = timed.then(|| Instant::now() + Duration::from_secs(15));
+        Ok(())
+    }
+    // Before publishing the isolated smoke HWND, check the same timer
+    // callback that restores a user's trial. Never enumerate other windows.
+    fn probe_expiry(&mut self) -> Result<(), String> {
+        let target = Target::identify(self.hwnd).ok_or("Missing probe window")?;
+        let original = target.read()?;
+        let value = MATERIALS
+            .iter()
+            .find(|m| m.1 != original)
+            .ok_or("No alternate material")?
+            .1;
+        self.begin_change(target, value, true)?;
+        if self.deadline.is_none() || target.read()? != value {
+            return Err("No active trial".into());
+        }
+        // Advance the deadline rather than blocking the UI for 15 seconds.
+        self.deadline = Some(Instant::now());
+        self.event(WM_TIMER, WPARAM(TRIAL_TIMER));
+        if self.active.is_some() || self.deadline.is_some() || target.read()? != original {
+            return Err("Timed restoration failed".into());
+        }
         Ok(())
     }
     fn stop_trial(&mut self) {
@@ -426,6 +451,13 @@ impl Dialog {
                     }
                     let _ = KillTimer(Some(h), 3);
                 }
+                if let Err(error) = self.probe_expiry() {
+                    let _ = writeln!(std::io::stdout(), "Trial probe failed: {error}");
+                    unsafe {
+                        let _ = EndDialog(h, 1);
+                    }
+                    return 1;
+                }
                 let id = h.0 as usize;
                 let _ = writeln!(std::io::stdout(), "{id}");
                 let _ = std::io::stdout().flush();
@@ -438,6 +470,11 @@ impl Dialog {
                 2 => self.close(),
                 SAMPLE => self.toggle_sample(),
                 TRIAL if self.deadline.is_some() => {
+                    // A queued click can arrive before an overdue WM_TIMER.
+                    self.tick();
+                    if self.deadline.is_none() {
+                        return 1;
+                    }
                     self.stop_trial();
                     self.update();
                     note(

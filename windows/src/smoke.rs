@@ -70,6 +70,10 @@ pub fn run(file: Option<String>) -> Result<(), String> {
     let mut pipe = BufReader::new(child.stdout.take().unwrap());
     let mut line = String::new();
     pipe.read_line(&mut line).map_err(|e| e.to_string())?;
+    if line.starts_with("Trial probe failed:") {
+        let _ = child.wait();
+        return Err(line.trim().to_string());
+    }
     let handle = line
         .trim()
         .parse::<usize>()
@@ -77,6 +81,7 @@ pub fn run(file: Option<String>) -> Result<(), String> {
     let t = Target::identify(HWND(handle as _))
         .filter(|t| t.pid == child.id())
         .ok_or("Stale probe window")?;
+    report.push_str("Timed restoration verified after advancing the probe deadline.\n");
     let result = verify(t, &mut report);
     if Target::identify(t.handle()) == Some(t) {
         unsafe {
