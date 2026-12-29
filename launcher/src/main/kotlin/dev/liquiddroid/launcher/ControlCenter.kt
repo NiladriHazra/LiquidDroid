@@ -162,11 +162,20 @@ internal fun ControlCenter(home: Home) {
 private fun Level(title: String, value: Float, glyph: Glyph, min: Float = 0f, change: (Float) -> Unit) {
     val percent = (value * 100).roundToInt()
     var touching by remember { mutableStateOf(false) }
-    val scale by animateFloatAsState(if (touching && !LocalStyle.current.quiet) 1.045f else 1f,
-        spring(.78f, 610f), label = "Slider expansion")
+    val quiet = LocalStyle.current.quiet
+    val translucent = !LocalStyle.current.solid && LocalStyle.current.glassFor(HomeSurface.Controls)
+    val lift = remember { RuneMotion() }
+    val motionScope = rememberCoroutineScope()
+    LaunchedEffect(touching, quiet) {
+        lift.aim(motionScope, if (touching && !quiet) 1f else 0f,
+            if (touching) .155f else .225f, immediate = quiet)
+    }
     val rtl = androidx.compose.ui.platform.LocalLayoutDirection.current == androidx.compose.ui.unit.LayoutDirection.Rtl
     Box(Modifier.fillMaxWidth().height(56.dp)
-        .graphicsLayer { scaleY = scale; scaleX = 1f + (scale - 1f) * .42f }
+        .graphicsLayer {
+            scaleY = 1f + lift.value * .045f
+            scaleX = 1f + lift.value * .019f
+        }
         .semantics(mergeDescendants = true) {
             progressBarRangeInfo = ProgressBarRangeInfo(value, min..1f)
             contentDescription = title
@@ -182,13 +191,19 @@ private fun Level(title: String, value: Float, glyph: Glyph, min: Float = 0f, ch
         }.clip(CircleShape).crystal(.5f, 1f)
         .drawWithCache {
             val fill = Brush.verticalGradient(listOf(Color.White, Color.White.copy(.81f)))
+            val w = size.width * value
+            val edge = if (rtl) size.width - w else w
+            val lens = Brush.radialGradient(
+                0f to Color.Transparent, .68f to Color.White.copy(.09f),
+                .88f to Color.Black.copy(.14f), .96f to Color.White.copy(.62f), 1f to Color.Transparent,
+                center = Offset(edge, size.height * .5f), radius = size.height * .46f)
             onDrawBehind {
-                val w = size.width * value
                 val x = if (rtl) size.width - w else 0f
                 drawRect(fill, Offset(x, 0f), Size(w, size.height))
+                if (translucent && lift.value > .001f) {
+                    drawCircle(lens, size.height * .46f, Offset(edge, center.y), alpha = lift.value.coerceIn(0f, 1f))
+                }
                 if (touching) {
-                    val edge = if (rtl) x else w
-                    drawCircle(Color.White.copy(.20f), size.height * .56f, Offset(edge, center.y))
                     drawRoundRect(Color.White.copy(.82f), Offset(edge - 1.25.dp.toPx(), size.height * .32f),
                         Size(2.5.dp.toPx(), size.height * .36f), CornerRadius(2.dp.toPx()))
                 }

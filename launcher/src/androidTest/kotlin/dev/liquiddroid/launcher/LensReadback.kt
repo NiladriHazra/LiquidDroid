@@ -68,10 +68,15 @@ internal fun checkLensReadback() {
                 touch = Offset(96f, 8f)
                 energy.snap(1f)
             })
+            val neighbor = draw(glass, Illumination().apply {
+                touch = Offset(384f, 64f)
+                energy.snap(1f)
+            })
             fun level(bitmap: Bitmap, y: Int) = Color.green(bitmap.getPixel(96, y))
             val face = level(rest, 64)
             val rim = (0..10).maxOf { level(rest, it) }
             val response = level(down, 64) - face
+            val distant = level(neighbor, 64) - face
             val hue = abs(Color.red(rest.getPixel(96, 64)) - Color.blue(rest.getPixel(96, 64)))
 
             val steps = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
@@ -80,11 +85,12 @@ internal fun checkLensReadback() {
             }
             val edge = draw(Lenses(steps, size), Illumination())
             val bend = Color.green(edge.getPixel(4, 64)) - Color.green(rest.getPixel(4, 64))
-            report("shader neutral=$base face=$face hueSpread=$hue rim=$rim touchDelta=$response edgeFold=$bend")
+            report("shader neutral=$base face=$face hueSpread=$hue rim=$rim touchDelta=$response distantDelta=$distant edgeFold=$bend")
             assertTrue("Excess neutral veil or tint", abs(face - base) <= 5 && hue <= 1)
             assertTrue("Missing refraction at the curved edge", bend > 15)
             assertTrue("Missing specular rim", rim > face + 25)
             assertTrue("No localized light response", response > 3)
+            assertTrue("Highlight bled outside its reach", abs(distant) <= 1)
         } finally {
             renderer.destroy()
         }

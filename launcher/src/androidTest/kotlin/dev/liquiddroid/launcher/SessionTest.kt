@@ -355,6 +355,7 @@ class SessionTest {
                 val appearance = host.store.style
                 try {
                     if (!appearance.solid) checkWallpaper(scenario, appearance)
+                    if (!appearance.solid && !appearance.quiet) checkRest(scenario, host, appearance)
                     scenario.onActivity {
                         it.store.customize(appearance.copy(theme = GlassTheme.Iris, dock = DockShape.Capsule,
                             controls = ControlLayout.Compact, showPlayer = false, finish = Finish.ColorGlass))
@@ -380,6 +381,16 @@ class SessionTest {
             lateinit var host: HomeActivity
             scenario.onActivity { host = it }
             visible("Search App Library")
+            val provider = host.packageManager.resolveContentProvider("${host.packageName}.wallpaper", 0)
+            assertFalse(requireNotNull(provider).exported)
+            for (sky in listOf(Sky.Pearl, Sky.Midnight)) {
+                val uri = pearlUri(host, sky)
+                assertEquals("image/png", host.contentResolver.getType(uri))
+                host.contentResolver.openInputStream(uri)!!.use { input ->
+                    host.assets.open(sky.file).use { assertArrayEquals(it.readBytes(), input.readBytes()) }
+                }
+            }
+            assertTrue(runCatching { pearlUri(host, Sky.Lagoon) }.isFailure)
             val previous = host.store.style
             val positions = host.store.layout
             try {
@@ -407,6 +418,10 @@ class SessionTest {
                 click("Plan Home")
                 click("Vivid, pearl, depth clock")
                 click("Preview plan")
+                visible("Review changes")
+                click("Edit plan")
+                click("Preview plan")
+                visible("Review changes")
                 click("Apply plan")
                 await("depth face saved") { host.store.style.face == ClockFace.Depth }
                 click("Done")
@@ -528,6 +543,12 @@ class SessionTest {
                     await("pause callback") { media.track?.transport?.status == PlaybackState.STATE_PAUSED }
                     if (ui) {
                         visible("Play")
+                        val bar = bounds("Playback position")
+                        lateinit var player: HomeActivity
+                        requireNotNull(scenario).onActivity { player = it }
+                        swipe(player, bar.exactCenterX(), bar.exactCenterY(),
+                            bar.right - 12f, bar.exactCenterY(), cancel = true)
+                        assertEquals("Cancelled scrub committed a seek", 20000L, requireNotNull(media.track).transport.position)
                         val progressId = AccessibilityNodeInfo.AccessibilityAction.ACTION_SET_PROGRESS.id
                         val scrub = actionOwner("Playback position") { node ->
                             node.actionList.any { it.id == progressId }
@@ -540,6 +561,8 @@ class SessionTest {
                     } else device.runOnMainSync { media.seek(requireNotNull(media.track), 90000L) }
                     await("seek callback") { media.track?.transport?.position == 90000L }
                     if (ui) {
+                        click("Expand player")
+                        click("Collapse player")
                         click("Expand player")
                         visible("Collapse player")
                         capture("expanded")

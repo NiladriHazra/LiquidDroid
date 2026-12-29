@@ -203,6 +203,17 @@ class HomeActivity : ComponentActivity() {
         Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.fromParts("package", app.info.componentName.packageName, null))
     )
 
+    internal fun previewWallpaper(sky: Sky) {
+        lifecycleScope.launch {
+            val intent = withContext(Dispatchers.IO) { wallpaperChoice(this@HomeActivity, sky) }
+            if (!lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED) || store.style.sky != sky) return@launch
+            if (intent == null) {
+                note("Android can’t preview this wallpaper here")
+                open(Tool.Wallpaper)
+            } else send(intent, Intent.ACTION_SET_WALLPAPER)
+        }
+    }
+
     internal fun open(tool: Tool) {
         val intent = when (tool) {
             Tool.Network -> Intent(Settings.Panel.ACTION_INTERNET_CONNECTIVITY)

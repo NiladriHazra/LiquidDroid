@@ -13,7 +13,7 @@ Use JDK 21 and the Android SDK with Platform 37 (`platforms;android-37.0`), Buil
 
 On Windows, run `gradlew.bat -p launcher assembleDebug assembleDebugAndroidTest testDebugUnitTest lintDebug`. The app is at `launcher/build/outputs/apk/debug/LiquidHome-debug.apk`. The test APK is at `launcher/build/outputs/apk/androidTest/debug/LiquidHome-debug-androidTest.apk`.
 
-The standalone [Gradle build](settings.gradle.kts) uses the repository wrapper, packages the gallery’s [Lagoon photo](../library/glass/assets/lagoon.jpg) and compiles the [portable Rune backdrop](../library/portable/src/main/kotlin/dev/liquiddroid/portable/RuneBackdrop.kt) from source. A clean checkout contains the motion tables. Building the app needs no Rust installation, submodules, gallery build or local reports. Use `./scripts/liquiddroid` for the library and gallery. The [repository license](../LICENSE) applies.
+The standalone [Gradle build](settings.gradle.kts) uses the repository wrapper, packages the two official [Pearl wallpapers](../gallery/art) and [Lagoon photo](../library/glass/assets/lagoon.jpg) and compiles the [portable Rune backdrop](../library/portable/src/main/kotlin/dev/liquiddroid/portable/RuneBackdrop.kt) from source. A clean checkout contains the motion tables. Building the app needs no Rust installation, submodules, gallery build or local reports. Use `./scripts/liquiddroid` for the library and gallery. The [repository license](../LICENSE) applies.
 
 ## Preview and revert
 
@@ -37,9 +37,9 @@ adb -s "$ANDROID_SERIAL" install launcher/build/outputs/apk/debug/LiquidHome-deb
 adb -s "$ANDROID_SERIAL" shell am start -W -n dev.liquiddroid.launcher/.HomeActivity -a android.intent.action.MAIN -c android.intent.category.LAUNCHER
 ```
 
-**Make default.** Hold Search above the dock or tap the gear in App Library. Choose **Set Liquid Home as default** and confirm in Android. Pressing Home closes panels and returns to page one.
+**Make default.** Tap the gear beside Search above the dock. Choose **Set Liquid Home as default** and confirm in Android. Pressing Home closes panels and returns to page one.
 
-**Restore the previous launcher.** Hold Search, tap **Change default Home app** and select your original launcher. You can also use **Android Settings → Apps → Default apps → Home app**. The following commands open that page and check the result after you choose.
+**Restore the previous launcher.** Tap the gear, tap **Change default Home app** and select your original launcher. You can also use **Android Settings → Apps → Default apps → Home app**. The following commands open that page and check the result after you choose.
 
 ```sh
 adb -s "$ANDROID_SERIAL" shell am start -a android.settings.HOME_SETTINGS
@@ -56,10 +56,10 @@ adb -s "$ANDROID_SERIAL" emu kill
 
 ## Choose where to use glass
 
-Hold **Search** or tap the gear in App Library. Under **Home settings → LiquidDroid style**, choose one of two modes.
+Tap the gear above the dock, hold **Search** or tap the gear in App Library. Under **Home settings → LiquidDroid style**, choose one of two modes.
 
 - **Full launcher** is the default. Home, the dock, App Library, settings and Control Center use LiquidDroid surfaces. Choose Clear, Color glass, Tinted or Original color for app icons.
-- **Selected apps only** applies the chosen glass pack to selected launcher icons. An existing Original color preference uses Clear in this mode. The surrounding controls use plain surfaces. Unselected apps keep Android’s drawable, native mask and colors. With no selection, all icons use Android artwork.
+- **Selected apps only** applies the chosen glass finish to selected launcher icons. An existing Original color preference uses Clear in this mode. The surrounding controls start plain. Under **Glass panels**, enable the dock, App Library or Control Center independently. Unselected apps keep Android’s drawable, native mask and colors. With no selection, all icons use Android artwork.
 
 Tap **Choose apps** to search the current profile by name or package. **Follows Home** filters to apps that declare support for applying the preference to their own screens. **Selected** shows just the choices saved for this installation. Rows marked **Icon only** change on Home and in its app lists. Check an app to style all of its launcher activities together, including Home, dock, library and app menus. Tap again to remove glass. You can also hold an app and choose **Use glass icon** or **Use Android icon**. Changes save immediately. Switching modes remembers selections. **Reset app choices** asks for confirmation, clears the choices and restores Full launcher. It leaves the layout and other settings intact.
 
@@ -96,15 +96,41 @@ val enabled: Boolean? = try {
 
 The only successful result is a bundle with one Boolean named `enabled`. An unauthorized request returns no value. Supply no package, arguments or extras. The [provider](src/main/kotlin/dev/liquiddroid/launcher/AppearanceProvider.kt) checks [Binder caller identity](https://developer.android.com/reference/android/os/Binder#getCallingUidOrThrow()), [verified package attribution](https://developer.android.com/reference/android/content/ContentProvider#getCallingPackage()), unique UID ownership, the current Android user, manifest opt-in and an ordinary exported launcher activity. Shared identities are ineligible. There is no selection query, write operation, or subscription. Reading the preference does not require changing the default Home app.
 
+## Plan Home
+
+Tap the pencil beside Search. Type a request or pick an example and tap **Preview plan**. Read the proposed changes and affected apps before choosing **Apply plan**. The request stays on this device. The planner understands a small local command vocabulary. It never runs downloaded code, sends prompts to a model, reads messages, grants permissions or chooses the default launcher.
+
+| Try | Result |
+| --- | --- |
+| `minimal, midnight, digital clock` | Text list, dark Pearl, digital clock, floating dock and compact controls |
+| `vivid, pearl, depth clock` | Color glass, light Pearl, layered Home clock and capsule dock |
+| `controls only, compact controls` | Clear the app selection and apply glass to Control Center alone |
+| `only Calendar + Files` | Replace the selection with those apps, if their names match exactly |
+| `classic, crystal, show player` | Restore the grid, neutral glass, tray and media panel |
+
+Combine actions with commas. Other actions include **Ocean**, **Iris**, **Ember**, **no clock**, **hide labels**, **show labels**, **large controls**, **hide player** and **full launcher**. Use a package name when an app label is ambiguous. The preview distinguishes **Icon only** from **Icon and app**. Unrecognized or contradictory requests apply nothing. An app or preference refresh can invalidate a pending preview. **Undo plan** restores the previous look while it is still the last applied plan in this Home session. Entering Edit from a text list reveals the grid for exact placement. Both presentations share the same shortcuts.
+
+## Installed icon packs
+
+Choose **Home settings → Icon pack → Icon source**. Pick a trusted installed pack or return to **App icons**. Preview the first icons above the settings list. Select **Color glass** to keep a pack's colors, or **Original color** in Full launcher to show complete artwork. Only selected icons use the pack in Selected apps only.
+
+Discovery uses scoped ADW, Lawnchair and Nova intent queries in the current Android profile. The reader uses [package resources](https://developer.android.com/reference/android/content/pm/PackageManager#getResourcesForApplication(java.lang.String)) and compiled `res/xml/appfilter.xml` mappings for exact launcher activities. It accepts local PNG or WebP resources up to 1 MiB and 1024 by 1024 pixels. It bounds XML size, nesting and event count. Missing mappings, invalid data, vector drawables, dynamic calendars and asset-only maps fall back to the app icon. A matching map entry does not guarantee a supported image. Liquid Home neither starts the pack nor executes its code. Reinstalling a pack requires selecting it again.
+
 ## Using Home
 
 - **Find apps.** Swipe up or past the last page, or tap Search. Swipe down away from the upper right to focus search. Search by label or package name and press Enter for the first result. Larger catalogs have an alphabet index with accessibility actions. New apps appear in the library without moving pinned apps.
 - **Arrange pages.** Hold a blank area or choose **Edit Home Screen** in settings. Drag an icon to a slot or the dock. Pause near an edge to turn the page. For tap placement, hold an app, select **Move to a position**, navigate to the page and tap a slot. Moving an existing shortcut onto another swaps them. Removing a shortcut leaves the app installed.
-- **Choose a look.** Hold Search. Pair the Lagoon wallpaper or one of its color treatments with Crystal, Ocean, Iris or Ember glass. Choose Tray, Capsule or Floating for the dock. Floating leaves the four shortcuts on the wallpaper. Icon size, labels, intensity, clock and date are separate choices.
-- **Pick an icon pack.** Clear uses monochrome art, adaptive foregrounds or desaturated icons. Color glass keeps the foreground colors. Tinted picks up the glass theme. Original color preserves the full artwork in Full launcher mode. All four built-in packs use the app’s own drawable. No external icon pack or app list is downloaded.
+- **Choose a look.** Tap the gear. New installs start with the original Rune Pearl art. Midnight uses its dark version. Existing wallpaper choices, including the Lagoon variants, are preserved. Combine these with Crystal, Ocean, Iris or Ember glass. Choose Tray, Capsule or Floating for the dock. Floating leaves the four shortcuts on the wallpaper. Icon size, labels, intensity, clock and date are separate choices.
+- **Pick an icon finish.** Clear uses monochrome art, adaptive foregrounds or desaturated icons. Color glass keeps the foreground colors. Tinted picks up the glass theme. Original color preserves the full artwork in Full launcher mode. No pack or app list is downloaded.
 - **Accessibility.** Reduce motion and Reduce transparency are independent. System settings, contrast preferences and power saving can limit effects.
 - **Open Control Center.** Pull down from the upper right inside Home, below the Android status bar. The App Library sliders button and Search accessibility actions also open it. Pull up on the header or handle, use Close or press Back to dismiss. In Edit, drag or tap two shortcuts to reorder, or use accessibility actions. Choose Tiles or Compact under Panel layout. Show Now Playing can hide the player. Sliders remain available. Brightness applies to the Home window until reset. Volume adjusts the media stream on supported devices. Other shortcuts open available system panels or apps.
 - **Control music.** Use **Open music** without additional permissions. **Connect** explains the optional Android notification access needed for active media sessions. Tap the title to return to the player, expand the artwork, swipe for supported skips or scrub a seekable track. Live streams, unsupported actions and missing artwork depend on the player. Manage or revoke access through **Home settings → Now Playing access**.
+
+### Clock, wallpaper and system shortcuts
+
+Choose Classic for the analog clock and calendar, Digital for a large readout or Depth for a wallpaper fold through the clock on Home. The date and clock open Android calendar and alarm apps. Reduce transparency makes the digits solid. **Preview Pearl in Android** and **Preview Midnight in Android** offer one original image through a temporary read-only URI to Android’s [wallpaper picker](https://developer.android.com/reference/android/app/WallpaperManager#getCropAndSetWallpaperIntent(android.net.Uri)). Confirm or cancel in Android. Some phones only expose the generic wallpaper settings. The system decides whether it offers a lock screen destination and draws its own secure clock. Changing the Home preset never changes the system wallpaper.
+
+Add **Files**, **Photos** or **Wallpaper** under **Control Center → Edit**. These route to installed apps through standard Android intents. Devices without a matching app show an unavailable message. Liquid Home never asks for file or photo access.
 
 ### Notification shortcuts
 
@@ -118,9 +144,9 @@ Android owns the Home role, Quick Settings, Recents, status bar and final app la
 
 ## Glass and motion
 
-The local Rune backdrop, wallpaper and glass reflections share the official Lagoon photo. Wallpaper variations apply color adjustments to that same image on the device. On accelerated Android 13+ canvases an AGSL lens samples the wallpaper beneath each surface. Touch and filtered gravity move its edge reflections. Refraction is limited to this wallpaper. Older renderers use gradients and rim lighting. Reduced transparency gives controls an opaque base.
+The local Rune backdrop and the refractive shader share the chosen wallpaper. Crystal applies no theme tint. A compact contact falloff from LiquidDroid’s [lens](../library/glass/src/lens.wgsl) ties local highlight and refraction to the same press. On accelerated Android 13+ canvases an AGSL lens samples the wallpaper beneath each surface. Touch and filtered gravity move its edge reflections. Refraction is limited to this wallpaper. Older renderers use gradients and rim lighting. Reduced transparency gives controls an opaque base.
 
-Liquid Home reads saved preferences and registers system observers on worker threads. It prepares a shared lens off the UI thread and uses a gradient while preparing it. Media level reads run only while the panel is visible and resumed. A late response cannot replace a more recent slider gesture.
+Liquid Home reads saved preferences and registers system observers on worker threads. It prepares a shared lens off the UI thread and uses a gradient while preparing it. Gravity filtering runs off the main thread. After 1.2 seconds of stable readings the requested rate drops from about 30 to 8 Hz. Motion resumes at the faster rate after a change. Sensors pause when Home loses its resumed lifecycle. Media level reads run only while the sliders are visible and resumed. A late response cannot replace a more recent slider gesture.
 
 Control Center and touch highlights sample the [LiquidDroid spring](../library/glass/src/dynamics.rs). The [generator](tools/spring.rs) samples position and velocity for unit displacement and unit release speed. Cubic Hermite interpolation reconstructs both at frame time. The 61 rows take 976 bytes of raw floats. No JNI call or idle animation timer is needed. The spring carries velocity across a retarget, stops at visible limits and follows Android's animator scale. A cancelled drag returns to the previous destination without a fling. A second touch cannot complete an opening, dismissal or search gesture. Zero scale, reduced motion and power saving bypass it.
 
@@ -132,9 +158,15 @@ Use the repository Rust toolchain to check the generated files. After an intenti
 
 The JVM suite checks direct Rust reference samples, interrupted transitions, 60/90/120 Hz frame clocks, dropped frames, scaling and idle callbacks. For an optional host comparison, run `LIQUID_HOME_BENCH=1 ./launcher/gradlew testDebugUnitTest --rerun` and inspect the MotionTest XML under `launcher/build/test-results/testDebugUnitTest/`. This measures position and velocity evaluation on the host. It does not measure Android rendering or battery use.
 
+### Offline planner and settings motion
+
+The [Blood profile generator](tools/plans/blood/lib.blood) creates twelve combinations of layout and glass theme. The settings transition samples a [Rune spring](tools/plans/morph.rs) from the revision locked in LiquidDroid. Checked-in data keeps Android builds independent of both host compilers. The UI, permissions and lifecycle remain native Android and Compose. The app loads no compiler or downloaded model.
+
+For changes to either generator, set `BLOOD` to the absolute path of Blood 0.0.25 on Linux x86_64 and `RUNE` to the absolute path of an anomalyco/rune checkout at `0d3b016b85bc78ebecd6634d0bed019a9b364b83`. Run `launcher/tools/plans/check --write` with the repository Rust toolchain. CI runs the same check without writing and verifies the compiler download by SHA-256.
+
 ## Device tests
 
-A manual run of the [Liquid Home workflow](../.github/workflows/launcher.yml) runs the device suite on a disposable Android 15 x86_64 emulator after the host checks. Pull requests run only the host checks and APK builds. No screenshots or APKs are uploaded by this workflow.
+A manual run of the [Liquid Home workflow](../.github/workflows/launcher.yml) runs the device suite on a disposable Android 15 x86_64 emulator after the host checks. Pull requests run only the host checks and APK builds. Only successful manual runs retain the tested debug APK for one day. Its ephemeral key may differ between runs. The workflow checks package identity, signature and wallpaper assets and prints SHA-256. No screenshots, keys, private settings or test packages are uploaded.
 
 Build both APKs, then use a fresh, unlocked phone AVD in portrait with default fonts and several installed apps. These tests require Python 3 and ADB. Use the exact serial and AVD name from the preview steps.
 
@@ -145,7 +177,7 @@ python3 -B launcher/smoke.py --serial emulator-5584 --avd LiquidHomeTest
 
 Before using `--install`, leave the original Home app in the foreground. The harness waits for a stable Home resolver and focus, and checks the Home role holder separately on Android 15+. It installs both debug packages, tests a silent Android media session, exercises playback, seek, session loss, gesture handling, native artwork, app selection and reset, and checks the original Home resolver. It never grants Home or notification access. Use `--controller-only` for a window-independent check. The optional `--capture` flag writes test screens to the app's private emulator cache. Keep screenshots and logs local.
 
-For the optional cross-app check, use a fresh disposable AVD after the smoke suite. Keep the two debug packages installed. The test requires default styling, installs four isolated test packages, exercises both modes and reinstalls one fixture. It restores the default style, removes those fixtures and checks the original Home identity. Normal builds exclude the probe module.
+For the optional cross-app check, use a fresh disposable AVD after the smoke suite. Keep the two debug packages installed. The test requires default styling, installs four isolated test packages, selects a small test icon pack through Home settings, checks its fallback and persistence, exercises both modes and reinstalls one fixture. It restores the default style, removes those fixtures and checks the original Home identity. Normal builds exclude the probe module.
 
 ```sh
 ./launcher/gradlew -PappearanceProbes :probe:assembleDebug
@@ -170,3 +202,6 @@ The smoke test covers editing, search, empty results and settings persistence th
 - Local LiquidDroid [lens math](../library/glass/src/lens.wgsl), [system transparency](../library/liquid/src/main/kotlin/dev/liquiddroid/liquid/SystemTransparency.kt) and Glasmio's NativeControlLensOptics in the pinned Compose checkout informed the circular edge rolloff, optical separation and preference handling.
 - The [Expressive Launcher revision](https://github.com/kotlalipopus/expressive-launcher/tree/e02d86a/app/src/main/java/com/example/expressivelauncher) was studied for its LiquidGlass, Glass, Motion, SheetDrag, GridLogic, FolderGrid, Widgets, WidgetHolder and AppDrawer implementations. The relevant ideas here are a cheap flat lens interior, gesture ownership, stable lifecycle cleanup and animated placement. The launcher keeps sparse fixed slots and built-in clock and date views.
 - [AOSP Launcher3](https://android.googlesource.com/platform/packages/apps/Launcher3/+/refs/heads/main/src/com/android/launcher3/Workspace.java), [Lawnchair](https://github.com/LawnchairLauncher/lawnchair/blob/15-dev/src/com/android/launcher3/Workspace.java) and [Neo Launcher](https://github.com/NeoApplications/Neo-Launcher/blob/main/src/com/android/launcher3/Workspace.java) were compared for drag targets, delayed reordering, cancellation and paging. This implementation uses its own page dwell, root-level gesture, explicit slot swaps and alternate tap placement.
+
+
+Design comparisons included [Olauncher](https://github.com/tanujnotes/Olauncher) for a minimal list and [Omalauncher](https://github.com/SimonSchubert/omalauncher) for prompt-driven actions. The launcher's own local planner and controls use [Blood](https://github.com/anomalyco/blood) and [Rune](https://github.com/anomalyco/rune) as described above.

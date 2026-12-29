@@ -39,7 +39,7 @@ import androidx.compose.ui.geometry.isSpecified
 
 /** The direction is shared. No timer or redraw when the phone is resting. */
 @Stable
-internal class Illumination {
+internal class Illumination(val interactive: Boolean = true) {
     var tilt by mutableStateOf(Offset.Zero)
     var touch by mutableStateOf(Offset.Unspecified)
     val energy = RuneMotion()
@@ -50,7 +50,7 @@ internal val LocalOptics = staticCompositionLocalOf<Optics?> { null }
 
 @Composable
 internal fun rememberLight(context: Context, quiet: Boolean): Illumination {
-    val light = remember(quiet) { Illumination() }
+    val light = remember(quiet) { Illumination(interactive = !quiet) }
     val lifecycle = LocalLifecycleOwner.current.lifecycle
     DisposableEffect(light, lifecycle) {
         val manager = context.getSystemService(SensorManager::class.java)
@@ -127,7 +127,7 @@ private class Gravity(
 @Composable
 internal fun Modifier.illuminate(light: Illumination): Modifier {
     val scope = rememberCoroutineScope()
-    if (LocalStyle.current.quiet || LocalStyle.current.solid || !LocalStyle.current.needsGlass) return this
+    if (!light.interactive) return this
     return pointerInput(light) {
         awaitEachGesture {
             val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
@@ -231,14 +231,24 @@ half4 main(float2 uv) {
     float u = 1.0 - clamp(d / max(0.5, min((9.0 + power * 9.0) * dp, r * 0.92)), 0.0, 1.0);
     float lip = u * u / (1.0 + sqrt(max(0.0, 1.0 - u * u)));
     float2 rel = (pointer.xy - uv) / dp;
-    float touch = pointer.z * (1.0 - smoothstep(0.0,135.0,length(rel)));
+    // Match the finite contact disk in LiquidDroid's lens.wgsl. An icon
+    // shouldn't illuminate an entire row when a neighboring app is pressed.
+    float touch = 0.0;
+    float front = 0.0;
+    if (pointer.z > 0.001) {
+        float reach = max(0.5, min(1.5 * min(extent.x, extent.y) / dp, 80.0));
+        float d2 = dot(rel, rel) / (reach * reach);
+        touch = pointer.z * exp2(-0.564 * d2) * (1.0 - smoothstep(3.5, 5.0, d2));
+        front = touch * clamp(0.5 - dot(n, rel) / reach, 0.0, 1.0);
+    }
     float2 ray = float2(-0.49, -0.87) + tilt * 0.75 + rel * (touch * 0.022);
     float2 light = ray / max(length(ray), 0.001);
     float reflected = dot(n,light);
     float spec = pow(abs(reflected), 4.0);
     float focus = max(0.0, 1.0 - abs(d / dp - 0.67) * 1.34);
     float rim = exp(-max(d,0.0) / (dp * 1.48));
-    float2 bend = n * (lip * (5.0 + 12.0 * power) * dp + touch * dp);
+    float peak = min(min(extent.x, extent.y), (5.0 + 12.0 * power) * dp);
+    float2 bend = n * (lip * peak * (1.0 + front * 0.17));
     float2 sampleAt = (origin + uv - bend - p * (0.026 + power * 0.058)) * pixel;
     float2 b = pixel * dp * (1.25 + 1.65 * depth);
     // One sample across the flat face. Reserve the four neighboring samples and spectral
@@ -267,10 +277,16 @@ half4 main(float2 uv) {
     // lip. The bright and shadowed bands travel together as the light moves.
     float band = max(0.0, 1.0 - abs(d / dp - (1.6 + 1.8 * power)) * 0.52);
     float caustic = band * band * max(-reflected, 0.0) * (0.09 + 0.18 * power);
-    // The fingertip moves the accent along the curved edge without bleaching the face.
-    float shine = glow + inner + caustic + touch * (0.074 + 0.30 * lip + 0.24 * rim);
+    float shine = glow + inner + caustic;
     float3 reflection = mix(float3(1.0), tint.rgb, tint.a * 0.76);
     c = mix(c * (1.0 - shade), reflection, clamp(shine, 0.0, 0.96));
+    if (touch > 0.0) {
+        // Preserve the local hue as the same touch both refracts and catches the rim.
+        float lit = clamp(touch * 0.14 + front * (0.29 * u*u*u*u + 0.23 * glow), 0.0, 1.0);
+        float3 sat = c - float3(dot(c,float3(0.2126,0.7152,0.0722)));
+        float3 dodge = clamp((c + 0.5 * sat) / 0.30, float3(0.0), float3(1.2));
+        c = clamp(mix(c, dodge, lit) + 0.035 * touch * (sat + float3(0.5)), float3(0.0), float3(1.0));
+    }
     float alpha = smoothstep(-0.5,0.5,d);
     return half4(c * alpha, alpha);
 }

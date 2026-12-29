@@ -32,6 +32,9 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import kotlinx.coroutines.delay
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.repeatOnLifecycle
 import kotlin.math.roundToLong
 
 @Composable
@@ -77,8 +80,12 @@ internal fun MusicPanel(home: Home) {
     val scale by animateFloatAsState(if (state?.playing == true) 1f else .93f,
         animationSpec = tween(duration), label = "Artwork play state")
     fun expand() { home.expandedPlayer = !home.expandedPlayer }
-    val expansion by animateFloatAsState(if (expanded) 1f else 0f,
-        tween(duration, easing = FastOutSlowInEasing), label = "Player expansion")
+    // Retain velocity if the user collapses the artwork during expansion.
+    val expansion = remember { RuneMotion().apply { snap(if (expanded) 1f else 0f) } }
+    val motionScope = rememberCoroutineScope()
+    LaunchedEffect(expanded, quiet) {
+        expansion.aim(motionScope, if (expanded) 1f else 0f, .36f, immediate = quiet)
+    }
     Column(Modifier.fillMaxWidth().crystal(.15f, 1f).padding(17.dp),
         horizontalAlignment = Alignment.CenterHorizontally) {
         // Keep the same artwork node while its center travels from the compact row into
@@ -106,7 +113,7 @@ internal fun MusicPanel(home: Home) {
             }
         }, modifier = Modifier.fillMaxWidth()) { children, constraints ->
             val width = constraints.maxWidth
-            val f = expansion
+            val f = expansion.value.coerceIn(0f, 1f)
             val small = minOf(68.dp.roundToPx(), width / 3)
             val large = minOf(185.dp.roundToPx(), width)
             val side = (small + (large - small) * f).roundToInt()
@@ -230,16 +237,21 @@ private fun TransportButton(label: String, enabled: Boolean, skip: Int = 0, paus
 private fun Timeline(track: Track, quiet: Boolean, seek: (Long) -> Unit) {
     val state = track.transport
     var now by remember { mutableLongStateOf(SystemClock.elapsedRealtime()) }
-    LaunchedEffect(state) {
-        now = SystemClock.elapsedRealtime()
-        while (state.playing && state.position >= 0) {
-            delay(if (quiet) 1000 else 250)
-            now = SystemClock.elapsedRealtime()
-        }
-    }
     val duration = state.duration
     val rtl = LocalLayoutDirection.current == LayoutDirection.Rtl
     var drag by remember(track.token, track.title, duration, state.canSeek) { mutableStateOf<Float?>(null) }
+    val lifecycle = LocalLifecycleOwner.current.lifecycle
+    val scrubbing = drag != null
+    LaunchedEffect(lifecycle, state, scrubbing, quiet) {
+        if (scrubbing) return@LaunchedEffect
+        lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
+            now = SystemClock.elapsedRealtime()
+            while (state.playing && state.position >= 0 && state.speed != 0f) {
+                delay(if (quiet || duration <= 0) 1000 else 250)
+                now = SystemClock.elapsedRealtime()
+            }
+        }
+    }
     val elapsed = drag?.let { (duration * it.toDouble()).roundToLong() } ?: state.at(now)
     val ratio = if (duration > 0) ((elapsed ?: 0L).toFloat() / duration).coerceIn(0f, 1f) else 0f
     val thickness by animateDpAsState(if (drag == null) 5.dp else 11.dp, tween(if (quiet) 0 else 130), label = "Scrubbing")

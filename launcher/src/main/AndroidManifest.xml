@@ -19,6 +19,14 @@
         android:supportsRtl="true"
         android:theme="@style/LauncherTheme">
         <provider
+            android:name="androidx.core.content.FileProvider"
+            android:authorities="${applicationId}.wallpaper"
+            android:exported="false"
+            android:grantUriPermissions="true">
+            <meta-data android:name="android.support.FILE_PROVIDER_PATHS"
+                android:resource="@xml/wallpaper_paths" />
+        </provider>
+        <provider
             android:name=".AppearanceProvider"
             android:authorities="dev.liquiddroid.launcher.appearance"
             android:exported="true"

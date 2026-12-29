@@ -57,6 +57,8 @@ internal fun PreferencesScreen(home: Home) {
                 if (!pinPreview) StylePreview(home, intensity)
                 Section("LiquidDroid style")
                 StyleChoices(home) { choosing = true }
+                MenuItem(if (host.isHome) "Change default Home app" else "Set Liquid Home as default",
+                    Glyph.Home) { host.chooseHome() }
                 Section("Icon pack")
                 PackPicker(home)
                 Section("Home layout")
@@ -99,6 +101,11 @@ internal fun PreferencesScreen(home: Home) {
                         }
                     }
                 }
+                if (style.sky == Sky.Pearl || style.sky == Sky.Midnight) {
+                    MenuItem("Preview ${style.sky.name} in Android", Glyph.Wallpaper) { host.previewWallpaper(style.sky) }
+                    Text("Android asks before applying the wallpaper. Lock screen choices depend on your phone.",
+                        color = Mist, fontSize = 14.sp, lineHeight = 19.sp)
+                }
                 Section(if (style.styling.full) "Icon finish" else "Selected icon finish")
                 val packs = Finish.entries.filter { style.styling.full || it != Finish.Original }
                 val shown = if (style.finish in packs) style.finish else Finish.Clear
@@ -129,8 +136,6 @@ internal fun PreferencesScreen(home: Home) {
                     home.editingTools = true
                     home.showControls(true)
                 }
-                MenuItem(if (host.isHome) "Change default Home app" else "Set Liquid Home as default",
-                    Glyph.Home) { host.chooseHome() }
                 if (!host.isHome) MenuItem("Android Home app settings", Glyph.Settings) { host.open(Tool.Home) }
                 MenuItem("Android wallpaper and lock screen", Glyph.Wallpaper) { host.open(Tool.Wallpaper) }
                 Text("The depth clock appears on Home. Android controls lock screen options, which vary by device.",
@@ -176,11 +181,14 @@ internal fun Toggle(title: String, value: Boolean, change: (Boolean) -> Unit) {
 }
 
 @Composable
-private fun StylePreview(home: Home, intensity: Float) {
-    val style = home.style.copy(strength = intensity)
-    val examples = remember(home.host.apps, style.styling) {
+internal fun StylePreview(home: Home, intensity: Float, sample: Preferences = home.style) {
+    val style = sample.copy(strength = intensity)
+    val examples = remember(home.host.apps, home.layout, style.styling) {
+        val favorites = dockSlots.mapNotNull { home.layout.cells[it] }
         home.host.apps.orEmpty().distinctBy { it.packageName }
-            .sortedBy { !style.styling.full && it.installation !in style.styling.selected }.take(4)
+            .sortedWith(compareBy<App> { !style.styling.full && it.installation !in style.styling.selected }
+                .thenBy { favorites.indexOf(it.id).takeIf { position -> position >= 0 } ?: Int.MAX_VALUE })
+            .take(4)
     }
     CompositionLocalProvider(LocalStyle provides style, LocalSurface provides HomeSurface.Dock) {
         Box(Modifier.fillMaxWidth().height(116.dp).clip(RoundedCornerShape(28.dp))

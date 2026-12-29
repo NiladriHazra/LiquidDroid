@@ -212,7 +212,6 @@ internal fun LiquidHome(host: HomeActivity) {
     val pack = rememberIconPack(host, style.iconPack)
     val hasGlass = style.needsGlass && !style.solid
     val lens = rememberOptics(if (hasGlass) wall else null, window)
-    val light = rememberLight(host, style.quiet || !hasGlass)
     val scope = rememberCoroutineScope()
     val launch = host.launch
     val zoom = remember { Animatable(0f) }
@@ -250,6 +249,15 @@ internal fun LiquidHome(host: HomeActivity) {
     val editing = remember { mutableStateOf(false) }
     val pager = rememberPagerState { pages + if (editing.value) 2 else 1 }
     val home = remember { Home(host, pager, scope, editing) }
+    val onlyPanels = !style.styling.full && style.styling.selected.isEmpty()
+    val panelVisible by remember(home, style.surfaces) {
+        derivedStateOf {
+            (HomeSurface.Controls in home.style.surfaces && home.controls > 0f) ||
+                (HomeSurface.Library in home.style.surfaces && pager.currentPage == home.library) ||
+                (HomeSurface.Dock in home.style.surfaces && pager.currentPage != home.library)
+        }
+    }
+    val light = rememberLight(host, style.quiet || !hasGlass || (onlyPanels && !panelVisible))
     LaunchedEffect(style.quiet) { if (style.quiet) home.finishSettle() }
     LaunchedEffect(home.arrival) {
         if (home.arrival != null) { delay(620); home.arrival = null }
@@ -329,6 +337,7 @@ internal fun LiquidHome(host: HomeActivity) {
                 }
                 val duration = if (style.quiet) 0 else 400
                 AnimatedVisibility(home.settings,
+                    modifier = if (home.settings) Modifier else Modifier.clearAndSetSemantics {},
                     enter = fadeIn(tween(if (style.quiet) 0 else 165)) + slideInVertically(tween(duration, easing = HomeEase)) { it / 8 },
                     exit = fadeOut(tween(if (style.quiet) 0 else 155)) + slideOutVertically(tween(duration / 2, easing = HomeEase)) { it / 8 }
                 ) { PreferencesScreen(home) }
