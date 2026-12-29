@@ -26,6 +26,20 @@ class PlaybackTest {
         assertEquals("1:01:01", timelineLabel(3661000))
     }
 
+    @Test fun clockSleepsAtBoundariesAndOnUnusablePositions() {
+        assertTrue(active.movingAt(1500))
+        assertFalse(active.movingAt(60000))
+        assertTrue(active.copy(duration = -1).movingAt(60000))
+        assertFalse(active.copy(updated = 0).movingAt(60000))
+        assertFalse(active.copy(speed = Float.NaN).movingAt(1500))
+        assertFalse(active.copy(speed = -2f).movingAt(60000))
+        assertFalse(active.copy(position = -1).movingAt(60000))
+        assertFalse(active.copy(status = PlaybackState.STATE_PAUSED).movingAt(1500))
+        assertEquals(45000L, active.copy(speed = Float.MAX_VALUE).at(60000))
+        assertEquals(45000L, active.copy(position = Long.MAX_VALUE).at(60000))
+        assertEquals(0L, active.copy(speed = -Float.MAX_VALUE).at(60000))
+    }
+
     @Test fun playbackCapabilitiesFollowSessionFlags() {
         assertTrue(active.pause && active.toggleEnabled && active.canSeek)
         val paused = active.copy(status = PlaybackState.STATE_PAUSED)

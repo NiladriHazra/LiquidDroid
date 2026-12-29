@@ -12,7 +12,7 @@ import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.unit.sp
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.*
-import androidx.compose.runtime.Composable
+import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -109,5 +109,39 @@ internal fun PlainHeader(
         }
         if (stacked) Text(title, color = Color.White, fontSize = 20.sp,
             modifier = Modifier.padding(top = 4.dp).semantics { heading() })
+    }
+}
+
+@Composable
+internal fun PlainPlayhead(value: Float, modifier: Modifier, seek: (Float) -> Unit, scrubbing: (Boolean) -> Unit) {
+    var drag by remember { mutableStateOf<Float?>(null) }
+    Slider(drag ?: value, { scrubbing(true); drag = it }, modifier, onValueChangeFinished = {
+        drag?.let(seek)
+        drag = null
+        scrubbing(false)
+    })
+}
+
+@Composable
+internal fun PlainProgress(ratio: Float) =
+    LinearProgressIndicator(progress = { ratio }, modifier = Modifier.fillMaxWidth(), color = Color.White, trackColor = Frost)
+
+@Composable
+internal fun PlainPageIndex(home: Home, modifier: Modifier) {
+    val count = home.layout.pageCount
+    val page = home.pager.currentPage.coerceIn(0, count - 1)
+    Box(modifier.widthIn(min = 68.dp).semantics {
+        stateDescription = "Page ${page + 1} of $count"
+        progressBarRangeInfo = ProgressBarRangeInfo(page.toFloat(), 0f..(count - 1f), count - 2)
+        setProgress { value ->
+            if (!value.isFinite()) false else {
+                home.go(kotlin.math.round(value).toInt().coerceIn(0, count - 1), instant = true)
+                true
+            }
+        }
+    }.combinedClickable(role = Role.Button, onClick = { home.go((page + 1) % count) },
+        onLongClick = { home.go((page + count - 1) % count) }),
+        contentAlignment = Alignment.Center) {
+        Text("${page + 1} / $count", color = Color.White)
     }
 }

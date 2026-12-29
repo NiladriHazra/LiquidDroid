@@ -76,3 +76,6 @@ internal fun PlanField(request: String, change: (String) -> Unit, preview: () ->
         keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
         keyboardActions = KeyboardActions(onDone = { preview() }))
 }
+
+@Composable
+internal fun PageScrubber(home: Home, modifier: Modifier) = PlainPageIndex(home, modifier)

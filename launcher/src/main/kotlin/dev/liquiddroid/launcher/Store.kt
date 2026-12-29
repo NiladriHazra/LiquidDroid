@@ -40,6 +40,7 @@ internal class Store(context: Context) {
             controls = named(getString("controlLayout", null), ControlLayout.Tiles),
             showPlayer = getBoolean("showPlayer", true),
             minimal = getBoolean("minimal", false),
+            pageDots = getBoolean("pageDots", false),
             face = named(getString("clockFace", null), ClockFace.Classic),
             surfaces = getStringSet("surfaces", null).orEmpty().mapNotNull { key ->
                 HomeSurface.entries.find { it.name == key }
@@ -88,6 +89,7 @@ internal class Store(context: Context) {
             putString("controlLayout", next.controls.name)
             putBoolean("showPlayer", next.showPlayer)
             putBoolean("minimal", next.minimal)
+            putBoolean("pageDots", next.pageDots)
             putString("clockFace", next.face.name)
             putStringSet("surfaces", next.surfaces.map { it.name }.toSet())
             remove("tint")

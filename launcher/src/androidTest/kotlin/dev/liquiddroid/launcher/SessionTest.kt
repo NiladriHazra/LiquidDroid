@@ -410,6 +410,44 @@ class SessionTest {
         }
     }
 
+    @Test fun pageNavigation() {
+        ActivityScenario.launch(HomeActivity::class.java).use { scenario ->
+            lateinit var host: HomeActivity
+            scenario.onActivity { host = it }
+            visible("Search App Library")
+            val saved = host.store.style
+            val layout = requireNotNull(host.store.layout)
+            val pages = if (layout.pageCount > 1) layout else
+                layout.move(layout.cells.entries.first { it.key >= 0 }.value, pageStart(1))
+            try {
+                scenario.onActivity {
+                    it.store.arrange(pages)
+                    it.store.customize(saved.copy(pageDots = true))
+                }
+                val id = AccessibilityNodeInfo.AccessibilityAction.ACTION_SET_PROGRESS.id
+                for (page in listOf(1, 0)) {
+                    val control = actionOwner("Home pages") { n ->
+                        n.isVisibleToUser && n.actionList.any { it.id == id }
+                    }
+                    assertTrue(control.performAction(id, android.os.Bundle().apply {
+                        putFloat(AccessibilityNodeInfo.ACTION_ARGUMENT_PROGRESS_VALUE, page.toFloat())
+                    }))
+                    visible("Search App Library, page ${page + 1} of ${pages.pageCount}")
+                }
+                assertEquals(pages, host.store.layout)
+                assertTrue(Store(host).style.pageDots)
+                click("Search App Library")
+                visible("App Library")
+                report("page control forward, back, pin preservation and search passed")
+            } finally {
+                scenario.onActivity {
+                    it.store.arrange(layout)
+                    it.store.customize(saved)
+                }
+            }
+        }
+    }
+
     @Test fun planHome() {
         ActivityScenario.launch(HomeActivity::class.java).use { scenario ->
             lateinit var host: HomeActivity
@@ -543,6 +581,7 @@ class SessionTest {
         }
         val actions = PlaybackState.ACTION_PLAY or PlaybackState.ACTION_PAUSE or
             PlaybackState.ACTION_SKIP_TO_NEXT or PlaybackState.ACTION_SEEK_TO
+        val seeks = java.util.concurrent.atomic.AtomicInteger()
         fun update(state: Int, position: Long) {
             session.setPlaybackState(PlaybackState.Builder().setState(state, position,
                 if (state == PlaybackState.STATE_PLAYING) 1f else 0f).setActions(actions).build())
@@ -550,7 +589,10 @@ class SessionTest {
         session.setCallback(object : MediaSession.Callback() {
             override fun onPlay() = update(PlaybackState.STATE_PLAYING, 18000)
             override fun onPause() = update(PlaybackState.STATE_PAUSED, 20000)
-            override fun onSeekTo(pos: Long) = update(PlaybackState.STATE_PAUSED, pos)
+            override fun onSeekTo(pos: Long) {
+                seeks.incrementAndGet()
+                update(PlaybackState.STATE_PAUSED, pos)
+            }
             override fun onSkipToNext() {
                 session.setMetadata(MediaMetadata.Builder().putString(MediaMetadata.METADATA_KEY_TITLE, "Live input").build())
                 update(PlaybackState.STATE_BUFFERING, -1)
@@ -580,10 +622,10 @@ class SessionTest {
                     if (ui) {
                         visible("Glass Current")
                         val previous = visible("Previous track")
-                    assertFalse("Unavailable previous action must be disabled", previous.isEnabled)
-                    assertFalse("Unavailable previous action cannot be invoked", previous.actionList.any {
-                        it.id == AccessibilityNodeInfo.ACTION_CLICK
-                    })
+                        assertFalse("Unavailable previous action must be disabled", previous.isEnabled)
+                        assertFalse("Unavailable previous action cannot be invoked", previous.actionList.any {
+                            it.id == AccessibilityNodeInfo.ACTION_CLICK
+                        })
                         click("Play")
                     } else device.runOnMainSync { media.toggle(requireNotNull(media.track)) }
                     await("play callback") { media.track?.transport?.playing == true }
@@ -611,6 +653,15 @@ class SessionTest {
                             scrub.performAction(progressId, args))
                     } else device.runOnMainSync { media.seek(requireNotNull(media.track), 90000L) }
                     await("seek callback") { media.track?.transport?.position == 90000L }
+                    assertEquals("One completed scrub", 1, seeks.get())
+                    val earlier = requireNotNull(media.track)
+                    val sameTitle = MediaMetadata.Builder(requireNotNull(session.controller.metadata))
+                        .putString(MediaMetadata.METADATA_KEY_MEDIA_ID, "next-edition").build()
+                    session.setMetadata(sameTitle)
+                    await("changed media ID") { media.track?.mediaId == "next-edition" }
+                    device.runOnMainSync { media.seek(earlier, 27000L) }
+                    device.runOnMainSync { }
+                    assertEquals("A stale drag reached a new track", 1, seeks.get())
                     if (ui) {
                         click("Expand player")
                         click("Collapse player")

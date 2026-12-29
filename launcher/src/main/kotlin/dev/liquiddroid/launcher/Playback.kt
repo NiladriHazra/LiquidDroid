@@ -35,9 +35,18 @@ internal data class Transport(
     fun at(elapsed: Long): Long? {
         if (stopped) return 0
         if (position < 0) return null
-        val advance = if (playing && updated > 0 && speed.isFinite())
-            ((elapsed - updated).coerceAtLeast(0) * speed.toDouble()).roundToLong() else 0L
-        return (position + advance).coerceIn(0L, if (duration > 0) duration else Long.MAX_VALUE)
+        val advance = if (playing && updated > 0 && elapsed > updated && speed.isFinite())
+            ((elapsed - updated) * speed.toDouble()).roundToLong() else 0L
+        val end = if (duration > 0) duration else Long.MAX_VALUE
+        // A media provider can send an implausibly large position or speed.
+        // Clamp before adding to avoid wrapping from the end back to zero.
+        return position + advance.coerceIn(-position, end - position)
+    }
+
+    fun movingAt(elapsed: Long): Boolean {
+        if (!playing || updated <= 0 || !speed.isFinite() || speed == 0f) return false
+        val here = at(elapsed) ?: return false
+        return if (speed < 0f) here > 0 else here < if (duration > 0) duration else Long.MAX_VALUE
     }
 }
 

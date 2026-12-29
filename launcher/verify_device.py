@@ -198,7 +198,7 @@ def exercise_windows(device, capture, gallery=False):
             device.test("controls", suite="GalleryTest")
         except AssertionError:
             failures.append("gallery")
-    for method in ("silentSession", "gestures", "styleChoices", "planHome"):
+    for method in ("silentSession", "gestures", "styleChoices", "planHome", "pageNavigation"):
         # The instrumentation process is fresh each time. Start still refuses
         # crash dialogs and checks the AVD and foreground before each test.
         device.start()

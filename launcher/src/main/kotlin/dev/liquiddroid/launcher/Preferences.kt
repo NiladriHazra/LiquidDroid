@@ -75,6 +75,7 @@ internal fun PreferencesScreen(home: Home) {
                     }
                     HomeGroup {
                         Toggle("Minimal text list", style.minimal) { save(style.copy(minimal = it)) }
+                        Toggle("Keep page dots visible", style.pageDots) { save(style.copy(pageDots = it)) }
                         Toggle("Clock and date", style.widgets) { save(style.copy(widgets = it)) }
                     }
                     Spacer(Modifier.height(8.dp))

@@ -22,7 +22,10 @@ skin.dynamic=yes
 skin.name=630x1365
 skin.path=630x1365
 PHONE
-# The second AVD is outside the default emulator port scan range.
+# The second AVD is outside adb's default emulator discovery range.
+# The server inherits this limit only on startup. Use a fresh server for
+# this runner-local suite and never address another device.
+export ADB_LOCAL_TRANSPORT_MAX_PORT=5593
 adb start-server
 emulator -avd "$name" -port "$port" -accel on -cores 2 -memory 2560 -gpu swiftshader \
     -no-boot-anim -no-window -no-snapshot -no-audio -no-metrics -camera-front none -camera-back none \
@@ -31,6 +34,11 @@ emulator_pid=$!
 finish_avd() {
     local status=$?
     trap - EXIT
+    if [[ "$status" != 0 ]]; then
+        # Hosted phone only. Keep raw guest logs, IDs and app details private.
+        grep -Ei '(^| )((ERROR|FATAL) +[|:]|panic:)|grpc server|boot completed|failed to connect to adb' \
+            "$RUNNER_TEMP/$name-emulator.log" | cut -c 1-160 | tail -10 || true
+    fi
     if ! kill -0 "$emulator_pid" 2>/dev/null; then
         grep -Eio 'insufficient (disk )?space|no space left on device|KVM is required|could not open|port [0-9]+ already in use|out of memory|missing system path|unknown AVD name|not enough space' \
             "$RUNNER_TEMP/$name-emulator.log" | sort -u || true

@@ -4,6 +4,14 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class PlannerTest {
+    @Test fun pageControlCanChangeWithoutOverwritingOtherChoices() {
+        val base = Preferences(minimal = true)
+        val dots = plan("page dots", base, emptyList())
+        assertEquals(base.copy(pageDots = true), dots.style)
+        assertEquals(base, plan("search pill", dots.style, emptyList()).style)
+        assertTrue(runCatching { plan("page dots, search pill", base, emptyList()) }.isFailure)
+    }
+
     private val apps = listOf(Target("Calendar", "test.calendar/1", true), Target("Files", "test.files/2", false))
     private val base = Preferences(quiet = true, solid = true, iconPack = "pack/1")
 

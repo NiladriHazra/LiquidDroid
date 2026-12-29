@@ -125,6 +125,7 @@ internal data class Preferences(
     val controls: ControlLayout = ControlLayout.Tiles,
     val showPlayer: Boolean = true,
     val minimal: Boolean = false,
+    val pageDots: Boolean = false,
     val face: ClockFace = ClockFace.Classic,
     val surfaces: Set<HomeSurface> = emptySet()
 ) {

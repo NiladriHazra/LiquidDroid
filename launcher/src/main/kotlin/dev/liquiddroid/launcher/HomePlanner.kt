@@ -100,7 +100,7 @@ internal fun HomePlanner(home: Home, close: () -> Unit) {
                         error = null
                     }
                 }
-                Text("Choose Classic, Minimal or Vivid. Add Crystal, Ocean, Iris or Ember. Try Pearl, Midnight, Depth clock, Digital clock, No clock, Show labels, Hide labels, Compact controls, Large controls, Show player or Hide player.",
+                Text("Choose Classic, Minimal or Vivid. Add Crystal, Ocean, Iris or Ember. Try Pearl, Midnight, Depth clock, Digital clock, No clock, Page dots, Search pill, Show labels, Hide labels, Compact controls, Large controls, Show player or Hide player.",
                     color = Mist, lineHeight = 20.sp, fontSize = 14.sp)
                 Text("For specific apps use “only” followed by exact app names or packages separated by +. This replaces the previous selection. “Full launcher” also enables all supporting apps. Rules run on your phone without sending your request anywhere.",
                     color = Mist, lineHeight = 20.sp, fontSize = 14.sp)

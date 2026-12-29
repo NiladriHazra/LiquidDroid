@@ -5,6 +5,8 @@ import android.graphics.Rect
 import android.os.Handler
 import android.os.Looper
 import android.os.SystemClock
+import android.view.InputDevice
+import android.view.MotionEvent
 import android.view.PixelCopy
 import androidx.activity.compose.setContent
 import androidx.compose.foundation.background
@@ -24,6 +26,7 @@ import dev.liquiddroid.liquid.ButtonStyle
 import dev.liquiddroid.liquid.GlassAppearance
 import io.github.neoruaa.glasmio.ui.GlasmioGroupedList
 import io.github.neoruaa.glasmio.ui.GlasmioTextField
+import io.github.neoruaa.glasmio.ui.GlasmioProgressView
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 import kotlin.math.abs
@@ -39,6 +42,7 @@ class GalleryTest {
     private val areas = linkedMapOf<String, Rect>()
     private val presented = mutableStateOf<Pair<Boolean, Boolean>?>(null)
     private val direct = mutableStateOf(true)
+    private val presses = java.util.concurrent.atomic.AtomicInteger()
     private val light = mutableStateOf(false)
     private val settings = GlassSettings(
         appearance = GlassAppearance.Dark, adaptiveColor = true, diffusion = .55f
@@ -87,12 +91,17 @@ class GalleryTest {
             Region("media") {
                 if (reference) LiquidIconButton(if (high) GlassSymbol.Pause else GlassSymbol.Play,
                     "Transport", size = 56.dp, iconSize = 26.dp, onClick = {})
-                else TransportButton("Transport", true, pause = high) {}
+                else TransportButton("Transport", true, pause = high) { presses.incrementAndGet() }
             }
             Region("button") {
                 if (reference) LiquidButton("Done", {}, Modifier.heightIn(min = 48.dp),
                     style = ButtonStyle.Prominent, size = GlassButtonSize.Medium)
                 else Pill("Done", true) {}
+            }
+            Region("progress") {
+                if (reference) GlasmioProgressView(value, Modifier.fillMaxWidth(),
+                    animated = false, progressTintColor = Color.White, trackTintColor = Frost)
+                else PlaybackProgress(value, quiet = true)
             }
             Region("pane") {
                 val shape = iconShape(60.dp)
@@ -149,7 +158,7 @@ class GalleryTest {
             check(host.hasWindowFocus())
             val root = host.window.decorView
             rects.putAll(areas)
-            check(rects.size == 9 && rects.values.none { it.isEmpty })
+            check(rects.size == 10 && rects.values.none { it.isEmpty })
             frame = Bitmap.createBitmap(root.width, root.height, Bitmap.Config.ARGB_8888)
             PixelCopy.request(host.window, frame, { code -> result = code; ready.countDown() }, Handler(Looper.getMainLooper()))
         }
@@ -176,6 +185,36 @@ class GalleryTest {
         return total.toDouble() / (3 * a.size)
     }
 
+    // Compare the same held and released action on one device. Use the
+    // Activity's own dispatch so a system window never gets synthetic input.
+    private fun touch(
+        scenario: ActivityScenario<HomeActivity>, before: Map<String, IntArray>
+    ) {
+        val down = SystemClock.uptimeMillis()
+        fun send(action: Int) {
+            scenario.onActivity { host ->
+                check(host.hasWindowFocus())
+                val r = areas.getValue("media")
+                val event = MotionEvent.obtain(down, SystemClock.uptimeMillis(), action,
+                    r.exactCenterX(), r.exactCenterY(), 0)
+                event.source = InputDevice.SOURCE_TOUCHSCREEN
+                try { host.dispatchTouchEvent(event) } finally { event.recycle() }
+            }
+        }
+        send(MotionEvent.ACTION_DOWN)
+        val pressed = try { readWindow(scenario, false, true) }
+            finally { send(MotionEvent.ACTION_CANCEL) }
+        val restored = readWindow(scenario, false, true)
+        val local = difference(before.getValue("media"), pressed.getValue("media"))
+        val distant = difference(before.getValue("level"), pressed.getValue("level"))
+        val reset = difference(before.getValue("media"), restored.getValue("media"))
+        report("held media action delta=$local distantLevel=$distant released=$reset")
+        assertTrue("Control showed no feedback", local > .15)
+        assertTrue("Feedback leaked onto unrelated control", distant < .2)
+        assertTrue("Cancellation left a held button", reset < .5)
+        assertEquals("Cancellation triggered playback", 0, presses.get())
+    }
+
     @Test fun controls() {
         ActivityScenario.launch(HomeActivity::class.java).use { scenario ->
             // Use a real window, but do not show any installed apps while reading pixels.
@@ -191,6 +230,7 @@ class GalleryTest {
                     if (high && name != "command") assertTrue("Unchanged $name after changing the sample",
                         difference(baseline.getValue(name), pixels) > 10)
                 }
+                if (high) touch(scenario, bound)
             }
         }
     }

@@ -48,6 +48,10 @@ internal fun plan(text: String, base: Preferences, apps: List<Target>): Proposal
                 next.copy(widgets = action != "no clock",
                     face = if (action == "digital clock") ClockFace.Digital else ClockFace.Depth)
             }
+            action == "page dots" || action == "search pill" -> {
+                once("page control")
+                next.copy(pageDots = action == "page dots")
+            }
             action == "show labels" || action == "hide labels" -> {
                 once("labels"); next.copy(labels = action == "show labels")
             }
@@ -92,6 +96,7 @@ internal fun plan(text: String, base: Preferences, apps: List<Target>): Proposal
         if (next.dock != base.dock) add("${next.dock.label} dock")
         if (next.controls != base.controls) add("${next.controls.label} controls")
         if (next.showPlayer != base.showPlayer) add(if (next.showPlayer) "Show player" else "Hide player")
+        if (next.pageDots != base.pageDots) add(if (next.pageDots) "Keep page dots visible" else "Search pill")
         if (next.labels != base.labels) add(if (next.labels) "Show labels" else "Hide labels")
         if (next.strength != base.strength) add("${kotlin.math.round(next.strength * 100).toInt()}% intensity")
         if (next.styling != base.styling || next.surfaces != base.surfaces) {

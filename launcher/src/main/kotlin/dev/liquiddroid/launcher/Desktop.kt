@@ -127,30 +127,7 @@ internal fun Dock(home: Home, apps: Map<String, App>, m: HomeMetrics) {
                 Box(Modifier.weight(1f), Alignment.CenterStart) {
                     GlassButton("Control Center", Glyph.Controls) { home.showControls(true) }
                 }
-                Box(Modifier.heightIn(min = 48.dp), Alignment.Center) {
-                    HomePane(Modifier.heightIn(min = 34.dp).widthIn(min = 86.dp).semantics {
-                        contentDescription = "Search App Library, page ${page + 1} of ${home.layout.pageCount}"
-                        customActions = listOf(
-                            CustomAccessibilityAction("Home settings") { home.settings = true; true },
-                            CustomAccessibilityAction("Control Center") { home.showControls(true); true },
-                            CustomAccessibilityAction("Edit Home Screen") { home.edit(); true }
-                        )
-                    }, CircleShape, onClick = { home.browse(true) }, onLongClick = { home.settings = true }) {
-                        Row(Modifier.padding(horizontal = 11.dp, vertical = 5.dp),
-                            horizontalArrangement = Arrangement.spacedBy(4.dp, Alignment.CenterHorizontally),
-                            verticalAlignment = Alignment.CenterVertically) {
-                            if (home.pager.isScrollInProgress && home.layout.pageCount in 2..10) {
-                                repeat(home.layout.pageCount) {
-                                    Box(Modifier.size(6.dp).background(if (page == it) Color.White else Color.White.copy(.4f), CircleShape))
-                                }
-                            } else {
-                                Symbol(Glyph.Search, 13.dp)
-                                Text("Search", fontSize = 12.sp, lineHeight = 15.sp, color = Color.White,
-                                    fontWeight = FontWeight.Medium)
-                            }
-                        }
-                    }
-                }
+                PageNavigation(home, m)
                 Box(Modifier.weight(1f), Alignment.CenterEnd) {
                     GlassButton("Home settings", Glyph.Settings) { home.settings = true }
                 }
@@ -297,6 +274,45 @@ private fun MinimalPage(home: Home, page: Int, rows: Int, apps: Map<String, App>
             Text(app.name, fontSize = 24.sp, color = Color.White, fontWeight = FontWeight.Medium,
                 style = TextStyle(shadow = Shadow(Color.Black.copy(.72f), Offset(0f, 2f), 6f)),
                 maxLines = 2, overflow = TextOverflow.Ellipsis)
+        }
+    }
+}
+
+@Composable
+private fun PageNavigation(home: Home, metrics: HomeMetrics) {
+    val count = home.layout.pageCount
+    val page = home.pager.currentPage.coerceIn(0, count - 1)
+    val pinned = count > 1 && home.style.pageDots
+    val swiping = home.pager.isScrollInProgress && count > 1
+    // Keep the current page's offset read inside the gallery control. No
+    // frame-driven recomposition of the app grid, its dock or the wallpaper.
+    if (pinned || swiping) {
+        val cap = (metrics.width * .918f - if (pinned) 174.dp else 112.dp).coerceAtLeast(52.dp)
+        PageScrubber(home, Modifier.widthIn(max = cap).heightIn(min = 48.dp)
+            .semantics { contentDescription = "Home pages" })
+    }
+    if (pinned) Spacer(Modifier.width(8.dp))
+    if (pinned || !swiping) {
+        val compact = pinned || LocalDensity.current.fontScale > 1.55f
+        Box(Modifier.heightIn(min = 48.dp), Alignment.Center) {
+            HomePane(Modifier.heightIn(min = if (compact) 48.dp else 34.dp)
+                .widthIn(min = if (compact) 48.dp else 86.dp).semantics {
+                    contentDescription = "Search App Library, page ${page + 1} of $count"
+                    customActions = listOf(
+                        CustomAccessibilityAction("Home settings") { home.settings = true; true },
+                        CustomAccessibilityAction("Control Center") { home.showControls(true); true },
+                        CustomAccessibilityAction("Edit Home Screen") { home.edit(); true }
+                    )
+                }, CircleShape, onClick = { home.browse(true) }, onLongClick = { home.settings = true }) {
+                if (compact) Symbol(Glyph.Search, 21.dp)
+                else Row(Modifier.padding(horizontal = 11.dp, vertical = 5.dp),
+                    horizontalArrangement = Arrangement.spacedBy(4.dp, Alignment.CenterHorizontally),
+                    verticalAlignment = Alignment.CenterVertically) {
+                    Symbol(Glyph.Search, 13.dp)
+                    Text("Search", fontSize = 12.sp, lineHeight = 15.sp,
+                        color = Color.White, fontWeight = FontWeight.Medium)
+                }
+            }
         }
     }
 }

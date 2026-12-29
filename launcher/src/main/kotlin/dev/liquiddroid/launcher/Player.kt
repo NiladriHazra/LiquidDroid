@@ -156,10 +156,10 @@ private fun Modifier.artworkSwipe(track: Track?, sessions: Sessions, quiet: Bool
     val next = track.transport.supports(PlaybackState.ACTION_SKIP_TO_NEXT)
     val previous = track.transport.supports(PlaybackState.ACTION_SKIP_TO_PREVIOUS)
     if (!next && !previous) return this
-    var distance by remember(track.token, track.title, next, previous) { mutableFloatStateOf(0f) }
+    var distance by remember(track.identity, next, previous) { mutableFloatStateOf(0f) }
     val offset = animateFloatAsState(if (quiet) 0f else distance,
         spring(.86f, 870f), label = "Album swipe")
-    return graphicsLayer { translationX = offset.value }.pointerInput(track.token, track.title, next, previous) {
+    return graphicsLayer { translationX = offset.value }.pointerInput(track.identity, next, previous) {
         var travel = 0f
         detectHorizontalDragGestures(
             onDragStart = { travel = 0f },
@@ -196,13 +196,13 @@ private fun Timeline(track: Track, quiet: Boolean, seek: (Long) -> Unit) {
     val state = track.transport
     var now by remember { mutableLongStateOf(SystemClock.elapsedRealtime()) }
     val duration = state.duration
-    var scrubbing by remember(track.token, track.title, duration, state.canSeek) { mutableStateOf(false) }
+    var scrubbing by remember(track.identity, duration, state.canSeek) { mutableStateOf(false) }
     val lifecycle = LocalLifecycleOwner.current.lifecycle
-    LaunchedEffect(lifecycle, state, scrubbing, quiet) {
+    LaunchedEffect(lifecycle, track.identity, state, scrubbing, quiet) {
         if (scrubbing) return@LaunchedEffect
         lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
             now = SystemClock.elapsedRealtime()
-            while (state.playing && state.position >= 0 && state.speed != 0f) {
+            while (state.movingAt(now)) {
                 delay(if (quiet || duration <= 0) 1000 else 250)
                 now = SystemClock.elapsedRealtime()
             }
@@ -212,7 +212,7 @@ private fun Timeline(track: Track, quiet: Boolean, seek: (Long) -> Unit) {
     val ratio = if (duration > 0) ((elapsed ?: 0L).toFloat() / duration).coerceIn(0f, 1f) else 0f
     Column(Modifier.fillMaxWidth().padding(vertical = 6.dp)) {
         if (state.canSeek) {
-            key(track.token, track.title, duration) {
+            key(track.identity, duration) {
                 Playhead(ratio,
                     Modifier.fillMaxWidth().heightIn(min = 48.dp).semantics {
                         contentDescription = "Playback position"
@@ -222,9 +222,7 @@ private fun Timeline(track: Track, quiet: Boolean, seek: (Long) -> Unit) {
                     { scrubbing = it })
             }
         } else if (duration > 0) {
-            androidx.compose.material3.LinearProgressIndicator(
-                progress = { ratio }, modifier = Modifier.fillMaxWidth(), color = Color.White, trackColor = Frost
-            )
+            PlaybackProgress(ratio, quiet)
             Spacer(Modifier.height(6.dp))
         }
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {

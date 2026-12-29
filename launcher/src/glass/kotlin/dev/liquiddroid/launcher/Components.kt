@@ -78,12 +78,15 @@ internal fun GlassButton(label: String, icon: Glyph, action: () -> Unit) {
         PlainAction(label, icon, action)
         return
     }
-    LiquidIconButton(onClick = action, size = 48.dp) {
-        // A grouped toolbar places its measuring wrapper outside the
-        // clickable lens. Keep the label inside the action it describes.
-        Box(Modifier.semantics { contentDescription = label }) {
-            Symbol(icon, 22.dp, LocalContentColor.current)
-        }
+    // The title in a gallery toolbar spans its whole width. An icon-sized
+    // semantics node behind that title may be fully occluded. Publish the
+    // button on the full, unscaled hit target, including in a merged group.
+    LiquidIconButton(onClick = action, size = 48.dp, modifier = Modifier.clearAndSetSemantics {
+        role = Role.Button
+        contentDescription = label
+        onClick { action(); true }
+    }) {
+        Symbol(icon, 22.dp, LocalContentColor.current)
     }
 }
 
@@ -166,7 +169,11 @@ internal fun TransportButton(label: String, enabled: Boolean, skip: Int = 0, pau
 internal fun Playhead(value: Float, modifier: Modifier, seek: (Float) -> Unit, scrubbing: (Boolean) -> Unit) {
     // LiquidSlider keeps its own thumb during a drag. A cancelled drag must never
     // seek, and a completed drag should send exactly one MediaController command.
-    LiquidSlider(value, seek, modifier, isContinuous = false, onDragStateChange = scrubbing)
+    if (usesGlass()) {
+        LiquidSlider(value, seek, modifier, isContinuous = false, onDragStateChange = scrubbing)
+    } else {
+        PlainPlayhead(value, modifier, seek, scrubbing)
+    }
 }
 
 @Composable
@@ -243,3 +250,13 @@ internal fun IconPane(
 
 @Composable
 internal fun CatalogProgress() = io.github.neoruaa.glasmio.ui.GlasmioActivityIndicator()
+
+@Composable
+internal fun PlaybackProgress(ratio: Float, quiet: Boolean) {
+    if (usesGlass()) {
+        io.github.neoruaa.glasmio.ui.GlasmioProgressView(ratio, Modifier.fillMaxWidth(),
+            animated = !quiet, progressTintColor = Color.White, trackTintColor = Frost)
+    } else {
+        PlainProgress(ratio)
+    }
+}

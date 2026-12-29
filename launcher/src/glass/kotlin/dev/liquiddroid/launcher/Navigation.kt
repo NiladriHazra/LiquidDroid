@@ -22,6 +22,8 @@ import androidx.compose.ui.unit.dp
 import dev.liquiddroid.compose.*
 import io.github.neoruaa.glasmio.core.IosTypography
 import io.github.neoruaa.glasmio.ui.GlasmioGroupedList
+import io.github.neoruaa.glasmio.ui.GlasmioPageControl
+import io.github.neoruaa.glasmio.ui.GlasmioPageControlBackgroundStyle
 import io.github.neoruaa.glasmio.ui.GlasmioListRow
 import io.github.neoruaa.glasmio.ui.GlasmioSearchBar
 
@@ -113,4 +115,23 @@ internal fun PlanField(request: String, change: (String) -> Unit, preview: () ->
             keyboardActions = KeyboardActions(onDone = { preview() })
         )
     }
+}
+
+@Composable
+internal fun PageScrubber(home: Home, modifier: Modifier) {
+    if (!usesGlass()) {
+        PlainPageIndex(home, modifier)
+        return
+    }
+    val pager = home.pager
+    val count = home.layout.pageCount
+    GlasmioPageControl(
+        numberOfPages = count,
+        currentPage = pager.currentPage.coerceAtMost(count - 1),
+        pageOffset = if (pager.currentPage < count) pager.currentPageOffsetFraction else 0f,
+        onPageChange = { index -> home.go(index, instant = true) },
+        backgroundStyle = GlasmioPageControlBackgroundStyle.Prominent,
+        pageDescription = { number, total -> "Page $number of $total" },
+        modifier = modifier
+    )
 }

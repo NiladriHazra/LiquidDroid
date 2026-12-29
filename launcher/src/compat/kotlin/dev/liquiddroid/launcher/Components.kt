@@ -70,14 +70,11 @@ internal fun TransportButton(label: String, enabled: Boolean, skip: Int = 0, pau
 }
 
 @Composable
-internal fun Playhead(value: Float, modifier: Modifier, seek: (Float) -> Unit, scrubbing: (Boolean) -> Unit) {
-    var drag by remember { mutableStateOf<Float?>(null) }
-    Slider(drag ?: value, { scrubbing(true); drag = it }, modifier, onValueChangeFinished = {
-        drag?.let(seek)
-        drag = null
-        scrubbing(false)
-    })
-}
+internal fun Playhead(value: Float, modifier: Modifier, seek: (Float) -> Unit, scrubbing: (Boolean) -> Unit) =
+    PlainPlayhead(value, modifier, seek, scrubbing)
+
+@Composable
+internal fun PlaybackProgress(ratio: Float, quiet: Boolean) = PlainProgress(ratio)
 
 @Composable
 internal fun Symbol(icon: Glyph, size: Dp = 24.dp, color: Color = Color.White) = VectorGlyph(icon, size, color)

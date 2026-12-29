@@ -31,7 +31,15 @@ internal data class Track(
     val title: String,
     val artist: String,
     val cover: Bitmap?,
-    val transport: Transport
+    val transport: Transport,
+    val mediaId: String?
+) {
+    val identity = ItemIdentity(token, mediaId, title, artist)
+}
+
+// Distinguish two tracks with the same title in one continuing session.
+internal data class ItemIdentity(
+    val token: MediaSession.Token, val mediaId: String?, val title: String, val artist: String
 )
 
 internal class Sessions(
@@ -131,7 +139,9 @@ internal class Sessions(
             val meta = runCatching { control.metadata }.getOrNull()
             val label = labelFor(control.packageName)
                 ?: control.packageName.substringAfterLast('.').replaceFirstChar { it.titlecase() }
-            fun text(key: String) = meta?.getText(key)?.toString()?.trim()?.takeIf { it.isNotEmpty() }
+            fun text(key: String) = runCatching {
+                meta?.getText(key)?.toString()?.trim()?.takeIf { it.isNotEmpty() }
+            }.getOrNull()
             val title = text(MediaMetadata.METADATA_KEY_DISPLAY_TITLE)
                 ?: text(MediaMetadata.METADATA_KEY_TITLE) ?: label
             val author = text(MediaMetadata.METADATA_KEY_ARTIST)
@@ -143,7 +153,8 @@ internal class Sessions(
                     ?: meta?.getBitmap(MediaMetadata.METADATA_KEY_DISPLAY_ICON)
             }.getOrNull()?.takeIf { !it.isRecycled && it.width <= 4096 && it.height <= 4096 }
             Track(control.sessionToken, label, title, author, bitmap,
-                transport.copy(duration = meta?.getLong(MediaMetadata.METADATA_KEY_DURATION) ?: -1))
+                transport.copy(duration = meta?.getLong(MediaMetadata.METADATA_KEY_DURATION) ?: -1),
+                text(MediaMetadata.METADATA_KEY_MEDIA_ID))
         }
     }
 
@@ -155,7 +166,7 @@ internal class Sessions(
         }
         val selected = current ?: return
         val actual = track ?: return
-        if (selected.sessionToken != expected.token || actual.title != expected.title) return
+        if (selected.sessionToken != expected.token || actual.identity != expected.identity) return
         try {
             action(selected, actual.transport)
         } catch (_: RuntimeException) {
