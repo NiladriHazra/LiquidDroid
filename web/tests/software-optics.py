@@ -58,6 +58,26 @@ def exercise(page, url, pictures):
       await draw()
       const frost=contrast()
       const pointer=document.elementFromPoint(test.offsetLeft+100,test.offsetTop+120)===test
+      // A moving light may reuse the center of a stationary pane. Force a
+      // fresh render at each position to catch stale bevels and corner seams.
+      const material=optics({shadow:0,dispersion:.8})
+      const configureLight=dark=>layer.configure(material,[dark,false,false,0],true,'color')
+      configureLight(false)
+      layer.layout([15,40,284,302,28,.15,0,1])
+      await draw()
+      const snapshot=()=>ctx.getImageData(0,0,screen.width,screen.height).data
+      const unlit=snapshot()
+      for(const [type,x,y] of [['pointermove',19,52],['pointermove',290,185],['pointerleave',0,0]]){
+        test.dispatchEvent(new PointerEvent(type,{clientX:test.offsetLeft+x,clientY:test.offsetTop+y}))
+        await draw()
+        const cached=snapshot()
+        if(cached.some((v,i)=>v!==unlit[i]) !== (type==='pointermove'))
+          throw Error('Pointer reflection failed to move or clear')
+        configureLight(true)
+        configureLight(false)
+        await draw()
+        if(snapshot().some((v,i)=>v!==cached[i]))throw Error('Partial relight differed from full redraw')
+      }
       // Resizing a rounded icon must not leave a rectangular shadow from
       // the previous pose in the lower-right corner.
       layer.configure(optics({shadow:.83}),[false,false,false,0],false,'pane')

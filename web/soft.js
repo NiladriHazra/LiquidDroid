@@ -79,7 +79,7 @@ function backdrop(photo, width, height, scale) {
 // The lens has a flat, single-sample face. Only the curved lip needs the
 // signed-distance normal, edge transport, color separation and reflected ray.
 // Use the same point units and optical settings as library/glass/src/web.wgsl.
-function shade(tile, src, image, x0, y0, w, h, radius, depth, scale, optics, dark, point) {
+function shade(tile, src, image, x0, y0, w, h, radius, depth, scale, optics, dark, point, relight) {
   const [power, , red, green, blue, amount, bevel, zoom, split, shine, angle, , sat, gain] = optics
   const {width: pitch, data: dst} = tile
   const {w: sw, h: sh} = image
@@ -89,6 +89,11 @@ function shade(tile, src, image, x0, y0, w, h, radius, depth, scale, optics, dar
   const lipWidth = Math.max(.01, Math.min(bevel * .7 * scale, r * .84, short * .7))
   const travel = Math.min(bevel * .63 * scale * power, short * .86)
   const edge = Math.max(lipWidth, 3 * scale)
+  // Pointer light changes only the bevel. Keep the center of a stationary
+  // pane, including when the light leaves. End caps include rounded corners.
+  const side = Math.ceil(edge)
+  const cap = Math.ceil(Math.max(r, edge))
+  const ring = relight && 2 * side < w && 2 * cap < h
   const cutX = halfW - r, cutY = halfH - r
   const lx = Math.cos(angle - 2.09), ly = Math.sin(angle - 2.09)
   const film = amount * .26
@@ -100,7 +105,9 @@ function shade(tile, src, image, x0, y0, w, h, radius, depth, scale, optics, dar
     const baseY = y0 + halfH + dy * inv - .5
     const falloff = 1 - (y + .5) / h
     const mist = (.018 + .046 * power + .10 * falloff * falloff) * (1 - depth * .36)
+    const skip = ring && y >= cap && y < h - cap
     for (let x = 0; x < w; x++) {
+      if (skip && x === side) x = w - side
       const i = (y * pitch + x) * 4
       const dx = x + .5 - halfW, ex = Math.abs(dx) - cutX
       let sx = x0 + halfW + dx * inv - .5, sy = baseY
@@ -171,6 +178,7 @@ function shade(tile, src, image, x0, y0, w, h, radius, depth, scale, optics, dar
       dst[i + 3] = coverage * 255
     }
   }
+  return ring ? {side, cap} : null
 }
 
 function parameters(values) {
@@ -330,13 +338,24 @@ export function createLayer(canvas) {
           const output = node.getContext('2d')
           tile = tiles[n / stride] = {node, output, rgba: output.createImageData(node.width, node.height)}
         }
-        const key = [version, x + shift, y, tw, th, radius, depth, sigma, spot?.x, spot?.y].join(',')
-        if (tile.key !== key) {
-          shade(tile.rgba, image.read(sigma), image, x + shift, y, tw, th, radius, depth, scale, lens, dark, spot)
+        const key = [version, x + shift, y, tw, th, radius, depth, sigma, scale].join(',')
+        const relight = tile.key === key
+        if (!relight || tile.lightX !== spot?.x || tile.lightY !== spot?.y) {
+          const ring = shade(tile.rgba, image.read(sigma), image, x + shift, y, tw, th, radius, depth, scale, lens, dark, spot, relight)
           // WebKit shadows can sample beyond the drawImage source crop.
           // Clear a larger previous pose before reusing its backing store.
           if (tile.w > tw || tile.h > th) tile.output.clearRect(0, 0, tile.node.width, tile.node.height)
-          tile.output.putImageData(tile.rgba, 0, 0, 0, 0, tw, th)
+          if (ring) {
+            const {side, cap} = ring
+            tile.output.putImageData(tile.rgba, 0, 0, 0, 0, tw, cap)
+            tile.output.putImageData(tile.rgba, 0, 0, 0, th - cap, tw, cap)
+            tile.output.putImageData(tile.rgba, 0, 0, 0, cap, side, th - 2 * cap)
+            tile.output.putImageData(tile.rgba, 0, 0, tw - side, cap, side, th - 2 * cap)
+          } else {
+            tile.output.putImageData(tile.rgba, 0, 0, 0, 0, tw, th)
+          }
+          tile.lightX = spot?.x
+          tile.lightY = spot?.y
           tile.w = tw
           tile.h = th
           tile.key = key
