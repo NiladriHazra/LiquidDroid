@@ -24,18 +24,6 @@ jobs:
         with:
           persist-credentials: false
           submodules: false
-      - name: Get the first appearance provider if this branch predates it
-        if: hashFiles('launcher/src/main/kotlin/dev/liquiddroid/launcher/AppearanceProvider.kt') == ''
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
-        with:
-          persist-credentials: false
-          ref: 93d3d513b10854faaa9f9d2055dc7ab4d3a082f7 # Same repository, Liquid Home contract in PR 16.
-          path: daypack-fixture
-          sparse-checkout: |
-            gradle/wrapper
-            launcher
-            library/glass/assets
-            library/portable/src/main/kotlin
       - name: Install the SDK and verified Compose release
         run: |
           echo "JAVA_HOME=$JAVA_HOME_21_X64" >> "$GITHUB_ENV"
@@ -46,10 +34,7 @@ jobs:
         run: |
           ./gradlew --no-daemon -p examples/home-style -PdaypackEmulator assembleDebug assembleDebugAndroidTest
           "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-37.0"
-          home=launcher
-          if [[ -d daypack-fixture/launcher ]]; then home=daypack-fixture/launcher; fi
-          echo "HOME_PROJECT=$home" >> "$GITHUB_ENV"
-          "./$home/gradlew" --no-daemon -PappearanceProbes :assembleDebug :assembleDebugAndroidTest :probe:assembleDebug
+          ./launcher/gradlew --no-daemon :assembleDebug :assembleDebugAndroidTest
       - name: Exercise both styles on a disposable API 35 emulator
         timeout-minutes: 10
         run: |
@@ -85,19 +70,34 @@ jobs:
           }
           echo "No provider installed"
           tests "$app" -e expectHome absent
-          device install -t --no-streaming "$HOME_PROJECT"/build/outputs/apk/debug/*.apk
-          device install -t --no-streaming "$HOME_PROJECT"/build/outputs/apk/androidTest/debug/*.apk
-          for kind in first second plain hidden; do
-            device install -t --no-streaming "$HOME_PROJECT"/probe/build/outputs/apk/"$kind"/debug/*.apk
-          done
-          # Only the launcher's test harness can change the scope. Daypack is never given write access.
+          device install -t --no-streaming launcher/build/outputs/apk/debug/*.apk
+          device install -t --no-streaming launcher/build/outputs/apk/androidTest/debug/*.apk
+          # Only the launcher's test process changes its own scope. Daypack has no write access.
           configure() {
-            tests dev.liquiddroid.launcher -e scope "$1" -e class dev.liquiddroid.launcher.AppearanceSetup#configure
+            tests dev.liquiddroid.launcher -e daypackScope "$1" -e class dev.liquiddroid.launcher.DaypackSetup#configure
           }
           echo "Full Liquid Home style"
-          configure full
           tests "$app" -e expectHome full -e class "$app.ConsumerTest"
           echo "Selected apps only with Daypack unselected"
-          configure selected
+          configure plain
           tests "$app" -e expectHome plain -e class "$app.ConsumerTest"
+          echo "Selected apps only with this installation of Daypack selected"
+          configure selected
+          tests "$app" -e expectHome selected -e class "$app.ConsumerTest"
           configure restore
+      - name: Prepare the arm64 debug demo
+        run: |
+          set -euo pipefail
+          ./gradlew --no-daemon -p examples/home-style assembleDebug
+          cp examples/home-style/build/outputs/apk/debug/*.apk "$RUNNER_TEMP/Daypack-debug.apk"
+          unzip -Z1 "$RUNNER_TEMP/Daypack-debug.apk" > "$RUNNER_TEMP/daypack-files.txt"
+          grep -Fx 'lib/arm64-v8a/libliquiddroid_glass.so' "$RUNNER_TEMP/daypack-files.txt"
+          if grep -q '^lib/x86_64/' "$RUNNER_TEMP/daypack-files.txt"; then exit 1; fi
+          sha256sum "$RUNNER_TEMP/Daypack-debug.apk"
+      - name: Retain only the ephemeral-key demo APK for one day
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: daypack-debug
+          path: ${{ runner.temp }}/Daypack-debug.apk
+          if-no-files-found: error
+          retention-days: 1

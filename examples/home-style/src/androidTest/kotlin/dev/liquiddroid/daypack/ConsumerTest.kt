@@ -18,7 +18,7 @@ class ConsumerTest {
         val choice = readHomeGlass(ui.activity.applicationContext)
         when (InstrumentationRegistry.getArguments().getString("expectHome")) {
             "absent" -> assertEquals(null, choice)
-            "full" -> assertEquals(true, choice)
+            "full", "selected" -> assertEquals(true, choice)
             "plain" -> assertEquals(false, choice)
         }
         val mode = if (choice == true) "glass" else "material"
