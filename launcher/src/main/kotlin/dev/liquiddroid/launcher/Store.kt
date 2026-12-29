@@ -36,6 +36,7 @@ internal class Store(context: Context) {
             styling = readStyling(),
             finish = named(getString("finish", null), Finish.ColorGlass),
             theme = named(getString("glassTheme", null), GlassTheme.Crystal),
+            symbolTint = if (contains("symbolTint")) getInt("symbolTint", 0) else null,
             dock = named(getString("dockShape", null), DockShape.Tray),
             controls = named(getString("controlLayout", null), ControlLayout.Tiles),
             showPlayer = getBoolean("showPlayer", true),
@@ -85,6 +86,7 @@ internal class Store(context: Context) {
             putString("iconPack", next.iconPack)
             putString("sky", next.sky.name)
             putString("glassTheme", next.theme.name)
+            if (next.symbolTint == null) remove("symbolTint") else putInt("symbolTint", next.symbolTint)
             putString("dockShape", next.dock.name)
             putString("controlLayout", next.controls.name)
             putBoolean("showPlayer", next.showPlayer)

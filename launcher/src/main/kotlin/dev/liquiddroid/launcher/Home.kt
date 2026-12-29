@@ -528,7 +528,7 @@ internal fun Modifier.blockBackground(onBlank: () -> Unit = {}): Modifier =
 
 // Interpolate samples from Rune's analytic Spring. MotionDurationScale and the
 // existing zero-motion branch remain in charge of timing and cancellation.
-private val HomeEase = androidx.compose.animation.core.Easing { fraction ->
+internal val HomeEase = androidx.compose.animation.core.Easing { fraction ->
     val position = fraction.coerceIn(0f, 1f) * homeMorph.lastIndex
     val index = position.toInt().coerceAtMost(homeMorph.lastIndex - 1)
     val start = homeMorph[index]

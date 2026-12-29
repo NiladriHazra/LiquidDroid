@@ -1,6 +1,9 @@
 package dev.liquiddroid.launcher
 
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListScope
+import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.ui.semantics.heading
@@ -13,6 +16,9 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.toArgb
+import androidx.compose.runtime.saveable.rememberSaveable
+import io.github.neoruaa.glasmio.ui.GlasmioColorWell
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -134,4 +140,83 @@ internal fun PageScrubber(home: Home, modifier: Modifier) {
         pageDescription = { number, total -> "Page $number of $total" },
         modifier = modifier
     )
+}
+
+@Composable
+internal fun AppSelectionRow(
+    modifier: Modifier, leading: @Composable () -> Unit,
+    title: @Composable () -> Unit, detail: @Composable () -> Unit, trailing: @Composable () -> Unit
+) {
+    GlasmioListRow(
+        titleContent = title, subtitleContent = detail,
+        modifier = modifier, leading = leading, trailing = trailing
+    )
+}
+
+// Same anchor, sheet and sample source contract as PickerExamples. The
+// eyedropper only sees Home's in-memory wallpaper. Never sample the screen.
+@Composable
+internal fun SymbolColor(style: Preferences, change: (Int?) -> Unit) {
+    val initial = style.symbolTint ?: style.theme.accent.toInt()
+    var draft by rememberSaveable(initial) { mutableIntStateOf(initial) }
+    var showing by rememberSaveable { mutableStateOf(false) }
+    val label = "Symbol color"
+    Spacer(Modifier.height(10.dp))
+    GlasmioGroupedList {
+        GlasmioListRow(title = label, showTopSeparator = false, trailing = {
+            GlasmioColorWell(Color(draft), { showing = true }, "Choose symbol color", Modifier.size(48.dp))
+        })
+        if (style.symbolTint != null) {
+            GlasmioListRow(title = "Use theme color", onClick = { change(null) }, showDisclosure = false)
+        }
+    }
+    Text("Opacity blends the color with white.", color = Mist, style = IosTypography.footnote,
+        modifier = Modifier.padding(top = 6.dp))
+    LiquidColorPicker(
+        visible = showing, color = Color(draft), title = label,
+        onColorChange = { draft = it.toArgb() },
+        onDismiss = {
+            // The picker delivers its final sample before dismissal. Persist
+            // once per edit, never on every frame of a spectrum drag.
+            showing = false
+            if (draft != initial) change(draft)
+        },
+        eyedropperSource = LocalWallpaperFrame.current?.image
+    )
+}
+
+@Composable
+internal fun <T> ChoiceMenu(
+    title: String, items: List<Pair<T, String>>, current: T, select: (T) -> Unit
+) {
+    var expanded by remember { mutableStateOf(false) }
+    val selected = items.first { it.first == current }.second
+    LiquidMenu(
+        expanded = expanded, onExpandedChange = { expanded = it }, itemCount = items.size,
+        reserveCheckmarkSpace = true, modifier = Modifier.fillMaxWidth(),
+        anchor = { open ->
+            LiquidButton(onClick = open, modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)) {
+                Text(selected, maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
+                io.github.neoruaa.glasmio.icons.SfIcon("chevron.up.chevron.down", title, size = 15.dp)
+            }
+        }
+    ) { layer, close ->
+        items.forEach { (value, name) ->
+            LiquidMenuItem(
+                title = name, checked = value == current, backdrop = layer,
+                onClick = { select(value); close() }
+            )
+        }
+    }
+}
+
+@Composable
+internal fun HomeListPage(
+    modifier: Modifier, state: LazyListState, padding: PaddingValues, content: LazyListScope.() -> Unit
+) {
+    if (usesGlass() && !LocalStyle.current.quiet) {
+        LiquidListPage(modifier, padding, state, content)
+        return
+    }
+    LazyColumn(modifier, state = state, contentPadding = padding, content = content)
 }

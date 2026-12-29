@@ -1,6 +1,9 @@
 package dev.liquiddroid.launcher
 
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListScope
+import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
@@ -79,3 +82,30 @@ internal fun PlanField(request: String, change: (String) -> Unit, preview: () ->
 
 @Composable
 internal fun PageScrubber(home: Home, modifier: Modifier) = PlainPageIndex(home, modifier)
+
+@Composable
+internal fun AppSelectionRow(
+    modifier: Modifier, leading: @Composable () -> Unit,
+    title: @Composable () -> Unit, detail: @Composable () -> Unit, trailing: @Composable () -> Unit
+) {
+    Row(modifier.padding(vertical = 8.dp, horizontal = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+        leading()
+        Column(Modifier.weight(1f).padding(horizontal = 12.dp)) {
+            title()
+            detail()
+        }
+        trailing()
+    }
+}
+
+@Composable
+internal fun SymbolColor(style: Preferences, change: (Int?) -> Unit) {
+    if (style.symbolTint != null) MenuItem("Use theme color", Glyph.Edit) { change(null) }
+}
+
+@Composable
+internal fun HomeListPage(
+    modifier: Modifier, state: LazyListState, padding: PaddingValues, content: LazyListScope.() -> Unit
+) {
+    LazyColumn(modifier, state = state, contentPadding = padding, content = content)
+}

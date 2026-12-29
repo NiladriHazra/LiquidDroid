@@ -108,7 +108,7 @@ jobs:
             python3 -B -m unittest discover -s tools/home-performance
             init=(-I "$PWD/tools/home-performance/test-source.gradle")
           fi
-          ./launcher/gradlew --no-daemon -PliquidHome -PappearanceProbes "${init[@]}" \
+          ./launcher/gradlew --no-daemon -PappearanceProbes "${init[@]}" \
             :assembleDebug :assembleDebugAndroidTest :testDebugUnitTest :lintDebug :probe:assembleDebug
       - name: Exercise launcher gestures and playback on a disposable Android 15 phone
         id: device_suite
@@ -139,6 +139,9 @@ jobs:
           export PATH="$ANDROID_HOME/cmdline-tools/latest/bin:$ANDROID_HOME/platform-tools:$ANDROID_HOME/emulator:$PATH"
           export ANDROID_AVD_HOME="$RUNNER_TEMP/home-perf-avd"
           mkdir "$ANDROID_AVD_HOME"
+          if [[ ! -w /dev/kvm ]]; then
+            sudo setfacl -m "u:$(id -un):rw" /dev/kvm
+          fi
           ./launcher/tools/cloud-check HomePerf35 5592
       - name: Verify the tested debug APK
         if: github.event_name == 'workflow_dispatch'

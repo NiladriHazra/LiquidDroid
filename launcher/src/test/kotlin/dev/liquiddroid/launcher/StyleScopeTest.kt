@@ -63,6 +63,20 @@ class StyleScopeTest {
         }
     }
 
+    @Test fun customSymbolColorIsOptionalAndNeverHidesApps() {
+        for (theme in GlassTheme.entries) {
+            val chosen = Preferences(theme = theme, styling = plain.select(maps, true), finish = Finish.Tinted)
+            assertEquals(theme.accent, chosen.symbolInk)
+            assertEquals(0xffffffffL, chosen.copy(symbolTint = 0x00102030).symbolInk)
+            assertEquals(0xff007f7fL, chosen.copy(symbolTint = 0xff007f7f.toInt()).symbolInk)
+            assertEquals(0xff7fffffL, chosen.copy(symbolTint = 0x8000ffff.toInt()).symbolInk)
+            val edited = chosen.copy(symbolTint = 0xffab2345.toInt())
+            assertEquals(IconTreatment.Android, edited.styling.icon(dialer, edited.finish))
+            assertEquals(IconTreatment.Tinted, edited.styling.icon(maps, edited.finish))
+            assertEquals(chosen, edited.copy(symbolTint = null))
+        }
+    }
+
     @Test fun panelAndThemeEditsDoNotChangeIconScope() {
         val original = Preferences(styling = plain.select(maps, true))
         for (theme in GlassTheme.entries) for (dock in DockShape.entries) {

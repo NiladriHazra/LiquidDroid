@@ -17,12 +17,17 @@ dependencyResolutionManagement {
         mavenCentral()
     }
 }
-// Keep the Android 10 build usable in a clean checkout with the 37.0 SDK.
-if (providers.gradleProperty("liquidHome").isPresent) {
-    check(file("vendor/liquiddroid/liquiddroid.settings.gradle").isFile) {
+// A prepared checkout always builds the gallery implementation, including
+// Android Studio Run. Explicit -PliquidHome fails if preparation was skipped.
+val bundle = file("vendor/liquiddroid/liquiddroid.settings.gradle")
+val gallery = providers.gradleProperty("liquidHome").orNull?.let { it != "false" } ?: bundle.isFile
+if (gallery) {
+    check(bundle.isFile) {
         "Run ./launcher/prepare.sh to install the pinned LiquidDroid Compose libraries."
     }
-    apply(from = "vendor/liquiddroid/liquiddroid.settings.gradle")
+    apply(from = bundle)
+} else {
+    logger.lifecycle("Liquid Home compatibility build. Run ./launcher/prepare.sh for LiquidDroid Compose.")
 }
 rootProject.name = "LiquidHome"
 

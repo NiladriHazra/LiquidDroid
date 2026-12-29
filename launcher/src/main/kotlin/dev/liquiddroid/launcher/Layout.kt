@@ -121,6 +121,7 @@ internal data class Preferences(
     val widgets: Boolean = true,
     val tools: List<Tool> = defaultTools,
     val theme: GlassTheme = GlassTheme.Crystal,
+    val symbolTint: Int? = null,
     val dock: DockShape = DockShape.Tray,
     val controls: ControlLayout = ControlLayout.Tiles,
     val showPlayer: Boolean = true,
@@ -129,6 +130,17 @@ internal data class Preferences(
     val face: ClockFace = ClockFace.Classic,
     val surfaces: Set<HomeSurface> = emptySet()
 ) {
+    // Tint affects the glyph only. Interpret alpha as the strength of the
+    // ink on white, so an opacity slider can never make an icon disappear.
+    val symbolInk: Long get() {
+        val tint = symbolTint ?: return theme.accent
+        val opacity = tint ushr 24
+        fun channel(shift: Int): Long {
+            val source = (tint ushr shift) and 255
+            return (255L - ((255 - source) * opacity + 127) / 255) shl shift
+        }
+        return 0xff000000L or channel(16) or channel(8) or channel(0)
+    }
     val needsGlass get() = styling.hasGlass || surfaces.isNotEmpty()
     fun glassFor(surface: HomeSurface) = styling.full || surface in surfaces
 }

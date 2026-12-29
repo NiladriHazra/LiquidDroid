@@ -3,7 +3,8 @@ plugins {
     id("org.jetbrains.kotlin.plugin.compose") version "2.4.21"
 }
 
-val liquidHome = providers.gradleProperty("liquidHome").isPresent
+val liquidHome = extensions.findByType(VersionCatalogsExtension::class.java)
+    ?.catalogNames?.contains("liquiddroid") == true
 
 android {
     namespace = "dev.liquiddroid.launcher"

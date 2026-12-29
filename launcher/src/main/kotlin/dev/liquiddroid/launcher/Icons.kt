@@ -88,7 +88,7 @@ internal fun AppIcon(
             art == null && result.second -> Text(app.name.take(1), color = Color.White,
                 fontSize = 22.sp, fontWeight = FontWeight.Medium)
             art == null -> Unit
-            glass -> Box(Modifier.fillMaxSize().clip(shape)) { GlyphLayer(art, treatment, Color(style.theme.accent)) }
+            glass -> Box(Modifier.fillMaxSize().clip(shape)) { GlyphLayer(art, treatment, Color(style.symbolInk)) }
             else -> Canvas(Modifier.fillMaxSize()) {
                 val side = this.size.width.roundToInt()
                 drawImage(art.full, dstSize = IntSize(side, side), filterQuality = FilterQuality.Medium)

@@ -8,6 +8,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 
@@ -90,3 +92,19 @@ internal fun IconPane(
 
 @Composable
 internal fun CatalogProgress() = CircularProgressIndicator()
+
+@Composable
+internal fun <T> ChoiceMenu(
+    title: String, items: List<Pair<T, String>>, current: T, select: (T) -> Unit
+) {
+    Column(Modifier.fillMaxWidth().semantics { contentDescription = title }) {
+        items.forEach { (value, name) ->
+            Row(Modifier.fillMaxWidth().heightIn(min = 48.dp)
+                .selectable(value == current, role = Role.RadioButton) { select(value) },
+                verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+                RadioButton(value == current, null)
+                Text(name, Modifier.padding(start = 12.dp), color = Color.White)
+            }
+        }
+    }
+}

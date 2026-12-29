@@ -87,6 +87,7 @@ def main():
     print("PASS  Library search, empty state and clear")
     hold_search()
     print("Checking settings scroll and accessible switches")
+    tap("Icons and dock", scroll=True)
     previous_large = find("Large icons", scroll=True).get("checked")
     if previous_large not in ("true", "false"):
         raise AssertionError("Missing switch state for Large icons")
@@ -98,6 +99,7 @@ def main():
     shell("am", "force-stop", PACKAGE)
     start()
     hold_search()
+    tap("Icons and dock", scroll=True)
     expected = "false" if previous_large == "true" else "true"
     if find("Large icons", scroll=True).get("checked") != expected:
         raise AssertionError("Large icons did not survive relaunch")
@@ -105,6 +107,7 @@ def main():
     if find("Large icons", scroll=True).get("checked") != previous_large:
         raise AssertionError("Large icons preference did not restore")
     print("Checking Home editing and unchanged default")
+    tap("Back to Home settings")
     tap("Edit Home Screen", scroll=True)
     find("Add an app")
     tap("Done")

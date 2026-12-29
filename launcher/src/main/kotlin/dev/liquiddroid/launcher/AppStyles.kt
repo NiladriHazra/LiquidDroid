@@ -6,20 +6,15 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
-import androidx.compose.foundation.selection.selectable
-import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.selection.toggleable
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.semantics.*
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -30,24 +25,11 @@ internal fun StyleChoices(home: Home, choose: () -> Unit) {
     var reset by remember { mutableStateOf(false) }
     val count = home.host.apps.orEmpty().asSequence().map { it.installation }
         .distinct().count { it in styling.selected }
-    HomeGroup {
-        StyleScope.entries.forEach { scope ->
-            val active = scope == styling.scope
-            Row(Modifier.fillMaxWidth().heightIn(min = 56.dp).clip(RoundedCornerShape(16.dp))
-                .background(if (active) Frost else Color.Transparent)
-                .selectable(active, role = Role.RadioButton) {
-                    home.store.styleApps(styling.copy(scope = scope))
-                }.padding(horizontal = 12.dp, vertical = 12.dp),
-                verticalAlignment = Alignment.CenterVertically) {
-                Column(Modifier.weight(1f)) {
-                    Text(scope.title, color = Color.White, fontSize = 17.sp, fontWeight = FontWeight.SemiBold)
-                    Text(scope.explanation, color = Mist, fontSize = 14.sp, lineHeight = 19.sp)
-                }
-                Spacer(Modifier.width(10.dp))
-                if (active) Symbol(Glyph.Check, 24.dp, Accent) else Spacer(Modifier.size(24.dp))
-            }
-        }
+    Choices("Where to use glass", StyleScope.entries, styling.scope, { it.title }) { scope ->
+        home.store.styleApps(home.style.styling.copy(scope = scope))
     }
+    Text(styling.scope.explanation, color = Mist, fontSize = 14.sp, lineHeight = 19.sp,
+        modifier = Modifier.padding(top = 8.dp, bottom = 6.dp))
     if (!styling.full) {
         MenuItem("Choose apps", Glyph.Plus, choose)
         Text(if (count == 0) "Select an app to try glass on its icon."
@@ -128,22 +110,28 @@ internal fun AppStylePicker(home: Home, close: () -> Unit) {
             }
             items(matches, key = { it.installation }) { app ->
                 val selected = app.installation in styling.selected
-                Row(Modifier.fillMaxWidth().heightIn(min = 68.dp).clip(RoundedCornerShape(18.dp))
-                    .background(if (selected) Color(home.style.theme.accent).copy(.11f) else Color.Transparent)
-                    .toggleable(selected, role = Role.Checkbox) { checked ->
-                        home.store.styleApps(home.style.styling.select(app.installation, checked))
-                    }.padding(vertical = 8.dp, horizontal = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-                    AppIcon(app, 45.dp, host.icons)
-                    Column(Modifier.weight(1f).padding(horizontal = 12.dp)) {
+                AppSelectionRow(
+                    modifier = Modifier.fillMaxWidth().heightIn(min = 68.dp)
+                        .toggleable(selected, role = Role.Checkbox) { checked ->
+                            home.store.styleApps(home.style.styling.select(app.installation, checked))
+                        },
+                    leading = { AppIcon(app, 45.dp, host.icons) },
+                    title = {
                         Text(app.name, fontSize = 17.sp, color = Color.White,
                             maxLines = 2, overflow = TextOverflow.Ellipsis)
-                        Text(if (app.followsHome) "Follows Home · Icon and app" else "Icon only",
-                            color = if (app.followsHome) Accent else Mist, fontSize = 13.sp)
-                        Text(app.packageName, fontSize = 13.sp, color = Mist,
-                            maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    },
+                    detail = {
+                        Column {
+                            Text(if (app.followsHome) "Follows Home · Icon and app" else "Icon only",
+                                color = if (app.followsHome) Accent else Mist, fontSize = 13.sp)
+                            Text(app.packageName, fontSize = 13.sp, color = Mist,
+                                maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        }
+                    },
+                    trailing = {
+                        if (selected) Symbol(Glyph.Check, 24.dp, Accent) else Spacer(Modifier.size(24.dp))
                     }
-                    if (selected) Symbol(Glyph.Check, 24.dp, Accent) else Spacer(Modifier.size(24.dp))
-                }
+                )
             }
         }
     }
