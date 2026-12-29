@@ -1,0 +1,29 @@
+namespace liquid_motion
+
+// Horizontal response in units of unmagnified icon spacings. Zero slopes at the
+// peak and the cutoff keep a fast pointer crossing from snapping the lens.
+fn lens(delta: f32) -> f32 {
+    let d = if delta < 0.0 { -delta } else { delta }
+    if !(d < 2.0) { return 0.0 }
+    let t = 1.0 - d * 0.5
+    t * t * (3.0 - 2.0 * t)
+}
+
+// The host provides an exclusive output slice. One boundary crossing per move,
+// no heap, retained pointer or callback. Returning zero lets the host fall back.
+@export("liquid_dock_v1")
+pub fn dock(cursor: f32, mut out: [f32]) -> i32 {
+    if out.len > 64 { return 0 }
+    for i in 0..out.len {
+        out[i] = lens(cursor - i.to_f32())
+    }
+    1
+}
+
+test "center and edges" {
+    assert lens(0.0) == 1.0
+    assert lens(1.0) == 0.5
+    assert lens(-0.375) == lens(0.375)
+    assert lens(2.0) == 0.0
+    assert lens(20.0) == 0.0
+}

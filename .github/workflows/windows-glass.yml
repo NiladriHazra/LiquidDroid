@@ -1,0 +1,63 @@
+name: Windows glass
+on:
+  push:
+    branches: [codex/windows-liquid-glass]
+    paths: ['windows/**', 'rust-toolchain.toml', '.github/workflows/windows-glass.yml']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: windows-glass-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  native:
+    name: Windows x64 • Rust, Rune and Blood
+    runs-on: windows-2025
+    timeout-minutes: 35
+    env:
+      CARGO_INCREMENTAL: '0'
+      CARGO_TERM_COLOR: never
+    defaults:
+      run:
+        shell: pwsh
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          submodules: false
+      - name: Install pinned Rust and Blood
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $ErrorActionPreference = "Stop"
+          $PSNativeCommandUseErrorActionPreference = $true
+          rustup toolchain install 1.99.1 --profile minimal --no-self-update
+          rustc -Vv
+          $archive = Join-Path $env:RUNNER_TEMP 'blood.zip'
+          $destination = Join-Path $env:RUNNER_TEMP 'blood'
+          gh release download v0.0.25 -R anomalyco/blood -p 'blood-0.0.25-windows-x86_64.zip' -O $archive
+          if ((Get-FileHash $archive -Algorithm SHA256).Hash -ne '5a1b0c39c73243f5371d05e60f9f9880255f1d8e3b5069a86c4c77f4bf81b914') { throw 'Blood checksum mismatch' }
+          Expand-Archive -Path $archive -DestinationPath $destination
+          $exe = (Get-ChildItem $destination -File -Recurse -Filter blood.exe | Select-Object -First 1).FullName
+          if (!$exe) { throw 'Missing Blood executable' }
+          "BLOOD=$exe" >> $env:GITHUB_ENV
+      - name: Build, compare motion, exercise real windows and collect evidence
+        working-directory: windows
+        run: |
+          $vs = & "C:\Program Files (x86)\Microsoft Visual Studio\Installer\vswhere.exe" -latest -products * -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath
+          Import-Module "$vs\Common7\Tools\Microsoft.VisualStudio.DevShell.dll"
+          Enter-VsDevShell -VsInstallPath $vs -SkipAutomaticLocation -DevCmdArguments '-arch=amd64 -host_arch=amd64'
+          $env:Path = "C:\Program Files\LLVM\bin;$env:Path"
+          clang.exe --version
+          ./tools/check.ps1
+      - name: Store Windows binaries and verification results
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: LiquidDroid-Windows-x64
+          path: windows/target/LiquidDroid-Windows-x64/
+          if-no-files-found: error
+          retention-days: 14
+          compression-level: 5
