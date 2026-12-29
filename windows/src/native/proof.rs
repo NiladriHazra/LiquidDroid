@@ -42,6 +42,7 @@ fn print_client(h: HWND, name: &str) -> Result<(), String> {
         }
         std::ptr::write_bytes(pixels.cast::<u8>(), 0, size as usize);
         let previous = SelectObject(dc, bitmap.into());
+        FillRect(dc, &r, GetSysColorBrush(COLOR_BTNFACE));
         // DefWindowProc offsets child printing by the non-client frame.
         let _ = SetViewportOrgEx(dc, frame.left - origin.x, frame.top - origin.y, None);
         SendMessageW(

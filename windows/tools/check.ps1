@@ -71,3 +71,14 @@ Get-Content "$proof/*.txt"
 Get-ChildItem "$dist/*.exe","$dist/*.dll" | ForEach-Object {
     "$((Get-FileHash $_.FullName -Algorithm SHA256).Hash)  $($_.Name)"
 } | Set-Content "$dist/SHA256SUMS.txt" -Encoding ascii
+
+# The optional GPL shell has its own dependency tree, source archive and notices.
+python shell/prepare.py
+$pearl = (Resolve-Path '../gallery/art/rune_pearl_light.png').Path
+Push-Location target/shell
+try {
+    ./build.ps1 -Distribution $dist -Pearl $pearl
+} finally { Pop-Location }
+foreach ($file in @("Shell/liquiddroid-shell.exe","Shell/Source.zip")) {
+    "$((Get-FileHash "$dist/$file" -Algorithm SHA256).Hash)  $file" | Add-Content "$dist/SHA256SUMS.txt" -Encoding ascii
+}

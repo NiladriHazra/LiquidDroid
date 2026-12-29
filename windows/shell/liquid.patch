@@ -1,0 +1,739 @@
+--- a/Cargo.lock
++++ b/Cargo.lock
+@@ -60,0 +61,13 @@
++]
++
++[[package]]
++name = "rune-alloc"
++version = "0.1.0"
++source = "git+https://github.com/anomalyco/rune?rev=0d3b016b85bc78ebecd6634d0bed019a9b364b83#0d3b016b85bc78ebecd6634d0bed019a9b364b83"
++
++[[package]]
++name = "rune-motion"
++version = "0.1.0"
++source = "git+https://github.com/anomalyco/rune?rev=0d3b016b85bc78ebecd6634d0bed019a9b364b83#0d3b016b85bc78ebecd6634d0bed019a9b364b83"
++dependencies = [
++ "rune-alloc",
+@@ -140,0 +154,3 @@
++dependencies = [
++ "rune-motion",
++]
+--- a/crates/core/src/config.rs
++++ b/crates/core/src/config.rs
+@@ -123 +122,0 @@
+-        Island::Tray,
+@@ -319 +318 @@
+-            updates: true,
++            updates: false,
+@@ -328 +327 @@
+-            tint: 0.62,
++            tint: 0.48,
+@@ -343 +342 @@
+-            order: vec![Disk, Memory, Cpu, Status, Pill, Apps, Ai],
++            order: vec![Status, Pill, Apps],
+@@ -364 +363 @@
+-        Self { media: true, timer: true, stash: true, todo: true, notifications: true, calendar: true, focus_minutes: 25 }
++        Self { media: true, timer: true, stash: true, todo: true, notifications: false, calendar: true, focus_minutes: 25 }
+@@ -379 +378 @@
+-        Self { do_not_disturb: false, in_pill: true, codes: true, seconds: 6, agents: Agents::Off, shots: true, muted: vec![] }
++        Self { do_not_disturb: false, in_pill: false, codes: false, seconds: 6, agents: Agents::Off, shots: false, muted: vec![] }
+@@ -389 +388 @@
+-        Self { github: String::new(), calendars: vec![], clipboard: true }
++        Self { github: String::new(), calendars: vec![], clipboard: false }
+@@ -395 +394 @@
+-        Self { t3: true, claude: true, codex: true, sources: vec![], number: Number::Fullest, count: Count::Left, detail: Detail::Rings, warn: true, accounts: BTreeMap::new() }
++        Self { t3: false, claude: false, codex: false, sources: vec![], number: Number::Fullest, count: Count::Left, detail: Detail::Rings, warn: true, accounts: BTreeMap::new() }
+--- a/crates/core/src/lib.rs
++++ b/crates/core/src/lib.rs
+@@ -28 +28 @@
+-pub const APP: &str = "Smooth";
++pub const APP: &str = "LiquidDroid Shell";
+--- a/crates/motion/Cargo.toml
++++ b/crates/motion/Cargo.toml
+@@ -8,0 +9,3 @@
++
++[dependencies]
++rune-motion = { git = "https://github.com/anomalyco/rune", rev = "0d3b016b85bc78ebecd6634d0bed019a9b364b83", default-features = false }
+--- a/crates/motion/src/lib.rs
++++ b/crates/motion/src/lib.rs
+@@ -26 +25,0 @@
+-        let (w, z, d) = (self.omega, self.zeta, x0 - target);
+@@ -30,20 +29,2 @@
+-        if (z - 1.0).abs() < 1e-3 {
+-            let c = v0 + w * d;
+-            let e = (-w * t).exp();
+-            return (target + (d + c * t) * e, (c - w * (d + c * t)) * e);
+-        }
+-        if z < 1.0 {
+-            let wd = w * (1.0 - z * z).sqrt();
+-            let e = (-z * w * t).exp();
+-            let b = (v0 + z * w * d) / wd;
+-            let (s, c) = (wd * t).sin_cos();
+-            let x = e * (d * c + b * s);
+-            let v = -z * w * x + e * wd * (b * c - d * s);
+-            return (target + x, v);
+-        }
+-        let q = w * (z * z - 1.0).sqrt();
+-        let (r1, r2) = (-z * w + q, -z * w - q);
+-        let c2 = (v0 - r1 * d) / (r2 - r1);
+-        let c1 = d - c2;
+-        let (e1, e2) = ((r1 * t).exp(), (r2 * t).exp());
+-        (target + c1 * e1 + c2 * e2, c1 * r1 * e1 + c2 * r2 * e2)
++        // Rune evaluates interrupted springs at the original position and velocity.
++        rune_motion::Spring::from_omega_zeta(self.omega, self.zeta).sample(x0, v0, target, t)
+--- a/crates/platform/src/audio.rs
++++ b/crates/platform/src/audio.rs
+@@ -51,16 +50,0 @@
+-
+-#[interface("f8679f50-850a-41cf-9c72-430f290290c8")]
+-unsafe trait IPolicyConfig: IUnknown {
+-    fn a(&self) -> HRESULT;
+-    fn b(&self) -> HRESULT;
+-    fn c(&self) -> HRESULT;
+-    fn d(&self) -> HRESULT;
+-    fn e(&self) -> HRESULT;
+-    fn f(&self) -> HRESULT;
+-    fn g(&self) -> HRESULT;
+-    fn h(&self) -> HRESULT;
+-    fn i(&self) -> HRESULT;
+-    fn j(&self) -> HRESULT;
+-    fn SetDefaultEndpoint(&self, id: PCWSTR, role: ERole) -> HRESULT;
+-}
+-const POLICY: GUID = GUID::from_u128(0x870af99c_171d_4f9e_af0d_e63df40c2bc9);
+@@ -287,8 +271 @@
+-                Cmd::Device(id) => {
+-                    if let Ok(p) = CoCreateInstance::<_, IPolicyConfig>(&POLICY, None, CLSCTX_ALL) {
+-                        let id = HSTRING::from(id);
+-                        for role in [eConsole, eMultimedia, eCommunications] {
+-                            let _ = p.SetDefaultEndpoint(PCWSTR(id.as_ptr()), role).ok();
+-                        }
+-                    }
+-                }
++                Cmd::Device(_) => { crate::util::open("ms-settings:sound"); }
+--- a/crates/platform/src/power.rs
++++ b/crates/platform/src/power.rs
+@@ -42,32 +42,2 @@
+-const EFFICIENCY: GUID = GUID::from_u128(0x961cc777_2547_4f9d_8174_7d86181b8a7a);
+-const BETTER: GUID = GUID::from_u128(0x3af9b8d9_7c97_431d_ad78_34a8bfea439f);
+-const BEST: GUID = GUID::from_u128(0xded574b5_45a0_4f42_8737_46345c09c238);
+-
+-fn powrprof(name: PCSTR) -> Option<unsafe extern "system" fn() -> isize> {
+-    static DLL: OnceLock<Option<isize>> = OnceLock::new();
+-    let h = (*DLL.get_or_init(|| unsafe { LoadLibraryExW(w!("powrprof.dll"), None, LOAD_LIBRARY_SEARCH_SYSTEM32).ok().map(|h| h.0 as isize) }))?;
+-    unsafe { GetProcAddress(HMODULE(h as _), name) }
+-}
+-/// The slider in Windows' power settings. `None` when the current plan has no modes.
+-pub fn mode() -> Option<Mode> {
+-    unsafe {
+-        let f: unsafe extern "system" fn(*mut GUID) -> u32 = std::mem::transmute(powrprof(s!("PowerGetEffectiveOverlayScheme"))?);
+-        let mut g = GUID::zeroed();
+-        (f(&mut g) == 0).then_some(match g {
+-            EFFICIENCY => Mode::Efficiency,
+-            BEST | BETTER => Mode::Performance,
+-            _ => Mode::Balanced,
+-        })
+-    }
+-}
+-fn set_mode(m: Mode) {
+-    unsafe {
+-        let Some(f) = powrprof(s!("PowerSetActiveOverlayScheme")) else { return };
+-        let f: unsafe extern "system" fn(*const GUID) -> u32 = std::mem::transmute(f);
+-        f(&match m {
+-            Mode::Efficiency => EFFICIENCY,
+-            Mode::Balanced => GUID::zeroed(),
+-            Mode::Performance => BEST,
+-        });
+-    }
+-}
++pub fn mode() -> Option<Mode> { None }
++fn set_mode(_: Mode) { crate::util::open("ms-settings:powersleep"); }
+@@ -265,91 +234,0 @@
+-/// `DISPLAYCONFIG_GET_ADVANCED_COLOR_INFO_2`, which tells HDR from a wide range of colours.
+-#[repr(C)]
+-struct ColorInfo {
+-    header: DISPLAYCONFIG_DEVICE_INFO_HEADER,
+-    flags: u32,
+-    encoding: u32,
+-    bits: u32,
+-    mode: u32,
+-}
+-#[repr(C)]
+-struct SetWhite {
+-    header: DISPLAYCONFIG_DEVICE_INFO_HEADER,
+-    white: u32,
+-    last: u8,
+-}
+-const COLOR_INFO: i32 = 15;
+-const HDR: u32 = 2;
+-/// Not documented, though Twinkle Tray uses it too. So the answer is always checked.
+-const SET_WHITE: i32 = 0xFFFF_FFEE_u32 as i32;
+-static REFUSED: AtomicBool = AtomicBool::new(false);
+-
+-fn header<T>(kind: i32, t: &DISPLAYCONFIG_PATH_TARGET_INFO) -> DISPLAYCONFIG_DEVICE_INFO_HEADER {
+-    DISPLAYCONFIG_DEVICE_INFO_HEADER { r#type: DISPLAYCONFIG_DEVICE_INFO_TYPE(kind), size: size_of::<T>() as u32, adapterId: t.adapterId, id: t.id }
+-}
+-/// Whether a target shows HDR right now. Versions of Windows without the newer question only know "advanced colour".
+-fn shows_hdr(t: &DISPLAYCONFIG_PATH_TARGET_INFO) -> bool {
+-    unsafe {
+-        let mut c = ColorInfo { header: header::<ColorInfo>(COLOR_INFO, t), flags: 0, encoding: 0, bits: 0, mode: 0 };
+-        if DisplayConfigGetDeviceInfo(&mut c.header) == 0 {
+-            return c.mode == HDR;
+-        }
+-        let kind = DISPLAYCONFIG_DEVICE_INFO_GET_ADVANCED_COLOR_INFO.0;
+-        let mut c = DISPLAYCONFIG_GET_ADVANCED_COLOR_INFO { header: header::<DISPLAYCONFIG_GET_ADVANCED_COLOR_INFO>(kind, t), ..Default::default() };
+-        DisplayConfigGetDeviceInfo(&mut c.header) == 0 && c.Anonymous.value & 2 != 0
+-    }
+-}
+-/// The targets behind a screen on a cable that shows HDR; more than one when it is duplicated.
+-fn hdr_targets(m: isize) -> Vec<DISPLAYCONFIG_PATH_TARGET_INFO> {
+-    let Some(screen) = crate::util::monitors().into_iter().find(|s| s.id == m) else { return vec![] };
+-    unsafe {
+-        let (mut n, mut k) = (0, 0);
+-        if GetDisplayConfigBufferSizes(QDC_ONLY_ACTIVE_PATHS, &mut n, &mut k) != ERROR_SUCCESS {
+-            return vec![];
+-        }
+-        let (mut paths, mut modes) = (vec![DISPLAYCONFIG_PATH_INFO::default(); n as usize], vec![DISPLAYCONFIG_MODE_INFO::default(); k as usize]);
+-        if QueryDisplayConfig(QDC_ONLY_ACTIVE_PATHS, &mut n, paths.as_mut_ptr(), &mut k, modes.as_mut_ptr(), None) != ERROR_SUCCESS {
+-            return vec![];
+-        }
+-        paths.truncate(n as usize);
+-        let here = |p: &DISPLAYCONFIG_PATH_INFO| {
+-            let header = DISPLAYCONFIG_DEVICE_INFO_HEADER {
+-                r#type: DISPLAYCONFIG_DEVICE_INFO_GET_SOURCE_NAME,
+-                size: size_of::<DISPLAYCONFIG_SOURCE_DEVICE_NAME>() as u32,
+-                adapterId: p.sourceInfo.adapterId,
+-                id: p.sourceInfo.id,
+-            };
+-            let mut s = DISPLAYCONFIG_SOURCE_DEVICE_NAME { header, ..Default::default() };
+-            DisplayConfigGetDeviceInfo(&mut s.header) == 0 && crate::util::text(&s.viewGdiDeviceName) == screen.name
+-        };
+-        // The panel of a laptop keeps its own brightness, with HDR too.
+-        paths.iter().filter(|p| here(p)).map(|p| p.targetInfo).filter(|t| !built_in(t.outputTechnology) && shows_hdr(t)).collect()
+-    }
+-}
+-/// A screen that shows HDR. Some of them take a brightness over the cable and then do nothing with it, so
+-/// this is the one Windows has for ordinary content, as in Settings → Display → HDR.
+-fn hdr(m: isize, set: Option<f32>) -> Option<f32> {
+-    if REFUSED.load(Ordering::Relaxed) {
+-        return None;
+-    }
+-    let mut out = None;
+-    for t in hdr_targets(m) {
+-        unsafe {
+-            if let Some(v) = set {
+-                let s = SetWhite { header: header::<SetWhite>(SET_WHITE, &t), white: white_of(v), last: 1 };
+-                if DisplayConfigSetDeviceInfo(&s.header) != 0 {
+-                    REFUSED.store(true, Ordering::Relaxed);
+-                    return None;
+-                }
+-                out = set;
+-            } else {
+-                let kind = DISPLAYCONFIG_DEVICE_INFO_GET_SDR_WHITE_LEVEL.0;
+-                let mut w = DISPLAYCONFIG_SDR_WHITE_LEVEL { header: header::<DISPLAYCONFIG_SDR_WHITE_LEVEL>(kind, &t), ..Default::default() };
+-                if DisplayConfigGetDeviceInfo(&mut w.header) == 0 {
+-                    out = Some(level_of(w.SDRWhiteLevel));
+-                }
+-            }
+-        }
+-    }
+-    out
+-}
+-
+@@ -358 +237 @@
+-    (own == Some(m)).then(|| panel(set)).flatten().or_else(|| hdr(m, set)).or_else(|| external(m, set))
++    (own == Some(m)).then(|| panel(set)).flatten().or_else(|| external(m, set))
+--- a/crates/platform/src/taskbar.rs
++++ b/crates/platform/src/taskbar.rs
+@@ -41,42 +41,10 @@
+-// Commands of Explorer's taskbar. Microsoft does not document the numbers. The official ways look for the first taskbar and may find
+-// ours, or end in a message that no program can open this.
+-const RUN: usize = 401;
+-const SHOW_DESKTOP: usize = 407;
+-
+-fn command(bar: HWND, id: usize) -> bool {
+-    unsafe { PostMessageW(Some(bar), WM_COMMAND, WPARAM(id), LPARAM(0)).is_ok() }
+-}
+-/// Hide all windows, or bring back those that were hidden. Explorer keeps track of them.
+-pub fn toggle_desktop() -> bool {
+-    explorer_bars().first().is_some_and(|b| command(*b, SHOW_DESKTOP))
+-}
+-/// Open the window that runs a command, and bring it to the front. Waits for it, so not for the interface.
+-pub fn run_dialog() -> bool {
+-    let Some(bar) = explorer_bars().first().copied() else { return false };
+-    let mut explorer = 0;
+-    unsafe { GetWindowThreadProcessId(bar, Some(&mut explorer)) };
+-    let dialogs = || {
+-        let (mut out, mut after) = (vec![], None);
+-        while let Ok(h) = unsafe { FindWindowExW(None, after, w!("#32770"), None) } {
+-            let mut pid = 0;
+-            unsafe { GetWindowThreadProcessId(h, Some(&mut pid)) };
+-            if pid == explorer && unsafe { IsWindowVisible(h) }.as_bool() {
+-                out.push(h);
+-            }
+-            after = Some(h);
+-        }
+-        out
+-    };
+-    let before = dialogs();
+-    if !command(bar, RUN) {
+-        return false;
+-    }
+-    for _ in 0..50 {
+-        std::thread::sleep(Duration::from_millis(20));
+-        if let Some(h) = dialogs().into_iter().find(|h| !before.contains(h)) {
+-            crate::util::foreground(h);
+-            return true;
+-        }
+-    }
+-    false
+-}
++// Forward only documented desktop shortcuts. No private Explorer commands.
++fn windows_key(v: windows::Win32::UI::Input::KeyboardAndMouse::VIRTUAL_KEY) -> bool {
++    use windows::Win32::UI::Input::KeyboardAndMouse::*;
++    let key = |k, flags| INPUT { r#type: INPUT_KEYBOARD, Anonymous: INPUT_0 { ki: KEYBDINPUT {
++        wVk: k, dwFlags: flags, dwExtraInfo: 0x534d_4f4f, ..Default::default() } } };
++    let keys = [key(VK_LWIN,Default::default()), key(v,Default::default()), key(v,KEYEVENTF_KEYUP), key(VK_LWIN,KEYEVENTF_KEYUP)];
++    unsafe { SendInput(&keys, size_of::<INPUT>() as i32) == 4 }
++}
++pub fn toggle_desktop() -> bool { windows_key(windows::Win32::UI::Input::KeyboardAndMouse::VK_D) }
++pub fn run_dialog() -> bool { windows_key(windows::Win32::UI::Input::KeyboardAndMouse::VK_R) }
+@@ -87,8 +54,0 @@
+-fn set_state(state: u32) {
+-    if let Some(h) = explorer_bars().first() {
+-        let mut d = data(*h);
+-        d.lParam = LPARAM(state as isize);
+-        unsafe { SHAppBarMessage(ABM_SETSTATE, &mut d) };
+-    }
+-}
+-
+@@ -134,2 +94 @@
+-        let state = (!hidden()).then(|| unsafe { SHAppBarMessage(ABM_GETSTATE, &mut data(HWND::default())) } as u32);
+-        if state.is_some_and(|s| smooth_core::store::write_atomic(&note(), s.to_string().as_bytes()).is_err()) {
++        if !hidden() && (explorer_bars().is_empty() || smooth_core::store::write_atomic(&note(), b"visible").is_err()) {
+@@ -139,3 +97,0 @@
+-        // Out of sight first: that needs no answer.
+-        cover();
+-        set_state(ABS_AUTOHIDE);
+@@ -160,9 +116 @@
+-pub fn cover_again() {
+-    cover();
+-    ask(|| {
+-        if !RETURNED.load(SeqCst) && hidden() {
+-            set_state(ABS_AUTOHIDE);
+-            cover();
+-        }
+-    });
+-}
++pub fn cover_again() { cover(); }
+@@ -178 +126 @@
+-    let Ok(t) = std::fs::read_to_string(note()) else { return };
++    if !hidden() {return;}
+@@ -193,31 +141,11 @@
+-    set_state(t.trim().parse().unwrap_or(ABS_ALWAYSONTOP));
+-    // Not before Explorer has answered. If it never does, there still is something for the guard to go by.
+-    let _ = std::fs::remove_file(note());
+-    // Another copy that is still running may have hidden it in the meantime.
+-    show();
+-}
+-
+-/// A taskbar that hides itself can come back stuck in view, until the pointer passes over it.
+-/// Called once things have calmed down after `restore`.
+-pub fn settle() {
+-    let stuck = || unsafe {
+-        let mut p = POINT::default();
+-        let _ = GetCursorPos(&mut p);
+-        explorer_bars().into_iter().any(|h| {
+-            let mut r = RECT::default();
+-            let mut m = MONITORINFO { cbSize: size_of::<MONITORINFO>() as u32, ..Default::default() };
+-            let ok = IsWindowVisible(h).as_bool() && GetWindowRect(h, &mut r).is_ok() && GetMonitorInfoW(MonitorFromWindow(h, MONITOR_DEFAULTTONEAREST), &mut m).as_bool();
+-            let s = m.rcMonitor;
+-            let inside = (r.right.min(s.right) - r.left.max(s.left)).max(0) * (r.bottom.min(s.bottom) - r.top.max(s.top)).max(0);
+-            // In use, or meant to be there: not stuck.
+-            ok && inside * 2 > (r.right - r.left) * (r.bottom - r.top) && !PtInRect(&r, p).as_bool()
+-        })
+-    };
+-    let state = unsafe { SHAppBarMessage(ABM_GETSTATE, &mut data(HWND::default())) } as u32;
+-    if state & ABS_AUTOHIDE != 0 && !hidden() && stuck() {
+-        set_state(ABS_ALWAYSONTOP);
+-        set_state(state);
+-    }
+-}
+-
+-/// The screen-edge rectangle a strip reserves on `m`.
++    // Never change the global auto-hide preference. Keep the receipt until
++    // Explorer has processed our asynchronous request.
++    for _ in 0..40 {
++        if bars.iter().all(|h| unsafe { IsWindowVisible(*h).as_bool() }) {
++            let _ = std::fs::remove_file(note());
++            return;
++        }
++        std::thread::sleep(Duration::from_millis(25));
++    }
++}
++
+--- a/crates/platform/src/util.rs
++++ b/crates/platform/src/util.rs
+@@ -38 +38 @@
+-/// `%LOCALAPPDATA%\Smooth`, or `SMOOTH_HOME` for tests and portable use.
++/// `%LOCALAPPDATA%\Smooth`, or `LIQUIDDROID_SHELL_HOME` for tests and portable use.
+@@ -40 +40 @@
+-    if let Some(p) = std::env::var_os("SMOOTH_HOME") {
++    if let Some(p) = std::env::var_os("LIQUIDDROID_SHELL_HOME") {
+@@ -173 +173,7 @@
+-        let mut anim = BOOL(1);
++        use windows::Win32::{UI::Accessibility::*, System::Power::*};
++        let mut power = SYSTEM_POWER_STATUS::default();
++        let mut contrast = HIGHCONTRASTW { cbSize: size_of::<HIGHCONTRASTW>() as u32, ..Default::default() };
++        let effects = SystemParametersInfoW(SPI_GETHIGHCONTRAST, contrast.cbSize, Some((&raw mut contrast).cast()), Default::default()).is_ok()
++            && !contrast.dwFlags.contains(HCF_HIGHCONTRASTON)
++            && GetSystemPowerStatus(&mut power).is_ok() && power.SystemStatusFlag == 0;
++        let mut anim = BOOL(0);
+@@ -178,2 +184,2 @@
+-            transparency: reg_u32(HKEY_CURRENT_USER, P, "EnableTransparency") != Some(0),
+-            animations: anim.as_bool(),
++            transparency: effects && reg_u32(HKEY_CURRENT_USER, P, "EnableTransparency") != Some(0),
++            animations: effects && anim.as_bool(),
+--- a/crates/shell/Cargo.toml
++++ b/crates/shell/Cargo.toml
+@@ -11 +11 @@
+-name = "smooth"
++name = "liquiddroid-shell"
+--- a/crates/shell/build.rs
++++ b/crates/shell/build.rs
+@@ -5,8 +5,5 @@
+-    r.set_icon("res/smooth.ico")
+-        .set_manifest_file("res/smooth.manifest")
+-        .set("ProductName", "Smooth")
+-        .set("FileDescription", "Smooth")
+-        .set("CompanyName", "Smooth contributors")
+-        .set("OriginalFilename", "smooth.exe")
+-        .set("InternalName", "smooth")
+-        .set("LegalCopyright", "Smooth contributors, GPL-3.0");
++    r.set_manifest_file("res/smooth.manifest")
++        .set("ProductName", "LiquidDroid Shell")
++        .set("FileDescription", "LiquidDroid Shell based on Smooth")
++        .set("OriginalFilename", "liquiddroid-shell.exe")
++        .set("LegalCopyright", "Smooth contributors and LiquidDroid contributors, GPL-3.0-only");
+@@ -15 +12 @@
+-        println!("cargo:warning=no icon: {e}");
++        panic!("Cannot embed the application manifest: {e}");
+--- a/crates/shell/src/acts.rs
++++ b/crates/shell/src/acts.rs
+@@ -68 +68 @@
+-            Act::Admin(id) => self.launch(id, true),
++            Act::Admin(_) => {},
+@@ -113,14 +113 @@
+-            Act::EndTask(id) => {
+-                let mut pids: Vec<u32> = self.st.wins.iter().filter(|w| self.st.owner.get(&w.hwnd) == Some(&id)).map(|w| w.pid).collect();
+-                pids.sort_unstable();
+-                pids.dedup();
+-                let failed = pids.into_iter().filter(|p| !wins::end_task(*p)).count();
+-                if failed > 0 {
+-                    self.say(tr("Windows did not allow it"), &self.st.app_name(&id));
+-                }
+-            }
+-            Act::EndProcess(pid) => {
+-                if !wins::end_task(pid) {
+-                    self.say(tr("Windows did not allow it"), "");
+-                }
+-            }
++            Act::EndTask(_) | Act::EndProcess(_) => {}
+@@ -380,29 +367,2 @@
+-            Act::Autostart(on) => {
+-                if let Err(e) = crate::install::set_autostart(on) {
+-                    self.say(tr("That did not work"), &e.message());
+-                }
+-                self.st.autostart = crate::install::autostart();
+-                self.dirty |= topic::VIEW;
+-            }
+-            Act::Claude(to) => {
+-                let done = if to == Claude::Code { crate::install::claude_setup() } else { crate::install::claude_undo() };
+-                match &done {
+-                    Ok(()) if to == Claude::Code => self.say("Claude Code", tr("Connected. The limits appear after its next answer.")),
+-                    Ok(()) => {}
+-                    Err(e) => self.say(tr("That did not work"), e),
+-                }
+-                if done.is_ok() || to == Claude::Off {
+-                    self.set(|c| c.ai.claude = to != Claude::Off);
+-                }
+-                self.after(Tick::Limits, 0);
+-                self.st.claude_ready = crate::install::claude_ready();
+-                self.dirty |= topic::VIEW | topic::LIMITS;
+-            }
+-            Act::LookForUpdate => self.look_for_update(),
+-            Act::Update => {
+-                if let (Some(r), false) = (self.st.update.newer().cloned(), self.st.update.busy()) {
+-                    self.st.update.stage = Stage::Fetching(0.0);
+-                    self.dirty |= topic::UPDATE;
+-                    crate::update::fetch(&self.link, r, self.run.trial);
+-                }
+-            }
++            Act::Autostart(_) | Act::LookForUpdate | Act::Update => {}
++            Act::Claude(to) => self.set(|c| c.ai.claude = to == Claude::App),
+@@ -414,12 +374 @@
+-            Act::RestartExplorer => util::thread("explorer", || {
+-                let mut pids: Vec<u32> = taskbar::explorer_bars().into_iter().map(wins::pid).collect();
+-                pids.dedup();
+-                for p in pids {
+-                    wins::end(p);
+-                }
+-                // Windows usually starts it again by itself.
+-                std::thread::sleep(Duration::from_secs(3));
+-                if taskbar::explorer_bars().is_empty() {
+-                    util::run("explorer.exe", "", false);
+-                }
+-            }),
++            Act::RestartExplorer => {}
+--- a/crates/shell/src/app.rs
++++ b/crates/shell/src/app.rs
+@@ -358 +358 @@
+-        if !a.st.cfg.general.welcomed && !run.hands_off {
++        if !a.st.cfg.general.welcomed && !run.hands_off && !run.trial {
+@@ -676 +676,3 @@
+-                jobs::limits(&self.link, &self.st.cfg.ai);
++                let ai = &self.st.cfg.ai;
++                if !ai.t3 && !ai.claude && !ai.codex && ai.sources.is_empty() { return; }
++                jobs::limits(&self.link, ai);
+@@ -788,0 +791,6 @@
++                let look=util::system_look();
++                if look!=self.st.look {
++                    self.st.look=look;
++                    self.look();
++                    self.restyle();
++                }
+@@ -1315 +1323 @@
+-        let alt_tab = !self.run.trial && g.alt_tab;
++        let alt_tab = on && g.alt_tab;
+@@ -1338 +1346 @@
+-            tray::start(self.link.post(Msg::Tray));
++            // Explorer remains the sole notification-area owner.
+@@ -1587,0 +1596 @@
++        if !self.st.cfg.bar.order.contains(&Island::ScreenTime) { return; }
+--- a/crates/shell/src/guard.rs
++++ b/crates/shell/src/guard.rs
+@@ -14,13 +14,11 @@
+-fn spawn(how: &str, pid: u32) {
+-    if let Ok(exe) = std::env::current_exe() {
+-        // Its own process group, so closing a console does not take it along.
+-        let _ = Command::new(exe).args([how, &pid.to_string()]).creation_flags(CREATE_NEW_PROCESS_GROUP.0 | DETACHED_PROCESS.0).spawn();
+-    }
+-}
+-pub fn start() {
+-    spawn("--guard", std::process::id());
+-}
+-/// The guard is started by a process that ends at once. That way it belongs to nobody, and
+-/// "End process tree" in Task Manager does not reach it.
+-pub fn detach(pid: u32) {
+-    spawn("--watch", pid);
++// The helper must open its parent before the first change to Explorer.
++pub fn start() -> bool {
++    use std::io::Read;
++    use std::process::Stdio;
++    let Ok(exe) = std::env::current_exe() else {return false};
++    let Ok(mut child) = Command::new(exe)
++        .args(["--watch", &std::process::id().to_string()])
++        .creation_flags(CREATE_NO_WINDOW.0)
++        .stdout(Stdio::piped()).spawn() else {return false};
++    let mut hello=[0;2];
++    child.stdout.take().is_some_and(|mut s| s.read_exact(&mut hello).is_ok() && &hello==b"OK")
+@@ -29 +26,0 @@
+-/// The guard itself.
+@@ -31,15 +28,11 @@
+-    let code = unsafe {
+-        let Ok(p) = OpenProcess(PROCESS_SYNCHRONIZE | PROCESS_QUERY_LIMITED_INFORMATION, false, pid) else {
+-            return taskbar::restore();
+-        };
+-        // Holds almost nothing in memory while it waits.
+-        let _ = SetProcessWorkingSetSize(GetCurrentProcess(), usize::MAX, usize::MAX);
+-        let started = util::now();
+-        WaitForSingleObject(p, INFINITE);
+-        let mut code = 0;
+-        let _ = GetExitCodeProcess(p, &mut code);
+-        let _ = CloseHandle(p);
+-        (code, util::now() - started)
+-    };
+-    // The next copy may be there already. It looks after the taskbar itself.
+-    if !running() {
++    use std::io::Write;
++    unsafe {
++        let Ok(p)=OpenProcess(PROCESS_SYNCHRONIZE, false, pid) else {return};
++        let mut out=std::io::stdout().lock();
++        if out.write_all(b"OK").and_then(|_|out.flush()).is_err() {let _=CloseHandle(p);return;}
++        drop(out);
++        let _=WaitForSingleObject(p,INFINITE);
++        let _=CloseHandle(p);
++    }
++    for _ in 0..60 {
++        if running() || !taskbar::hidden() { return; }
+@@ -47,24 +40,2 @@
+-    }
+-    let second = Duration::from_secs(1);
+-    std::thread::sleep(second * 2);
+-    taskbar::settle();
+-    // Come back after a crash, but not in circles, and not when somebody ended it on purpose.
+-    let (code, lived) = code;
+-    if (code == PANIC || code >= 0xC000_0000) && lived > 60 {
+-        if let Ok(exe) = std::env::current_exe() {
+-            let _ = Command::new(exe).spawn();
+-        }
+-        return;
+-    }
+-    // Explorer itself may be down, or just starting. Wait until there is a taskbar to give back,
+-    // unless another copy has taken over.
+-    for _ in 0..600 {
+-        if !taskbar::hidden() || running() {
+-            break;
+-        }
+-        std::thread::sleep(second);
+-        taskbar::restore();
+-        if !taskbar::hidden() {
+-            std::thread::sleep(second * 2);
+-            taskbar::settle();
+-        }
++        if !taskbar::hidden() { return; }
++        std::thread::sleep(Duration::from_secs(1));
+@@ -77 +48 @@
+-    HSTRING::from(format!("Local\\SmoothShell-{id:016x}"))
++    HSTRING::from(format!("Local\\LiquidDroidShell-{id:016x}"))
+--- a/crates/shell/src/main.rs
++++ b/crates/shell/src/main.rs
+@@ -30,8 +30 @@
+-const HELP: &str = "smooth [option]
+-  (nothing)     start, or open the settings of the running copy
+-  --try         start beside the Windows taskbar: nothing is hidden, no keys are taken
+-  --quit        end the running copy
+-  --restore     bring the Windows taskbar back
+-  --install     copy to your programs, with a shortcut
+-  --uninstall   remove that copy
+-  --version";
++const HELP: &str = "LiquidDroid Shell [--try | --replace | --quit | --restore | --version]";
+@@ -50,6 +42,0 @@
+-    let end = |r: windows::core::Result<()>| {
+-        if let Err(e) = r {
+-            install::failed(&e);
+-            std::process::exit(1);
+-        }
+-    };
+@@ -59 +46,11 @@
+-        "" | "--try" => run(first == "--try"),
++        "" | "--try" => run(true),
++        "--replace" => {
++            use windows::{core::w, Win32::UI::WindowsAndMessaging::*};
++            if unsafe { MessageBoxW(None,
++                w!("Use LiquidDroid Shell for this session?\n\nThe Windows taskbar and tray will be hidden. The Windows key, Alt+Tab and volume keys will use LiquidDroid, subject to your settings. Explorer stays running.\n\nRight-click the bar and choose Quit, or choose Restore Windows in the LiquidDroid window. If a preview is open, it will close first."),
++                w!("Replace the Windows taskbar?"), MB_YESNO | MB_ICONQUESTION | MB_DEFBUTTON2) } != IDYES { return; }
++            if let Some(pid) = win::call(win::Call::Quit) {
++                if !guard::ended(pid, Duration::from_secs(6)) { return; }
++            }
++            run(false);
++        }
+@@ -66 +62,0 @@
+-        "--guard" => guard::detach(arg(1).parse().unwrap_or(0)),
+@@ -68,4 +64 @@
+-        "--handover" => update::hand_over(arg(1).parse().unwrap_or(0), arg(2), &args[3.min(args.len())..]),
+-        "--restore" => taskbar::restore(),
+-        "--quit" => {
+-            // Come back only when it is gone, so that whatever follows can start a new one.
++        "--restore" | "--quit" => {
+@@ -73 +66 @@
+-                guard::ended(pid, Duration::from_secs(10));
++                if !guard::ended(pid, Duration::from_secs(6)) { return; }
+@@ -74,0 +68 @@
++            taskbar::restore();
+@@ -76,3 +69,0 @@
+-        "--install" => end(install::install()),
+-        "--uninstall" => end(install::uninstall()),
+-        "--claude-statusline" => install::claude_line(),
+@@ -99,2 +90,2 @@
+-    let screens = var("SMOOTH_SCREEN").map_or(0, |s| s.split(',').filter_map(|n| n.trim().parse::<u32>().ok()).filter(|n| *n < 32).fold(0, |bits, n| bits | 1 << n));
+-    let how = app::Run { trial, hands_off: var("SMOOTH_TEST").is_some(), screens };
++    let screens = var("LIQUIDDROID_SCREEN").map_or(0, |s| s.split(',').filter_map(|n| n.trim().parse::<u32>().ok()).filter(|n| *n < 32).fold(0, |bits, n| bits | 1 << n));
++    let how = app::Run { trial, hands_off: var("LIQUIDDROID_TEST").is_some(), screens };
+@@ -104 +95,4 @@
+-        guard::start();
++        if !guard::start() {
++            install::failed(&windows::core::Error::new(windows::Win32::Foundation::E_FAIL, "Recovery could not start. Windows was left alone."));
++            return;
++        }
+@@ -115 +109 @@
+-            taskbar::give_back(PATIENCE);
++            if !trial { taskbar::give_back(PATIENCE); }
+@@ -120 +114 @@
+-            taskbar::give_back(PATIENCE);
++            if !trial { taskbar::give_back(PATIENCE); }
+--- a/crates/shell/src/render.rs
++++ b/crates/shell/src/render.rs
+@@ -492 +492 @@
+-    cfg.bar.order = vec![Island::Wallpaper, Island::Github, Island::Cpu, Island::Memory, Island::Status, Island::Pill, Island::Apps, Island::Ai, Island::Disk, Island::ShowDesktop];
++    cfg.bar.order = vec![Island::Status, Island::Pill, Island::Apps];
+@@ -676 +676 @@
+-    st.wallpapers = os::wallpaper::choices(12);
++    // Isolated rendering never opens personal wallpaper choices.
+--- a/crates/shell/src/search.rs
++++ b/crates/shell/src/search.rs
+@@ -63 +62,0 @@
+-        run.push((g::SHIELD, tr("Run as administrator"), Act::Admin(id.into())));
+--- a/crates/shell/src/views/menu.rs
++++ b/crates/shell/src/views/menu.rs
+@@ -47,3 +46,0 @@
+-            if !game {
+-                v.push(i(g::SHIELD, tr("Run as administrator"), Act::Admin(id.clone())));
+-            }
+@@ -62,4 +58,0 @@
+-                // Explorer is also the desktop.
+-                if !id.eq_ignore_ascii_case(smooth_core::tasks::EXPLORER) {
+-                    v.push(bad(g::STOP, tr("End task"), Act::EndTask(id.clone())));
+-                }
+@@ -99 +91,0 @@
+-                i(g::RESTART, tr("Restart Explorer"), Act::RestartExplorer),
+@@ -127,3 +118,0 @@
+-            if let Some(pid) = pid {
+-                rows.push(bad(g::STOP, tr("End task"), Act::EndProcess(*pid)));
+-            }
+--- a/crates/shell/src/views/settings.rs
++++ b/crates/shell/src/views/settings.rs
+@@ -213 +212,0 @@
+-            l.switch(tr("Start with Windows"), "", st.autostart, Act::Autostart(!st.autostart));
+@@ -382,9 +381 @@
+-            let (now, sub) = match (cfg.ai.claude, st.claude_ready, st.found.claude) {
+-                (true, true, _) => (Claude::Code, tr("Connected: limits update while you use it")),
+-                (true, _, true) => (Claude::App, tr("Claude Code also tells when limits start over")),
+-                (false, _, true) => (Claude::Off, tr("Nothing is read")),
+-                _ => (Claude::Off, tr("Reads your limits from Claude Code, never your account")),
+-            };
+-            let mut ways = vec![(tr("Off"), Claude::Off), (tr("App"), Claude::App), ("Claude Code", Claude::Code)];
+-            ways.retain(|w| w.1 != Claude::App || st.found.claude);
+-            l.choose("Claude", sub, &ways.into_iter().map(|(n, c)| (n.to_string(), now == c, Act::Claude(c))).collect::<Vec<_>>());
++            l.toggle("Claude", "Read local usage limits from the Claude app", cfg.ai.claude, |c| c.ai.claude ^= true);
+@@ -466 +457 @@
+-            l.note(tr("GitHub is asked for new versions, unless you switch that off. The rest only if you switch it on: weather (Open-Meteo), calendars at the addresses you add, public contributions from GitHub. Web searches open in your browser."));
++            l.note("Optional weather, calendars, public contributions and custom feeds contact the providers you choose. Web searches open in your browser.");
+@@ -471,12 +462 @@
+-            let u = &st.update;
+-            let title = format!("{} {}", tr("Version"), Version::own());
+-            let last = || u.looked.map_or(String::new(), |t| tr("looked at {}").replace("{}", &st.clock(minutes(t))));
+-            match (&u.stage, u.newer()) {
+-                (Stage::Fetching(_) | Stage::Ready, _) => drop(l.row(&title, tr("Fetching the new version"), 0.0)),
+-                (_, Some(r)) => l.button(&title, &tr("Smooth {} is here").replace("{}", &r.version.to_string()), tr("See what is new"), Act::Open(What::Update)),
+-                (Stage::Looking, _) => drop(l.row(&title, tr("Looking for a new version…"), 0.0)),
+-                (Stage::Failed(e), _) => l.button(&title, e, tr("Look again"), Act::LookForUpdate),
+-                (Stage::Rest, None) if u.looked.is_some() => l.button(&title, &format!("{} · {}", tr("This is the newest version"), last()), tr("Look again"), Act::LookForUpdate),
+-                (Stage::Rest, None) => l.button(&title, "", tr("Look for a new one"), Act::LookForUpdate),
+-            }
+-            l.toggle(tr("Look for new versions"), tr("Asks GitHub a few times a day; nothing is installed by itself"), cfg.general.updates, |c| c.general.updates ^= true);
++            l.note("LiquidDroid Shell based on Smooth 0.6. Source and licenses are included in this package.");
+--- a/crates/shell/src/views/welcome.rs
++++ b/crates/shell/src/views/welcome.rs
+@@ -67 +67 @@
+-                (tr("Start with Windows"), tr("Be there right after signing in"), st.autostart, Act::Autostart(!st.autostart)),
++                ("Media keys", "Show sound changes in the bar", g.media_keys, Act::Set(Rc::new(|c| c.general.media_keys ^= true))),
+--- a/crates/shell/src/win.rs
++++ b/crates/shell/src/win.rs
+@@ -127 +127 @@
+-    unsafe { RegisterWindowMessageW(w!("SmoothShellCall")) }
++    unsafe { RegisterWindowMessageW(w!("LiquidDroidShellCall")) }
+@@ -286,2 +286,2 @@
+-pub const CLASS: PCWSTR = w!("SmoothShell");
+-const HOST: PCWSTR = w!("SmoothShellHost");
++pub const CLASS: PCWSTR = w!("LiquidDroidShell");
++const HOST: PCWSTR = w!("LiquidDroidShellHost");
