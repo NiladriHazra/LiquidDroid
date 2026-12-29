@@ -13,8 +13,9 @@ from verify_device import Blocked, Device, MAIN, PACKAGE, RUNNER, check_result  
 
 AVD = "HomePerf35"
 MOCK = "dev.liquiddroid.probe.first"
-MODES = ("full", "plain", "mixed", "reduced")
+MODES = ("full", "full_quiet", "plain", "mixed", "mixed_quiet", "reduced")
 SETTLING = tuple(f"settle_{mode}" for mode in MODES)
+SWITCHES = ("switching", "switching_quiet")
 
 
 def require(ok, reason):
@@ -38,7 +39,7 @@ def faults(log):
 
 def analyze(report):
     phases = {}
-    mode_order, pictures, compared, cache = [], [], [], []
+    mode_order, pictures, compared, parity, cache = [], [], [], [], []
     for row in report.splitlines():
         kind, name, *fields = row.split()
         values = tuple(map(int, fields))
@@ -48,21 +49,28 @@ def analyze(report):
             pictures.append((name, changed / size))
         elif kind == "compared":
             changed, size = values
-            require(name == "mixed" and size > 0 and .01 <= changed / size <= 1,
+            require(name in ("mixed", "mixed_quiet") and size > 0 and .01 <= changed / size <= 1,
                     "No clear mixed/plain icon change")
-            compared.append(changed / size)
+            compared.append((name, changed / size))
+        elif kind == "parity":
+            changed, size = values
+            require(name == "mixed_quiet" and size > 0 and 0 <= changed <= size, "Bad parity sample")
+            parity.append(changed / size)
         elif kind == "cache":
             hits, requests = values
             require(name == "hit" and 0 < requests <= 32 and hits == requests,
                     "Repeated icon request lost a cache entry")
             cache.append((hits, requests))
         else:
-            require(kind == "sample" and name in (*MODES, *SETTLING, "background", "switching", "miss", "hit"),
+            require(kind == "sample" and name in (*MODES, *SETTLING, "background", *SWITCHES, "miss", "hit"),
                     "Unknown measurement")
             elapsed, cpu, drawn, lost, missed, valid, p95, ui_ns = values
             require(elapsed >= 0 and cpu >= 0 and ui_ns >= 0 and lost >= 0 and 0 <= missed <= valid <= drawn
                     and (p95 == -1 if drawn == 0 else p95 >= 0), "Bad frame statistics")
-            if name in SETTLING:
+            if name in SWITCHES:
+                mode_order.append(name)
+                require(drawn > 0 and valid > 0, "Frame listener saw no timed transitions")
+            elif name in SETTLING:
                 mode_order.append(name)
                 require(elapsed >= 8000, "Incomplete settling sample")
             elif name in MODES or name == "background":
@@ -71,13 +79,13 @@ def analyze(report):
             phases.setdefault(name, []).append(values)
     expected = [*MODES, *reversed(MODES)]
     order = [sample for mode in expected for sample in (f"settle_{mode}", mode)]
-    require(mode_order == order + ["background"] and [p[0] for p in pictures] == expected
-            and len(compared) == 2,
+    require(mode_order == order + [*SWITCHES, *reversed(SWITCHES), "background"]
+            and [p[0] for p in pictures] == expected and len(parity) == 2
+            and [c[0] for c in compared] == [m for m in expected if m.startswith("mixed")],
             "Missing comparison")
     require(len(cache) == 2, "Missing cache pass")
-    require([len(phases.get(p, [])) for p in ("switching", "miss", "hit")] == [1, 2, 2],
+    require([len(phases.get(p, [])) for p in ("miss", "hit")] == [2, 2],
             "Missing stress phase")
-    require(phases["switching"][0][2] > 0, "Frame listener saw no transitions")
     for mode, samples in phases.items():
         for elapsed, cpu, frames, lost, missed, valid, tail, ui_ns in samples:
             duration = "n/a" if tail < 0 else f"{tail / 1e6:.2f}"
@@ -86,9 +94,15 @@ def analyze(report):
                   f"{frames} frames, {lost} missed callbacks, {missed}/{valid} over deadline, p95 {duration} ms")
     print("Home pixels differing from first full draw:",
           " ".join(f"{name}={ratio:.2%}" for name, ratio in pictures))
-    print("Mixed dock icon pixels differing from plain:", " ".join(f"{ratio:.2%}" for ratio in compared))
+    print("Mixed dock icon pixels differing from plain:",
+          " ".join(f"{name}={ratio:.2%}" for name, ratio in compared))
+    print("Mixed pixels differing with Reduce motion:", " ".join(f"{ratio:.2%}" for ratio in parity))
     print("Reused icon objects:", " ".join(f"{hits}/{count}" for hits, count in cache))
-    require(all(change > .001 for mode, change in pictures if mode != "full"), "No visible change from full")
+    require(all(change > .001 for mode, change in pictures if not mode.startswith("full")),
+            "No visible change from full")
+    require(all(change <= .001 for change in parity) and
+            all(change <= .001 for mode, change in pictures if mode == "full_quiet"),
+            "Reduce motion changed the stationary glass")
     require(pictures[0][1] == 0 and pictures[-1][1] <= .001, "Full appearance did not return")
     # A clock boundary can draw a few frames. Sustained redrawing is a different failure.
     for mode in (*MODES, "background"):
@@ -157,7 +171,7 @@ def main():
         device.identify()
         device.focus()
         output = device.shell("am", "instrument", "-w", "-e", "fixture", AVD, "-e", "class",
-                              PACKAGE + ".HomeStressTest#stress", RUNNER, timeout=280)
+                              PACKAGE + ".HomeStressTest#stress", RUNNER, timeout=370)
         (temp / "instrumentation.txt").write_text(output)
         if "FAILURES" in output:
             # Keep full runner output, package inventory and captures off the public log.

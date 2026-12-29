@@ -8,13 +8,17 @@ import probe
 
 def report():
     lines = []
-    for mode in ("full", "plain", "mixed", "reduced", "reduced", "mixed", "plain", "full"):
-        change = 0 if mode == "full" else 12
+    modes = ["full", "full_quiet", "plain", "mixed", "mixed_quiet", "reduced"]
+    for mode in modes + modes[::-1]:
+        change = 0 if mode.startswith("full") else 12
         lines += [f"sample settle_{mode} 8000 30 2 0 1 2 20000000 5500000",
                   f"pixels {mode} {change} 25", f"sample {mode} 6000 10 0 0 0 0 -1 100"]
-        if mode == "mixed":
-            lines += ["compared mixed 2 25"]
-    lines += ["sample switching 3000 50 10 0 1 10 20000000 12000000"]
+        if mode.startswith("mixed"):
+            lines += [f"compared {mode} 2 25"]
+        if mode == "mixed_quiet":
+            lines += ["parity mixed_quiet 0 25"]
+    for mode in ("switching", "switching_quiet", "switching_quiet", "switching"):
+        lines += [f"sample {mode} 3000 50 10 0 1 10 20000000 12000000"]
     for _ in range(2):
         lines += ["sample miss 101 40 0 0 0 0 -1 125", "sample hit 0 0 0 0 0 0 -1 20", "cache hit 32 32"]
     return "\n".join(lines + ["sample background 6000 1 0 0 0 0 -1 120"])
@@ -60,6 +64,9 @@ class ProbeTest(TestCase):
             for change in (
                 ("settle_mixed 8000", "settle_mixed 6000"),
                 ("compared mixed 2", "compared mixed 0"),
+                ("parity mixed_quiet 0", "parity mixed_quiet 1"),
+                ("pixels full_quiet 0", "pixels full_quiet 1"),
+                ("sample switching_quiet", "sample switching"),
                 ("-1 100", "-1 -1"),
                 ("full 6000 10 0", "full 6000 10 100"),
                 ("mixed 6000", "mixed 600"),

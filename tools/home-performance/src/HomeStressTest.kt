@@ -109,6 +109,20 @@ class HomeStressTest {
         }
     }
 
+    private fun settingsRound() {
+        press("Search App Library", "Home settings")
+        repeat(2) {
+            press(StyleScope.Selected.title)
+            await("selected scope") { node("Choose apps") != null && !host.store.style.styling.full }
+            press(StyleScope.Full.title)
+            await("full scope") {
+                node("Home settings") != null && host.store.style.styling.full && node("Choose apps") == null
+            }
+        }
+        press("Done")
+        await("return to Home") { node("Search App Library") != null }
+    }
+
     private fun pixels(dockColumn: Int): Pair<IntArray, IntArray> {
         val done = CountDownLatch(1)
         val view = host.window.decorView
@@ -154,12 +168,15 @@ class HomeStressTest {
                     val mixed = plain.select(target.installation, true)
                     val modes = listOf(
                         "full" to original,
+                        "full_quiet" to original.copy(quiet = true),
                         "plain" to original.copy(styling = plain),
                         "mixed" to original.copy(styling = mixed),
+                        "mixed_quiet" to original.copy(styling = mixed, quiet = true),
                         "reduced" to original.copy(quiet = true, solid = true)
                     )
                     var reference: IntArray? = null
                     var androidIcons: IntArray? = null
+                    var mixedImage: IntArray? = null
                     for ((name, mode) in modes + modes.reversed()) {
                         sample("settle_$name") {
                             sync(main) { if (store.style != mode) store.customize(mode) }
@@ -172,30 +189,31 @@ class HomeStressTest {
                         val changed = image.indices.count { image[it] != base[it] }
                         report.appendLine("pixels $name $changed ${image.size}")
                         if (name == "plain") androidIcons = dock
-                        if (name == "mixed") {
+                        if (name == "mixed") mixedImage = image
+                        if (name == "mixed_quiet") {
+                            val active = requireNotNull(mixedImage)
+                            val diff = image.indices.count { image[it] != active[it] }
+                            report.appendLine("parity mixed_quiet $diff ${image.size}")
+                        }
+                        if (name == "mixed" || name == "mixed_quiet") {
                             val prior = requireNotNull(androidIcons)
                             val delta = dock.indices.count { dock[it] != prior[it] }
-                            report.appendLine("compared mixed $delta ${dock.size}")
+                            report.appendLine("compared $name $delta ${dock.size}")
                         }
                         SystemClock.sleep(500)
                         sample(name) { SystemClock.sleep(6000) }
                         check(node("Search App Library") != null)
                     }
-                    sample("switching") {
-                        repeat(3) {
-                            press("Search App Library", "Home settings")
-                            repeat(2) {
-                                press(StyleScope.Selected.title)
-                                await("selected scope") { node("Choose apps") != null && !store.style.styling.full }
-                                press(StyleScope.Full.title)
-                                await("full scope") { node("Home settings") != null && store.style.styling.full && node("Choose apps") == null }
-                            }
-                            press("Done")
-                            await("return to Home") { node("Search App Library") != null }
+                    for (quiet in listOf(false, true, true, false)) {
+                        val mode = original.copy(quiet = quiet)
+                        sync(main) { if (store.style != mode) store.customize(mode) }
+                        SystemClock.sleep(1000)
+                        sample(if (quiet) "switching_quiet" else "switching") {
+                            repeat(2) { settingsRound() }
+                            SystemClock.sleep(500)
                         }
-                        SystemClock.sleep(500)
+                        check(layout == store.layout && Store(host).style == mode)
                     }
-                    check(layout == store.layout && Store(host).style == original)
                     val batch = apps.take(16)
                     for (pass in 1..2) {
                         host.icons.clear()
