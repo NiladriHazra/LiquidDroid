@@ -84,6 +84,7 @@ internal fun <T> List<T>.reorder(from: Int, to: Int): List<T> =
     else toMutableList().apply { add(to, removeAt(from)) }
 
 internal data class Preferences(
+    val styling: Styling = Styling(),
     val finish: Finish = Finish.Clear,
     val sky: Sky = Sky.Lagoon,
     val strength: Float = .55f,

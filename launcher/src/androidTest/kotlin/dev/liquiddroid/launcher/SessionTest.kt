@@ -12,6 +12,7 @@ import android.os.Handler
 import android.os.Looper
 import android.os.SystemClock
 import android.view.accessibility.AccessibilityNodeInfo
+import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.test.core.app.ActivityScenario
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
@@ -80,12 +81,27 @@ class SessionTest {
     // Compose exposes a label as an accessibility child when the parent merges content.
     // Resolve actions against their owner, including SeekBar and launcher custom actions.
     private fun actionOwner(label: String, accepts: (AccessibilityNodeInfo) -> Boolean): AccessibilityNodeInfo {
-        var current: AccessibilityNodeInfo? = visible(label)
-        while (current != null && current.packageName == device.targetContext.packageName) {
-            if (accepts(current)) return current
-            current = current.parent
+        var owner: AccessibilityNodeInfo? = null
+        // A state write can precede recomposition. A selected radio button, for
+        // example, is not clickable again until Android sees the new selection.
+        await("action on $label", ui = true) {
+            var current = node(label)
+            while (current != null && current.packageName == device.targetContext.packageName) {
+                if (accepts(current)) {
+                    owner = current
+                    break
+                }
+                current = current.parent
+            }
+            owner != null
         }
-        error("No accessibility action found for $label")
+        return requireNotNull(owner)
+    }
+
+    private fun checked(node: AccessibilityNodeInfo): Boolean {
+        if (Build.VERSION.SDK_INT >= 36) return node.getChecked() == AccessibilityNodeInfo.CHECKED_STATE_TRUE
+        @Suppress("DEPRECATION")
+        return node.isChecked
     }
 
     private fun click(name: String) {
@@ -184,6 +200,64 @@ class SessionTest {
             swipe(host, handle.exactCenterX(), handle.exactCenterY(), handle.exactCenterX(),
                 handle.exactCenterY() - 220 * dm.density)
             visible("Search App Library")
+        }
+    }
+
+    @Test fun styleChoices() {
+        ActivityScenario.launch(HomeActivity::class.java).use { scenario ->
+            lateinit var host: HomeActivity
+            scenario.onActivity { host = it }
+            visible("Search App Library")
+            val original = host.store.style.styling
+            val layout = host.store.layout
+            val apps = requireNotNull(host.apps)
+            val first = apps.first()
+            val other = apps.first { it.packageName != first.packageName }
+            assertTrue(apps.all { it.info.user == android.os.Process.myUserHandle() })
+            assertTrue(apps.any {
+                it.info.applicationInfo.flags and android.content.pm.ApplicationInfo.FLAG_SYSTEM != 0
+            })
+            val native = requireNotNull(kotlinx.coroutines.runBlocking { host.icons.load(other, true) })
+            val expected = Bitmap.createBitmap(native.full.width, native.full.height, Bitmap.Config.ARGB_8888)
+            other.info.getBadgedIcon(0).apply {
+                setBounds(0, 0, expected.width, expected.height)
+                draw(Canvas(expected))
+            }
+            assertTrue("Native icon mask and pixels", expected.sameAs(native.full.asAndroidBitmap()))
+            assertTrue(host.assets.open("lagoon.jpg").use { android.graphics.BitmapFactory.decodeStream(it) } != null)
+            try {
+                scenario.onActivity { it.store.styleApps(Styling()) }
+                val search = actionOwner("Search App Library") { node ->
+                    node.actionList.any { it.label?.toString() == "Home settings" }
+                }
+                val action = search.actionList.first { it.label?.toString() == "Home settings" }
+                assertTrue(search.performAction(action.id))
+                click("Selected apps only")
+                click("Choose apps")
+                val item = actionOwner(first.packageName) { it.isCheckable }
+                assertFalse(checked(item))
+                assertTrue(item.performAction(AccessibilityNodeInfo.ACTION_CLICK))
+                await("saved selection") { host.store.style.styling.selected == setOf(first.installation) }
+                val restored = Store(host).style.styling
+                assertEquals(StyleScope.Selected, restored.scope)
+                assertEquals(IconTreatment.Clear, restored.icon(first.installation, Finish.Clear))
+                assertEquals(IconTreatment.Android, restored.icon(other.installation, Finish.Clear))
+                actionOwner(first.packageName) { it.isCheckable && checked(it) }
+                capture("selected-apps")
+                click("Done")
+                click("Full launcher")
+                await("restore full scope") { host.store.style.styling.full }
+                click("Selected apps only")
+                await("remember chosen app") { host.store.style.styling == restored }
+                click("Reset app choices")
+                click("Reset choices")
+                await("reset selection") { host.store.style.styling == Styling() }
+                assertEquals(layout, host.store.layout)
+                click("Done")
+                visible("Search App Library")
+            } finally {
+                scenario.onActivity { it.store.styleApps(original) }
+            }
         }
     }
 

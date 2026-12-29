@@ -19,7 +19,11 @@ import java.text.Collator
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
-internal data class App(val id: String, val name: String, val info: LauncherActivityInfo)
+internal data class App(
+    val id: String, val name: String, val info: LauncherActivityInfo, val installation: String
+) {
+    val packageName get() = info.componentName.packageName
+}
 
 internal fun readApps(context: Context, launcher: LauncherApps): List<App> {
     // LauncherApps may synthesize entries that lead to App info. Only include real MAIN activities.
@@ -29,11 +33,17 @@ internal fun readApps(context: Context, launcher: LauncherApps): List<App> {
         .filter { it.exported && it.enabled && it.packageName != context.packageName }
         .mapTo(hashSetOf()) { android.content.ComponentName(it.packageName, it.name) }
     val collator = Collator.getInstance()
-    return launcher.getActivityList(null, Process.myUserHandle())
-        .filter { it.componentName in actual }
+    val owner = Process.myUserHandle()
+    val installations = mutableMapOf<String, String>()
+    return launcher.getActivityList(null, owner)
+        .filter { it.user == owner && it.componentName in actual }
         .map { info ->
             val label = runCatching { info.label.toString().trim() }.getOrNull().orEmpty()
-            App(info.componentName.flattenToString(), label.ifBlank { info.applicationInfo.packageName }, info)
+            val name = info.componentName.packageName
+            val installation = installations.getOrPut(name) {
+                installationKey(name, runCatching { info.firstInstallTime }.getOrDefault(0L))
+            }
+            App(info.componentName.flattenToString(), label.ifBlank { name }, info, installation)
         }
         .distinctBy(App::id)
         .sortedWith { a, b -> collator.compare(a.name, b.name) }
@@ -58,16 +68,21 @@ internal class IconCache(private val pixels: Int) {
     private val cache = LruCache<String, Artwork>(64)
     private val workers = Dispatchers.IO.limitedParallelism(2)
     fun clear() = cache.evictAll()
-    operator fun get(id: String): Artwork? = cache[id]
+    private fun key(app: App, native: Boolean) = "${app.installation}:${app.id}:$native"
+    operator fun get(app: App, native: Boolean): Artwork? = cache[key(app, native)]
 
-    suspend fun load(app: App): Artwork? = withContext(workers) {
-        cache[app.id] ?: runCatching {
-            val icon = app.info.getIcon(0)
+    suspend fun load(app: App, native: Boolean): Artwork? = withContext(workers) {
+        val key = key(app, native)
+        cache[key] ?: runCatching {
+            val icon = if (native) app.info.getBadgedIcon(0) else app.info.getIcon(0)
             val full = createBitmap(pixels, pixels)
             val canvas = Canvas(full)
             var symbol: Bitmap? = null
             var monochrome = false
-            if (icon is AdaptiveIconDrawable) {
+            if (native) {
+                // Draw the complete Android drawable, including its mask and profile badge.
+                icon.paint(canvas, 0)
+            } else if (icon is AdaptiveIconDrawable) {
                 // Preserve the safe zone when removing Android's device-specific outer mask.
                 val inset = -(pixels * AdaptiveIconDrawable.getExtraInsetFraction()).toInt()
                 icon.background?.paint(canvas, inset)
@@ -101,7 +116,7 @@ internal class IconCache(private val pixels: Int) {
             } else {
                 icon.paint(canvas, (pixels * .045f).toInt())
             }
-            Artwork(full.asImageBitmap(), symbol?.asImageBitmap(), monochrome).also { cache.put(app.id, it) }
+            Artwork(full.asImageBitmap(), symbol?.asImageBitmap(), monochrome).also { cache.put(key, it) }
         }.getOrNull()
     }
 

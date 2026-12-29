@@ -154,7 +154,7 @@ internal fun Dock(home: Home, apps: Map<String, App>, m: HomeMetrics) {
 
 @Composable
 private fun Modifier.iconMotion(home: Home, app: App?, interaction: MutableInteractionSource, slot: Int): Modifier {
-    if (home.style.quiet || app == null) return this
+    if (home.style.quiet || app == null || home.style.styling.icon(app.installation, home.style.finish) == IconTreatment.Android) return this
     val pressed by interaction.collectIsPressedAsState()
     val hover = home.hover == slot && home.dragging != null
     val scale = animateFloatAsState(when {

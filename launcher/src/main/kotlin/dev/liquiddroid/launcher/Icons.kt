@@ -24,11 +24,18 @@ internal fun AppIcon(
     app: App, size: Dp, cache: IconCache, style: Preferences = LocalStyle.current,
     preview: Boolean = false, inDock: Boolean = false
 ) {
-    val art = key(app.id) { produceState(cache[app.id], app.info, cache) { value = cache.load(app) } }.value
-    val clear = style.finish == Finish.Clear
+    val treatment = style.styling.icon(app.installation, style.finish)
+    val native = treatment == IconTreatment.Android
+    val art = key(app.installation, app.id, native) {
+        produceState(cache[app, native], app.info, cache) { value = cache.load(app, native) }
+    }.value
+    val clear = treatment == IconTreatment.Clear
     val shape = RoundedCornerShape(25)
-    val surface = if (clear) Modifier.crystal(.25f, if (inDock) .36f else .04f, preview)
-        else Modifier.shadow(2.dp, shape).clip(shape)
+    val surface = when (treatment) {
+        IconTreatment.Android -> Modifier
+        IconTreatment.Clear -> Modifier.crystal(.25f, if (inDock) .36f else .04f, preview, icon = true)
+        IconTreatment.Original -> Modifier.shadow(2.dp, shape).clip(shape)
+    }
     Box(Modifier.size(size).then(surface), Alignment.Center) {
         if (art == null) {
             Text(app.name.take(1), color = Color.White, fontSize = 22.sp, fontWeight = FontWeight.Medium)

@@ -86,7 +86,7 @@ internal fun rememberLight(context: Context, quiet: Boolean): Illumination {
 @Composable
 internal fun Modifier.illuminate(light: Illumination): Modifier {
     val scope = rememberCoroutineScope()
-    if (LocalStyle.current.quiet || LocalStyle.current.solid) return this
+    if (LocalStyle.current.quiet || LocalStyle.current.solid || !LocalStyle.current.styling.hasGlass) return this
     return pointerInput(light) {
         awaitEachGesture {
             val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
@@ -211,8 +211,14 @@ half4 main(float2 uv) {
 """
 
 @Composable
-internal fun Modifier.crystal(corner: Float, depth: Float = 0f, preview: Boolean = false): Modifier {
+internal fun Modifier.crystal(
+    corner: Float, depth: Float = 0f, preview: Boolean = false, icon: Boolean = false
+): Modifier {
     val style = LocalStyle.current
+    if (!icon && !style.styling.full) return drawWithCache {
+        val radius = androidx.compose.ui.geometry.CornerRadius(size.minDimension * corner)
+        onDrawBehind { drawRoundRect(Color(0xFF2C3D52), cornerRadius = radius) }
+    }
     val lens = LocalOptics.current
     val light = LocalLight.current
     val origin = remember { mutableStateOf(Offset.Zero) }

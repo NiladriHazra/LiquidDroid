@@ -21,6 +21,8 @@ import androidx.compose.ui.graphics.*
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.withTransform
 import androidx.compose.ui.graphics.vector.PathParser
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -39,12 +41,15 @@ internal val LocalStyle = compositionLocalOf { Preferences() }
 internal val LocalGlass = staticCompositionLocalOf<RuneBackdrop?> { null }
 
 @Composable
-internal fun Modifier.landscape(sky: Sky): Modifier =
-    wallpaper(rememberWallpaper(sky, androidx.compose.ui.unit.IntSize(280, 360)))
+internal fun Modifier.landscape(sky: Sky): Modifier {
+    var size by remember { mutableStateOf(IntSize.Zero) }
+    return onSizeChanged { size = it }.wallpaper(rememberWallpaper(sky, size))
+}
 
 @Composable
 internal fun Modifier.glass(shape: Shape, dark: Boolean = false): Modifier {
     val style = LocalStyle.current
+    if (!style.styling.full) return background(Color(0xFF344763), shape)
     val tint = if (dark) Color.Black.copy(.17f + .12f * style.strength)
         else Color.White.copy(.095f + style.strength * .19f)
     return runeGlass(

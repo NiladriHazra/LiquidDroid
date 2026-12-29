@@ -70,7 +70,7 @@ internal fun Library(home: Home) {
         }
     }
 
-    Column(Modifier.fillMaxSize().background(Slate.copy(if (home.style.solid) 1f else .73f))
+    Column(Modifier.fillMaxSize().background(Slate.copy(if (home.style.solid || !home.style.styling.full) 1f else .73f))
         .padding(horizontal = 18.dp), horizontalAlignment = Alignment.CenterHorizontally) {
         Row(Modifier.widthIn(max = 610.dp).fillMaxWidth().padding(vertical = 10.dp),
             verticalAlignment = Alignment.CenterVertically) {
@@ -232,6 +232,14 @@ internal fun AppMenu(home: Home, app: App) {
                     home.menu = null
                     home.moving = null
                     home.store.arrange(home.layout.unpin(app.id))
+                }
+            }
+            val styling = home.style.styling
+            if (!styling.full) {
+                val glass = app.installation in styling.selected
+                MenuItem(if (glass) "Use Android icon" else "Use glass icon", Glyph.Check) {
+                    home.store.styleApps(styling.select(app.installation, !glass))
+                    home.menu = null
                 }
             }
             MenuItem("App info", Glyph.Settings) { home.menu = null; home.host.details(app) }

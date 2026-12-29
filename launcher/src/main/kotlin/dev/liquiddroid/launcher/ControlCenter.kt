@@ -58,7 +58,7 @@ internal fun ControlCenter(home: Home) {
             dismiss { home.showControls(false); true }
         }
         .graphicsLayer { alpha = home.controls }
-        .background(if (style.solid) Slate else Color.Black.copy(.24f))
+        .background(if (style.solid || !style.styling.full) Slate else Color.Black.copy(.24f))
         .safeDrawingPadding(), contentAlignment = Alignment.TopCenter) {
         Column(
             Modifier.widthIn(max = 560.dp).fillMaxSize().padding(horizontal = 18.dp)

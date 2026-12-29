@@ -10,6 +10,7 @@ import androidx.compose.material3.Slider
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -24,8 +25,14 @@ internal fun PreferencesScreen(home: Home) {
     val host = home.host
     val style = home.style
     val save = home.store::customize
+    val scroll = rememberScrollState()
+    var choosing by rememberSaveable { mutableStateOf(false) }
+    if (choosing) {
+        AppStylePicker(home) { choosing = false }
+        return
+    }
     Column(
-        Modifier.fillMaxSize().blockBackground().background(Slate.copy(if (style.solid) 1f else .97f))
+        Modifier.fillMaxSize().blockBackground().background(Slate.copy(if (style.solid || !style.styling.full) 1f else .97f))
             .safeDrawingPadding().padding(horizontal = 20.dp),
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
@@ -35,17 +42,23 @@ internal fun PreferencesScreen(home: Home) {
                 fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
             Pill("Done", true) { home.settings = false }
         }
-        Column(Modifier.widthIn(max = 600.dp).fillMaxWidth().verticalScroll(rememberScrollState())
+        Column(Modifier.widthIn(max = 600.dp).fillMaxWidth().verticalScroll(scroll)
             .padding(bottom = 26.dp)) {
             Box(Modifier.fillMaxWidth().height(121.dp).clip(RoundedCornerShape(28.dp))
                 .landscape(style.sky), Alignment.Center) {
                 Row(Modifier.fillMaxWidth(.91f).crystal(.39f, preview = true)
                     .padding(vertical = 12.dp), horizontalArrangement = Arrangement.SpaceEvenly) {
-                    host.apps.orEmpty().take(4).forEach {
+                    val examples = remember(host.apps, style.styling) {
+                        host.apps.orEmpty().distinctBy { it.packageName }
+                            .sortedBy { !style.styling.full && it.installation !in style.styling.selected }.take(4)
+                    }
+                    examples.forEach {
                         AppIcon(it, if (style.large) 58.dp else 50.dp, host.icons, preview = true)
                     }
                 }
             }
+            Section("LiquidDroid style")
+            StyleChoices(home) { choosing = true }
             Section("Wallpaper")
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 Sky.entries.forEach { sky ->
@@ -61,15 +74,17 @@ internal fun PreferencesScreen(home: Home) {
                 }
             }
             Section("App icons")
-            Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
-                horizontalArrangement = Arrangement.spacedBy(5.dp)) {
-                Finish.entries.forEach { finish ->
-                    val active = finish == style.finish
-                    Box(Modifier.heightIn(min = 48.dp).clip(CircleShape)
-                        .background(if (active) Color.White else Frost)
-                        .selectable(active, role = Role.RadioButton) { save(style.copy(finish = finish)) }
-                        .padding(horizontal = 13.dp), Alignment.Center) {
-                        Text(finish.label, fontSize = 14.sp, color = if (active) Slate else Color.White)
+            if (style.styling.full) {
+                Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+                    Finish.entries.forEach { finish ->
+                        val active = finish == style.finish
+                        Box(Modifier.heightIn(min = 48.dp).clip(CircleShape)
+                            .background(if (active) Color.White else Frost)
+                            .selectable(active, role = Role.RadioButton) { save(style.copy(finish = finish)) }
+                            .padding(horizontal = 13.dp), Alignment.Center) {
+                            Text(finish.label, fontSize = 14.sp, color = if (active) Slate else Color.White)
+                        }
                     }
                 }
             }
@@ -94,6 +109,9 @@ internal fun PreferencesScreen(home: Home) {
             MenuItem(if (host.isHome) "Change default Home app" else "Set Liquid Home as default",
                 Glyph.Home) { host.chooseHome() }
             if (!host.isHome) MenuItem("Android Home app settings", Glyph.Settings) { host.open(Tool.Home) }
+            MenuItem("Android settings", Glyph.Settings) { host.open(Tool.Settings) }
+            MenuItem("Display settings", Glyph.Display) { host.open(Tool.Display) }
+            MenuItem("Accessibility settings", Glyph.Settings) { host.open(Tool.Accessibility) }
             Section("Media")
             var access by remember { mutableStateOf(false) }
             MenuItem("Now Playing access", Glyph.Music) { access = true }
