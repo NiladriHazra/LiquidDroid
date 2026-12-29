@@ -16,11 +16,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.*
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
-import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
-import androidx.compose.ui.input.pointer.util.VelocityTracker
-import androidx.compose.foundation.gestures.awaitEachGesture
-import androidx.compose.foundation.gestures.awaitFirstDown
 import kotlin.math.abs
 import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.layout.onGloballyPositioned
@@ -252,48 +248,6 @@ private fun Cell(home: Home, page: Int, slot: Int, app: App?, icon: Dp, modifier
                         modifier = Modifier.padding(top = 4.dp, start = 2.dp, end = 2.dp).clearAndSetSemantics {})
                 }
             }
-        }
-    }
-}
-
-// Decide the axis before the scrollable column or pager claims the stream. Preserve scrolling
-// on short/landscape screens. Never intercept a drag that started in Android's status bar.
-private fun Modifier.homeSwipes(home: Home, scroll: ScrollState) = pointerInput(home, home.editing) {
-    if (home.editing) return@pointerInput
-    val travel = 340.dp.toPx()
-    awaitEachGesture {
-        val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
-        val origin = down.position
-        val right = origin.x > size.width * .62f && origin.y < travel * .77f
-        val speed = VelocityTracker()
-        speed.addPosition(down.uptimeMillis, origin)
-        var captured = false
-        var pulling = false
-        var last = 0f
-        while (true) {
-            val event = awaitPointerEvent(PointerEventPass.Initial)
-            val pointer = event.changes.firstOrNull { it.id == down.id } ?: break
-            val delta = pointer.position - origin
-            if (!captured) {
-                if (!pointer.pressed || pointer.isConsumed) return@awaitEachGesture
-                if (delta.getDistance() < viewConfiguration.touchSlop) continue
-                if (abs(delta.x) >= abs(delta.y)) return@awaitEachGesture
-                pulling = right && delta.y > 0
-                if (!pulling && (if (delta.y < 0) scroll.canScrollForward else scroll.canScrollBackward)) {
-                    return@awaitEachGesture
-                }
-                captured = true
-            }
-            pointer.consume()
-            speed.addPosition(pointer.uptimeMillis, pointer.position)
-            if (pulling) home.dragControls((delta.y - last) / travel)
-            last = delta.y
-            if (!pointer.pressed) break
-        }
-        when {
-            pulling -> home.releaseControls(speed.calculateVelocity().y / density, startedOpen = false)
-            last < -travel * .14f -> home.browse(false)
-            last > travel * .14f -> home.browse(true)
         }
     }
 }

@@ -15,6 +15,7 @@ import kotlinx.coroutines.launch
 internal class RuneMotion {
     private val spring = BoundedSpring()
     private var running: Job? = null
+    val target get() = spring.target
     var value by mutableFloatStateOf(0f)
         private set
 
