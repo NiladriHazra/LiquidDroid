@@ -69,6 +69,9 @@ impl Material {
 
 #[derive(Clone, Copy, Debug)]
 pub struct Glass {
+    /// Opt in per scene. Native recipes and their calibration stay unchanged.
+    #[cfg(target_arch = "wasm32")]
+    pub web: Option<crate::WebOptics>,
     pub dark: bool,
     pub reduced_motion: bool,
     pub reduced_transparency: bool,
@@ -79,6 +82,8 @@ pub struct Glass {
 impl Default for Glass {
     fn default() -> Self {
         Self {
+            #[cfg(target_arch = "wasm32")]
+            web: None,
             dark: false,
             reduced_motion: false,
             reduced_transparency: false,
@@ -136,6 +141,12 @@ impl Glass {
         if self.reduced_transparency {
             return base.fill(color);
         }
+        #[cfg(target_arch = "wasm32")]
+        if let Some(optics) = self.web
+            && optics.software
+        {
+            return optics.software_surface(self, base, r, 0.30, optics.frost * 0.4);
+        }
         if self.quality == Quality::Frosted {
             return self.material(base, r, Material::Clear);
         }
@@ -187,6 +198,12 @@ impl Glass {
         let edge = Color::WHITE.alpha(if self.dark { 0.22 } else { 0.88 });
         if self.reduced_transparency {
             return base.fill(body).border(0.7, self.ink().alpha(0.13));
+        }
+        #[cfg(target_arch = "wasm32")]
+        if let Some(optics) = self.web
+            && color.is_none()
+        {
+            return optics.surface(self, base, r, style, thin);
         }
         let panel = style == Material::Panel;
         let tint = match (style, self.dark) {

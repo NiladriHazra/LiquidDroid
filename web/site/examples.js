@@ -1,0 +1,150 @@
+// The preview copy describes the web interactions. Kotlin usage comes from
+// the versioned Android catalog, not handwritten approximations of its API.
+export const instructions = {
+  app: 'Change the listening mode and volume, then switch glass off for the whole panel.',
+  theme: 'Switch between a translucent and a solid surface without losing the button state.',
+  host: 'Move the landscape behind a stationary lens and watch the light change.',
+  pane: 'Tap the glass note to pin it. Tap again to release it.',
+  wallpaper: 'Change the light behind the glass. Move from day to dusk to night.',
+  'wallpaper-layer': 'Slide the wallpaper under a fixed glass surface.',
+  portable: 'Compare solid, frosted and refractive surfaces against the same backdrop.',
+  button: 'Save a change and watch the button move through its busy and completed states.',
+  icon: 'Choose a symbol to see how it reads against the landscape.',
+  'icon-button': 'Save a favorite with a tap. Tap again to undo.',
+  badge: 'Read the messages to clear the count, or mark them as unread.',
+  switch: 'Turn spatial audio on or off. The thumb follows a drag or a tap.',
+  slider: 'Drag the thumb to change the intensity. Use the arrow keys for smaller adjustments.',
+  'adaptive-slider': 'Adjust the light level and follow the contrast along the track.',
+  'volume-slider': 'Set the volume by dragging across the glass track.',
+  stepper: 'Set the number of copies, from one to nine.',
+  segments: 'Switch between day, week and month with a single sliding selection.',
+  material: 'Adjust a preset using a switch, a segmented control and a volume slider.',
+  select: 'Choose the room for a recording. The menu remembers the last selection.',
+  calendar: 'Choose a day on the calendar or move between months.',
+  'month-year': 'Scroll the month and year independently to choose a period.',
+  date: 'Set a date by scrolling the wheels. Short months adjust the available days.',
+  time: 'Scroll the wheels to set a local time.',
+  'date-time': 'Switch between date and time to set both parts of an appointment.',
+  timer: 'Start the stopwatch, pause it and pick up where you left off.',
+  countdown: 'Start a one-minute countdown. Pause, resume or reset at any point.',
+  wheel: 'Spin through the weather options and let the wheel settle on one.',
+  'color-well': 'Open the swatch and choose a new accent color.',
+  color: 'Drag through the spectrum to choose an accent. The hex value updates below.',
+  toolbar: 'Try the recording actions in a compact glass toolbar.',
+  dock: 'Tap a tab or drag the glass lens across the dock to switch destinations.',
+  'tab-host': 'Move between four collections with the dock or open Search.',
+  scaffold: 'Scroll the recordings and switch tabs while the navigation stays in reach.',
+  list: 'Scroll the field recordings and choose a track.',
+  alert: 'Reset the audio preset or cancel the change from a confirmation dialog.',
+  sheet: 'Open the recording details and drag the sheet to change its height.',
+  menu: 'Choose a sort order from the floating menu.',
+  'menu-item': 'Open the recording menu to pick an action.',
+  'menu-separator': 'Open the note menu to see how a divider separates the delete action.',
+  native: 'Build a listening preset, then apply it from the same panel.',
+  editor: 'Rename the recording in place. The character count follows your edits.',
+  swipe: 'Swipe a recording to reveal its actions. Restore the list to try again.',
+  reorder: 'Drag a track into a new position to change the playing order.',
+  progress: 'Prepare a recording. You can cancel while it runs or replay when it finishes.',
+  refresh: 'Pull down on the list or choose Refresh to load another recording.',
+  message: 'Add a reaction to the conversation.',
+  'page-control': 'Move across four views of the lake using the page indicator.',
+  popover: 'Open the recording format beside the button that reveals it.',
+  search: 'Type part of a recording name to filter the list, then clear the search.',
+  actions: 'Choose where to move a recording or dismiss the action sheet.',
+  unavailable: 'Switch from an empty collection to your recent places.',
+}
+
+const labels = {
+  dock:['Explore','Listen','Saved','Library'],
+  segments:['Day','Week','Month'],icon:['Sun','Moon','Glass'],
+  wallpaper:['Sunset','Dusk','Night'],portable:['Solid','Blur','Lens'],
+  wheel:['Still','Breeze','Mist','Light rain','Storm','Snow'],
+  select:['Studio','Hall','Live'],menu:['Newest','Oldest','By name'],
+  'menu-item':['Favorite','Edit name','Move to folder'],
+  'menu-separator':['New note','Duplicate','Delete'],
+  actions:['Favorites','Archive','Remove'],message:['Heart','Like','Emphasis'],
+  toolbar:['Save','Shuffle','Edit','Share'],
+  list:['Alpine lake','Evening tide','Daybreak','Blue hour','Pine forest','Low clouds','Fog bank','Last light'],
+}
+labels['tab-host']=labels.scaffold=labels.dock
+
+export function caption(value,id) {
+  if (typeof value==='boolean') return value?'On':'Off'
+  if (id==='stepper') return value===1?'1 copy':value+' copies'
+  if (id==='timer' || id==='countdown') return [Math.floor(value/60),value%60].map(v=>String(v).padStart(2,'0')).join(':')
+  if (['slider','volume-slider','adaptive-slider','wallpaper-layer'].includes(id)) return Math.round(value*100)+'%'
+  if (id==='page-control') return 'Page '+(value+1)+' of 4'
+  if (id==='native' || id==='material') {
+    const [room,level,on,applied]=String(value).split(':')
+    return labels.select[room]+' · '+Math.round(level*100)+'%'+(on==='true'?' · Spatial':'')+(applied==='true'?' · Applied':'')
+  }
+  if (id==='reorder'||id==='swipe') return value?String(value).split(',').map(v=>labels.list[v]).join(' · '):'Empty'
+  if (id==='search') return value||'All recordings'
+  if (id==='editor') return value||'Untitled'
+  if (typeof value==='string') return value.charAt(0).toUpperCase()+value.slice(1)
+  if (value===-1) return 'No selection'
+  return labels[id]?.[value]??String(value)
+}
+
+export function htmlExample(item,{appearance,opaque,reducedMotion,quality,art,strength,frost,pan,...optics}={}) {
+  const lines=[`  component: '${item.id}',`]
+  if (appearance==='light') lines.push("  appearance: 'light',")
+  if (quality && quality!=='auto') lines.push(`  quality: '${quality}',`)
+  if (Number.isFinite(strength) && strength!==.78) lines.push('  strength: '+strength+',')
+  if (Number.isFinite(frost) && frost!==2.4) lines.push('  frost: '+frost+',')
+  if (opaque) lines.push('  opaque: true,')
+  if (reducedMotion) lines.push('  reducedMotion: true,')
+  for (const [key,value] of Object.entries(optics)) {
+    if (value!==undefined && value!==false && (key!=='merge'||item.id==='dock')) lines.push(`  ${key}: ${JSON.stringify(value)},`)
+  }
+  if (art==='ink'||art==='lagoon') lines.push(`  backdrop: './liquiddroid/${art==='ink'?'ink.png':'lagoon.svg'}',`)
+  if (art==='file') lines.push("  // Set backdrop to the URL of your local photo.")
+  return `<canvas id="liquid" aria-label="${item.name}"
+  style="display:block;width:100%;height:480px"></canvas>
+
+<script type="module">
+  import { mount } from './liquiddroid/index.js'
+
+  const surface = await mount(document.querySelector('#liquid'), {
+${lines.map(line=>'  '+line).join('\n')}
+    onChange(value, component) {
+      console.log(component, value)
+    },
+  })
+
+${Number.isFinite(pan)&&pan!==.5?'  surface.pan('+pan+')\n\n':''}  // Call surface.close() when you remove the canvas.
+</script>`
+}
+
+// Show the unmodified enclosing method. Match statements in the Rust sources
+// stay readable in context and never get reconstructed from display strings.
+export function rustFile(id) {
+  if ('calendar date time date-time timer countdown month-year wheel color-well color'.split(' ').includes(id)) return 'pickers'
+  if ('editor search swipe reorder message progress unavailable scaffold list refresh'.split(' ').includes(id)) return 'lists'
+  if ('alert sheet menu menu-item menu-separator actions popover select'.split(' ').includes(id)) return 'overlays'
+  return 'scenes'
+}
+
+// Some examples share a dispatch arm. Show the operation, not the list of IDs.
+export function rustLine(text,id){
+  const anchors={menu:'let mut entries = options',list:'fn scaffold(',scaffold:'fn scaffold(',refresh:'fn scaffold(',
+    alert:'g.alert(',popover:'g.popover(',actions:'g.action_sheet(',sheet:'g.bottom_sheet(',select:'"select" =>',
+    'menu-item':'if id == "menu-item"','menu-separator':'if id == "menu-separator"'}
+  return text.split('\n').findIndex(line=>anchors[id]
+    ?line.includes(anchors[id])
+    :line.includes('"'+id+'"') && (line.includes('=>')||line.includes('==')))
+}
+
+export function highlight(code,text) {
+  const frag=document.createDocumentFragment()
+  let start=0
+  for (const match of text.matchAll(/"[^"\n]*"|'[^'\n]*'|\/\/[^\n]*|\b(?:import|await|from|const|let|fn|mut|pub|self|mod|return|impl|use|var|val|true|false|struct|match|if|else|fun|as|move|enum|async)\b/g)) {
+    const span=document.createElement('span')
+    span.className=/^["'/]/.test(match[0])?'string':'kw'
+    span.textContent=match[0]
+    frag.append(text.slice(start,match.index),span)
+    start=match.index+match[0].length
+  }
+  frag.append(text.slice(start))
+  code.replaceChildren(frag)
+}

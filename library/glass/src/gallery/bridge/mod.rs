@@ -717,6 +717,8 @@ impl Scene {
     fn glass(&self, cx: &Cx<Studio>, recommendation: Quality) -> Glass {
         let f = self.flags;
         Glass {
+            #[cfg(target_arch = "wasm32")]
+            web: None,
             dark: match (f >> 2) & 3 {
                 1 => false,
                 2 => true,

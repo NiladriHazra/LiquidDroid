@@ -142,9 +142,22 @@ impl Glass {
             return el();
         }
         let change = Rc::new(change);
+        #[cfg(target_arch = "wasm32")]
+        let web = self.web.is_some();
+        #[cfg(not(target_arch = "wasm32"))]
+        let web = false;
         let cell = (w - 12.).max(1.) / n as f32;
         let rtl = self.rtl;
         let pose = state.lens.pose(self.reduced_motion);
+        #[cfg(target_arch = "wasm32")]
+        let pose = if let Some(web) = self.web {
+            let mut p = pose;
+            p.scale_x = 1. + (p.scale_x - 1.) * web.elasticity;
+            p.scale_y = 1. + (p.scale_y - 1.) * web.elasticity;
+            p
+        } else {
+            pose
+        };
         let logical = (pose.center + 0.1 * (pose.sample - pose.center)) / CELL;
         let coordinate = if rtl {
             n as f32 - 1. - logical
@@ -161,6 +174,10 @@ impl Glass {
         let face = if pose.lift > 0.01 {
             // Keep the moving rail out of its own source capture.
             self.moving_lens(face, height * 0.5, LensProfile::Tab, pose.lift, self.body())
+        } else if web {
+            let color = Color::srgb(if self.dark { 0x09254c } else { 0xffffff });
+            face.fill(color.alpha(if self.reduced_transparency { 1. } else { 0.63 }))
+                .border(0.7, Color::WHITE.alpha(if self.dark { 0.18 } else { 0.64 }))
         } else {
             face.fill(self.ink().alpha(if self.dark { 0.15 } else { 0.10 }))
         };
@@ -170,7 +187,9 @@ impl Glass {
             .child(face);
         for (i, item) in items.iter().enumerate() {
             let selected = i == state.selected;
-            let c = if i == state.preview {
+            let c = if web && i == state.preview {
+                Color::srgb(if self.dark { 0x81e6ff } else { 0x004ba6 })
+            } else if i == state.preview {
                 self.accent()
             } else {
                 self.ink()
@@ -186,6 +205,8 @@ impl Glass {
                 .gap(1.)
                 .role("tab")
                 .a11y_selected(selected)
+                // The web mirror reads the focus flag. Native uses the proxy above.
+                .focus_selected(cfg!(target_arch = "wasm32") && selected)
                 .focusable(true)
                 .on_pressing_change(move |s: &mut S, held, tx: &mut Tx| {
                     access(s).pressing(i, held);
@@ -198,12 +219,27 @@ impl Glass {
                     access(s).select(i);
                     cb(s, i);
                 })
-                .child(icon(item.icon, 23.).color(c).a11y_hidden())
                 .child(
-                    self.chrome_label(item.label, if cell < 74. { 10. } else { 11. }, 500., c)
-                        .max_w((cell - 3.).max(1.))
-                        .truncate()
+                    icon(item.icon, if web { 25. } else { 23. })
+                        .color(c)
                         .a11y_hidden(),
+                )
+                .child(
+                    self.chrome_label(
+                        item.label,
+                        if web && cell >= 64. {
+                            12.
+                        } else if cell < 74. {
+                            10.
+                        } else {
+                            11.
+                        },
+                        if web { 620. } else { 500. },
+                        c,
+                    )
+                    .max_w((cell - 3.).max(1.))
+                    .truncate()
+                    .a11y_hidden(),
                 );
             tab = if let Some(value) = badge {
                 let width = (11. + value.chars().count() as f32 * 6.).clamp(18., 34.);
@@ -292,6 +328,8 @@ impl Glass {
                     .focusable(true)
                     .role("tab")
                     .a11y_selected(selected == i)
+                    // The web mirror reads the focus flag. Native uses the proxy above.
+                    .focus_selected(cfg!(target_arch = "wasm32") && selected == i)
                     .on_press(move |s: &mut S, tx: &mut Tx| {
                         if i != selected {
                             tx.haptic(Haptic::Selection);
