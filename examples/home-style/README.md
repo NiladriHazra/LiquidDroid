@@ -4,7 +4,7 @@ Daypack is a small Compose packing list that opts in to Liquid Home. Edit the tr
 
 | Liquid Home response | Daypack |
 | --- | --- |
-| Full style or this installation selected | LiquidDroid host, live backdrop, glass button, switches and field |
+| Full style or this installation selected | LiquidDroid host, live backdrop, glass button and switches |
 | Selected apps only, Daypack unselected | Android Material 3 controls |
 | Absent, denied, unexpected provider or invalid response | The app's existing default, Material 3 here |
 
@@ -25,7 +25,7 @@ Open `examples/home-style` as a standalone Gradle project or use the APKs under 
 
 1. [Install the Compose library](../../docs/local-bundle.md) and use AndroidX `lifecycle-runtime-compose`. Add the [manifest](src/main/AndroidManifest.xml) declarations to your own launchable application. Put `<queries>` directly under `<manifest>` and the Boolean `<meta-data>` under `<application>`. No broad package visibility, launcher role or accessibility service is needed.
 2. Copy [HomeStyle.kt](src/main/kotlin/dev/liquiddroid/daypack/HomeStyle.kt) into your package. Call `followHomeStyle(defaultGlass = false)` once above your navigation graph. Pass your app's own default. On each resume the helper resolves the provider, checks its owner and requests `isGlassEnabled` from `content://dev.liquiddroid.launcher.appearance` off the main thread. Both arguments are null. Only a Boolean `enabled` is accepted. The provider identifies your package. The call sends no form data or target package.
-3. Choose real controls in your own code. [MainActivity.kt](src/main/kotlin/dev/liquiddroid/daypack/MainActivity.kt) keeps editable text and selection, toggles, checklist, navigation and scroll state above the style branch. Use your existing view models and saved state for a production app. This demo keeps a local draft for the current task only. The keyboard or focus can reset when swapping widgets.
+3. Choose real controls in your own code. [MainActivity.kt](src/main/kotlin/dev/liquiddroid/daypack/MainActivity.kt) keeps editable text and selection, toggles, checklist, navigation and scroll state above the style branch. Use your existing view models and saved state for a production app. This demo keeps a local draft for the current task only. Keep an active editor mounted while the surrounding controls change. Replacing the editor on focus loss can collapse an active text selection.
 
 A cold start shows the app default until the first reply. A paused request cannot overwrite a newer one. There is no polling or background service. After changing scope in Liquid Home, return to the app to refresh. A reinstall may need a fresh selection. A launcher icon choice cannot repaint an unrelated app. Only participating apps that implement both paths can change their own controls.
 

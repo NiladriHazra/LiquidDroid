@@ -69,7 +69,7 @@ jobs:
             grep -Eq '^OK \([1-9][0-9]* tests?\)' "$RUNNER_TEMP/test.log"
           }
           echo "No provider installed"
-          tests "$app" -e expectHome absent
+          tests "$app" -e expectHome absent -e class "$app.ConsumerTest"
           device install -t --no-streaming launcher/build/outputs/apk/debug/*.apk
           device install -t --no-streaming launcher/build/outputs/apk/androidTest/debug/*.apk
           # Only the launcher's test process changes its own scope. Daypack has no write access.
@@ -85,6 +85,8 @@ jobs:
           configure selected
           tests "$app" -e expectHome selected -e class "$app.ConsumerTest"
           configure restore
+          echo "Resume, selection, rendering and failure handling"
+          tests "$app" -e class "$app.HomeStyleTest"
       - name: Prepare the arm64 debug demo
         run: |
           set -euo pipefail

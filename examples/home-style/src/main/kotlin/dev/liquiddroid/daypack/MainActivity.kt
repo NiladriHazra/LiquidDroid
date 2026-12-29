@@ -26,13 +26,12 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import dev.liquiddroid.compose.LiquidButton
 import dev.liquiddroid.compose.GlassSettings
+import dev.liquiddroid.compose.LiquidButton
 import dev.liquiddroid.compose.LiquidDroidApp
 import dev.liquiddroid.compose.LiquidGlassHost
 import dev.liquiddroid.liquid.GlassAppearance
 import dev.liquiddroid.compose.material3.Switch as GlassSwitch
-import dev.liquiddroid.compose.material3.TextField as GlassField
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -44,6 +43,7 @@ class MainActivity : ComponentActivity() {
 
 private val Pine = Color(0xFF185745)
 private val Paper = Color(0xFFF7F7F0)
+private val Daylight = GlassSettings(appearance = GlassAppearance.Light)
 
 @Composable
 internal fun Daypack(glass: Boolean) {
@@ -60,34 +60,43 @@ internal fun Daypack(glass: Boolean) {
     BackHandler(reviewing) { reviewing = false }
 
     MaterialTheme(colorScheme = lightColorScheme(primary = Pine, onPrimary = Color.White, surface = Paper)) {
-        val screen: @Composable () -> Unit = {
-            Column(
-                Modifier.fillMaxSize().background(Paper).safeDrawingPadding().imePadding()
-                    .verticalScroll(if (reviewing) listScroll else editorScroll)
-                    .padding(22.dp).testTag(if (glass) "glass" else "material"),
-                horizontalAlignment = Alignment.CenterHorizontally,
-            ) {
-                Column(Modifier.widthIn(max = 520.dp).fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(16.dp)) {
-                    Text("DAYPACK", color = Pine, fontWeight = FontWeight.Bold, letterSpacing = 3.sp,
-                        style = MaterialTheme.typography.labelLarge)
-                    val action = if (reviewing) "Edit trip" else "View list"
-                    val navigate = { reviewing = !reviewing }
-                    val frame = Modifier.fillMaxWidth().height(186.dp).clip(RoundedCornerShape(28.dp))
-                    if (glass) {
-                        LiquidGlassHost(frame, backdrop = { Landscape(late) }) {
-                            LiquidButton(action, navigate, Modifier.align(Alignment.BottomEnd).padding(14.dp))
-                        }
-                    } else {
-                        Box(frame) {
-                            Landscape(late)
-                            Button(navigate, Modifier.align(Alignment.BottomEnd).padding(14.dp)) { Text(action) }
-                        }
+        Column(
+            Modifier.fillMaxSize().background(Paper).safeDrawingPadding().imePadding()
+                .verticalScroll(if (reviewing) listScroll else editorScroll)
+                .padding(22.dp).testTag(if (glass) "glass" else "material"),
+            horizontalAlignment = Alignment.CenterHorizontally,
+        ) {
+            Column(Modifier.widthIn(max = 520.dp).fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(16.dp)) {
+                Text("DAYPACK", color = Pine, fontWeight = FontWeight.Bold, letterSpacing = 3.sp,
+                    style = MaterialTheme.typography.labelLarge)
+                val action = if (reviewing) "Edit trip" else "View list"
+                val navigate = { reviewing = !reviewing }
+                val frame = Modifier.fillMaxWidth().height(186.dp).clip(RoundedCornerShape(28.dp))
+                if (glass) {
+                    LiquidGlassHost(frame, settings = Daylight, backdrop = { Landscape(late) }) {
+                        LiquidButton(action, navigate, Modifier.align(Alignment.BottomEnd).padding(14.dp))
                     }
-                    Text(
-                        if (reviewing) name.text.trim().ifEmpty { "Day trip" } else "Plan a day out",
-                        Modifier.semantics { heading() }, color = Color(0xFF132E28),
-                        style = MaterialTheme.typography.headlineLarge, fontWeight = FontWeight.SemiBold,
+                } else {
+                    Box(frame) {
+                        Landscape(late)
+                        Button(navigate, Modifier.align(Alignment.BottomEnd).padding(14.dp)) { Text(action) }
+                    }
+                }
+                Text(
+                    if (reviewing) name.text.trim().ifEmpty { "Day trip" } else "Plan a day out",
+                    Modifier.semantics { heading() }, color = Color(0xFF132E28),
+                    style = MaterialTheme.typography.headlineLarge, fontWeight = FontWeight.SemiBold,
+                )
+                // A departing editor clears its selection on focus loss. Keep one native editor
+                // mounted across style changes and switch only the surrounding controls.
+                if (!reviewing) {
+                    TextField(
+                        name, { name = it }, Modifier.fillMaxWidth().testTag("trip"),
+                        label = { Text("Trip name") }, singleLine = true,
+                        shape = if (glass) RoundedCornerShape(20.dp) else TextFieldDefaults.shape,
                     )
+                }
+                val choices: @Composable () -> Unit = {
                     if (reviewing) {
                         val items = listOfNotNull(water, jacket.takeIf { rain }, lamp.takeIf { late })
                         Text("${items.count { it }} of ${items.size} packed", color = Pine)
@@ -95,18 +104,13 @@ internal fun Daypack(glass: Boolean) {
                         if (rain) Choice("Rain jacket", jacket, glass) { jacket = it }
                         if (late) Choice("Headlamp", lamp, glass) { lamp = it }
                     } else {
-                        val field = Modifier.fillMaxWidth().testTag("trip")
-                        val label: @Composable () -> Unit = { Text("Trip name") }
-                        if (glass) GlassField(name, { name = it }, field, label = label, singleLine = true)
-                        else TextField(name, { name = it }, field, label = label, singleLine = true)
                         Choice("Expect rain", rain, glass) { rain = it }
                         Choice("Return after sunset", late, glass) { late = it }
                     }
                 }
+                if (glass) LiquidDroidApp(settings = Daylight, content = choices) else choices()
             }
         }
-        if (glass) LiquidDroidApp(settings = GlassSettings(appearance = GlassAppearance.Light), content = screen)
-        else screen()
     }
 }
 
