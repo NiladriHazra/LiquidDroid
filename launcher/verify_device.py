@@ -81,6 +81,37 @@ class Device:
             raise Blocked("No existing Android Home resolver.")
         return lines[-1]
 
+    def home_identity(self):
+        resolver = self.default_home()
+        # Recent Android images expose role holders separately from intent resolution.
+        # Older releases can still verify the resolver without the newer shell command.
+        if int(self.shell("getprop", "ro.build.version.sdk")) < 35:
+            return resolver, None
+        holder = self.shell("cmd", "role", "get-role-holders", "--user", "0", "android.app.role.HOME")
+        return resolver, holder
+
+    def stable_home(self):
+        # Setup can resolve HOME under several package names after user_setup_complete.
+        # Don't install until the stock launcher actually owns HOME and is on screen.
+        previous = None
+        consecutive = 0
+        deadline = time.monotonic() + 150
+        while time.monotonic() < deadline:
+            identity = self.home_identity()
+            resolver, holder = identity
+            app = resolver.split("/")[0]
+            foreground = self.foreground().split("/")[0]
+            if (app not in ("android", PACKAGE) and foreground == app
+                    and holder in (None, app) and "setup" not in app.lower()):
+                consecutive = consecutive + 1 if previous == identity else 1
+                if consecutive >= 4:
+                    return identity
+            else:
+                consecutive = 0
+            previous = identity
+            time.sleep(2)
+        raise Blocked(f"Waiting for the original Home app to settle. Last Home {previous}, focus {foreground}.")
+
     def foreground(self):
         dump = self.shell("dumpsys", "window", "displays")
         if "mCurrentFocus=" not in dump:
@@ -146,7 +177,8 @@ def main():
     args = parser.parse_args()
     device = Device(args.serial, args.avd)
     device.ready()
-    previous = device.default_home()
+    previous = device.stable_home() if args.install else device.home_identity()
+    print("Initial Home", previous, flush=True)
     try:
         if args.install:
             device.install()
@@ -158,8 +190,9 @@ def main():
             device.test("gestures", args.capture)
     finally:
         device.identify()
-        if device.default_home() != previous:
-            raise AssertionError("Android Home resolver changed.")
+        current = device.home_identity()
+        if current != previous:
+            raise AssertionError(f"Android Home changed from {previous} to {current}.")
         print("Home unchanged", previous)
 
 

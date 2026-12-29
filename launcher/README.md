@@ -93,7 +93,7 @@ python3 -B launcher/verify_device.py --serial emulator-5584 --avd LiquidHomeTest
 python3 -B launcher/smoke.py --serial emulator-5584 --avd LiquidHomeTest
 ```
 
-The first command installs both debug packages, tests a silent Android media session, exercises playback, seek, session loss and gesture handling, and checks the original Home resolver. It never grants Home or notification access. Use `--controller-only` for a window-independent check. The optional `--capture` flag writes test screens to the app's private emulator cache. Keep screenshots and logs local.
+Before using `--install`, leave the original Home app in the foreground. The harness waits for a stable Home resolver and focus, and checks the Home role holder separately on Android 15+. It installs both debug packages, tests a silent Android media session, exercises playback, seek, session loss and gesture handling, and checks the original Home resolver. It never grants Home or notification access. Use `--controller-only` for a window-independent check. The optional `--capture` flag writes test screens to the app's private emulator cache. Keep screenshots and logs local.
 
 The smoke test covers editing, search, empty results and settings persistence through a restart. Foreground checks stop input if another window takes focus. Resolve system dialogs on the disposable device before retrying. Emulator tests cannot establish real-device fluidity, battery use or media compatibility across players.
 
