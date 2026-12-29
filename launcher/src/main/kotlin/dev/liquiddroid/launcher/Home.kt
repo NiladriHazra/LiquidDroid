@@ -323,7 +323,7 @@ internal fun LiquidHome(host: HomeActivity) {
         ) {
             LauncherContainer(
                 Modifier.fillMaxSize().background(Slate).onSizeChanged { window = it }
-                    .then(if (motionVisible) Modifier.illuminate(light) else Modifier).editDrag(home, window.width),
+                    .illuminate(light, motionVisible).editDrag(home, window.width),
                 wallpaper = {
                     Box(Modifier.fillMaxSize()
                         .then(if (source != null) Modifier.runeSource(source) else Modifier).wallpaper(wall))

@@ -164,6 +164,8 @@ class SessionTest {
             visible("Search App Library")
             assertNull(node("Close Control Center"))
             swipe(host, x, top, x, top + 240 * dm.density)
+            report("drag after cancel and reversal: player=${node("Not Playing") != null}, " +
+                "Home=${node("Search App Library") != null}, controls=${node("Close Control Center") != null}")
             visible("Close Control Center")
             visible("Not Playing")
             assertNull("No empty artwork to expand", node("Expand player"))

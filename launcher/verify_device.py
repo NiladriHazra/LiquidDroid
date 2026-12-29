@@ -157,18 +157,24 @@ class Device:
             if "Success" not in result:
                 print("Package verification unavailable for", package)
 
-    def test(self, method, capture=False):
+    def test(self, method, capture=False, suite="SessionTest"):
         self.identify()
         if method != "controllerCallbacks":
             self.focus()
         result = self.shell("am", "instrument", "-w", "-e", "capture", str(capture).lower(),
-                            "-e", "class", PACKAGE + ".SessionTest#" + method, RUNNER, timeout=240)
+                            "-e", "class", PACKAGE + "." + suite + "#" + method, RUNNER, timeout=240)
         print(method, result, sep="\n", flush=True)
         check_result(result)
 
 
-def exercise_windows(device, capture):
+def exercise_windows(device, capture, gallery=False):
     failures = []
+    if gallery:
+        device.start()
+        try:
+            device.test("controls", suite="GalleryTest")
+        except AssertionError:
+            failures.append("gallery")
     for method in ("silentSession", "gestures", "styleChoices", "planHome"):
         # The instrumentation process is fresh each time. Start still refuses
         # crash dialogs and checks the AVD and foreground before each test.
@@ -187,6 +193,7 @@ def main():
     parser.add_argument("--avd", required=True)
     parser.add_argument("--install", action="store_true", help="Install or update both launcher debug APKs.")
     parser.add_argument("--capture", action="store_true", help="Save test-only launcher screens to its private emulator cache.")
+    parser.add_argument("--gallery", action="store_true", help="Measure the LiquidDroid Compose build against direct controls.")
     parser.add_argument("--controller-only", action="store_true", help="Run only the window-independent test.")
     args = parser.parse_args()
     device = Device(args.serial, args.avd)
@@ -198,7 +205,7 @@ def main():
             device.install()
         device.test("controllerCallbacks")
         if not args.controller_only:
-            exercise_windows(device, args.capture)
+            exercise_windows(device, args.capture, args.gallery)
     finally:
         device.identify()
         current = device.home_identity()

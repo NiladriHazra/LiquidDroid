@@ -16,6 +16,7 @@ android {
         // The Compose host draws into Android's canvas. No native Rune SurfaceView
         // is instantiated, so the same APK runs on ARM phones and x86_64 test devices.
         packaging.jniLibs.excludes.add("**/libliquiddroid_glass.so")
+        sourceSets["androidTest"].kotlin.directories.add("src/glassTest/kotlin")
     } else {
         compileSdk = 37
     }

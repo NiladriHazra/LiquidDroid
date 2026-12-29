@@ -1,0 +1,185 @@
+package dev.liquiddroid.launcher
+
+import android.graphics.Bitmap
+import android.graphics.Rect
+import android.os.Handler
+import android.os.Looper
+import android.os.SystemClock
+import android.view.PixelCopy
+import androidx.activity.compose.setContent
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.layout.boundsInWindow
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.unit.dp
+import androidx.test.core.app.ActivityScenario
+import androidx.test.ext.junit.runners.AndroidJUnit4
+import dev.liquiddroid.compose.*
+import dev.liquiddroid.liquid.ButtonStyle
+import dev.liquiddroid.liquid.GlassAppearance
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
+import kotlin.math.abs
+import kotlin.math.roundToInt
+import org.junit.Assert.*
+import org.junit.Test
+import org.junit.runner.RunWith
+
+/** Render the public components and Home bindings at the same physical position,
+ * on the same HWUI device. Only synthetic content is measured, never System UI. */
+@RunWith(AndroidJUnit4::class)
+class GalleryTest {
+    private val areas = linkedMapOf<String, Rect>()
+    private val presented = mutableStateOf<Pair<Boolean, Boolean>?>(null)
+    private val direct = mutableStateOf(true)
+    private val light = mutableStateOf(false)
+    private val settings = GlassSettings(
+        appearance = GlassAppearance.Dark, adaptiveColor = true, diffusion = .55f
+    )
+
+    @Composable
+    private fun Region(name: String, body: @Composable () -> Unit) {
+        Box(Modifier.fillMaxWidth().height(74.dp).onGloballyPositioned {
+            val r = it.boundsInWindow()
+            areas[name] = Rect(r.left.roundToInt(), r.top.roundToInt(), r.right.roundToInt(), r.bottom.roundToInt())
+        }, contentAlignment = Alignment.Center) { body() }
+    }
+
+    @Composable
+    private fun Controls(reference: Boolean, high: Boolean) {
+        val value = if (high) .78f else .24f
+        val track = Modifier.fillMaxWidth().heightIn(min = 48.dp)
+        val choices = listOf(0 to "Studio", 1 to "Hall", 2 to "Live")
+        Column(Modifier.widthIn(max = 296.dp).fillMaxWidth()) {
+            Region("level") {
+                if (reference) LiquidSlider(value, {}, track, valueRange = .08f..1f)
+                else HomeLevel(value, {}, track, .08f..1f)
+            }
+            Region("volume") {
+                if (reference) LiquidVolumeSlider(value, {}, track)
+                else HomeLevel(value, {}, track, 0f..1f, volume = true)
+            }
+            Region("switch") {
+                if (reference) LiquidSwitch(high, {}) else HomeSwitch(high) {}
+            }
+            Region("segments") {
+                val selected = if (high) 2 else 0
+                if (reference) LiquidSegments(choices, selected, {}, Modifier.fillMaxWidth(), height = 44.dp)
+                else ChoiceStrip(choices, selected, {}, Modifier.fillMaxWidth())
+            }
+            Region("media") {
+                if (reference) LiquidIconButton(if (high) GlassSymbol.Pause else GlassSymbol.Play,
+                    "Transport", size = 56.dp, iconSize = 26.dp, onClick = {})
+                else TransportButton("Transport", true, pause = high) {}
+            }
+            Region("button") {
+                if (reference) LiquidButton("Done", {}, Modifier.heightIn(min = 48.dp),
+                    style = ButtonStyle.Prominent, size = GlassButtonSize.Medium)
+                else Pill("Done", true) {}
+            }
+            Region("pane") {
+                val shape = iconShape(60.dp)
+                if (reference) LiquidPane(Modifier.size(60.dp), GlassRecipe.Clear, shape) {}
+                else HomePane(Modifier.size(60.dp), shape, clear = true) {}
+            }
+        }
+    }
+
+    @Composable
+    private fun Sample() {
+        val high = light.value
+        val reference = direct.value
+        LaunchedEffect(reference, high) {
+            withFrameNanos { }
+            withFrameNanos { }
+            presented.value = reference to high
+        }
+        val paint = if (high) listOf(Color(0xffb4cddd), Color(0xff9a7460), Color(0xffdfdae1))
+            else listOf(Color(0xff182337), Color(0xff583726), Color(0xff221d32))
+        val wall: @Composable BoxScope.() -> Unit = {
+            Box(Modifier.fillMaxSize().background(Brush.linearGradient(paint)))
+        }
+        if (reference) {
+            LiquidDroidApp(settings, preserveMaterialTheme = false) {
+                LiquidGlassHost(Modifier.fillMaxSize(), settings, backdrop = wall) {
+                    Box(Modifier.align(Alignment.Center)) { Controls(true, high) }
+                }
+            }
+        } else {
+            LauncherContainer(Modifier.fillMaxSize(), wall) {
+                Box(Modifier.align(Alignment.Center)) { Controls(false, high) }
+            }
+        }
+    }
+
+    private fun readWindow(scenario: ActivityScenario<HomeActivity>, reference: Boolean, high: Boolean): Map<String, IntArray> {
+        scenario.onActivity {
+            direct.value = reference
+            light.value = high
+        }
+        val deadline = SystemClock.elapsedRealtime() + 15_000L
+        while (presented.value != (reference to high)) {
+            check(SystemClock.elapsedRealtime() < deadline) { "Synthetic frame never reached HWUI" }
+            SystemClock.sleep(50)
+        }
+        // Both paths start with their final values. No animation progress is compared here.
+        SystemClock.sleep(1200)
+        val ready = CountDownLatch(1)
+        val rects = mutableMapOf<String, Rect>()
+        lateinit var frame: Bitmap
+        var result = PixelCopy.ERROR_UNKNOWN
+        scenario.onActivity { host ->
+            check(host.hasWindowFocus())
+            val root = host.window.decorView
+            rects.putAll(areas)
+            check(rects.size == 7 && rects.values.none { it.isEmpty })
+            frame = Bitmap.createBitmap(root.width, root.height, Bitmap.Config.ARGB_8888)
+            PixelCopy.request(host.window, frame, { code -> result = code; ready.countDown() }, Handler(Looper.getMainLooper()))
+        }
+        assertTrue(ready.await(5, TimeUnit.SECONDS))
+        assertEquals(PixelCopy.SUCCESS, result)
+        return try {
+            rects.mapValues { (_, r) ->
+                IntArray(r.width() * r.height()).also {
+                    frame.getPixels(it, 0, r.width(), r.left, r.top, r.width(), r.height())
+                    check(it.any { p -> p != it[0] })
+                }
+            }
+        } finally {
+            frame.recycle()
+        }
+    }
+
+    private fun difference(a: IntArray, b: IntArray): Double {
+        assertEquals(a.size, b.size)
+        var total = 0L
+        for (i in a.indices) for (shift in 0..16 step 8) {
+            total += abs((a[i] ushr shift and 255) - (b[i] ushr shift and 255))
+        }
+        return total.toDouble() / (3 * a.size)
+    }
+
+    @Test fun controls() {
+        ActivityScenario.launch(HomeActivity::class.java).use { scenario ->
+            // Use a real window, but do not show any installed apps while reading pixels.
+            scenario.onActivity { host -> host.setContent { Sample() } }
+            val baseline = readWindow(scenario, true, false)
+            for (high in listOf(false, true)) {
+                val reference = if (high) readWindow(scenario, true, true) else baseline
+                val bound = readWindow(scenario, false, high)
+                for ((name, pixels) in reference) {
+                    val delta = difference(pixels, bound.getValue(name))
+                    report("gallery $name high=$high meanChannelDelta=$delta pixels=${pixels.size}")
+                    assertTrue("Home $name drifted from the gallery by $delta", delta < 1.0)
+                    if (high) assertTrue("Unchanged $name after changing the sample",
+                        difference(baseline.getValue(name), pixels) > 10)
+                }
+            }
+        }
+    }
+}

@@ -1,0 +1,35 @@
+#!/usr/bin/env bash
+# One fresh emulator per check, exclusively in the hosted workflow.
+set -euo pipefail
+[[ ${GITHUB_ACTIONS:-} == true && ${RUNNER_ENVIRONMENT:-} == github-hosted && -n ${RUNNER_TEMP:-} && -n ${ANDROID_AVD_HOME:-} ]] || exit 2
+name=$1
+port=$2
+serial="emulator-$port"
+case "$name:$port" in
+  LiquidHomeCi:5584) [[ $ANDROID_AVD_HOME == "$RUNNER_TEMP/launcher-avd" ]] || exit 2 ;;
+  HomePerf35:5592) [[ $ANDROID_AVD_HOME == "$RUNNER_TEMP/home-perf-avd" ]] || exit 2 ;;
+  *) exit 2 ;;
+esac
+echo no | avdmanager create avd -n "$name" -k 'system-images;android-35;google_apis;x86_64' -d pixel_4
+config="$ANDROID_AVD_HOME/$name.avd/config.ini"
+sed -i -E '/^(hw.lcd.(width|height|density)|skin.(dynamic|name|path)) *=/d' "$config"
+cat >>"$config" <<'PHONE'
+hw.lcd.width=630
+hw.lcd.height=1365
+hw.lcd.density=264
+skin.dynamic=yes
+skin.name=630x1365
+skin.path=630x1365
+PHONE
+emulator -avd "$name" -port "$port" -accel on -cores 2 -memory 2560 -gpu swiftshader \
+    -no-boot-anim -no-window -no-snapshot -no-audio -no-metrics -camera-front none -camera-back none \
+    >"$RUNNER_TEMP/$name-emulator.log" 2>&1 &
+emulator_pid=$!
+trap 'kill "$emulator_pid" 2>/dev/null || true; wait "$emulator_pid" || true' EXIT
+if [[ $name == HomePerf35 ]]; then
+    python3 -B -u tools/home-performance/probe.py
+else
+    python3 -B launcher/verify_device.py --serial "$serial" --avd "$name" --install --gallery
+    python3 -B launcher/smoke.py --serial "$serial" --avd "$name"
+    python3 -B launcher/verify_appearance.py --serial "$serial" --avd "$name"
+fi

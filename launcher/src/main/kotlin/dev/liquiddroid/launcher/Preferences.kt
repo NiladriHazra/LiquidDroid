@@ -2,6 +2,8 @@ package dev.liquiddroid.launcher
 
 import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.selection.toggleable
@@ -25,7 +27,7 @@ internal fun PreferencesScreen(home: Home) {
     val host = home.host
     val style = home.style
     val save = home.store::customize
-    val scroll = rememberScrollState()
+    val scroll = rememberLazyListState()
     var choosing by rememberSaveable { mutableStateOf(false) }
     if (home.planning) {
         HomePlanner(home) { home.planning = false }
@@ -52,114 +54,142 @@ internal fun PreferencesScreen(home: Home) {
             val pinPreview = maxHeight >= 510.dp
             var intensity by remember(style.strength) { mutableFloatStateOf(style.strength) }
             if (pinPreview) StylePreview(home, intensity)
-            Column(Modifier.fillMaxWidth().padding(top = if (pinPreview) 124.dp else 0.dp)
-                .verticalScroll(scroll).padding(bottom = 26.dp)) {
-                if (!pinPreview) StylePreview(home, intensity)
-                Section("LiquidDroid style")
-                StyleChoices(home) { choosing = true }
-                MenuItem(if (host.isHome) "Change default Home app" else "Set Liquid Home as default",
-                    Glyph.Home) { host.chooseHome() }
-                Section("Icon pack")
-                PackPicker(home)
-                Section("Home layout")
-                if (home.undoPlan?.second == style) {
-                    MenuItem("Undo plan", Glyph.Left) {
-                        home.undoPlan?.takeIf { it.second == home.style }?.let { home.store.customize(it.first) }
-                        home.undoPlan = null
+            // Keep the live tray pinned. Compose only the groups in view, so opening
+            // settings never decodes all wallpapers or starts every slider and switch.
+            LazyColumn(Modifier.fillMaxWidth().padding(top = if (pinPreview) 124.dp else 0.dp),
+                state = scroll, contentPadding = PaddingValues(bottom = 26.dp)) {
+                if (!pinPreview) item("preview") { StylePreview(home, intensity) }
+                item("scope") {
+                    Section("LiquidDroid style")
+                    StyleChoices(home) { choosing = true }
+                    MenuItem(if (host.isHome) "Change default Home app" else "Set Liquid Home as default",
+                        Glyph.Home) { host.chooseHome() }
+                }
+                item("pack") {
+                    Section("Icon pack")
+                    PackPicker(home)
+                }
+                item("layout") {
+                    Section("Home layout")
+                    if (home.undoPlan?.second == style) {
+                        MenuItem("Undo plan", Glyph.Left) {
+                            home.undoPlan?.takeIf { it.second == home.style }?.let { home.store.customize(it.first) }
+                            home.undoPlan = null
+                        }
+                    }
+                    HomeGroup {
+                        Toggle("Minimal text list", style.minimal) { save(style.copy(minimal = it)) }
+                        Toggle("Clock and date", style.widgets) { save(style.copy(widgets = it)) }
+                    }
+                    Spacer(Modifier.height(8.dp))
+                    if (style.widgets) {
+                        Choices("Home clock", ClockFace.entries, style.face, { it.name }) { save(style.copy(face = it)) }
                     }
                 }
-                HomeGroup {
-                    Toggle("Minimal text list", style.minimal) { save(style.copy(minimal = it)) }
-                    Toggle("Clock and date", style.widgets) { save(style.copy(widgets = it)) }
-                }
-                Spacer(Modifier.height(8.dp))
-                if (style.widgets) {
-                    Choices("Home clock", ClockFace.entries, style.face, { it.name }) { save(style.copy(face = it)) }
-                }
-                if (!style.styling.full) {
-                    Section("Glass panels")
-                    Text("Style panels independently of app icons.", color = Mist, fontSize = 14.sp)
-                    HomeSurface.entries.forEach { panel ->
-                        Toggle(panel.label, panel in style.surfaces) { on ->
-                            save(style.copy(surfaces = if (on) style.surfaces + panel else style.surfaces - panel))
+                item("panels") {
+                    if (!style.styling.full) {
+                        Section("Glass panels")
+                        Text("Style panels independently of app icons.", color = Mist, fontSize = 14.sp)
+                        HomeGroup {
+                            HomeSurface.entries.forEach { panel ->
+                                Toggle(panel.label, panel in style.surfaces) { on ->
+                                    save(style.copy(surfaces = if (on) style.surfaces + panel else style.surfaces - panel))
+                                }
+                            }
                         }
                     }
                 }
-                Section("Glass theme")
-                ThemePicker(style.theme) { save(style.copy(theme = it)) }
-                Section("Wallpaper")
-                val previews = Sky.entries.map { it.file }.distinct().associateWith { rememberPhoto(it, miniature = true) }
-                Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).selectableGroup(),
-                    horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                    Sky.entries.forEach { sky ->
-                        val active = sky == style.sky
-                        val shape = RoundedCornerShape(17.dp)
-                        Box(Modifier.width(57.dp).height(76.dp).clip(shape).landscape(sky, previews[sky.file])
-                            .border(if (active) 2.dp else 1.dp, if (active) Color.White else Frost, shape)
-                            .semantics { contentDescription = sky.name }
-                            .selectable(active, role = Role.RadioButton) { save(style.copy(sky = sky)) },
-                            Alignment.Center) {
-                            if (active) Symbol(Glyph.Check, 22.dp)
+                item("theme") {
+                    Section("Glass theme")
+                    ThemePicker(style.theme) { save(style.copy(theme = it)) }
+                }
+                item("wallpaper") {
+                    Section("Wallpaper")
+                    val previews = Sky.entries.map { it.file }.distinct().associateWith { rememberPhoto(it, miniature = true) }
+                    Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).selectableGroup(),
+                        horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                        Sky.entries.forEach { sky ->
+                            val active = sky == style.sky
+                            val shape = RoundedCornerShape(17.dp)
+                            Box(Modifier.width(57.dp).height(76.dp).clip(shape).landscape(sky, previews[sky.file])
+                                .border(if (active) 2.dp else 1.dp, if (active) Color.White else Frost, shape)
+                                .semantics { contentDescription = sky.name }
+                                .selectable(active, role = Role.RadioButton) { save(style.copy(sky = sky)) },
+                                Alignment.Center) {
+                                if (active) Symbol(Glyph.Check, 22.dp)
+                            }
                         }
                     }
+                    if (style.sky == Sky.Pearl || style.sky == Sky.Midnight) {
+                        MenuItem("Preview ${style.sky.name} in Android", Glyph.Wallpaper) { host.previewWallpaper(style.sky) }
+                        Text("Android asks before applying the wallpaper. Lock screen choices depend on your phone.",
+                            color = Mist, fontSize = 14.sp, lineHeight = 19.sp)
+                    }
                 }
-                if (style.sky == Sky.Pearl || style.sky == Sky.Midnight) {
-                    MenuItem("Preview ${style.sky.name} in Android", Glyph.Wallpaper) { host.previewWallpaper(style.sky) }
-                    Text("Android asks before applying the wallpaper. Lock screen choices depend on your phone.",
+                item("finish") {
+                    Section(if (style.styling.full) "Icon finish" else "Selected icon finish")
+                    val packs = Finish.entries.filter { style.styling.full || it != Finish.Original }
+                    val shown = if (style.finish in packs) style.finish else Finish.Clear
+                    Choices("Icon finish", packs, shown, { it.label }) { save(style.copy(finish = it)) }
+                    Text(when (shown) {
+                        Finish.Clear -> "Soft white symbols on clear glass."
+                        Finish.ColorGlass -> "Keep each app’s colors on a clear lens."
+                        Finish.Tinted -> "Tint symbols with the glass theme."
+                        Finish.Original -> "Keep the colors and background of each app."
+                    }, color = Mist, fontSize = 14.sp, modifier = Modifier.padding(top = 6.dp))
+                }
+                item("dock") {
+                    Section("Dock")
+                    Choices("Dock shape", DockShape.entries, style.dock, { it.label }) { save(style.copy(dock = it)) }
+                    Text("Glass intensity", color = Mist, modifier = Modifier.padding(top = 18.dp))
+                    HomeLevel(intensity, { intensity = it },
+                        Modifier.fillMaxWidth().heightIn(min = 48.dp).semantics { contentDescription = "Glass intensity" },
+                        0f..1f, finished = { save(home.style.copy(strength = intensity)) })
+                    HomeGroup {
+                        Toggle("Large icons", style.large) { save(style.copy(large = it)) }
+                        Toggle("Show app names", style.labels) { save(style.copy(labels = it)) }
+                    }
+                }
+                item("access") {
+                    Section("Accessibility")
+                    HomeGroup {
+                        if (home.store.systemQuiet) SystemEffect("Motion")
+                        else Toggle("Reduce motion", style.quiet) { save(style.copy(quiet = it)) }
+                        if (home.store.systemSolid) SystemEffect("Transparency")
+                        else Toggle("Reduce transparency", style.solid) { save(style.copy(solid = it)) }
+                    }
+                }
+                item("android") {
+                    Section("Home screen")
+                    MenuItem("Edit Home Screen", Glyph.Edit) { home.edit() }
+                    MenuItem("Edit Control Center", Glyph.Controls) {
+                        home.settings = false
+                        home.editingTools = true
+                        home.showControls(true)
+                    }
+                    if (!host.isHome) MenuItem("Android Home app settings", Glyph.Settings) { host.open(Tool.Home) }
+                    MenuItem("Android wallpaper and lock screen", Glyph.Wallpaper) { host.open(Tool.Wallpaper) }
+                    Text("The depth clock appears on Home. Android controls lock screen options, which vary by device.",
                         color = Mist, fontSize = 14.sp, lineHeight = 19.sp)
+                    MenuItem("Android settings", Glyph.Settings) { host.open(Tool.Settings) }
+                    MenuItem("Display settings", Glyph.Display) { host.open(Tool.Display) }
+                    MenuItem("Accessibility settings", Glyph.Settings) { host.open(Tool.Accessibility) }
                 }
-                Section(if (style.styling.full) "Icon finish" else "Selected icon finish")
-                val packs = Finish.entries.filter { style.styling.full || it != Finish.Original }
-                val shown = if (style.finish in packs) style.finish else Finish.Clear
-                Choices("Icon finish", packs, shown, { it.label }) { save(style.copy(finish = it)) }
-                Text(when (shown) {
-                    Finish.Clear -> "Soft white symbols on clear glass."
-                    Finish.ColorGlass -> "Keep each app’s colors on a clear lens."
-                    Finish.Tinted -> "Tint symbols with the glass theme."
-                    Finish.Original -> "Keep the colors and background of each app."
-                }, color = Mist, fontSize = 14.sp, modifier = Modifier.padding(top = 6.dp))
-                Section("Dock")
-                Choices("Dock shape", DockShape.entries, style.dock, { it.label }) { save(style.copy(dock = it)) }
-                Text("Glass intensity", color = Mist, modifier = Modifier.padding(top = 18.dp))
-                HomeLevel(intensity, { intensity = it },
-                    Modifier.fillMaxWidth().heightIn(min = 48.dp).semantics { contentDescription = "Glass intensity" },
-                    0f..1f, finished = { save(home.style.copy(strength = intensity)) })
-                HomeGroup {
-                    Toggle("Large icons", style.large) { save(style.copy(large = it)) }
-                    Toggle("Show app names", style.labels) { save(style.copy(labels = it)) }
+                item("media") {
+                    Section("Media")
+                    var access by remember { mutableStateOf(false) }
+                    MenuItem("Now Playing access", Glyph.Music) { access = true }
+                    if (access) MediaPermission(host) { access = false }
+                    Text("Manage or revoke notification access for active media sessions.", color = Mist, fontSize = 14.sp)
                 }
-                Section("Accessibility")
-                HomeGroup {
-                    if (home.store.systemQuiet) SystemEffect("Motion")
-                    else Toggle("Reduce motion", style.quiet) { save(style.copy(quiet = it)) }
-                    if (home.store.systemSolid) SystemEffect("Transparency")
-                    else Toggle("Reduce transparency", style.solid) { save(style.copy(solid = it)) }
+                item("gestures") {
+                    Section("Gestures")
+                    Text("Hold Search for Home settings. Swipe up for App Library or down to search. Pull down from the upper right below the status bar for Control Center. Touch and hold an app for options.",
+                        color = Mist, fontSize = 15.sp, lineHeight = 21.sp)
+                    Spacer(Modifier.height(12.dp))
+                    Text("In Edit, hold and drag an icon, or choose Move to a position and tap a slot on any page. Moving onto another app swaps the two positions.",
+                        color = Mist, fontSize = 15.sp, lineHeight = 21.sp)
                 }
-                Section("Home screen")
-                MenuItem("Edit Home Screen", Glyph.Edit) { home.edit() }
-                MenuItem("Edit Control Center", Glyph.Controls) {
-                    home.settings = false
-                    home.editingTools = true
-                    home.showControls(true)
-                }
-                if (!host.isHome) MenuItem("Android Home app settings", Glyph.Settings) { host.open(Tool.Home) }
-                MenuItem("Android wallpaper and lock screen", Glyph.Wallpaper) { host.open(Tool.Wallpaper) }
-                Text("The depth clock appears on Home. Android controls lock screen options, which vary by device.",
-                    color = Mist, fontSize = 14.sp, lineHeight = 19.sp)
-                MenuItem("Android settings", Glyph.Settings) { host.open(Tool.Settings) }
-                MenuItem("Display settings", Glyph.Display) { host.open(Tool.Display) }
-                MenuItem("Accessibility settings", Glyph.Settings) { host.open(Tool.Accessibility) }
-                Section("Media")
-                var access by remember { mutableStateOf(false) }
-                MenuItem("Now Playing access", Glyph.Music) { access = true }
-                if (access) MediaPermission(host) { access = false }
-                Text("Manage or revoke notification access for active media sessions.", color = Mist, fontSize = 14.sp)
-                Section("Gestures")
-                Text("Hold Search for Home settings. Swipe up for App Library or down to search. Pull down from the upper right below the status bar for Control Center. Touch and hold an app for options.",
-                    color = Mist, fontSize = 15.sp, lineHeight = 21.sp)
-                Spacer(Modifier.height(12.dp))
-                Text("In Edit, hold and drag an icon, or choose Move to a position and tap a slot on any page. Moving onto another app swaps the two positions.",
-                    color = Mist, fontSize = 15.sp, lineHeight = 21.sp)
             }
         }
     }

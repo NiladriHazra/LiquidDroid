@@ -13,6 +13,11 @@ on:
       - 'rust-toolchain.toml'
       - '.github/workflows/launcher.yml'
   workflow_dispatch:
+    inputs:
+      stress:
+        description: Also run the Home performance suite on a second clean Android 15 AVD
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -58,7 +63,7 @@ jobs:
     needs: planner
     name: Build, lint and test Liquid Home
     runs-on: ubuntu-24.04
-    timeout-minutes: 25
+    timeout-minutes: 40
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -78,11 +83,36 @@ jobs:
         run: ./launcher/gradlew --no-daemon :compileDebugKotlin
       - name: Verify and extract the release used by the gallery controls
         run: ./launcher/prepare.sh
+      # This PR predates the shared harness. Use its reviewed revision only when
+      # the checkout does not already contain the main branch's instrumentation.
+      - name: Read the verified Home stress harness
+        if: inputs.stress && hashFiles('tools/home-performance/probe.py') == ''
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          ref: c4ad219cdb6cd0f9a8a0ed5b6f49ccf46a37bd42
+          path: stress-reference
+          sparse-checkout: tools/home-performance
       - name: Build LiquidDroid Compose APKs, run unit tests and lint
-        run: ./launcher/gradlew --no-daemon -PliquidHome -PappearanceProbes :assembleDebug :assembleDebugAndroidTest :testDebugUnitTest :lintDebug :probe:assembleDebug
+        shell: bash
+        env:
+          MEASURE: ${{ inputs.stress }}
+        run: |
+          set -euo pipefail
+          init=()
+          if [[ "$MEASURE" == true ]]; then
+            if [[ ! -f tools/home-performance/probe.py ]]; then
+              mkdir -p tools
+              cp -R stress-reference/tools/home-performance tools/
+            fi
+            python3 -B -m unittest discover -s tools/home-performance
+            init=(-I "$PWD/tools/home-performance/test-source.gradle")
+          fi
+          ./launcher/gradlew --no-daemon -PliquidHome -PappearanceProbes "${init[@]}" \
+            :assembleDebug :assembleDebugAndroidTest :testDebugUnitTest :lintDebug :probe:assembleDebug
       - name: Exercise launcher gestures and playback on a disposable Android 15 phone
         if: github.event_name == 'workflow_dispatch'
-        timeout-minutes: 12
+        timeout-minutes: 17
         shell: bash
         run: |
           set -euo pipefail
@@ -94,27 +124,17 @@ jobs:
           if [[ ! -w /dev/kvm ]]; then
             sudo setfacl -m "u:$(id -un):rw" /dev/kvm
           fi
-          name=LiquidHomeCi
-          serial=emulator-5584
-          echo no | avdmanager create avd -n "$name" -k "$image" -d pixel_4
-          config="$ANDROID_AVD_HOME/$name.avd/config.ini"
-          sed -i -E '/^(hw.lcd.(width|height|density)|skin.(dynamic|name|path)) *=/d' "$config"
-          cat >> "$config" <<'PHONE'
-          hw.lcd.width=630
-          hw.lcd.height=1365
-          hw.lcd.density=264
-          skin.dynamic=yes
-          skin.name=630x1365
-          skin.path=630x1365
-          PHONE
-          emulator -avd "$name" -port 5584 -accel on -cores 2 -memory 2560 -gpu swiftshader \
-            -no-boot-anim -no-window -no-snapshot -no-audio -no-metrics -camera-front none -camera-back none \
-            >"$RUNNER_TEMP/launcher-emulator.log" 2>&1 &
-          emulator_pid=$!
-          trap 'kill "$emulator_pid" 2>/dev/null || true' EXIT
-          python3 -B launcher/verify_device.py --serial "$serial" --avd "$name" --install
-          python3 -B launcher/smoke.py --serial "$serial" --avd "$name"
-          python3 -B launcher/verify_appearance.py --serial "$serial" --avd "$name"
+          ./launcher/tools/cloud-check LiquidHomeCi 5584
+      - name: Measure the same APK on a fresh Android 15 AVD
+        if: github.event_name == 'workflow_dispatch' && inputs.stress
+        timeout-minutes: 12
+        shell: bash
+        run: |
+          set -euo pipefail
+          export PATH="$ANDROID_HOME/cmdline-tools/latest/bin:$ANDROID_HOME/platform-tools:$ANDROID_HOME/emulator:$PATH"
+          export ANDROID_AVD_HOME="$RUNNER_TEMP/home-perf-avd"
+          mkdir "$ANDROID_AVD_HOME"
+          ./launcher/tools/cloud-check HomePerf35 5592
       - name: Verify the tested debug APK
         if: github.event_name == 'workflow_dispatch'
         shell: bash
@@ -131,6 +151,7 @@ jobs:
           for file in rune_pearl_dark.png rune_pearl_light.png lagoon.jpg; do
             grep -Fx "assets/$file" "$RUNNER_TEMP/launcher-files.txt"
           done
+          grep -Fx "lib/arm64-v8a/libliquiddroid_optics.so" "$RUNNER_TEMP/launcher-files.txt"
           sha256sum "$apk"
       - name: Retain only the disposable runner's debug APK for one day
         if: github.event_name == 'workflow_dispatch'

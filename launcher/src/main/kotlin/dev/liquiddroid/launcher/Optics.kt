@@ -128,23 +128,28 @@ private class Gravity(
 }
 
 @Composable
-internal fun Modifier.illuminate(light: Illumination): Modifier {
+internal fun Modifier.illuminate(light: Illumination, visible: Boolean): Modifier {
     val scope = rememberCoroutineScope()
-    if (!light.interactive) return this
+    // Keep the ancestor in the pointer hit path when the first movement
+    // brings up Control Center. Removing it cancels the drag underneath.
+    val active by rememberUpdatedState(visible && light.interactive)
     return pointerInput(light) {
         awaitEachGesture {
             val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
+            if (!active) return@awaitEachGesture
             light.touch = down.position
             // LiquidDroid Free lens lift and release responses from dynamics.rs.
             light.energy.aim(scope, 1f, .155f)
             try {
                 while (true) {
                     val p = awaitPointerEvent(PointerEventPass.Initial).changes.firstOrNull { it.id == down.id } ?: break
+                    if (!active) break
                     light.touch = p.position
                     if (!p.pressed) break
                 }
             } finally {
-                light.energy.aim(scope, 0f, .225f)
+                // The visibility effect already cleared a hidden lens.
+                if (active) light.energy.aim(scope, 0f, .225f)
             }
         }
     }
