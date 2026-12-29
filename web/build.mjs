@@ -78,6 +78,7 @@ if (distribution || !siteOnly || !['br','gz'].every(ext=>existsSync(join(pkg,'ru
 }
 cpSync('site',out,{recursive:true})
 cpSync('static',pkg,{recursive:true})
+copyFileSync('site/mark.svg',join(pkg,'mark.svg'))
 copyFileSync('../gallery/art/rune_pearl_light.png',join(pkg,'pearl.png'))
 copyFileSync('../gallery/art/rune_pearl_dark.png',join(pkg,'ink.png'))
 copyFileSync('soft.js',join(pkg,'soft.js'))
@@ -87,14 +88,14 @@ copyFileSync('../LICENSE',join(pkg,'LICENSE'))
 cpSync('../docs/licenses',join(pkg,'licenses'),{recursive:true})
 if(!siteOnly || !existsSync(join(pkg,'licenses/dependencies.tsv')))notices(join(pkg,'licenses'))
 copyFileSync('NOTICES.md',join(pkg,'NOTICES.md'))
-for(const f of ['react.js','react.d.ts','surface.js','surface.d.ts','surface-core.js','surface-core.d.ts'])copyFileSync('react/'+f,join(pkg,f))
+for(const f of ['react.js','react.d.ts','surface.js','surface.d.ts','surface-core.js','surface-core.d.ts','surface-light.js','surface-lens.js'])copyFileSync('react/'+f,join(pkg,f))
 if(existsSync('react-guide.md'))copyFileSync('react-guide.md',join(pkg,'README.md'))
 if(existsSync('surface-guide.md'))copyFileSync('surface-guide.md',join(pkg,'surface-guide.md'))
 const {name,version,license,peerDependencies,peerDependenciesMeta}=JSON.parse(src('package.json'))
 const entry=name=>({types:'./'+name+'.d.ts',default:'./'+name+'.js'})
 const exports={'.':entry('index'),'./react':entry('react'),'./surface':entry('surface'),
   './surface-core':entry('surface-core'),'./pearl.png':'./pearl.png','./ink.png':'./ink.png',
-  './lagoon.svg':'./lagoon.svg'}
+  './lagoon.svg':'./lagoon.svg','./mark.svg':'./mark.svg'}
 writeFileSync(join(pkg,'package.json'), JSON.stringify({name,version,license,type:'module',exports,types:'./index.d.ts',private:true,peerDependencies,peerDependenciesMeta},null,2))
 writeFileSync(join(pkg,'.npmignore'),'*.br\n*.gz\n')
 const modules=['lib','scenes','pickers','lists','overlays','binding']

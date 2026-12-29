@@ -1,5 +1,6 @@
 """Run with the isolated dependencies in tests/react.py after building the package."""
 import argparse
+import io
 import json
 import shutil
 import subprocess
@@ -10,6 +11,7 @@ from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
 from playwright.sync_api import sync_playwright
+from PIL import Image
 
 WEB = Path(__file__).resolve().parents[1]
 PAGE = """<!doctype html><meta charset=utf-8><link rel=icon href="data:,">
@@ -17,11 +19,11 @@ PAGE = """<!doctype html><meta charset=utf-8><link rel=icon href="data:,">
 *{box-sizing:border-box}
 body{margin:0;color:white;background:#212329;font:16px system-ui}
 #stage{height:440px;position:relative;background:url('./pearl.png') center/cover}
-.controls{display:flex;justify-content:center;gap:14px;position:absolute;left:0;right:0;top:40%}
+.controls{display:flex;justify-content:center;gap:11px;position:absolute;left:0;right:0;margin:auto;width:max-content;top:40%}
 .tabs,.search{display:flex;align-items:center;padding:7px;gap:2px}
 button{font:600 17px system-ui;border:0;color:inherit;background:none;border-radius:40px;
   cursor:pointer;text-shadow:0 1px 3px #10203044;display:grid;place-items:center;height:50px;width:114px}
-button[aria-pressed=true]{background:#ffffff47;box-shadow:inset 0 1px 1px #ffffff70}
+button[aria-pressed=true]{color:#0b52ad}
 .search button{width:50px}
 .readout{position:absolute;top:26px;left:30px;padding:10px 18px;font-weight:600}
 #grid{position:relative;width:480px;height:320px}
@@ -36,11 +38,10 @@ class Quiet(SimpleHTTPRequestHandler):
         pass
 
 
-def prepare(work, source):
+def prepare(work, source, library):
     package = work / "node_modules/liquiddroid-web"
     package.mkdir(parents=True)
-    library = WEB / "build/site/liquiddroid"
-    for name in ["surface.js", "surface-core.js", "surface.d.ts", "surface-core.d.ts"]:
+    for name in ["surface.js", "surface-core.js", "surface-light.js", "surface-lens.js", "surface.d.ts", "surface-core.d.ts"]:
         shutil.copyfile((WEB / "react" if source else library) / name, package / name)
     shutil.copyfile((WEB if source else library) / "index.d.ts", package / "index.d.ts")
     shutil.copyfile(library / "pearl.png", work / "pearl.png")
@@ -60,6 +61,8 @@ def prepare(work, source):
         import { GlassSurface } from 'liquiddroid-web/surface'
         const html = renderToString(createElement(GlassSurface, {radius:12}, createElement('button', {}, 'Save')))
         if (html !== '<div><button>Save</button></div>') throw new Error(html)
+        const fixed = renderToString(createElement(GlassSurface, {width:300, height:62}, 'Dock'))
+        if (!fixed.includes('width:300px') || !fixed.includes('height:62px')) throw new Error(fixed)
     """], cwd=work, check=True)
     subprocess.run([tools / "esbuild", "app.tsx", "--bundle", "--format=esm",
                     "--outfile=app.js", "--log-level=error"], cwd=work, check=True)
@@ -67,19 +70,66 @@ def prepare(work, source):
 
 def check(page, address, picture):
     faults = []
-    page.on("pageerror", lambda error: faults.append(str(error)[:240]))
+    def failure(error):
+        faults.append(str(error)[:240])
+        print(faults[-1], flush=True)
+    page.on("pageerror", failure)
     page.set_default_timeout(20000)
     page.goto(address)
     js, wait = page.evaluate, page.wait_for_function
-    wait("""() => document.querySelectorAll('[data-liquid-surface=refracted]').length === 2""")
+    wait("""() => document.querySelector('.controls > [data-liquid-surface=refracted]') && document.querySelector('[data-glass-lens]')?.style.width""")
     assert js("window.pill.current === document.querySelector('.tabs')")
-    assert js("document.querySelectorAll('[data-liquid-surface=blur]').length === 1")
+    assert js("document.querySelector('.readout > [data-liquid-surface=blur]') !== null")
     assert js("""() => {
-      const style = getComputedStyle(document.querySelector('[data-liquid-surface=blur]'))
+      const style = getComputedStyle(document.querySelector('.readout > [data-liquid-surface=blur]'))
       return (style.backdropFilter || style.webkitBackdropFilter).includes('blur(9px)')
     }""")
     if picture:
         page.locator("#stage").screenshot(path=picture)
+    # The active lens moves with a held pointer before committing selection.
+    tabs = page.locator(".tabs")
+    box = tabs.bounding_box()
+    center = box["y"] + box["height"] / 2
+    js("""() => {
+      window.lensX = () => document.querySelector('[data-glass-lens]').getBoundingClientRect().left
+      window.dockCanvas = document.querySelector('.controls > [data-liquid-surface] canvas')
+      window.bridgeAlpha = () => dockCanvas.getContext('2d').getImageData(377,44,1,1).data[3]
+    }""")
+    # A stationary photo and its merged pieces need no recurring paints.
+    assert js("""async () => {
+      const frame = () => new Promise(requestAnimationFrame)
+      await frame()
+      await frame()
+      const target = dockCanvas.getContext('2d')
+      const paint = target.putImageData
+      let repaints = 0
+      target.putImageData = function (...args) { repaints++; return paint.apply(this, args) }
+      for (let n=0;n<6;n++) await frame()
+      target.putImageData = paint
+      return repaints
+    }""") == 0
+    assert js("bridgeAlpha()") > 180
+    x0 = js("lensX()")
+    page.mouse.move(box["x"] + 50, center)
+    page.mouse.down()
+    page.mouse.move(box["x"] + 206, center, steps=5)
+    wait("x => lensX() > x+65 && parseFloat(pill.current.style.getPropertyValue('--glass-press')) > .25", arg=x0)
+    assert page.locator(".readout").text_content() == "Explore"
+    assert js("document.querySelector('[data-glass-lens] canvas').width > 20")
+    if picture:
+        page.locator("#stage").screenshot(path=picture.with_name(picture.stem+'-held.png'))
+    page.mouse.move(box["x"] + 302, center, steps=4)
+    page.mouse.up()
+    wait("() => document.querySelector('.readout').textContent === 'Saved'")
+    wait("() => pill.current.style.getPropertyValue('--glass-press') === '0'")
+    page.get_by_role("button", name="Saved").focus()
+    page.keyboard.press("Home")
+    wait("() => document.querySelector('.readout').textContent === 'Explore'")
+    # Increasing the gap beyond the merge radius must separate the bridge.
+    js("document.querySelector('.controls').style.columnGap = '32px'")
+    wait("() => bridgeAlpha() === 0")
+    js("document.querySelector('.controls').style.columnGap = '11px'")
+    wait("() => bridgeAlpha() > 180")
     listen = page.get_by_role("button", name="Listen")
     listen.click()
     assert listen.get_attribute("aria-pressed") == "true"
@@ -92,17 +142,136 @@ def check(page, address, picture):
     page.get_by_role("button", name="Search").click()
     wait("""() => document.querySelector('.readout').textContent === 'Search'""")
     assert js("!errors.length"), js("errors")
+    # Accessible sliders and switches use the same imperative lens controller
+    # as React. A bare surface has no optical layer of its own.
+    js("""() => {
+      const track = window.track = document.createElement('div')
+      track.style.cssText = 'position:absolute;left:34px;top:350px;width:260px;height:44px'
+      track.setAttribute('aria-label','Volume')
+      document.body.append(track)
+      window.control = mountGlassSurface(track,{bare:true,intro:false})
+      window.values = []
+      window.thumb = mountGlassLens(track,{control:'slider',value:.2,width:44,height:30,inset:3,
+        onChange:v => values.push(v)})
+    }""")
+    slider = page.get_by_role("slider", name="Volume")
+    slider.press("End")
+    assert slider.get_attribute("aria-valuenow") == "1"
+    page.mouse.move(269, 372)
+    page.mouse.down()
+    page.mouse.move(118, 372, steps=6)
+    page.mouse.up()
+    assert .23 < float(slider.get_attribute("aria-valuenow")) < .35
+    assert js("values.length > 3")
+    wait("() => parseFloat(track.style.getPropertyValue('--glass-fill')) < 100")
+    js("""thumb.destroy()
+          track.setAttribute('aria-label','Sound')
+          window.toggle = mountGlassLens(track,{control:'switch',value:0,onChange:v=>values.push(v)})""")
+    toggle = page.get_by_role("switch",name="Sound")
+    toggle.press("Space")
+    assert toggle.get_attribute("aria-checked") == "true"
+    page.mouse.click(190,372)
+    assert toggle.get_attribute("aria-checked") == "false"
+    js("""() => {
+      const nodes = ['One','Two','Three'].map(name => {
+        const b = document.createElement('button')
+        b.textContent = name
+        b.setAttribute('role','tab')
+        track.append(b)
+        return b
+      })
+      nodes[1].disabled = true
+      toggle.update({control:'segments',value:0})
+      track.style.display = 'flex'
+    }""")
+    assert js("!track.hasAttribute('aria-checked') && !track.hasAttribute('role')")
+    first = page.get_by_role("tab",name="One")
+    third = page.get_by_role("tab",name="Three")
+    first.press("ArrowRight")
+    assert first.get_attribute("aria-selected") == "false"
+    assert third.get_attribute("aria-selected") == "true"
+    js("toggle.update({value:0}); toggle.destroy(); control.destroy()")
+    assert not first.get_attribute("aria-selected")
+    js("track.remove()")
+    # CSS-only content can still be displaced by the browser without reading
+    # any page pixels. Check the actual composite independently from the canvas.
+    js("""() => {
+      window.stripes = document.createElement('div')
+      stripes.style.cssText = 'position:absolute;left:50px;top:12px;width:300px;height:80px;' +
+        'background:repeating-linear-gradient(90deg,#f00 0 7px,#00f 7px 19px)'
+      document.querySelector('#grid').append(stripes)
+      const pane = document.createElement('div')
+      pane.style.cssText = 'position:absolute;left:20px;top:10px;width:240px;height:60px'
+      stripes.append(pane)
+      window.nativeGlass = mountGlassSurface(pane, { backdrop:null,intro:false,tintOpacity:0,
+        frost:0,refraction:1,shadow:0,shine:0 })
+    }""")
+    stripe = page.locator('#grid > div').last
+    def outline():
+        return Image.open(io.BytesIO(stripe.screenshot())).convert('RGB').getpixel((22,40))
+    if page.context.browser.browser_type.name == 'chromium':
+        assert outline()[2] > 200, outline()
+    js("nativeGlass.update({refraction:0})")
+    wait("() => !stripes.querySelector('[data-liquid-surface]').style.backdropFilter.includes('url')")
+    assert outline()[0] > 200, outline()
+    js("nativeGlass.destroy(); stripes.remove()")
     js("Object.assign(window, probe()); void 0")
     wait("() => !!host.querySelector('[data-liquid-surface=refracted]')")
     assert js("read(32,30)") == [102, 150, 252, 255], js("read(32,30)")
+    # A transparent outline keeps its hole and its outside pixels clear.
+    js("""() => {
+      const shape = document.createElement('canvas')
+      shape.width=shape.height=80
+      const brush = shape.getContext('2d')
+      brush.fillRect(0,0,80,80)
+      brush.clearRect(25,25,30,30)
+      lens.update({shape:shape.toDataURL()})
+    }""")
+    wait("() => read(120,40)[3] === 0 && read(89,40)[3] === 255 && read(32,40)[3] === 0")
+    js("lens.update({shape:undefined})")
+    wait("() => read(120,40)[3] === 255")
+    # A nested cutout samples the outer scene directly, even when its parent
+    # registered later. A transformed nested surface stays aligned.
+    js("""() => {
+      window.inside = document.createElement('div')
+      inside.style.cssText = 'position:absolute;left:50px;top:10px;width:120px;height:60px'
+      host.append(inside)
+      window.slice = mountGlassSurface(inside, {cutout:true,refraction:0,frost:0,backdropFit:'fill',intro:false})
+      window.insidePixel = () => inside.querySelector('canvas').getContext('2d').getImageData(30,30,1,1).data[0]
+    }""")
+    wait("() => !!inside.querySelector('[data-liquid-surface=refracted]') && insidePixel() === 150")
     js("host.style.left = '100px'; lens.update()")
+    wait("() => insidePixel() === 180")
+    js("slice.destroy(); inside.remove()")
     wait("() => read(32,30)[0] === 132")
     js("host.style.width = '280px'")
     wait("() => host.querySelector('canvas').width === 280")
     js("lens.update({refraction:1})")
     wait("() => read(2,40)[0] > 109")
-    js("lens.update({followPointer:true, elasticity:0})")
-    baseline = js("read(2,40)[0]")
+    # Count actual redraws. A resting meter must not request its own frames.
+    js("""() => {
+      window.rates = []
+      lens.update({showFps:true, onFrame:fps => rates.push(fps)})
+    }""")
+    wait("() => !!host.querySelector('[data-glass-fps]')")
+    js("""async () => {
+      for (let i=0;i<7;i++) {
+        lens.update({lightAngle:i})
+        await new Promise(requestAnimationFrame)
+      }
+    }""")
+    wait("() => rates.some(fps => fps > 0)")
+    wait("() => rates.at(-1) === null && host.querySelector('[data-glass-fps]').textContent === 'Idle'")
+    assert js("""async () => {
+      const real = window.requestAnimationFrame
+      let count = 0
+      window.requestAnimationFrame = fn => { count++; return real(fn) }
+      await new Promise(resolve => setTimeout(resolve,120))
+      window.requestAnimationFrame = real
+      return count
+    }""") == 0
+    js("lens.update({showFps:false, onFrame:undefined, lightAngle:0, followPointer:true, elasticity:0})")
+    baseline = js("() => new Promise(resolve => requestAnimationFrame(() => resolve(read(2,40)[0])))")
     page.mouse.move(364, 602)
     wait("v => read(2,40)[0] !== v", arg=baseline)
     page.emulate_media(reduced_motion="reduce")
@@ -146,7 +315,8 @@ def check(page, address, picture):
     wait("() => read(32,30)[0] === 55")
     js("photo.src='data:image/png;base64,AA=='")
     wait("() => errors.length === 1 && !!host.querySelector('[data-liquid-surface=blur]')")
-    assert js("host.querySelector('canvas').width === 1")
+    # A transparent rim is still drawn in CSS fallback. No stale opaque image.
+    assert js("read(32,30)[3] < 128")
     js("photo.src=url")
     wait("() => !!host.querySelector('[data-liquid-surface=refracted]') && read(32,30)[0] === 137")
     js("lens.update({opaque:true})")
@@ -163,7 +333,7 @@ def check(page, address, picture):
     assert js("errors.length") == 2
     assert js("!document.querySelector('[data-liquid-surface]') && !pill.current")
     assert not faults, faults
-    print("Passed typed React and DOM surfaces, native controls, alignment, refraction, "
+    print("Passed React and DOM groups, drag selection, merge, slider, switch, shape masks, alignment, refraction, "
           "pointer, resize, reduced motion, image fallback and teardown")
 
 
@@ -173,10 +343,11 @@ def main():
     parser.add_argument("--browser", choices=("chrome", "webkit"), default="chrome")
     parser.add_argument("--picture", type=Path)
     parser.add_argument("--deps", type=Path, default=WEB / "build/react-check")
+    parser.add_argument("--library", type=Path, default=WEB / "build/site/liquiddroid")
     args = parser.parse_args()
     with tempfile.TemporaryDirectory(dir=args.deps.resolve()) as tmp, sync_playwright() as pw:
         work = Path(tmp)
-        prepare(work, args.source)
+        prepare(work, args.source, args.library.resolve())
         with ThreadingHTTPServer(("127.0.0.1", 0), partial(Quiet, directory=tmp)) as server:
             threading.Thread(target=server.serve_forever, daemon=True).start()
             browser = pw.webkit.launch() if args.browser == "webkit" else pw.chromium.launch(channel="chrome")

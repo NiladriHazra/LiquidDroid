@@ -1,7 +1,7 @@
 // Exercise exactly the text copied in the React and Copy for AI actions.
 import { catalog } from '../build/site/catalog.js'
 import { glassDefaults } from '../site/controls.js'
-import { artworkFiles, reactExample, surfaceItem } from '../site/snippets.js'
+import { artworkFiles, domExample, reactExample, surfaceItem } from '../site/snippets.js'
 
 export const defaults = {
   appearance: 'dark', quality: 'auto', ...glassDefaults, opaque: false, reducedMotion: false,
@@ -15,4 +15,12 @@ export const examples = [surfaceItem, ...catalog].map((item, index) => {
   const art = item === surfaceItem ? 'lagoon' : Object.keys(artworkFiles)[index % 3]
   const pan = settings === adjusted ? .23 : .5
   return { item, settings, art, pan, jsx: reactExample(item, settings, art, pan) }
+})
+
+export const scenes = ['tabs','slider','switch','shape','wallpaper'].map(scene => {
+  const settings = scene === 'tabs' ? defaults : adjusted
+  const art = 'lagoon', pan = settings === defaults ? .5 : .23
+  return { scene, settings, art, pan,
+    jsx: reactExample(surfaceItem, settings, art, pan, scene),
+    html: domExample(settings, art, pan, scene) }
 })

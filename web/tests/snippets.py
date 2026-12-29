@@ -38,11 +38,15 @@ def build_client(work):
         package.parent.mkdir()
         package.symlink_to(WEB / "build/site/liquiddroid", target_is_directory=True)
     emitted = subprocess.check_output(["node", "--input-type=module", "-e", """
-      import { examples } from './tests/snippets-fixture.mjs'
-      console.log(JSON.stringify(examples.map(({item, jsx}) => [item.id, jsx])))
+      import { examples, scenes } from './tests/snippets-fixture.mjs'
+      console.log(JSON.stringify({ cases: examples.map(({item, jsx}) => [item.id, jsx]), scenes }))
     """], cwd=WEB)
-    cases = dict(json.loads(emitted))
-    assert len(cases) == 52
+    emitted = json.loads(emitted)
+    cases, scenes = dict(emitted["cases"]), emitted["scenes"]
+    assert len(cases) == 52 and len(scenes) == 5
+    for example in scenes:
+        if example["scene"] != "tabs":
+            cases["glass-surface-" + example["scene"]] = example["jsx"]
     for name, jsx in cases.items():
         (work / f"{name}.tsx").write_text(jsx)
     # Use the actual text in both parsers. TypeScript alone can accept type
@@ -75,6 +79,11 @@ def build_client(work):
       }
     """)
     subprocess.run([tools / "vite", "build", "--logLevel", "error"], cwd=work, check=True)
+    served = work / "served/preview"
+    (served / "liquiddroid").symlink_to(work / "node_modules/liquiddroid-web", target_is_directory=True)
+    for example in scenes:
+        (served / (example["scene"] + ".html")).write_text(
+            '<!doctype html><meta charset="utf-8"><link rel="icon" href="data:,">' + example["html"])
     return list(cases)
 
 
@@ -92,6 +101,63 @@ def exercise(page, address, names):
         wait("""label => document.querySelector('[aria-live=polite]')?.textContent === label &&
                !!document.querySelector('[data-liquid-surface=refracted]')""", arg=label)
 
+    def verify_demo(scene, dom=False):
+        if dom:
+            page.goto(address + scene + ".html")
+        elif scene != "tabs":
+            js("id => show(id)", "glass-surface-" + scene)
+        if scene == "tabs":
+            profile = page.get_by_role("button", name="Profile", exact=True)
+            profile.wait_for()
+            wait("() => !!document.querySelector('[data-liquid-surface=refracted]')")
+            profile.click()
+            assert profile.get_attribute("aria-pressed") == "true"
+            search = page.get_by_role("button", name="Search", exact=True)
+            search.click()
+            field = page.get_by_role("searchbox", name="Find destination")
+            field.fill("ave")
+            panel = page.get_by_role("search")
+            assert panel.get_by_role("button").count() == 1
+            panel.get_by_role("button", name="Saved").click()
+            assert search.get_attribute("aria-expanded") == "false"
+            assert page.get_by_role("button", name="Saved").get_attribute("aria-pressed") == "true"
+            assert search.evaluate("button => button === document.activeElement")
+            search.click()
+            field.press("Escape")
+            assert search.get_attribute("aria-expanded") == "false"
+        elif scene == "slider":
+            slider = page.get_by_role("slider", name="Volume")
+            slider.wait_for()
+            assert slider.get_attribute("aria-valuenow") == "0.62"
+            slider.press("End")
+            wait("() => document.querySelector('output').value === 'Volume 100%'")
+            slider.press("Home")
+            wait("() => document.querySelector('output').value === 'Volume 0%'")
+        elif scene == "switch":
+            toggle = page.get_by_role("switch", name="Sound")
+            toggle.wait_for()
+            assert toggle.get_attribute("aria-checked") == "true"
+            toggle.press("Space")
+            wait("() => document.querySelector('output').value === 'Sound off'")
+            toggle.click()
+            wait("() => document.querySelector('output').value === 'Sound on'")
+        elif scene == "shape":
+            page.get_by_role("img", name="LiquidDroid glass mark").wait_for()
+            wait("""() => {
+              const c = document.querySelector('[role=img] [data-liquid-surface=refracted] canvas')
+              if (!c || c.width !== 222) return false
+              const alpha = (x,y) => c.getContext('2d').getImageData(x,y,1,1).data[3]
+              return alpha(111,111) === 255 && !alpha(18,18)
+            }""")
+        elif dom:
+            wait("() => !!document.querySelector('[data-liquid-surface=refracted]')")
+            page.get_by_role("button", name="Change wallpaper").click()
+            assert "ink.png" in js("document.querySelector('#glass').parentElement.style.backgroundImage")
+        assert not failures, (scene, dom, failures)
+
+    demos = ["tabs", "slider", "switch", "shape", "wallpaper"]
+    for scene in demos:
+        verify_demo(scene)
     surface("Lagoon")
     page.get_by_role("button", name="Next wallpaper").click()
     surface("Pearl")
@@ -186,13 +252,15 @@ def exercise(page, address, names):
     assert "busy" in logs and "complete" in logs, logs[-6:]
     seen = {"glass-surface", "switch", "color", "dock", "button", *tabs}
     for name in names:
-        if name not in seen:
+        if name not in seen and not name.startswith("glass-surface-"):
             show(name)
     js("finish()")
     wait("() => !document.querySelector('[data-rune-a11y],canvas,[data-liquid-surface]')")
+    for scene in demos:
+        verify_demo(scene, dom=True)
     assert len([url for url in requests if url.endswith(".wasm")]) == 1
     assert not failures, failures
-    print("Passed 52 unedited React snippets, strict TSX, production bundle, live controls, "
+    print("Passed 56 unedited React snippets and 5 DOM examples, strict TSX, production bundle, "
           "wallpaper navigation, switch, dock, accessible tab selection, color picker, "
           "button callback and one Wasm request.")
 

@@ -15,11 +15,11 @@ test('validate the npm download before switching the served site', {skip:process
     mkdirSync(dirname(path),{recursive:true})
     writeFileSync(path,data,{mode})
   }
-  for(const name of ['site/index.html','static/lagoon.svg','../gallery/art/rune_pearl_light.png',
+  for(const name of ['site/index.html','site/mark.svg','static/lagoon.svg','../gallery/art/rune_pearl_light.png',
     '../gallery/art/rune_pearl_dark.png','../docs/licenses/LICENSE','../LICENSE','NOTICES.md',
     'soft.js','index.js','index.d.ts','src/lib.rs','src/lists.rs','src/pickers.rs','src/overlays.rs',
     'src/binding.rs','react/react.js','react/react.d.ts','react/surface.js','react/surface.d.ts',
-    'react/surface-core.js','react/surface-core.d.ts'])put(name)
+    'react/surface-core.js','react/surface-core.d.ts','react/surface-light.js','react/surface-lens.js'])put(name)
   for(const name of ['pack.mjs','build.mjs','package.json'])copyFileSync(new URL('../'+name,import.meta.url),join(cwd,name))
   put('src/scenes.rs','const NAMES: &[] = [];')
   put('../tools/components/catalog.mjs','export const components=[]')
@@ -69,5 +69,7 @@ console.log(JSON.stringify(mode==='array'?[record]:{'liquiddroid-web':record}))
   assert.equal(read('index.html'),'changed')
   assert.equal(read('liquiddroid/index.js'),'changed')
   assert.equal(read('liquiddroid/rune_bg.wasm').trim(),'array')
+  assert.equal(read('liquiddroid/surface-light.js'),'fixture')
+  assert.equal(read('liquiddroid/surface-lens.js'),'fixture')
   assert.equal(read('liquiddroid-web.tgz'),'object')
 })
