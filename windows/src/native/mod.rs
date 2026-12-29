@@ -1,6 +1,8 @@
 //! One ordinary dialog. No replacement desktop, global hotkeys or shell hooks.
 pub(super) mod backdrop;
 mod button;
+#[cfg(all(test, not(feature = "blood")))]
+mod proof;
 use crate::{
     lens::Sample,
     material::Light,
@@ -537,6 +539,11 @@ impl Dialog {
 }
 
 unsafe extern "system" fn proc(h: HWND, msg: u32, w: WPARAM, l: LPARAM) -> isize {
+    #[cfg(all(test, not(feature = "blood")))]
+    if msg == WM_TIMER && w.0 == 3 && unsafe { IsWindowVisible(h).as_bool() } {
+        proof::run_on_timer(h);
+        return 1;
+    }
     if msg == WM_DRAWITEM && matches!(w.0 as i32, APPLY | SAMPLE) && l.0 != 0 {
         // WM_DRAWITEM supplies a valid, borrowed DRAWITEMSTRUCT for this callback.
         let item = unsafe { &*(l.0 as *const DRAWITEMSTRUCT) };
