@@ -69,6 +69,31 @@ An exploratory run with 12 warmup blocks showed CPU changing from 4.805 to 4.937
 
 The [preference lifetime test](../library/liquid/src/test/kotlin/dev/liquiddroid/liquid/SharedTransparencyTest.kt) attached 32 readers and replaced one reader 200 times while others stayed active. The test source observed one subscription, two initial reads, one more read on a settings change and one final stop. These are call counts with a test source. On reentry, 32 readers also share one refresh before registration. These tests do not time Android settings providers.
 
+### Keeping controls mounted when transparency changes
+
+One-prompt setup can replace the Material `Scaffold` import without changing the app's top bar, bottom bar, snackbar or floating button. The [adapter](../library/compose/src/main/kotlin/dev/liquiddroid/compose/material3/Scaffold.kt) previously called these slots in two different composition branches. Switching between a recorded page and an inherited surface discarded each slot's remembered state. This could reset an edit or interrupt input when battery saver or a transparency preference changed.
+
+All four slots now keep the same composition path. When sampling stops they use the inherited surface and normal bar colors. The scaffold skips creating its body graphics layer and combined backdrop in that mode. The press, shader, highlight and text layout implementations are unchanged.
+
+I compared `945d23b` with the updated adapter in a host probe using Compose Runtime Desktop 1.12.1 and the Kotlin 2.4.21 Compose compiler. The probe used the actual `OverBody` function and pinned `GlasmioBackdropProvider` with identity-only backdrop objects. It composed four slots with `remember` and `DisposableEffect(Unit)` under an inherited surface. The sequence was live A, live B, inherited, live A, inherited, inherited, live B.
+
+| Host observation | Before | After |
+| --- | ---: | ---: |
+| Remembered objects created | 20 | 4 |
+| Disposals before teardown | 16 | 0 |
+| Disposals at final teardown | 4 | 4 |
+| Correct surface, blur, lens source and bar mode | 28/28 | 28/28 |
+
+These counts measure composition lifetime only. No Android pixels, GPU cost or frame timings were measured by this probe. The earlier pixel comparisons do not cover this change.
+
+I stopped the regular gallery compile when free disk space dropped to 1.7 GiB. A focused offline compile through `./scripts/liquiddroid` succeeded for both changed Kotlin files against the existing library artifacts and cached Android dependencies. The new regression test has not run on a device. To compare both builds, run the [same instrumentation method](../gallery/src/androidTest/kotlin/dev/runedroid/gallery/LiquidDroidAppTest.kt) with both versions of the adapter. Use a dedicated target with sampling initially available. Follow the installation and focus checks below, then run the following command. The test changes the container from opaque to translucent, switches reduction four times and checks the identity and backdrop of each slot. An existing system override skips the test.
+
+```sh
+adb -s "${ANDROID_SERIAL:?Choose a test device}" shell am instrument -w \
+  -e class 'dev.runedroid.gallery.LiquidDroidAppTest#scaffoldSlotsKeepStateWhileTheSurfaceAndTransparencyChange' \
+  dev.runedroid.gallery.test/androidx.test.runner.AndroidJUnitRunner
+```
+
 ### Motion and idle work
 
 The Android adapter test measured zero resting slider observers, a live observer during lift and zero after cancellation. The native [Rune dynamics tests](../library/glass/src/dynamics.rs) check cancellation, quick taps, display rates from 30 to 240 Hz, and reduced motion. They advance the Rust model on the host. An inactive lens can skip another integration step. These checks do not count Android draws or establish that an OS preference reached a particular view.

@@ -51,7 +51,7 @@ public fun Scaffold(
     content: @Composable (PaddingValues) -> Unit,
 ): Unit = GlassControl {
     val sampled = LocalGlassAppearance.current.usesBackdrop
-    val body = rememberLayerBackdrop()
+    val body = if (sampled) rememberLayerBackdrop() else null
     val shared = LocalPageCapture.current
     val nested = LocalOverContent.current || LocalInPage.current
     val self = remember { Any() }
@@ -60,9 +60,11 @@ public fun Scaffold(
         onDispose { shared.leave(self) }
     }
     val recording = shared?.takeIf { it.records(self) }?.backdrop
-    val fill = rememberCanvasBackdrop(containerColor)
-    val behindBars = if (containerColor.alpha == 1f) rememberCombinedBackdrop(fill, body)
+    val behindBars = if (body == null) null else {
+        val fill = rememberCanvasBackdrop(containerColor)
+        if (containerColor.alpha == 1f) rememberCombinedBackdrop(fill, body)
         else rememberCombinedBackdrop(LocalGlassBackdrop.current, fill, body)
+    }
 
     CompositionLocalProvider(LocalInPage provides true) {
         androidx.compose.material3.Scaffold(
@@ -71,16 +73,16 @@ public fun Scaffold(
                     if (recording == null) Modifier
                     else Modifier.layerBackdrop(recording, reuseContent = true).trackBackdropPosition(recording),
                 ),
-            topBar = { EdgeBar(behindBars.takeIf { sampled }, bottomEdge = false, topBar) },
-            bottomBar = { EdgeBar(behindBars.takeIf { sampled }, bottomEdge = true, bottomBar) },
-            snackbarHost = { OverBody(behindBars.takeIf { sampled }, snackbarHost) },
-            floatingActionButton = { OverBody(behindBars.takeIf { sampled }, floatingActionButton) },
+            topBar = { EdgeBar(behindBars, bottomEdge = false, topBar) },
+            bottomBar = { EdgeBar(behindBars, bottomEdge = true, bottomBar) },
+            snackbarHost = { OverBody(behindBars, snackbarHost) },
+            floatingActionButton = { OverBody(behindBars, floatingActionButton) },
             floatingActionButtonPosition = floatingActionButtonPosition,
             containerColor = containerColor,
             contentColor = contentColor,
             contentWindowInsets = contentWindowInsets,
         ) { padding ->
-            val record = if (sampled) Modifier.layerBackdrop(body, reuseContent = true).trackBackdropPosition(body)
+            val record = if (body != null) Modifier.layerBackdrop(body, reuseContent = true).trackBackdropPosition(body)
                 else Modifier
             Box(Modifier.fillMaxSize().then(record)) { content(padding) }
         }
@@ -100,6 +102,9 @@ private fun EdgeBar(behind: Backdrop?, bottomEdge: Boolean, bar: @Composable () 
 
 @Composable
 private fun OverBody(behind: Backdrop?, content: @Composable () -> Unit) {
-    if (behind == null) content()
-    else CompositionLocalProvider(LocalOverContent provides true) { GlassBackdropProvider(behind, content) }
+    // Changing transparency must not replace a bar's composition, focus or ongoing gesture.
+    // Restore the inherited surface and bar colors while the body is no longer recorded.
+    CompositionLocalProvider(LocalOverContent provides (behind != null || LocalOverContent.current)) {
+        GlassBackdropProvider(behind ?: LocalGlassBackdrop.current, content)
+    }
 }
