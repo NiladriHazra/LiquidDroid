@@ -33,7 +33,7 @@ def assemble(out: Path, source: Path | None):
     (out / "crates/shell/res/smooth.ico").unlink()
     shutil.copytree(HERE / "overlay", out, dirs_exist_ok=True)
     shutil.copytree(HERE.parent / "blood", out / "blood")
-    for name in ("README.md", "prepare.py", "liquid.patch", "build.ps1", "preview-test.ps1", "film.py", "COPYING"):
+    for name in ("README.md", "prepare.py", "liquid.patch", "build.ps1", "preview-test.ps1", "film.py", "COPYING", "NOTICES.txt", "LICENSE-APACHE"):
         shutil.copyfile(HERE / name, out / name)
     print(f"LiquidDroid Shell based on Smooth {REV}")
 

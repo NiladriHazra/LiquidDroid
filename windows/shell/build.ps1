@@ -13,7 +13,7 @@ cargo build --locked --release -p smooth-platform --example probe
 $exe = Join-Path $shell 'liquiddroid-shell.exe'
 Copy-Item 'target/release/liquiddroid-shell.exe' $exe
 Copy-Item "$Distribution/liquid_motion.dll" $shell
-Copy-Item 'COPYING','README.md' $shell
+Copy-Item 'COPYING','README.md','NOTICES.txt','LICENSE-APACHE' $shell
 # Render only app-owned fixtures. User windows never enter these images.
 function Invoke-ShellFrame {
     param([string]$View, [string]$Name, [string]$Theme, [string]$Wall, [string]$Scale, [string[]]$Options)
@@ -36,8 +36,13 @@ foreach ($view in @('bar','home','quick','start','switcher')) {
 if ($Night -and $Lagoon -and $Reference) {
     Invoke-ShellFrame scene desktop dark $Night 1.25 @('regular')
     Invoke-ShellFrame scene day light $Lagoon 1.25 @('regular')
-    Invoke-ShellFrame quick control dark $Night 2 @('regular',"`"exercise=$proof/interaction.csv`"")
+    Invoke-ShellFrame quick control dark $Night 2 @('regular',"`"exercise=$proof/interaction.csv`"","`"visual=$proof`"")
     Get-Content "$proof/interaction.csv"
+    if (Test-Path "$proof/visual-proof.txt") { Get-Content "$proof/visual-proof.txt" }
+    if (Test-Path visual.bgra) {
+        python film.py visual.bgra "$proof/visual-motion.png" observed
+        Remove-Item visual.bgra
+    }
     Invoke-ShellFrame home today dark $Night 2 @('regular')
     Invoke-ShellFrame quick coast light $Lagoon 2 @('clear')
     Invoke-ShellFrame settings-look look dark $Night 1.5 @('regular')
@@ -61,4 +66,4 @@ if ($env:RUNNER_ENVIRONMENT -eq 'github-hosted') {
 New-Item -ItemType Directory .cargo -Force | Out-Null
 cargo vendor --locked --versioned-dirs vendor | Set-Content .cargo/config.toml -Encoding utf8NoBOM
 cargo metadata --offline --locked --format-version 1 | Out-Null
-tar.exe -a -cf "$shell/Source.zip" Cargo.lock Cargo.toml COPYING LICENSE crates blood README.md build.ps1 preview-test.ps1 film.py prepare.py liquid.patch .cargo vendor
+tar.exe -a -cf "$shell/Source.zip" Cargo.lock Cargo.toml COPYING LICENSE NOTICES.txt LICENSE-APACHE crates blood README.md build.ps1 preview-test.ps1 film.py prepare.py liquid.patch .cargo vendor

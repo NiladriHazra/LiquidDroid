@@ -127,6 +127,31 @@ impl Optic {
         (r - len - u.max(v).min(0.), normal)
     }
 
+    /// Continuous normals for a large pane. Rune's clip.wgsl defines a
+    /// polynomial radial envelope. Differentiate the envelope exactly to
+    /// avoid four additional evaluations per fragment. Capsules stay round.
+    /// Derived from Rune, copyright 2026 Anomaly, MIT. See NOTICES.txt.
+    fn surface(self, x: f32, y: f32) -> (f32, [f32; 2]) {
+        let (a, b) = (self.bounds.w * 0.5, self.bounds.h * 0.5);
+        let e = self.radius * 1.5286648;
+        let (u, v) = (e - a + x.abs(), e - b + y.abs());
+        if e >= a.min(b) || u <= 0. || v <= 0. {
+            return self.normal([x, y]);
+        }
+        let dist = (u * u + v * v).sqrt().max(0.00001);
+        let z = v.atan2(u) * (4.0 / std::f32::consts::PI) - 1.;
+        let z2 = z * z;
+        let curve = 1.146023 + z2 * (-0.37573162 + z2 * (0.30796608 - 0.07724354 * z2));
+        let slope = 2. * z * (-0.37573162 + z2 * (2. * 0.30796608 - 3. * 0.07724354 * z2));
+        let k = e * slope * (4.0 / std::f32::consts::PI) / dist;
+        let (nx, ny) = (u + k * v, v - k * u);
+        let norm = 1. / (nx * nx + ny * ny).sqrt().max(0.00001);
+        (
+            e * curve - dist,
+            [x.signum() * nx * norm, y.signum() * ny * norm],
+        )
+    }
+
     /// A wallpaper lens only writes the curved edge, using the same
     /// transmitted image as the underlay. No copy of any window is taken.
     pub fn bend(self, image: Image<'_>) -> Option<Rc<Bitmap>> {
@@ -150,7 +175,7 @@ impl Optic {
         let short = a.min(b);
         let width = (20. * self.dpi).min(0.5 * short);
         let peak = (60. * self.dpi).min(short);
-        let skip = (self.radius.min(short).max(width) + 1.).ceil() as usize;
+        let skip = ((self.radius * 1.5286648).min(short).max(width) + 1.).ceil() as usize;
         let mut data = vec![0; w * h * 4];
         for j in 0..h {
             let y = j as f32 + 0.5 - b;
@@ -161,30 +186,25 @@ impl Optic {
                     continue;
                 }
                 let x = i as f32 + 0.5 - a;
-                let (d, [nx, ny]) = self.normal([x, y]);
+                let (d, [nx, ny]) = self.surface(x, y);
                 if (-1.0..width).contains(&d) {
                     let t = 1. - (d / width).clamp(0., 1.);
                     let shift = sample(d / width)[0] * peak;
                     let sx = (r.cx() + x - nx * shift).clamp(r.x + 0.5, r.right() - 0.5);
                     let sy = (r.cy() + y - ny * shift).clamp(r.y + 0.5, r.bottom() - 0.5);
-                    let mut color = image.bilinear(sx, sy);
-                    if self.finish == Finish::Clear {
-                        // Same four neighbouring rays as the Rune gallery.
-                        let (dx, dy) = (4.1 * self.dpi, 1.9 * self.dpi);
-                        for (ox, oy) in [(dx, dy), (-dx, -dy), (dy, -dx), (-dy, dx)] {
-                            let tap = image.bilinear(
-                                (sx + ox).clamp(r.x + 0.5, r.right() - 0.5),
-                                (sy + oy).clamp(r.y + 0.5, r.bottom() - 0.5),
-                            );
-                            for k in 0..3 {
-                                color[k] += 0.0675 * tap[k];
-                            }
-                        }
-                        let c = image.bilinear(sx, sy);
-                        for k in 0..3 {
-                            color[k] -= 0.27 * c[k];
-                        }
-                    }
+                    let color = image.bilinear(sx, sy);
+                    // Clear Large uses one refracted ray from the prefiltered
+                    // plane. A second blur here softens the caustic twice.
+                    let spec = gloss(
+                        d / self.dpi,
+                        ny.abs(),
+                        (nx.abs() + ny.abs()).max(0.01) / self.dpi,
+                    );
+                    let (gain, lift) = match self.finish {
+                        Finish::Regular => (-0.088, 0.147),
+                        Finish::Clear => (0.267, 0.20),
+                        Finish::Live => (0., 0.),
+                    };
                     let shoulder = if self.finish == Finish::Regular {
                         (0.015 + ((if self.dark { 0.050 } else { 0. }) - 0.015) * ny.abs()) * t * t
                     } else {
@@ -200,8 +220,11 @@ impl Optic {
                         };
                     let n = (j * w + i) * 4;
                     for k in 0..3 {
-                        data[n + k] =
-                            ((color[k] - 255. * shoulder).clamp(0., 255.) * a).round() as u8;
+                        data[n + k] = {
+                            let body = color[k] - 255. * shoulder;
+                            let exposed = body + (body * gain + lift * 255.) * spec;
+                            (exposed.clamp(0., 255.) * a).round() as u8
+                        };
                     }
                     data[n + 3] = (255. * a).round() as u8;
                 }
@@ -288,5 +311,32 @@ fn liquid_grade_preserves_color_and_opaque_alpha() {
             assert_eq!(px[3], 255);
             assert!(px[4..7].windows(2).all(|pair| pair[0] == pair[1]));
         }
+    }
+}
+
+#[test]
+fn liquid_continuous_normal_is_symmetric_at_both_edge_joins() {
+    let p = Optic {
+        bounds: smooth_shapes::rect(0., 0., 320., 148.),
+        radius: 32.,
+        dpi: 1.,
+        finish: Finish::Clear,
+        dark: false,
+    };
+    let mut previous: Option<[f32; 2]> = None;
+    for i in 0..=240 {
+        let x = 105. + i as f32 / 5.;
+        let (d, n) = p.surface(x, 72.);
+        let (other, back) = p.surface(-x, -72.);
+        assert!(
+            (d - other).abs() < 0.0001
+                && (n[0] + back[0]).abs() < 0.0001
+                && (n[1] + back[1]).abs() < 0.0001
+        );
+        assert!((n[0].hypot(n[1]) - 1.).abs() < 0.0001);
+        if let Some([u, v]) = previous {
+            assert!(n[0] * u + n[1] * v > 0.999);
+        }
+        previous = Some(n);
     }
 }

@@ -97,7 +97,7 @@ pub(super) fn surface(
         (r.h * dpi).round().max(1.) as u32,
     );
     let profile = Bitmap::new(w, h, smooth_compose::liquid::edge(w, h, radius * dpi, dpi));
-    p.blit(&profile, r, 1.);
+    p.blit(&profile, r, if recipe == Finish::Live { 1. } else { 0.42 });
     p.stroke(r, radius, 1. / dpi, st.pal.rim);
 }
 

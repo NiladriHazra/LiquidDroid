@@ -1,0 +1,375 @@
+//! Hosted, fixture-only compositor proof. Never attaches to a window or a
+//! monitor. The capture item represents a new, isolated Visual containing
+//! only a supplied fixture, synthetic controls and app-owned drawing surfaces.
+//! There is no window fallback, HostBackdropBrush, picker or global input.
+use super::*;
+use crate::surface::{Cx, Place, Surface};
+use smooth_compose::{material::Finish, parts::Lens, Backdrop, GlassStyle};
+use smooth_motion::Motion;
+use std::fmt::Write;
+use std::path::Path;
+use windows::core::*;
+use windows::Graphics::Capture::*;
+use windows::Graphics::DirectX::{Direct3D11::IDirect3DDevice, DirectXPixelFormat};
+use windows::Win32::Foundation::{E_FAIL, E_INVALIDARG};
+use windows::Win32::Graphics::Direct3D11::*;
+use windows::Win32::Graphics::Dxgi::Common::DXGI_FORMAT_B8G8R8A8_UNORM;
+use windows::Win32::System::WinRT::Direct3D11::{
+    CreateDirect3D11DeviceFromDXGIDevice, IDirect3DDxgiInterfaceAccess,
+};
+use windows::Win32::UI::WindowsAndMessaging::{DispatchMessageW, PeekMessageW, MSG, PM_REMOVE};
+use windows_numerics::Vector2;
+
+const W: u32 = 464;
+const H: u32 = 552;
+
+struct Readback {
+    ctx: ID3D11DeviceContext,
+    staging: ID3D11Texture2D,
+}
+
+impl Readback {
+    fn new(device: &ID3D11Device) -> Result<Self> {
+        let mut tex = None;
+        let desc = D3D11_TEXTURE2D_DESC {
+            Width: W,
+            Height: H,
+            MipLevels: 1,
+            ArraySize: 1,
+            Format: DXGI_FORMAT_B8G8R8A8_UNORM,
+            Usage: D3D11_USAGE_STAGING,
+            CPUAccessFlags: D3D11_CPU_ACCESS_READ.0 as u32,
+            SampleDesc: windows::Win32::Graphics::Dxgi::Common::DXGI_SAMPLE_DESC {
+                Count: 1,
+                Quality: 0,
+            },
+            ..Default::default()
+        };
+        unsafe {
+            device.CreateTexture2D(&desc, None, Some(&mut tex))?;
+            Ok(Self {
+                ctx: device.GetImmediateContext()?,
+                staging: tex.ok_or_else(Error::empty)?,
+            })
+        }
+    }
+    fn read(&self, frame: &Direct3D11CaptureFrame) -> Result<Pixels> {
+        let size = frame.ContentSize()?;
+        if size.Width != W as i32 || size.Height != H as i32 {
+            return Err(E_INVALIDARG.into());
+        }
+        let api = frame.Surface()?.cast::<IDirect3DDxgiInterfaceAccess>()?;
+        let mut bgra = Vec::with_capacity((W * H * 4) as usize);
+        unsafe {
+            let tex: ID3D11Texture2D = api.GetInterface()?;
+            let mut desc = D3D11_TEXTURE2D_DESC::default();
+            tex.GetDesc(&mut desc);
+            if desc.Width != W || desc.Height != H || desc.Format != DXGI_FORMAT_B8G8R8A8_UNORM {
+                return Err(E_INVALIDARG.into());
+            }
+            self.ctx.CopyResource(&self.staging, &tex);
+            let mut map = D3D11_MAPPED_SUBRESOURCE::default();
+            self.ctx
+                .Map(&self.staging, 0, D3D11_MAP_READ, 0, Some(&mut map))?;
+            // Staging is the exact width, height and pixel format checked
+            // above. Row padding belongs to the driver and is never saved.
+            if map.pData.is_null() || map.RowPitch < W * 4 {
+                self.ctx.Unmap(&self.staging, 0);
+                return Err(E_FAIL.into());
+            }
+            for y in 0..H as usize {
+                let row = map.pData.cast::<u8>().add(y * map.RowPitch as usize);
+                bgra.extend_from_slice(std::slice::from_raw_parts(row, (W * 4) as usize));
+            }
+            self.ctx.Unmap(&self.staging, 0);
+        }
+        Ok(Pixels { w: W, h: H, bgra })
+    }
+}
+
+struct Probe<'a> {
+    stage: &'static str,
+    folder: &'a Path,
+    log: String,
+}
+
+impl Probe<'_> {
+    fn record(&mut self, gfx: &Rc<Gfx>, st: &State) -> Result<()> {
+        self.stage = "GraphicsCaptureSession.IsSupported";
+        if !GraphicsCaptureSession::IsSupported()? {
+            return Err(E_FAIL.into());
+        }
+        self.stage = "build private visual";
+        let c = &gfx.compositor;
+        let root = c.CreateContainerVisual()?;
+        root.SetSize(Vector2 {
+            X: W as f32,
+            Y: H as f32,
+        })?;
+        let original = st
+            .wallpaper
+            .as_ref()
+            .ok_or_else(|| Error::from(E_INVALIDARG))?;
+        let wall = gfx.layer()?;
+        wall.paint(W as f32, H as f32, 1., |p| {
+            p.image(original, p.area(), 0., 1.)
+        })?;
+        root.Children()?.InsertAtTop(&wall.visual)?;
+        let shot = Bitmap::new(
+            W,
+            H,
+            gfx.offscreen(W, H, 1., |p| p.image(original, p.area(), 0., 1.))?,
+        );
+        let blurry = specimen::frost(&shot, Finish::Regular, st.pal.dark, W as f32, H as f32);
+        let map = gfx.layer()?;
+        map.paint(W as f32, H as f32, 1., |p| p.blit(&blurry, p.area(), 1.))?;
+        map.stretch()?;
+        let mut style = GlassStyle::new(gfx, Backdrop::Wallpaper(map.brush().cast()?), 1., 0.6)?;
+        style.finish = Finish::Regular;
+        style.wallpaper = Some(blurry);
+        let ctx = Ctx {
+            apps: 10,
+            monitor: 1,
+            w: 1600.,
+            h: 1024.,
+        };
+        let lens = Lens::new(gfx)?;
+        let motion = Motion::default();
+        let cx = Cx {
+            gfx,
+            st,
+            motion,
+            ctx,
+            scale: 1.,
+            lens: &lens,
+        };
+        let bar = What::Island(Island::Status);
+        let panel = What::Quick(Quick::Main);
+        let place = |what: &What| {
+            let (w, h) = views::size(st, &gfx.shared, ctx, what);
+            rect((W as f32 - w) * 0.5, H as f32 - 40. - h, w, h)
+        };
+        let mut s = Surface::new(
+            &cx,
+            &style,
+            (W as f32, H as f32),
+            &bar,
+            place(&bar),
+            (0.5, 1.),
+        )?;
+        root.Children()?.InsertAtTop(&s.glass.root)?;
+        s.glass.show()?;
+        self.stage = "CreateFromVisual";
+        let item = GraphicsCaptureItem::CreateFromVisual(&root)?;
+        let size = item.Size()?;
+        if size.Width != W as i32 || size.Height != H as i32 {
+            return Err(E_INVALIDARG.into());
+        }
+        self.stage = "D3D11 readback";
+        let device = gfx.test_device();
+        let copy = Readback::new(&device)?;
+        let dxgi = device.cast::<windows::Win32::Graphics::Dxgi::IDXGIDevice>()?;
+        let d: IDirect3DDevice = unsafe { CreateDirect3D11DeviceFromDXGIDevice(&dxgi)? }.cast()?;
+        self.stage = "CreateFreeThreaded";
+        let pool = Direct3D11CaptureFramePool::CreateFreeThreaded(
+            &d,
+            DirectXPixelFormat::B8G8R8A8UIntNormalized,
+            3,
+            size,
+        )?;
+        let session = pool.CreateCaptureSession(&item)?;
+        self.stage = "exclude cursor";
+        session.SetIsCursorCaptureEnabled(false)?;
+        self.stage = "start isolated visual";
+        session.StartCapture()?;
+        let _submit = c.RequestCommitAsync()?;
+        let start = Instant::now();
+        let mut prev: Vec<u8> = Vec::new();
+        let mut phase = 0;
+        let mut phase_at = start;
+        let mut count = 0;
+        let mut distinct = 0;
+        let mut selection = None;
+        let mut level = None;
+        let mut film = Vec::new();
+        let mut stamp: Option<i64> = None;
+        let mut shots: [Option<Pixels>; 5] = std::array::from_fn(|_| None);
+        let mut milestones = [0; 5];
+        let mut events = String::from("phase,elapsed_ms,system_100ns,changed_pixels\n");
+        self.stage = "first compositor frame";
+        while start.elapsed() < Duration::from_secs(9) {
+            // The XAML-free compositor commits through the STA message
+            // queue. Do not block a dispatcher callback waiting on itself.
+            unsafe {
+                let mut m = MSG::default();
+                while PeekMessageW(&mut m, None, 0, 0, PM_REMOVE).as_bool() {
+                    DispatchMessageW(&m);
+                }
+            }
+            let elapsed = phase_at.elapsed().as_millis();
+            if let Ok(frame) = pool.TryGetNextFrame() {
+                self.stage = "read app visual";
+                let ticks = frame.SystemRelativeTime()?.Duration;
+                let pixels = copy.read(&frame)?;
+                frame.Close()?;
+                count += 1;
+                let changed = if prev.is_empty() {
+                    pixels.w * pixels.h
+                } else {
+                    pixels
+                        .bgra
+                        .chunks_exact(4)
+                        .zip(prev.chunks_exact(4))
+                        .filter(|(a, b)| a != b)
+                        .count() as u32
+                };
+                if changed > 0 {
+                    distinct += 1;
+                    milestones[phase] += 1;
+                    writeln!(
+                        events,
+                        "{phase},{},{ticks},{changed}",
+                        start.elapsed().as_millis()
+                    )
+                    .unwrap();
+                    if film.len() < 192 && stamp.is_none_or(|last| ticks > last) {
+                        film.push((ticks, pixels.bgra.clone()));
+                        stamp = Some(ticks);
+                    }
+                }
+                prev = pixels.bgra.clone();
+                shots[phase] = Some(pixels);
+            }
+            if phase == 0 && shots[0].is_some() && elapsed >= 220 {
+                self.stage = "open actual page";
+                s.update(
+                    &cx,
+                    &panel,
+                    place(&panel),
+                    views::topic::ALL,
+                    motion.panel(),
+                )?;
+                for (i, spot) in s.page.out.spots.iter().enumerate() {
+                    if matches!(spot.act, Act::Slide(Slide::Volume)) {
+                        level = Some(Place::Chrome(i));
+                    }
+                    if matches!(spot.act, Act::Wifi(_)) {
+                        selection = Some((Place::Chrome(i), spot.r.center_point()));
+                    }
+                }
+                phase = 1;
+            } else if phase == 1 && elapsed >= 850 {
+                self.stage = "press actual tile";
+                let (p, at) = selection.ok_or_else(|| Error::from(E_INVALIDARG))?;
+                s.page.hover(&cx, Some(p))?;
+                s.page.press(&cx, p, Some(at))?;
+                phase = 2;
+            } else if phase == 2 && elapsed >= 310 {
+                self.stage = "set app-only level";
+                s.page.press(&cx, selection.unwrap().0, None)?;
+                s.page.hover(&cx, None)?;
+                if !s
+                    .page
+                    .meter(&cx, level.unwrap(), &Slide::Volume, 0.25, Some(0.))?
+                {
+                    return Err(E_FAIL.into());
+                }
+                phase = 3;
+            } else if phase == 3 && elapsed >= 480 {
+                self.stage = "return to island";
+                s.page
+                    .meter(&cx, level.unwrap(), &Slide::Volume, 0.25, None)?;
+                s.update(&cx, &bar, place(&bar), views::topic::ALL, motion.retreat())?;
+                phase = 4;
+            } else if phase == 4 && elapsed >= 750 {
+                break;
+            } else {
+                let _ = s.tick(Instant::now());
+                std::thread::sleep(Duration::from_millis(2));
+                continue;
+            }
+            phase_at = Instant::now();
+            let _submit = c.RequestCommitAsync()?;
+        }
+        session.Close()?;
+        pool.Close()?;
+        self.stage = "validate changes";
+        writeln!(
+            self.log,
+            "frames={count} distinct={distinct} phase_changes={milestones:?}"
+        )
+        .unwrap();
+        if shots.iter().any(Option::is_none) || milestones.contains(&0) || distinct < 8 {
+            return Err(E_FAIL.into());
+        }
+        self.stage = "validate level pixels";
+        let panel = place(&panel);
+        let x = (panel.x + 148.) as usize;
+        let y = (panel.y + 16. + 62. * 2. + 8. + 12. + 54. + 22.) as usize;
+        let sample = |shot: &Option<Pixels>| {
+            let p = (y * W as usize + x) * 4;
+            let bytes = &shot.as_ref().unwrap().bgra[p..p + 3];
+            bytes.iter().map(|v| *v as i32).sum::<i32>() / 3
+        };
+        let (wide, narrow) = (sample(&shots[1]), sample(&shots[3]));
+        writeln!(self.log, "meter_brightness={wide}->{narrow}").unwrap();
+        if wide - narrow < 50 {
+            return Err(E_FAIL.into());
+        }
+        self.stage = "write proof";
+        for (shot, name) in shots
+            .iter()
+            .zip(["compact", "expanded", "press", "level", "returned"])
+        {
+            os::image::save_png(
+                &self.folder.join(format!("visual-{name}.png")),
+                shot.as_ref().unwrap(),
+            )?;
+        }
+        std::fs::write(self.folder.join("visual-times.csv"), events).expect("frame stamps");
+        // All imagery was rendered to our isolated scene, never a desktop.
+        // Preserve each observed frame exactly once and its timing in ms.
+        // Keep the last stable frame visible before the animation loops.
+        if film.len() >= 8 {
+            use std::io::Write;
+            let mut w = std::io::BufWriter::new(std::fs::File::create("visual.bgra").unwrap());
+            writeln!(w, "{W} {H} 0 {}", film.len()).unwrap();
+            for (i, (stamp, pixels)) in film.iter().enumerate() {
+                let ms = film.get(i + 1).map_or(500, |(next, _)| {
+                    ((next - stamp + 5_000) / 10_000).clamp(1, 65_535) as u16
+                });
+                w.write_all(&ms.to_le_bytes()).unwrap();
+                w.write_all(pixels).unwrap();
+            }
+            w.flush().expect("frame output");
+        }
+        Ok(())
+    }
+}
+
+pub(super) fn run(gfx: &Rc<Gfx>, st: &State, output: &str) {
+    // This diagnostic is never part of preview, replacement or the picker.
+    if std::env::var("RUNNER_ENVIRONMENT").as_deref() != Ok("github-hosted")
+        || std::env::var("GITHUB_ACTIONS").as_deref() != Ok("true")
+    {
+        return;
+    }
+    let mut probe = Probe {
+        stage: "begin",
+        folder: Path::new(output),
+        log: String::new(),
+    };
+    match probe.record(gfx, st) {
+        Ok(()) => probe
+            .log
+            .push_str("Verified app-only Windows Composition visuals. No desktop target.\n"),
+        Err(e) => writeln!(
+            probe.log,
+            "Unavailable at {}. HRESULT {:#010x}. No desktop fallback.",
+            probe.stage,
+            e.code().0
+        )
+        .unwrap(),
+    }
+    std::fs::write(probe.folder.join("visual-proof.txt"), probe.log).expect("probe status");
+}
