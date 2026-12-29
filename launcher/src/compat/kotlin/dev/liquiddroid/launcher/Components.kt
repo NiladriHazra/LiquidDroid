@@ -11,6 +11,8 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 
+internal const val PortableLenses = true
+
 // API 29–30 cannot load LiquidDroid Compose. Keep a small standard Android path.
 @Composable
 internal fun LauncherContainer(
@@ -18,6 +20,10 @@ internal fun LauncherContainer(
     wallpaper: @Composable BoxScope.() -> Unit,
     content: @Composable BoxScope.() -> Unit
 ) = Box(modifier) { wallpaper(); content() }
+
+@Composable
+internal fun PreviewBackdrop(modifier: Modifier, content: @Composable BoxScope.() -> Unit) =
+    Box(modifier.wallpaperPreview(), contentAlignment = androidx.compose.ui.Alignment.Center, content = content)
 
 @Composable
 internal fun HomePane(

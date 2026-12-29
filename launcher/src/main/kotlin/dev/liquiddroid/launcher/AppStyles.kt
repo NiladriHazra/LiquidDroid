@@ -44,7 +44,7 @@ internal fun StyleChoices(home: Home, choose: () -> Unit) {
                     Text(scope.explanation, color = Mist, fontSize = 14.sp, lineHeight = 19.sp)
                 }
                 Spacer(Modifier.width(10.dp))
-                RadioButton(selected = active, onClick = null)
+                if (active) Symbol(Glyph.Check, 24.dp, Accent) else Spacer(Modifier.size(24.dp))
             }
         }
     }
@@ -145,7 +145,7 @@ internal fun AppStylePicker(home: Home, close: () -> Unit) {
                         Text(app.packageName, fontSize = 13.sp, color = Mist,
                             maxLines = 1, overflow = TextOverflow.Ellipsis)
                     }
-                    Checkbox(checked = selected, onCheckedChange = null)
+                    if (selected) Symbol(Glyph.Check, 24.dp, Accent) else Spacer(Modifier.size(24.dp))
                 }
             }
         }

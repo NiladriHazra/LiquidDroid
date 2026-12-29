@@ -532,7 +532,11 @@ class SessionTest {
                 try {
                     if (ui) {
                         visible("Glass Current")
-                        assertFalse("Unavailable previous action must be disabled", visible("Previous track").isEnabled)
+                        val previous = visible("Previous track")
+                    assertFalse("Unavailable previous action must be disabled", previous.isEnabled)
+                    assertFalse("Unavailable previous action cannot be invoked", previous.actionList.any {
+                        it.id == AccessibilityNodeInfo.ACTION_CLICK
+                    })
                         click("Play")
                     } else device.runOnMainSync { media.toggle(requireNotNull(media.track)) }
                     await("play callback") { media.track?.transport?.playing == true }

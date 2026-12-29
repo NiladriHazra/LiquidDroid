@@ -2,7 +2,13 @@ package dev.liquiddroid.launcher
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
+import androidx.compose.material3.LocalContentColor
 import androidx.compose.runtime.*
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.geometry.isSpecified
+import androidx.compose.ui.layout.boundsInRoot
+import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.graphics.Color
@@ -13,6 +19,10 @@ import androidx.compose.ui.unit.dp
 import dev.liquiddroid.compose.*
 import dev.liquiddroid.liquid.ButtonStyle
 import dev.liquiddroid.liquid.GlassAppearance
+import io.github.neoruaa.glasmio.glass.GlassPressHighlight
+import io.github.neoruaa.glasmio.glass.GlassSurface
+
+internal const val PortableLenses = false
 
 // Same controls and backdrop provider as the gallery. Never capture foreground icons
 // into the wallpaper layer or draw a second border over a LiquidDroid surface.
@@ -22,17 +32,26 @@ internal fun LauncherContainer(
     wallpaper: @Composable BoxScope.() -> Unit,
     content: @Composable BoxScope.() -> Unit
 ) {
-    val style = LocalStyle.current
-    val settings = GlassSettings(
-        appearance = GlassAppearance.Dark,
-        reducedTransparency = style.solid,
-        refraction = style.needsGlass && !style.solid,
-        diffusion = style.strength,
-        adaptiveColor = true
-    )
+    val settings = LocalStyle.current.glassSettings()
     LiquidDroidApp(settings, preserveMaterialTheme = false) {
         LiquidGlassHost(modifier, settings, backdrop = wallpaper, content = content)
     }
+}
+
+private fun Preferences.glassSettings() = GlassSettings(
+    appearance = GlassAppearance.Dark,
+    reducedTransparency = solid,
+    refraction = needsGlass && !solid,
+    diffusion = strength,
+    adaptiveColor = true
+)
+
+@Composable
+internal fun PreviewBackdrop(modifier: Modifier, content: @Composable BoxScope.() -> Unit) {
+    // A plan can preview a new wallpaper, finish and diffusion before committing.
+    LiquidGlassHost(modifier, LocalStyle.current.glassSettings(),
+        backdrop = { Box(Modifier.fillMaxSize().wallpaperPreview()) },
+        content = content)
 }
 
 @Composable
@@ -62,7 +81,7 @@ internal fun GlassButton(label: String, icon: Glyph, action: () -> Unit) {
     LiquidIconButton(
         onClick = action, size = 48.dp,
         modifier = Modifier.semantics { contentDescription = label }
-    ) { Symbol(icon, 22.dp) }
+    ) { Symbol(icon, 22.dp, LocalContentColor.current) }
 }
 
 @Composable
@@ -118,13 +137,23 @@ internal fun TransportButton(label: String, enabled: Boolean, skip: Int = 0, pau
     }
     val main = skip == 0
     if (usesGlass()) {
-        // The label lives on the outer optical container, while its clickable
-        // child owns pointer input. Expose availability on the labelled node too.
-        LiquidIconButton(symbol, label, enabled = enabled, size = if (main) 56.dp else 48.dp,
-            modifier = Modifier.semantics(mergeDescendants = true) {
+        val size = if (main) 56.dp else 48.dp
+        val iconSize = if (main) 26.dp else 22.dp
+        if (enabled) {
+            LiquidIconButton(symbol, label, size = size, iconSize = iconSize, onClick = action)
+        } else {
+            // Suppress the descendant action and its separate virtual label.
+            // A missing transport command gets one non-clickable, disabled node.
+            Box(Modifier.clearAndSetSemantics {
+                contentDescription = label
                 role = Role.Button
-                if (!enabled) disabled()
-            }, iconSize = if (main) 26.dp else 22.dp, onClick = action)
+                disabled()
+            }) {
+                LiquidIconButton(onClick = {}, enabled = false, size = size) {
+                    LiquidIcon(symbol, null, size = iconSize)
+                }
+            }
+        }
     } else {
         PlainTransport(label, enabled, action) { LiquidIcon(symbol, null) }
     }
@@ -178,7 +207,30 @@ internal fun IconPane(
     content: @Composable BoxScope.() -> Unit
 ) {
     val theme = LocalStyle.current.theme
-    LiquidPane(modifier, GlassRecipe.Clear, shape) {
+    val light = LocalLight.current
+    val region = remember { mutableStateOf(Rect.Zero) }
+    // The cell owns tap, long press and drag. Supply that contact to the same
+    // GlassSurface used by LiquidPane so the icon never adds a second tap target.
+    val press = remember(light) {
+        derivedStateOf<GlassPressHighlight?>(structuralEqualityPolicy()) {
+            val point = light.touch
+            if (!point.isSpecified || !region.value.contains(point)) return@derivedStateOf null
+            val bounds = region.value
+            val relative = point - bounds.topLeft
+            val power = light.energy.value
+            if (power <= 0f) null else GlassPressHighlight(power,
+                Offset(relative.x / bounds.width, relative.y / bounds.height))
+        }
+    }
+    GlassSurface(
+        modifier = if (preview || !light.interactive) modifier else modifier.onGloballyPositioned {
+            region.value = it.boundsInRoot()
+        },
+        shape = shape,
+        material = GlassRecipe.Clear,
+        preserveBackdropColors = true,
+        pressHighlight = if (preview || !light.interactive) null else ({ press.value })
+    ) {
         if (theme.transmission > 0f) {
             Box(Modifier.matchParentSize().background(Color(theme.accent).copy(alpha = theme.transmission), shape))
         }

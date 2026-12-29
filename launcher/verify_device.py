@@ -167,6 +167,20 @@ class Device:
         check_result(result)
 
 
+def exercise_windows(device, capture):
+    failures = []
+    for method in ("silentSession", "gestures", "styleChoices", "planHome"):
+        # The instrumentation process is fresh each time. Start still refuses
+        # crash dialogs and checks the AVD and foreground before each test.
+        device.start()
+        try:
+            device.test(method, capture)
+        except AssertionError:
+            failures.append(method)
+    if failures:
+        raise AssertionError("Failed instrumentation: " + ", ".join(failures))
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--serial", required=True)
@@ -184,14 +198,7 @@ def main():
             device.install()
         device.test("controllerCallbacks")
         if not args.controller_only:
-            device.start()
-            device.test("silentSession", args.capture)
-            device.start()
-            device.test("gestures", args.capture)
-            device.start()
-            device.test("styleChoices", args.capture)
-            device.start()
-            device.test("planHome", args.capture)
+            exercise_windows(device, args.capture)
     finally:
         device.identify()
         current = device.home_identity()

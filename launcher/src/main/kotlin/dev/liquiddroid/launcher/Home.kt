@@ -72,6 +72,9 @@ internal class Home(
 
     private val sheet = RuneMotion()
     val controls get() = sheet.value
+    // Layout and accessibility only need the two threshold crossings. Read the
+    // continuous value inside graphicsLayer so a drag never rebuilds every cell.
+    val controlsVisible by derivedStateOf { controls > 0f }
     fun finishSettle() = sheet.finish()
     var editingTools by mutableStateOf(false)
     var expandedPlayer by mutableStateOf(false)
@@ -205,7 +208,7 @@ internal fun StartingHome() {
 @Composable
 internal fun LiquidHome(host: HomeActivity) {
     val style = host.store.style
-    val backdrop = rememberRuneBackdrop()
+    val backdrop = if (PortableLenses) rememberRuneBackdrop() else null
     var window by remember { mutableStateOf(IntSize.Zero) }
     val photo = rememberPhoto(style.sky.file)
     val wall = rememberWallpaper(style.sky, window, photo)
@@ -249,15 +252,36 @@ internal fun LiquidHome(host: HomeActivity) {
     val editing = remember { mutableStateOf(false) }
     val pager = rememberPagerState { pages + if (editing.value) 2 else 1 }
     val home = remember { Home(host, pager, scope, editing) }
-    val onlyPanels = !style.styling.full && style.styling.selected.isEmpty()
-    val panelVisible by remember(home, style.surfaces) {
+    // Only icon artwork consumes gravity on the gallery renderer. A covering
+    // sheet, plain icons, hidden selected apps and reduced motion need no sensor.
+    val motionVisible by remember(home) {
         derivedStateOf {
-            (HomeSurface.Controls in home.style.surfaces && home.controls > 0f) ||
-                (HomeSurface.Library in home.style.surfaces && pager.currentPage == home.library) ||
-                (HomeSurface.Dock in home.style.surfaces && pager.currentPage != home.library)
+            if (home.settings || home.controlsVisible || home.menu != null || host.apps.isNullOrEmpty()) {
+                false
+            } else {
+                val current = home.style
+                val page = pager.currentPage
+                when {
+                    PortableLenses && current.styling.full -> true
+                    current.styling.full -> current.finish != Finish.Original
+                    current.styling.selected.isEmpty() -> false
+                    page == home.library -> true
+                    else -> {
+                        val slots = home.layout.cells
+                        val selected = current.styling.selected
+                        val visible = buildSet<String> {
+                            dockSlots.forEach { slots[it]?.let { id -> add(id) } }
+                            if (!current.minimal) {
+                                for (pos in pageStart(page) until pageStart(page + 1)) slots[pos]?.let { id -> add(id) }
+                            }
+                        }
+                        host.apps.orEmpty().any { it.id in visible && it.installation in selected }
+                    }
+                }
+            }
         }
     }
-    val light = rememberLight(host, style.quiet || !hasGlass || (onlyPanels && !panelVisible))
+    val light = rememberLight(host, style.quiet || !hasGlass, motionVisible)
     LaunchedEffect(style.quiet) { if (style.quiet) home.finishSettle() }
     LaunchedEffect(home.arrival) {
         if (home.arrival != null) { delay(620); home.arrival = null }
@@ -267,9 +291,10 @@ internal fun LiquidHome(host: HomeActivity) {
     // explicitly so the dock remains reachable on both tap and swipe dismissal.
     val focus = LocalFocusManager.current
     val keyboard = LocalSoftwareKeyboardController.current
-    val overlay = home.settings || home.controls > 0f
-    val imeOpen = WindowInsets.isImeVisible
-    LaunchedEffect(pager.targetPage, home.library, overlay, imeOpen) {
+    val overlay = home.settings || home.controlsVisible
+    // Do this only on navigation. A keyboard opened by search in a panel
+    // must not trigger the Library cleanup and immediately dismiss itself.
+    LaunchedEffect(pager.targetPage, home.library, overlay) {
         if (pager.targetPage != home.library || overlay) {
             if (overlay) home.focusSearch = false
             focus.clearFocus(force = true)
@@ -284,30 +309,29 @@ internal fun LiquidHome(host: HomeActivity) {
         }
     }
     BackHandler(host.isHome || pager.currentPage != 0 || home.settings || home.editing ||
-        home.controls > 0f || home.menu != null) { home.back() }
+        home.controlsVisible || home.menu != null) { home.back() }
 
     val picture = remember(wall, window) { wall?.let { WallpaperFrame(it.asImageBitmap(), window) } }
-    // The shared AGSL lens already reads the wallpaper. Keep the portable
-    // backdrop only on versions and devices that need a separate source.
-    val useBackdrop = style.needsGlass && !style.solid && lens == null
+    // Never capture the scene twice. The Compose build supplies its own host.
+    val source = backdrop?.takeIf { hasGlass && lens == null }
     MaterialTheme(colorScheme = darkColorScheme(primary = Color(style.theme.accent), surface = Slate, onSurface = Color.White)) {
         CompositionLocalProvider(
             LocalStyle provides style, LocalIconPack provides pack,
-            LocalGlass provides (if (useBackdrop) backdrop else null), LocalWallpaperFrame provides picture,
+            LocalGlass provides source, LocalWallpaperFrame provides picture,
             LocalLight provides light, LocalOptics provides lens,
             LocalLaunch provides if (launch == null || style.quiet) null else LaunchLift(launch.id, zoom.asState())
         ) {
             LauncherContainer(
                 Modifier.fillMaxSize().background(Slate).onSizeChanged { window = it }
-                    .illuminate(light).editDrag(home, window.width),
+                    .then(if (motionVisible) Modifier.illuminate(light) else Modifier).editDrag(home, window.width),
                 wallpaper = {
                     Box(Modifier.fillMaxSize()
-                        .then(if (useBackdrop) Modifier.runeSource(backdrop) else Modifier).wallpaper(wall))
+                        .then(if (source != null) Modifier.runeSource(source) else Modifier).wallpaper(wall))
                 }
             ) {
                 val apps = host.apps
                 val appMap = remember(apps) { apps.orEmpty().associateBy { it.id } }
-                val covered = home.settings || home.controls > 0 || home.menu != null
+                val covered = home.settings || home.controlsVisible || home.menu != null
                 Box(
                     Modifier.fillMaxSize()
                         .then(if (covered) Modifier.clearAndSetSemantics {} else Modifier)
@@ -347,7 +371,7 @@ internal fun LiquidHome(host: HomeActivity) {
                     enter = fadeIn(tween(if (style.quiet) 0 else 165)) + slideInVertically(tween(duration, easing = HomeEase)) { it / 8 },
                     exit = fadeOut(tween(if (style.quiet) 0 else 155)) + slideOutVertically(tween(duration / 2, easing = HomeEase)) { it / 8 }
                 ) { PreferencesScreen(home) }
-                if (home.controls > 0f) CompositionLocalProvider(LocalSurface provides HomeSurface.Controls) {
+                if (home.controlsVisible) CompositionLocalProvider(LocalSurface provides HomeSurface.Controls) {
                     ControlCenter(home)
                 }
                 // Leave the current sheet in composition through its dismissal.
@@ -376,7 +400,7 @@ internal class Arrival(val slot: Int, val shift: Offset, val source: Int?, val s
 // switching pages. A canceled drag must never commit its last hover target.
 @Composable
 private fun Modifier.editDrag(home: Home, width: Int): Modifier {
-    if (!home.editing || home.settings || home.controls > 0f || home.menu != null ||
+    if (!home.editing || home.settings || home.controlsVisible || home.menu != null ||
         home.pager.currentPage == home.library) return this
     val feedback = LocalHapticFeedback.current
     val rtl = LocalLayoutDirection.current == LayoutDirection.Rtl

@@ -6,6 +6,9 @@ import androidx.compose.ui.geometry.Rect
 import android.content.ActivityNotFoundException
 import android.content.Intent
 import android.content.pm.LauncherApps
+import android.database.ContentObserver
+import android.media.AudioDeviceCallback
+import android.media.AudioDeviceInfo
 import android.media.AudioManager
 import android.net.Uri
 import android.os.Bundle
@@ -35,6 +38,8 @@ import androidx.lifecycle.repeatOnLifecycle
 import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -260,6 +265,33 @@ class HomeActivity : ComponentActivity() {
     }
 
     private val maxVolume by lazy { sound.getStreamMaxVolume(AudioManager.STREAM_MUSIC).coerceAtLeast(1) }
+
+    // Observe while the panel is visible. An observer wake-up ignores the
+    // changed URI. Only read the public brightness and music output levels.
+    internal suspend fun observeLevels() {
+        val signals = Channel<Unit>(Channel.CONFLATED)
+        val changes = object : ContentObserver(null) {
+            override fun onChange(selfChange: Boolean) { signals.trySend(Unit) }
+        }
+        val routes = object : AudioDeviceCallback() {
+            override fun onAudioDevicesAdded(addedDevices: Array<out AudioDeviceInfo>) { signals.trySend(Unit) }
+            override fun onAudioDevicesRemoved(removedDevices: Array<out AudioDeviceInfo>) { signals.trySend(Unit) }
+        }
+        try {
+            withContext(Dispatchers.IO) {
+                runCatching { contentResolver.registerContentObserver(Settings.System.CONTENT_URI, true, changes) }
+                runCatching { sound.registerAudioDeviceCallback(routes, Handler(Looper.getMainLooper())) }
+            }
+            signals.trySend(Unit)
+            for (signal in signals) readSliders()
+        } finally {
+            signals.close()
+            withContext(NonCancellable + Dispatchers.IO) {
+                runCatching { contentResolver.unregisterContentObserver(changes) }
+                runCatching { sound.unregisterAudioDeviceCallback(routes) }
+            }
+        }
+    }
 
     // Only the visible controls need these Binder calls. Discard an old
     // response if the user moved a slider while the read was running.

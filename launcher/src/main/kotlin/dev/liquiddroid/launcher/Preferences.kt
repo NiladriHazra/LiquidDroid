@@ -68,8 +68,11 @@ internal fun PreferencesScreen(home: Home) {
                         home.undoPlan = null
                     }
                 }
-                Toggle("Minimal text list", style.minimal) { save(style.copy(minimal = it)) }
-                Toggle("Clock and date", style.widgets) { save(style.copy(widgets = it)) }
+                HomeGroup {
+                    Toggle("Minimal text list", style.minimal) { save(style.copy(minimal = it)) }
+                    Toggle("Clock and date", style.widgets) { save(style.copy(widgets = it)) }
+                }
+                Spacer(Modifier.height(8.dp))
                 if (style.widgets) {
                     Choices("Home clock", ClockFace.entries, style.face, { it.name }) { save(style.copy(face = it)) }
                 }
@@ -121,13 +124,17 @@ internal fun PreferencesScreen(home: Home) {
                 HomeLevel(intensity, { intensity = it },
                     Modifier.fillMaxWidth().heightIn(min = 48.dp).semantics { contentDescription = "Glass intensity" },
                     0f..1f, finished = { save(home.style.copy(strength = intensity)) })
-                Toggle("Large icons", style.large) { save(style.copy(large = it)) }
-                Toggle("Show app names", style.labels) { save(style.copy(labels = it)) }
+                HomeGroup {
+                    Toggle("Large icons", style.large) { save(style.copy(large = it)) }
+                    Toggle("Show app names", style.labels) { save(style.copy(labels = it)) }
+                }
                 Section("Accessibility")
-                if (home.store.systemQuiet) SystemEffect("Motion")
-                else Toggle("Reduce motion", style.quiet) { save(style.copy(quiet = it)) }
-                if (home.store.systemSolid) SystemEffect("Transparency")
-                else Toggle("Reduce transparency", style.solid) { save(style.copy(solid = it)) }
+                HomeGroup {
+                    if (home.store.systemQuiet) SystemEffect("Motion")
+                    else Toggle("Reduce motion", style.quiet) { save(style.copy(quiet = it)) }
+                    if (home.store.systemSolid) SystemEffect("Transparency")
+                    else Toggle("Reduce transparency", style.solid) { save(style.copy(solid = it)) }
+                }
                 Section("Home screen")
                 MenuItem("Edit Home Screen", Glyph.Edit) { home.edit() }
                 MenuItem("Edit Control Center", Glyph.Controls) {
@@ -172,8 +179,8 @@ private fun SystemEffect(name: String) {
 
 @Composable
 internal fun Toggle(title: String, value: Boolean, change: (Boolean) -> Unit) {
-    Row(Modifier.fillMaxWidth().heightIn(min = 54.dp).toggleable(value, role = Role.Switch, onValueChange = change),
-        verticalAlignment = Alignment.CenterVertically) {
+    Row(Modifier.fillMaxWidth().heightIn(min = 54.dp).toggleable(value, role = Role.Switch, onValueChange = change)
+        .padding(horizontal = 16.dp), verticalAlignment = Alignment.CenterVertically) {
         Text(title, modifier = Modifier.weight(1f), color = Color.White, fontSize = 16.sp)
         HomeSwitch(value, change)
     }
@@ -190,9 +197,8 @@ internal fun StylePreview(home: Home, intensity: Float, sample: Preferences = ho
             .take(4)
     }
     CompositionLocalProvider(LocalStyle provides style, LocalSurface provides HomeSurface.Dock) {
-        Box(Modifier.fillMaxWidth().height(116.dp).clip(RoundedCornerShape(28.dp))
-            .wallpaperPreview(), Alignment.Center) {
-            DockPane(style.dock, Modifier.fillMaxWidth(.91f)) {
+        PreviewBackdrop(Modifier.fillMaxWidth().height(116.dp).clip(RoundedCornerShape(28.dp))) {
+            DockPane(style.dock, Modifier.fillMaxWidth(.91f).align(Alignment.Center)) {
                 Row(Modifier.fillMaxWidth().padding(vertical = 12.dp),
                     horizontalArrangement = Arrangement.SpaceEvenly) {
                     examples.forEach {

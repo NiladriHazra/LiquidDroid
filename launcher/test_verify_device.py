@@ -2,7 +2,7 @@
 import unittest
 from unittest.mock import Mock, patch
 
-from verify_device import Blocked, Device, PACKAGE, check_result, focused_component
+from verify_device import Blocked, Device, PACKAGE, check_result, exercise_windows, focused_component
 
 
 class DeviceTests(unittest.TestCase):
@@ -76,6 +76,18 @@ class DeviceTests(unittest.TestCase):
         self.device.shell.assert_called_with("cmd", "role", "get-role-holders", "--user", "0",
                                             "android.app.role.HOME")
         self.assertEqual(("stock/.Home", None), self.device.home_identity())
+
+    def test_ui_suite_collects_failures_but_stops_at_a_focus_block(self):
+        device = Mock()
+        device.test.side_effect = [AssertionError(), None, AssertionError(), None]
+        with self.assertRaisesRegex(AssertionError, "silentSession, styleChoices"):
+            exercise_windows(device, False)
+        self.assertEqual(device.start.call_count, 4)
+        device = Mock()
+        device.start.side_effect = [None, Blocked("unexpected dialog")]
+        with self.assertRaises(Blocked):
+            exercise_windows(device, False)
+        self.assertEqual(device.test.call_count, 1)
 
     def test_instrumentation_success_is_explicit(self):
         check_result("dev.liquiddroid.launcher.SessionTest:.\nTime: 1.03\n\nOK (1 test)")

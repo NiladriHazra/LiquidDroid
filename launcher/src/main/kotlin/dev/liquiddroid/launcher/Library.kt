@@ -41,7 +41,7 @@ internal fun Library(home: Home) {
         }.sortedBy { !it.name.startsWith(query, true) }
     }
     LaunchedEffect(query) { state.scrollToItem(0) }
-    val covered = home.settings || home.controls > 0f || home.menu != null
+    val covered = home.settings || home.controlsVisible || home.menu != null
     LaunchedEffect(home.focusSearch, home.pager.settledPage, covered) {
         if (!covered && home.focusSearch && home.pager.settledPage == home.library) {
             requester.requestFocus()
@@ -73,7 +73,7 @@ internal fun Library(home: Home) {
             GlassButton("Return home", Glyph.Close) { home.closeLibrary() }
         }
         HomeSearch(home.query, { home.query = it }, "Search apps",
-            Modifier.widthIn(max = 610.dp).fillMaxWidth(), enabled = !covered, requester = requester) {
+            Modifier.widthIn(max = 610.dp).fillMaxWidth(), enabled = !covered && home.pager.settledPage == home.library, requester = requester) {
             items.firstOrNull()?.let { choose(it) }
         }
         if (items.isEmpty()) Text("No matching apps", color = Mist, modifier = Modifier.padding(32.dp))

@@ -129,7 +129,7 @@ internal fun HomePlanner(home: Home, close: () -> Unit) {
 @Composable
 private fun PlanPreview(home: Home, style: Preferences) {
     val window = LocalWallpaperFrame.current?.window ?: return
-    if (style.sky == home.style.sky && LocalOptics.current != null) {
+    if (style.sky == home.style.sky && (!PortableLenses || LocalOptics.current != null)) {
         StylePreview(home, style.strength, style)
         return
     }

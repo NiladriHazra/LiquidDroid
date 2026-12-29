@@ -3,7 +3,6 @@ package dev.liquiddroid.launcher
 import androidx.compose.foundation.*
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
-import kotlinx.coroutines.delay
 import androidx.compose.foundation.gestures.*
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.CircleShape
@@ -46,10 +45,7 @@ internal fun ControlCenter(home: Home) {
     LaunchedEffect(host, lifecycle, home.editingTools) {
         if (home.editingTools) return@LaunchedEffect
         lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
-            while (true) {
-                host.readSliders()
-                delay(1000)
-            }
+            host.observeLevels()
         }
     }
     val dragHandle = Modifier.controlHandle(home)

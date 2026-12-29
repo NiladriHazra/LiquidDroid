@@ -49,17 +49,20 @@ internal val LocalLight = staticCompositionLocalOf { Illumination() }
 internal val LocalOptics = staticCompositionLocalOf<Optics?> { null }
 
 @Composable
-internal fun rememberLight(context: Context, quiet: Boolean): Illumination {
+internal fun rememberLight(context: Context, quiet: Boolean, visible: Boolean): Illumination {
     val light = remember(quiet) { Illumination(interactive = !quiet) }
     val lifecycle = LocalLifecycleOwner.current.lifecycle
-    DisposableEffect(light, lifecycle) {
+    DisposableEffect(light, lifecycle, visible) {
+        if (quiet || !visible) return@DisposableEffect onDispose {}
         val manager = context.getSystemService(SensorManager::class.java)
-        val sensor = if (!quiet) manager?.getDefaultSensor(Sensor.TYPE_GRAVITY) else null
+        val sensor = manager?.getDefaultSensor(Sensor.TYPE_GRAVITY)
         var active: Gravity? = null
         fun stop() {
             active?.close()
             active = null
             light.energy.snap(0f)
+            light.touch = Offset.Unspecified
+            light.tilt = Offset.Zero
         }
         val observer = LifecycleEventObserver { _, event ->
             when (event) {
@@ -156,7 +159,7 @@ internal interface Optics {
 
 @Composable
 internal fun rememberOptics(wall: Bitmap?, window: IntSize): Optics? {
-    if (Build.VERSION.SDK_INT < 33 || wall == null || window.width <= 0 || window.height <= 0) return null
+    if (!PortableLenses || Build.VERSION.SDK_INT < 33 || wall == null || window.width <= 0 || window.height <= 0) return null
     // Parsing and compiling AGSL can be expensive on a cold start. The
     // fallback remains usable while a new shared lens is being prepared.
     return key(wall, window) {

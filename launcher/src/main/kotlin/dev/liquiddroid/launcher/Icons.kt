@@ -36,7 +36,7 @@ internal fun PreloadNeighbors(home: Home, apps: Map<String, App>) {
     LaunchedEffect(owner, apps, layout, style.styling, style.finish, pack) {
         owner.lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
             snapshotFlow {
-                if (home.pager.isScrollInProgress || home.controls > 0f || home.settings || home.editing ||
+                if (home.pager.isScrollInProgress || home.controlsVisible || home.settings || home.editing ||
                     home.menu != null || home.style.minimal) null else home.pager.settledPage
             }.collectLatest { page ->
                 if (page == null) return@collectLatest
@@ -132,7 +132,9 @@ private fun GlyphLayer(art: Artwork, treatment: IconTreatment, accent: Color) {
         0f to Color.White.copy(.98f), .25f to Color.White.copy(.98f),
         .66f to Color.White.copy(.62f), 1f to Color.White.copy(.86f)
     ) }
-    Canvas(Modifier.fillMaxSize().graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }) {
+    Canvas(Modifier.fillMaxSize().then(if (color) Modifier else Modifier.graphicsLayer {
+        compositingStrategy = CompositingStrategy.Offscreen
+    })) {
         // Non-adaptive icons may already be opaque squares. Leave clear
         // material around their edges instead of obscuring the whole lens.
         val opaqueTile = art.symbol == null

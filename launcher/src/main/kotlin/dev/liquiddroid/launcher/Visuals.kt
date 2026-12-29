@@ -27,7 +27,7 @@ import dev.liquiddroid.portable.runeGlass
 
 internal val Mist = Color(0xCFFFFFFF)
 internal val Accent = Color(0xFFA3E9FF)
-internal val Slate = Color(0xFF192A42)
+internal val Slate = Color(0xFF131417)
 internal val Frost = Color.White.copy(alpha = .12f)
 internal val LocalStyle = compositionLocalOf { Preferences() }
 internal val LocalSurface = compositionLocalOf<HomeSurface?> { null }
