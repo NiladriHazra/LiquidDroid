@@ -1,0 +1,180 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="color-scheme" content="light dark">
+  <title>Dock · LiquidDroid for Web</title>
+  <meta name="description" content="Try LiquidDroid controls in a live Rune scene. Experiment with light, motion and refraction, then copy the code.">
+  <link rel="icon" href="./mark.svg">
+  <link rel="modulepreload" href="./liquiddroid/rune.js">
+  <link rel="preload" href="./type/DM-Sans.ttf" as="font" type="font/ttf" crossorigin>
+  <link rel="preload" href="./liquiddroid/lagoon.svg" as="image" fetchpriority="high">
+  <link rel="stylesheet" href="./style.css">
+  <link rel="stylesheet" href="./workbench.css">
+  <script type="module" src="./studio.js"></script>
+</head>
+<body>
+<a class="skip" href="#content">Skip to preview</a>
+<header>
+  <button class="icon-button phone" id="open" aria-expanded="false" aria-controls="sidebar" aria-label="Browse components" data-icon="menu"></button>
+  <a href="#/dock" class="wordmark"><img src="./mark.svg" alt="" width="34" height="34">LiquidDroid<span>Web</span></a>
+  <div class="tools">
+    <a href="#measure" data-icon="chart" id="bench-link" aria-label="Benchmarks"><span>Benchmarks</span></a>
+    <button id="guide" aria-label="Integration guide" data-icon="book"><span>Get started</span></button>
+    <a href="https://github.com/NiladriHazra/LiquidDroid" aria-label="LiquidDroid on GitHub" data-icon="github" class="icon-button external"></a>
+    <button class="icon-button" id="theme" data-icon="sun" aria-label="Use light theme"></button>
+  </div>
+</header>
+<div class="layout">
+  <div class="scrim" hidden></div>
+  <aside id="sidebar" aria-label="Components">
+    <div class="finder">
+      <span data-icon="search"></span>
+      <input type="search" aria-label="Find a component" placeholder="Find a component" autocomplete="off" id="search">
+      <kbd>/</kbd>
+      <button id="close" class="phone icon-button" data-icon="close" aria-label="Close components"></button>
+    </div>
+    <nav aria-label="Component catalog"></nav>
+    <p class="none" role="status" hidden>No matching controls</p>
+  </aside>
+  <main id="content" tabindex="-1">
+    <div class="title">
+      <div>
+        <div class="eyebrow"><span id="group">Navigation</span> <span data-icon="right"></span> <span id="number">31 of 51</span></div>
+        <h1 aria-live="polite" aria-atomic="true">Dock</h1>
+      </div>
+      <div class="move">
+        <button id="prev" data-icon="left" class="icon-button" aria-label="Previous component"></button>
+        <button id="next" data-icon="right" class="icon-button" aria-label="Next component"></button>
+      </div>
+    </div>
+    <p class="intro" id="description">Tap a tab or drag the lens across the dock to switch destinations.</p>
+    <div class="toolbar">
+      <div class="segments" role="tablist" aria-label="Example">
+        <button id="preview-tab" role="tab" data-icon="eye" aria-controls="preview" aria-selected="true">Preview</button>
+        <button id="code-tab" role="tab" data-icon="code" aria-controls="code" tabindex="-1" aria-selected="false">Code</button>
+      </div>
+      <div class="toolbar-end">
+        <div id="sizes" class="segments" role="group" aria-label="Preview width">
+          <button data-size="full" aria-pressed="true" data-icon="desktop" aria-label="Fill width"></button>
+          <button data-size="tablet" aria-pressed="false" data-icon="tablet" aria-label="Tablet width"></button>
+          <button data-size="small" aria-pressed="false" data-icon="phone" aria-label="Phone width"></button>
+        </div>
+        <button class="icon-button" id="reset" data-icon="reset" aria-label="Restart component"></button>
+        <button class="icon-button" id="expand" data-icon="expand" aria-label="Expand preview"></button>
+        <button class="icon-button" id="share" data-icon="link" aria-label="Copy component link"></button>
+        <button class="get-ai" id="prompt" data-icon="copy">Copy for AI</button>
+      </div>
+    </div>
+    <section id="preview" role="tabpanel" aria-labelledby="preview-tab">
+      <div class="stage" id="stage">
+        <div class="viewport" data-size="full">
+          <canvas id="scene" aria-label="Live Dock" aria-describedby="description"></canvas>
+          <div id="boot" role="status">Loading preview…</div>
+          <span id="fps" aria-hidden="true" hidden>Idle</span>
+          <div id="playground" hidden>
+            <div id="glass-bar" role="group" aria-label="Gallery wallpapers">
+              <button data-icon="left" aria-label="Previous wallpaper"></button>
+              <span aria-live="polite">Pearl</span>
+              <button data-icon="right" aria-label="Next wallpaper"></button>
+            </div>
+          </div>
+        </div>
+        <button id="bench-stop" aria-label="Cancel benchmark" hidden>Measuring · Cancel</button>
+        <button class="icon-button" id="shrink" aria-label="Restore preview" data-icon="shrink" hidden></button>
+      </div>
+      <div class="readout"><span class="value" aria-live="off"></span><span id="engine">Loading WebAssembly</span></div>
+      <section class="custom" aria-labelledby="custom-heading">
+        <div class="section-cap">
+          <h2 id="custom-heading">Customize</h2>
+          <button class="defaults" id="defaults" data-icon="reset">Reset</button>
+        </div>
+        <div id="prefs">
+          <div class="pref"><h3>Appearance</h3>
+            <div class="segments" role="group" aria-label="Glass appearance">
+              <button data-appearance="light" data-icon="sun" aria-pressed="false">Light</button>
+              <button data-appearance="dark" data-icon="moon" aria-pressed="true">Dark</button>
+            </div>
+          </div>
+          <div class="pref"><h3>Material</h3>
+            <div class="segments" role="group" aria-label="Optical quality">
+              <button data-quality="auto" aria-pressed="true">Auto</button>
+              <button data-quality="frosted" aria-pressed="false">Frost</button>
+              <button data-quality="full" aria-pressed="false">Glass</button>
+            </div>
+          </div>
+          <div class="pref"><h3>Backdrop</h3>
+            <div class="backdrops" role="group" aria-label="Backdrop">
+              <button data-art="pearl" aria-pressed="false" aria-label="Pearl"></button>
+              <button data-art="ink" aria-pressed="false" aria-label="Pearl Dark"></button>
+              <button data-art="lagoon" aria-pressed="true" aria-label="Lagoon"></button>
+              <button data-art="file" aria-pressed="false" aria-label="Choose a local photo" data-icon="plus"></button>
+              <input type="file" accept="image/jpeg,image/png,image/webp,image/avif" id="file" hidden>
+            </div>
+          </div>
+        </div>
+        <div id="optical">
+          <label class="dial color-dial">
+            <span>Tint</span><input type="color" id="tint" aria-label="Glass tint" value="#1a1a1b"><span id="tint-hex">#1a1a1b</span>
+          </label>
+          <div class="toggles">
+            <label>Follow pointer<input type="checkbox" role="switch" id="follow"></label>
+            <label>Show FPS<input type="checkbox" role="switch" id="show-fps" checked></label>
+            <label>Reduce motion<input type="checkbox" role="switch" id="motion"></label>
+            <label>Reduce transparency<input type="checkbox" role="switch" id="opacity"></label>
+          </div>
+        </div>
+      </section>
+    </section>
+    <section id="code" role="tabpanel" aria-labelledby="code-tab" hidden>
+      <div class="source-top">
+        <div id="languages" class="segments" role="group" aria-label="Source language">
+          <button aria-pressed="true" data-lang="react">React</button>
+          <button aria-pressed="false" data-lang="web">JS</button>
+          <button aria-pressed="false" data-lang="rust">Rust</button>
+          <button aria-pressed="false" data-lang="compose">Compose</button>
+        </div>
+        <button id="example-file" class="icon-button" data-icon="download" aria-label="Save example file"></button>
+        <button class="copy" data-icon="copy" aria-label="Copy example"><span>Copy</span></button>
+      </div>
+      <div class="install" id="install">
+        <a download href="./liquiddroid-web.tgz" data-icon="download">Download package</a>
+        <button id="install-copy" data-icon="copy" aria-label="Copy install command"><code>npm install ./liquiddroid-web.tgz</code></button>
+      </div>
+      <pre tabindex="0" aria-label="Example source"><code></code></pre>
+      <p id="context"></p>
+    </section>
+    <section id="measure" tabindex="-1" aria-labelledby="measure-heading">
+      <div class="measure-head"><h2 id="measure-heading">Frame timing</h2><button id="run" data-icon="play" disabled>Run benchmark</button></div>
+      <div id="workload" class="segments" role="group" aria-label="Benchmark workload" hidden>
+        <button data-replay="control" aria-pressed="true">Control</button>
+        <button data-replay="backdrop" aria-pressed="false">Backdrop</button>
+      </div>
+      <p id="explain">Measure 120 browser frame intervals while the backdrop moves. Rune draw counts and CPU time appear separately.</p>
+      <div id="results" hidden>
+        <dl></dl>
+        <div id="plot"></div>
+        <div id="legend"></div>
+        <p id="details"></p>
+        <button data-icon="download" id="download">Save measurements</button>
+      </div>
+      <p id="bench-status" role="status"></p>
+    </section>
+    <footer><a href="https://x.com/bytehumi">Made with love by <strong>humi</strong></a><a href="https://github.com/NiladriHazra/LiquidDroid">LiquidDroid on GitHub</a></footer>
+  </main>
+</div>
+<dialog aria-labelledby="guide-title">
+  <form method="dialog"><button class="icon-button" data-icon="close" aria-label="Close guide" autofocus></button></form>
+  <h2 id="guide-title">Use LiquidDroid on the web</h2>
+  <ol>
+    <li><a download href="./liquiddroid-web.tgz">Download the package</a> and save it in the root of your React project.</li>
+    <li>Run <code>npm install ./liquiddroid-web.tgz</code>, then open <strong>Code</strong> and copy the React example.</li>
+    <li>Serve your project over HTTPS or localhost. The 51 Rune controls use WebAssembly. Glass Surface wraps your own HTML without a canvas runtime.</li>
+  </ol>
+  <button class="primary" id="sample">Show code</button>
+</dialog>
+<div id="notice" role="status"></div>
+<noscript>Enable JavaScript for the interactive component gallery.</noscript>
+</body>
+</html>

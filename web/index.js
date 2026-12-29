@@ -1,0 +1,382 @@
+import init, {mount as run} from './rune.js'
+import {createLayer} from './soft.js'
+
+let startup, serial=0
+const active=new WeakSet()
+const modes=['auto','frosted','balanced','full']
+
+// Mirrors the compact WebOptics schema. Changes are applied in one Rune update.
+export function optics(s={}) {
+  const hex=s.tint??'auto'
+  if(hex!=='auto'&&!/^#[0-9a-f]{6}$/i.test(hex))throw new TypeError('Use a six-digit hex tint or auto')
+  const color=hex==='auto'?0:parseInt(hex.slice(1),16)
+  const values=[s.refraction??s.strength??.78,s.frost??2.4,
+    (color>>16)/255,((color>>8)&255)/255,(color&255)/255,hex==='auto'?0:(s.tintOpacity??.7),
+    s.depth??20,s.zoom??1,s.dispersion??.16,s.shine??1,s.lightAngle??0,s.shadow??.5,
+    s.saturation??1.15,s.brightness??1,s.elasticity??1,s.merge??3]
+  if(!values.every(Number.isFinite))throw new TypeError('Glass settings must be finite numbers')
+  return new Float32Array(values)
+}
+
+// Rune's accessible mirror has the actual post-layout control bounds. Resolve
+// cursor and illumination together, at most once per frame with a moving mouse.
+// Never add an input layer over controls or interfere with native touch capture.
+function installPointer(canvas, surface, enabled, scene) {
+  let frame=0, point=null, mirror, last='', down=false, lit=false
+  const saved=canvas.style.getPropertyValue('cursor')
+  const priority=canvas.style.getPropertyPriority('cursor')
+  function cursor(next){
+    if(next===last)return
+    last=next
+    if(next)canvas.style.setProperty('cursor',next,'important')
+    else if(saved)canvas.style.setProperty('cursor',saved,priority)
+    else canvas.style.removeProperty('cursor')
+  }
+  function draw() {
+    frame=0
+    const b=canvas.getBoundingClientRect()
+    const inside=point&&point.x>=b.left&&point.y>=b.top&&point.x<=b.right&&point.y<=b.bottom
+    let next=''
+    if(inside) {
+      if(!mirror?.isConnected)mirror=canvas.getRootNode().querySelector('[data-rune-canvas-id="'+CSS.escape(canvas.id)+'"][data-rune-a11y]')
+      for(const node of mirror?.querySelectorAll('[role],button,input,textarea')??[]) {
+        if(node.getAttribute('aria-disabled')==='true'||node.disabled)continue
+        const role=node.getAttribute('role')||node.tagName.toLowerCase()
+        const kind=role==='slider'?(scene()==='color'?'crosshair':'ew-resize')
+          :/^(textbox|searchbox|textarea|input)$/.test(role)?'text'
+          :/^(button|tab|option|switch|radio|checkbox|link|menuitem|combobox|gridcell)$/.test(role)?'pointer':''
+        if(!kind)continue
+        const box=node.getBoundingClientRect()
+        if(point.x>=box.left&&point.x<=box.right&&point.y>=box.top&&point.y<=box.bottom)next=kind
+      }
+      if(next==='pointer'&&down&&/^(dock|tab-host|reorder|swipe|wheel)$/.test(scene()))next='grabbing'
+    }
+    cursor(next)
+    const follow=Boolean(inside && enabled())
+    if(follow||lit)surface.light(follow?(point.x-b.left)/b.width:0,follow?(point.y-b.top)/b.height:0)
+    lit=follow
+  }
+  function move(e){
+    if(e.pointerType==='touch')return
+    point=/cancel|leave/.test(e.type)?null:{x:e.clientX,y:e.clientY}
+    down=!!e.buttons
+    if(!frame)frame=requestAnimationFrame(draw)
+  }
+  const events=['pointermove','pointerdown','pointerup','pointerleave','pointercancel']
+  events.forEach(type=>canvas.addEventListener(type,move,{passive:true}))
+  return ()=>{cancelAnimationFrame(frame);cursor('');events.forEach(type=>canvas.removeEventListener(type,move))}
+}
+
+
+// An inline Rune canvas starts on the GPU by default. Select the 2D pipeline
+// before claiming the canvas when WebGPU is missing, disabled or unavailable.
+async function softwareRenderer(renderer) {
+  if (renderer==='cpu' || globalThis.RUNE_CPU_FIRST==='only' || !navigator.gpu) return true
+  try { return !(await navigator.gpu.requestAdapter()) }
+  catch { return true }
+}
+
+async function photoUrl(source) {
+  const img=new Image()
+  const blob=source instanceof Blob
+  const release=()=>{if(blob) URL.revokeObjectURL(img.src)}
+  img.src=blob?URL.createObjectURL(source):String(source)
+  try {
+    await img.decode()
+    if(!img.naturalWidth || !img.naturalHeight)throw new Error('Empty backdrop')
+    return {url:img.src,image:img,ratio:img.naturalWidth/img.naturalHeight,release}
+  } catch (error) {release();throw error}
+}
+
+/** WebGPU needs access to the actual image to refract its surroundings. */
+async function bitmap(source) {
+  const img=new Image()
+  img.crossOrigin='anonymous'
+  const file=source instanceof Blob
+  img.src=file? URL.createObjectURL(source):String(source)
+  try {
+    await img.decode()
+    const factor=Math.min(1,2048/Math.max(img.naturalWidth,img.naturalHeight))
+    const w=Math.max(1,Math.round(factor*img.naturalWidth))
+    const h=Math.max(1,Math.round(factor*img.naturalHeight))
+    const canvas=document.createElement('canvas')
+    canvas.width=w
+    canvas.height=h
+    const ctx=canvas.getContext('2d',{alpha:false,willReadFrequently:true})
+    ctx.drawImage(img,0,0,w,h)
+    const pixels=new Uint8Array(ctx.getImageData(0,0,w,h).data.buffer)
+    canvas.width=canvas.height=1
+    return {w,h,pixels}
+  } finally {
+    if (file) URL.revokeObjectURL(img.src)
+  }
+}
+
+/** Replay actual value changes through the same public binding as the host.
+ * One pass covers four destinations, four toggles or one continuous sweep.
+ * No pointer events, clicks, audio or changes to the caller's data.
+ */
+const replays=new Map()
+function register(keys,description,at) {
+  for (const key of keys) replays.set(key,{description,at})
+}
+register(['dock','scaffold','tab-host'],'switch between four tabs',
+  (phase,original)=>(original+1+Math.floor(phase*4))%4)
+register(['segments'],'change segments',
+  (phase,original)=>(original+1+Math.floor(phase*3))%3)
+register(['switch'],'toggle the switch',
+  (phase,original)=>Number(Math.floor(phase*4)%2 ? original : !original))
+register(['slider','volume-slider'],'sweep the slider',
+  phase=>.5-.47*Math.cos(phase*2*Math.PI))
+register(['adaptive-slider'],'step through light levels',
+  phase=>Math.round(5-5*Math.cos(phase*2*Math.PI))/10)
+export function controlReplay(id) {
+  return replays.get(id)?.description ?? null
+}
+
+/** Idle time and the warm-up are not observations. */
+export function summarize(intervals,counts={}) {
+  if (!intervals.length || intervals.some(dt=>!Number.isFinite(dt)||dt<=0)) {
+    throw new TypeError('Expected positive frame intervals')
+  }
+  const sorted=[...intervals].sort((a,b)=>a-b)
+  const at=q=>sorted[Math.ceil(q*sorted.length)-1]
+  const duration=sorted.reduce((n,x)=>n+x,0)
+  return {intervals:[...intervals],duration,median:at(.5),p95:at(.95),
+    callbacksPerSecond:1000*sorted.length/duration,
+    longFrames:sorted.filter(dt=>dt>33.34).length,...counts}
+}
+
+export function preload() {
+  return startup ??= init().catch(error=>{startup=null;throw error})
+}
+
+export async function mount(canvas, options={}) {
+  if (!(canvas instanceof HTMLCanvasElement) || !canvas.isConnected) {
+    throw new TypeError('Mount into a canvas attached to the document')
+  }
+  if (active.has(canvas)) throw new Error('This canvas is already in use')
+  const {component='dock',renderer='auto',backdrop=new URL('./pearl.png',import.meta.url),onChange}=options
+  const originalId=canvas.id
+  if (!originalId) canvas.id='liquid-'+(++serial)
+  if (canvas.getRootNode().getElementById(canvas.id)!==canvas) throw new Error('Canvas id must be unique')
+  active.add(canvas)
+  let surface, layer, sceneShift=.62, closed=false, imageRequest=0, isMeasuring=false, replaying=false, cancelRun
+  let detach, lastConfig, lastLens, lastFollow
+  let settings={appearance:'dark',opaque:false,reducedMotion:false,quality:'auto',...options}
+  let last=Symbol(), current=component, panning=.5, pendingScene=false
+  const media=['(prefers-reduced-motion: reduce)','(prefers-reduced-transparency: reduce)',
+    '(prefers-contrast: more)','(prefers-color-scheme: dark)'].map(query=>matchMedia(query))
+  function ensureLive(){ if (closed) throw new Error('Surface has been disposed') }
+  function sync() {
+    cancelRun?.()
+    const dark=settings.appearance==='system'?media[3].matches:settings.appearance==='dark'
+    const config=[dark,Boolean(settings.opaque||media[1].matches||media[2].matches),
+      Boolean(settings.reducedMotion||media[0].matches),Math.max(0,modes.indexOf(settings.quality))]
+    const lens=optics(settings)
+    const follow=!!settings.followPointer && !config[1] && !config[2]
+    layer?.configure(lens,config,follow,current)
+    if(lastFollow!==follow||!lastLens||lens.some((n,i)=>n!==lastLens[i])) {
+      surface.optics(lens,follow)
+      lastLens=lens
+      lastFollow=follow
+    }
+    if(!lastConfig||config.some((n,i)=>n!==lastConfig[i])) {
+      surface.configure(...config)
+      lastConfig=config
+    }
+  }
+  function setValue(value) {
+    ensureLive()
+    cancelRun?.()
+    if (typeof value==='string') surface.set_text(value)
+    else if (typeof value==='boolean'||Number.isFinite(value)) surface.set_number(Number(value))
+    else throw new TypeError('Expected a number, boolean or string')
+  }
+  function configure(next) {
+    ensureLive()
+    cancelRun?.()
+    settings={...settings,...next}
+    if (next.label!==undefined) surface.set_label(next.label)
+    if (next.value!==undefined) setValue(next.value)
+    sync()
+  }
+  function moveLayer() {
+    if(!layer)return
+    const linked=['host','wallpaper-layer','page-control'].includes(current)
+    layer.pan(linked?(panning+sceneShift)*.5:panning)
+  }
+  function pan(v) {
+    ensureLive()
+    if (!Number.isFinite(v)) throw new TypeError('Expected a finite pan position')
+    cancelRun?.()
+    moveTo(v)
+  }
+  function moveTo(v) {
+    panning=Math.max(0,Math.min(1,v))
+    if(layer)moveLayer()
+    else surface.pan(panning)
+  }
+  function metrics() {
+    ensureLive()
+    return {draws:surface.frames(),samples:surface.measured(),cpu:surface.cpu_ms(),fallback:surface.cpu_fallback()}
+  }
+  function close() {
+    if (closed) return
+    closed=true
+    cancelRun?.()
+    for (const m of media)m.removeEventListener('change',sync)
+    detach?.()
+    if(surface) {surface.close();surface.free()}
+    layer?.close()
+    active.delete(canvas)
+    if(!originalId) canvas.removeAttribute('id')
+  }
+  async function setBackdrop(source) {
+    ensureLive()
+    cancelRun?.()
+    const version=++imageRequest
+    if(layer) {
+      const next=await photoUrl(source)
+      if(!closed && version===imageRequest)layer.set(next)
+      else next.release()
+    } else {
+      const {w,h,pixels}=await bitmap(source)
+      if (!closed && version===imageRequest) surface.backdrop(w,h,pixels)
+    }
+  }
+  async function measure({signal,frames=120,workload='backdrop'}={}) {
+    ensureLive()
+    if (isMeasuring) throw new Error('Already measuring this surface')
+    if(!Number.isInteger(frames)||frames<2||frames>1000) throw new RangeError('Choose 2–1000 frames')
+    if(document.hidden || media[0].matches || settings.reducedMotion) throw new Error('Run with the tab visible and motion enabled')
+    const position=panning, scene=current, intervals=[], original=last
+    const {width,height}=canvas
+    const replay=workload==='control'?replays.get(scene):null
+    if(!replay && workload!=='backdrop')throw new RangeError('Unsupported workload for '+scene)
+    if(replay && typeof original==='symbol') throw new Error('Wait for the first value before measuring.')
+    signal?.throwIfAborted()
+    isMeasuring=true
+    replaying=!!replay
+    let pending=0, abort, finished=false, previousValue=original, changes=0
+    // Restore synchronously so the next gesture, configuration or route
+    // always wins, even if it lands before the pending promise settles.
+    function restore(){
+      if(finished)return
+      finished=true
+      replaying=false
+      cancelRun=undefined
+      if(!closed) {
+        if(replay) surface.set_number(Number(original))
+        else moveTo(position)
+      }
+    }
+    function interrupted(){
+      cancelAnimationFrame(pending)
+      restore()
+      abort?.(new DOMException('Run interrupted','AbortError'))
+    }
+    cancelRun=interrupted
+    document.addEventListener('visibilitychange',interrupted)
+    canvas.addEventListener('pointerdown',interrupted,true)
+    canvas.addEventListener('keydown',interrupted,true)
+    signal?.addEventListener('abort',interrupted,{once:true})
+    try {
+      let previous,start
+      for(let i=-12;i<=frames;i++){
+        const t=await new Promise((resolve,reject)=>{abort=reject;pending=requestAnimationFrame(resolve)})
+        ensureLive()
+        signal?.throwIfAborted()
+        if(finished || scene!==current || !canvas.isConnected || canvas.width!==width ||
+           canvas.height!==height || document.hidden || settings.reducedMotion || media[0].matches)
+          throw new DOMException('Run interrupted','AbortError')
+        if(i===0)start=metrics()
+        if(i>0)intervals.push(t-previous)
+        previous=t
+        if(replay) {
+          // Start each change before its interval. Do not schedule an
+          // unmeasured change on the final callback.
+          if(i>=0 && i<frames) {
+            const value=replay.at(i/frames,original)
+            if(value!==previousValue) {
+              surface.set_number(value)
+              previousValue=value
+              changes++
+            }
+          }
+        } else moveTo(.5+.48*Math.sin(i*2*Math.PI/frames))
+      }
+      const end=metrics(), samples=end.samples-start.samples
+      if((replay || !layer) && end.draws===start.draws) throw new Error('No Rune draws observed. Keep the preview visible and try again.')
+      return summarize(intervals,{workload,changes,browserBackdrop:!!layer,draws:end.draws-start.draws,meanCpu:samples?(end.cpu-start.cpu)/samples:null,fallback:end.fallback})
+    } finally {
+      restore()
+      document.removeEventListener('visibilitychange',interrupted)
+      canvas.removeEventListener('pointerdown',interrupted,true)
+      canvas.removeEventListener('keydown',interrupted,true)
+      signal?.removeEventListener('abort',interrupted)
+      isMeasuring=false
+    }
+  }
+  try {
+    const [,software]=await Promise.all([preload(),softwareRenderer(renderer)])
+    if(!canvas.isConnected) throw new Error('Canvas removed before mount')
+    const t=new Date()
+    surface=run(canvas.id,component,t.getFullYear(),t.getMonth()+1,t.getDate(),software)
+    detach=installPointer(canvas,surface,()=>lastFollow,()=>current)
+    if(software){
+      layer=createLayer(canvas)
+      sync()
+      surface.observe_panes(panes=>{ if (!closed) layer.layout(panes) })
+    }
+    if(backdrop)await setBackdrop(backdrop)
+    surface.observe(value=>{
+      const id=current
+      if (replaying || value===last)return
+      last=value
+      queueMicrotask(()=>{
+        if(closed || id!==current)return
+        // Run after Rune commits the new tree, outside the Wasm borrow. No
+        // synthetic keyboard or focus events and no polling between clicks.
+        if (pendingScene || id==='launcher') {
+          pendingScene=false
+          canvas.dispatchEvent(new Event('liquiddroid-scene'))
+        }
+        if(layer) {
+          if(id==='page-control')sceneShift=value/3
+          if(id==='wallpaper-layer')sceneShift=value
+          if(id==='host')sceneShift=value?1:sceneShift===1?0:.62
+          moveLayer()
+        }
+        onChange?.(value,id)
+      })
+    })
+    configure(options)
+    for (const m of media)m.addEventListener('change',sync)
+    return {
+      show(id,values={}){
+        ensureLive()
+        cancelRun?.()
+        surface.show(id)
+        current=id
+        pendingScene=true
+        sceneShift=.62
+        moveLayer()
+        last=Symbol()
+        configure(values)
+      },
+      launcherSkin(full,selected){
+        ensureLive()
+        if(current!=='launcher')throw new Error('Choose the launcher preview first')
+        if(!Number.isInteger(selected)||selected<0||selected>=2**20)throw new RangeError('Expected 20 app selections')
+        surface.launcher_skin(Boolean(full),selected)
+      },
+      clock(date=new Date()){
+        ensureLive()
+        if (!Number.isFinite(date?.getTime?.())) throw new TypeError('Expected a valid Date')
+        if (current==='launcher') surface.clock(date.getFullYear(),date.getMonth()+1,date.getDate(),date.getHours(),date.getMinutes())
+      },
+      configure,setValue,setBackdrop,pan,metrics,measure,close,
+    }
+  } catch(e){close();throw e}
+}

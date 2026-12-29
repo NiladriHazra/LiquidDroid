@@ -17,6 +17,7 @@ struct Pane {
     window: vec4f,
     // contact center in physical pixels, intensity, dissipation
     contact: vec4f,
+    // @web-settings
 }
 @group(0) @binding(0) var<storage,read> panes: array<Pane>;
 @group(0) @binding(1) var source: texture_2d<f32>;
@@ -181,7 +182,7 @@ fn transmission(uv:vec2f, pane:Pane, distance:f32, normal:vec2f, local:vec2f,
             let oq=abs(offset)-half_size+vec2f(radius);
             var occluder=length(max(oq,vec2f(0.)))+min(max(oq.x,oq.y),0.)-radius;
             if curved { occluder=sd_continuous(offset,half_size,radius); }
-            return vec4f(0.,0.,0.,exterior(occluder,pane.material.w < -1.5)*pane.geometry.z*clip);
+            return vec4f(0.,0.,0.,exterior(occluder,pane.material.w < -1.5)*pane.geometry.z*clip /* @shadow */);
         }
         return vec4f(0.);
     }
@@ -210,6 +211,7 @@ fn transmission(uv:vec2f, pane:Pane, distance:f32, normal:vec2f, local:vec2f,
         return vec4f(c*coverage,coverage);
     }
     let dark=pane.material.z;
+    // @web-optics
     let deep_clear=pane.material.w == -3.;
     let clear=select(select(max(0.,pane.material.w),1.,deep_clear),0.83,group);
     let tinted=pane.material.x<0. && !group;

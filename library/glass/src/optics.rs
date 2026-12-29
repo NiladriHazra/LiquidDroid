@@ -7,7 +7,10 @@ use rune::{
     wgpu as gpu,
 };
 
+#[cfg(not(target_arch = "wasm32"))]
 const RECORD: usize = 112;
+#[cfg(target_arch = "wasm32")]
+const RECORD: usize = 112 + 3 * 16;
 const LABEL: Option<&str> = Some("LiquidDroid glass");
 
 // The storage buffer is read-only in WGSL. Keep its exact bytes until the
@@ -77,11 +80,26 @@ impl Resources {
                 ),
             ],
         });
+        let source = include_str!("lens.wgsl");
+        // The insertion follows the common clipping, geometry, moving-lens
+        // and magnifier paths. Native builds don't ship the web specialization.
+        #[cfg(target_arch = "wasm32")]
+        let source = {
+            let (start, end) = source.split_once("// @web-optics").expect("web lens slot");
+            [start, include_str!("web.wgsl"), end]
+                .concat()
+                .replace(
+                    "// @web-settings",
+                    "tint:vec4f, lens:vec4f, lighting:vec4f,",
+                )
+                .replace(
+                    "/* @shadow */",
+                    "*select(1.,2.*pane.lighting.y,pane.material.y <= -1.)",
+                )
+        };
         let program = device.create_shader_module(gpu::ShaderModuleDescriptor {
             label: LABEL,
-            source: gpu::ShaderSource::Wgsl(
-                [CLIP_WGSL, "\n", include_str!("lens.wgsl")].concat().into(),
-            ),
+            source: gpu::ShaderSource::Wgsl([CLIP_WGSL, "\n", &source].concat().into()),
         });
         let pipeline_layout = device.create_pipeline_layout(&gpu::PipelineLayoutDescriptor {
             label: LABEL,
@@ -281,6 +299,17 @@ pub struct GlassCompositor {
     paint_indices: Vec<u32>,
     records: Vec<u8>,
     contact: Contact,
+    #[cfg(target_arch = "wasm32")]
+    web: std::rc::Rc<std::cell::Cell<crate::WebOptics>>,
+}
+
+#[cfg(target_arch = "wasm32")]
+impl GlassCompositor {
+    /// One material per mounted canvas. No global uniforms shared across hosts.
+    pub fn web(mut self, optics: std::rc::Rc<std::cell::Cell<crate::WebOptics>>) -> Self {
+        self.web = optics;
+        self
+    }
 }
 impl<S: 'static> Compositor<S> for GlassCompositor {
     fn release_gpu(&mut self) {
@@ -304,6 +333,8 @@ impl<S: 'static> Compositor<S> for GlassCompositor {
             .sample(pointer, frame.rt.input_scale(), frame.rt.clock());
         self.records.clear();
         self.paint_indices.clear();
+        #[cfg(target_arch = "wasm32")]
+        let web = self.web.get();
         let mut illuminated = false;
         let paint = frame.rt.paint_buffers_mut();
         for (idx, quad) in paint.instances.iter().enumerate() {
@@ -333,6 +364,19 @@ impl<S: 'static> Compositor<S> for GlassCompositor {
                 light,
             ] {
                 for f in fields {
+                    self.records.extend_from_slice(&f.to_le_bytes());
+                }
+            }
+            #[cfg(target_arch = "wasm32")]
+            {
+                let mut fields = web.settings();
+                // Illuminate the side facing the pointer, including before contact.
+                if web.follow && web.pointer != [0., 0.] {
+                    let dx = web.pointer[0] * window[0] - quad.rect[0] - quad.rect[2] * 0.5;
+                    let dy = web.pointer[1] * window[1] - quad.rect[1] - quad.rect[3] * 0.5;
+                    fields[2][0] += dy.atan2(dx) + 2.09;
+                }
+                for f in fields.into_iter().flatten() {
                     self.records.extend_from_slice(&f.to_le_bytes());
                 }
             }

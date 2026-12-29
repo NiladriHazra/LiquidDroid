@@ -1,0 +1,116 @@
+/* The live glass is the focus. Keep tools flat and precise enough for tuning it. */
+.get-ai,#install a,#install button,.defaults{
+ border-radius:10px;font-size:14px;font-weight:520;gap:7px;min-height:38px;padding-inline:12px
+}
+.get-ai{background:var(--panel);margin-inline-start:7px;white-space:nowrap}
+.get-ai:hover,#install a:hover,#install button:hover,.defaults:hover{background:var(--hover)}
+.get-ai svg,.defaults svg,#install svg{width:16px;height:16px;flex:none}
+.eyebrow{color:var(--sub)}
+#fps{position:absolute;top:12px;left:12px;background:#0a101bab;color:white;border-radius:9px;
+ padding:4px 10px;font-size:12px;line-height:1.5;font-weight:550;font-variant-numeric:tabular-nums;pointer-events:none}
+#glass-bar{display:flex;align-items:center;justify-content:space-between;gap:10px;width:min(300px,86%);height:74px;
+ font-size:18px;font-weight:590;padding:0 12px;user-select:none;touch-action:manipulation}
+#glass-bar span{text-align:center;line-height:1.18}
+#glass-bar button{border-radius:50%;height:48px;width:48px;flex-shrink:0;display:grid;place-items:center}
+#glass-bar svg{height:23px;width:23px;stroke-width:2}
+#glass-bar button:hover{background:#80849345}
+#playground{isolation:isolate;display:grid;place-items:center;position:absolute;inset:0;background:center / cover no-repeat}
+nav section:first-child:has([href="#/glass-surface"]){border-bottom:1px solid var(--line);padding-bottom:12px;margin-bottom:16px}
+nav [href="#/glass-surface"]{color:var(--ink)}
+#languages{flex-wrap:wrap}
+.source-top{gap:5px;justify-content:flex-start}
+#example-file{margin-inline-start:auto;flex-shrink:0}
+#install{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;
+ padding:12px 15px;border-bottom:1px solid var(--line)}
+#install a{color:var(--blue)}#install button{font-size:12px;color:var(--sub);background:var(--panel);max-width:100%}
+#install button code{overflow:auto;white-space:nowrap}
+dialog a{color:var(--blue);text-decoration:underline;text-underline-offset:3px}
+.section-cap{display:flex;align-items:center;justify-content:space-between;gap:12px}
+.custom{border:1px solid var(--line);border-radius:21px;padding:13px 15px 15px;margin:22px 0 38px;container-type:inline-size}
+.section-cap h2{font-size:19px;font-weight:580;margin-left:5px}
+.defaults{color:var(--sub);padding:0 7px}
+.custom #prefs{margin:0;display:grid;grid-template-columns:repeat(3,minmax(0,1fr));column-gap:8px}
+.custom .pref{gap:9px;align-items:flex-start;padding:12px 4px 19px;border:0}
+.custom h3{font-size:13px;color:var(--sub);font-weight:490}
+.custom .segments{padding:3px;border-radius:11px}
+.custom .segments button{font-size:13px}
+[data-art=ink]{background-image:linear-gradient(36deg,#141832,#414575 58%,#808fb0 61%,#21283a 66%)}
+[data-art=lagoon]{background-image:url(./liquiddroid/lagoon.svg)}
+#optical{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:7px}
+.toggles{display:contents}
+.dial,.toggles label{min-width:0;background:var(--panel);border-radius:10px;position:relative;isolation:isolate;
+ display:flex;align-items:center;justify-content:space-between;min-height:44px;padding-inline:14px;
+ font-size:13.5px;line-height:1.35;font-weight:490;user-select:none;color:var(--sub);font-variant-numeric:tabular-nums}
+.toggles label{cursor:pointer;gap:6px}
+.dial:has(:disabled),.toggles label:has(input:disabled){opacity:.58}
+.dial:has(input:focus-visible),.dial:has(button:focus-visible){outline:2px solid var(--blue);outline-offset:2px}
+.dial input[type=range]{appearance:none;position:absolute;inset:0;opacity:0;cursor:ew-resize;touch-action:pan-y;
+ width:100%;min-width:0;height:100%;margin:0;border-radius:inherit}
+.dial input:disabled{cursor:default}
+.dial:not(.color-dial):before{content:"";position:absolute;inset:0 auto 0 0;width:var(--position);border-radius:inherit;
+ background:var(--hover);z-index:-2}
+.dial:not(.color-dial):after{content:"";position:absolute;inset:0;z-index:-1;border-radius:inherit;
+ background:linear-gradient(currentColor,currentColor) left clamp(5px,var(--position),calc(100% - 6px)) center/3px 16px no-repeat,
+ repeating-linear-gradient(90deg,transparent 0 calc(10% - 1px),color-mix(in srgb,var(--dim) 31%,transparent) calc(10% - 1px) 10%) center / 99% 7px no-repeat;
+ mask-image:linear-gradient(to right,transparent 0 var(--caption,42%),black calc(var(--caption,42%) + 12%),black 74%,transparent 82%);opacity:.69}
+.dial label{pointer-events:none}
+.dial:has(:enabled):hover{color:var(--ink)}
+.dial:not(.color-dial):has(input[type=range]:active):after{mask-image:none;opacity:.32}
+.dial:has(input[type=range]:active):before{background:color-mix(in srgb,var(--blue) 22%,var(--panel))}
+.dial button,.dial input[type=number],#tint-hex{color:var(--ink);font-weight:540;position:relative;margin-inline-end:-10px;
+ padding:0 10px;min-height:38px;font-size:13px;font-variant-numeric:tabular-nums}
+.dial button{justify-content:flex-end;cursor:text}
+.dial input[type=number]{appearance:textfield;max-width:78px;background:var(--bg);border-radius:8px;text-align:end}
+.dial input[type=number]::-webkit-inner-spin-button{display:none}
+.color-dial{cursor:pointer}
+#tint{cursor:pointer;width:30px;height:25px;padding:0;border:1px solid var(--soft);border-radius:7px;overflow:hidden;margin-left:auto}
+#tint::-webkit-color-swatch-wrapper{padding:0}
+#tint::-webkit-color-swatch{border:0}
+#tint-hex{display:flex;align-items:center}
+#fps[hidden],#playground[hidden],#install[hidden],.dial[hidden]{display:none}
+@container (max-width:735px){
+ #optical{grid-template-columns:repeat(2,minmax(0,1fr))}
+ .custom #prefs{display:flex;flex-direction:column;padding:5px 0 14px}
+ .custom .pref{flex-direction:row;align-items:center;justify-content:space-between;padding:5px}
+ .custom .pref .segments button{padding-inline:8px}
+}
+@container (max-width:480px){
+ #optical{grid-template-columns:1fr}
+ .custom .pref{padding-inline:0}
+ .dial,.toggles label{font-size:14px}
+}
+@media(max-width:735px){
+ .toolbar{gap:6px;justify-content:space-between}
+ .toolbar-end{flex-wrap:wrap;justify-content:flex-end;gap:2px}
+ .toolbar-end #sizes,.toolbar-end #share{display:none}
+ .get-ai{padding-inline:10px;margin-left:0;font-size:13px}
+ .custom{padding:10px;margin:17px 0 28px}
+ .custom .pref .segments button{padding-inline:8px}
+ #languages button{padding-inline:7px;font-size:13px}
+ .source-top{flex-wrap:wrap}
+ .copy span{display:none}
+ #install{padding:10px}
+ #install button{font-size:11px}
+}
+@media(max-width:460px){
+ .toolbar .segments button{padding-inline:9px;font-size:13px}
+ .toolbar .segments svg{display:none}
+ .toolbar-end .icon-button{width:33px;height:36px}
+ .toolbar .get-ai{padding-inline:8px}
+ .toolbar .get-ai svg{display:none}
+ .toolbar #reset{display:none}
+ .intro{margin-bottom:14px}
+}
+@media(max-width:374px){
+ .custom .backdrops{gap:7px}
+ .custom .backdrops button{width:29px;height:29px}
+ .custom .pref .segments button{padding-inline:5px}
+ .toolbar{gap:3px}
+ .toolbar .segments button{padding-inline:6px}
+ .toolbar .get-ai{font-size:12px}
+ .source-top #languages{width:100%}
+}
+@media(forced-colors:active){
+ .dial input[type=range]{appearance:auto;position:static;opacity:1;width:36%}
+ .dial:after,.dial:before{content:none!important}
+}
