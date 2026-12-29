@@ -77,17 +77,30 @@ internal class SharedTransparency(private val source: TransparencySource) {
     var reduced by mutableStateOf(source.reduced())
         private set
     private var readers = 0
+    private var needsRefresh = false
+
+    // A view can outlive every reader. Refresh once before the next composition reads the tag.
+    fun prepare() {
+        if (needsRefresh) {
+            reduced = source.reduced()
+            needsRefresh = false
+        }
+    }
 
     fun acquire() {
         if (readers++ != 0) return
         source.observe { reduced = source.reduced() }
-        // A setting can change between the first composition and registration, or while idle.
+        // A setting can change between the first composition and registration.
         reduced = source.reduced()
+        needsRefresh = false
     }
 
     fun release() {
         check(readers > 0)
-        if (--readers == 0) source.stop()
+        if (--readers == 0) {
+            source.stop()
+            needsRefresh = true
+        }
     }
 }
 
@@ -96,7 +109,7 @@ internal class SharedTransparency(private val source: TransparencySource) {
 public fun rememberSystemReducedTransparency(): Boolean {
     val view = LocalView.current
     val preference = remember(view) {
-        view.getTag(R.id.liquiddroid_transparency) as? SharedTransparency
+        (view.getTag(R.id.liquiddroid_transparency) as? SharedTransparency)?.also { it.prepare() }
             ?: SharedTransparency(TransparencyPreference(view.context)).also {
                 view.setTag(R.id.liquiddroid_transparency, it)
             }

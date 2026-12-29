@@ -164,6 +164,17 @@ class InstallerTest(unittest.TestCase):
                    "fun start() { setContent { MyTheme { SurfaceHost(image) { Screen() } } } }")
             self.assertEqual(src, adopt.share_theme(src)[0])
 
+    def test_escaped_import_aliases_and_labeled_lambdas_keep_their_host(self):
+        for name in ("LiquidDroidApp", "LiquidGlassTheme", "LiquidGlassHost", "LiquidWallpaperHost"):
+            for imported, call in (("`" + name + "` as SurfaceHost", "SurfaceHost { Screen() }"),
+                                   (name, name + " content@ { Screen() }"),
+                                   (name + " as `Host`", "`Host` `screen`@ { Screen() }")):
+                with self.subTest(imported=imported, call=call):
+                    src = ("import androidx.activity.compose.setContent\n"
+                           f"import dev.liquiddroid.compose.{imported}\n"
+                           "fun start() { setContent { MyTheme { " + call + " } } }")
+                    self.assertEqual(src, adopt.share_theme(src)[0])
+
     def test_multiple_modules_and_excluding_tests(self):
         module = self.root / "features/feed"
         (module / "src/main/java").mkdir(parents=True)

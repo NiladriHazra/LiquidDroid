@@ -13,6 +13,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.input.InputMode
 import androidx.compose.ui.input.InputModeManager
 import androidx.compose.ui.input.key.Key
@@ -36,6 +37,7 @@ import io.github.neoruaa.glasmio.glass.GlasmioBackdropProvider
 import io.github.neoruaa.glasmio.glass.render.Backdrop
 import io.github.neoruaa.glasmio.glass.render.backdrops.emptyBackdrop
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
@@ -78,6 +80,37 @@ class MaterialAdaptersTest {
         ui.onNodeWithText("Settings").performTouchInput { click() }
         library.performClick()
         ui.runOnIdle { assertEquals(listOf(1, 0, 1), requests) }
+    }
+
+    @Test fun keyboardFocusChangesEachTargetVisiblyWithoutChangingSelection() {
+        lateinit var input: InputModeManager
+        ui.setContent {
+            input = LocalInputModeManager.current
+            MaterialTheme {
+                Column {
+                    LiquidSwitch(false, { error("Focus toggled the switch") }, Modifier.testTag("toggle"))
+                    NavigationBar {
+                        for (name in listOf("Browse", "Library")) {
+                            NavigationBarItem(
+                                selected = name == "Browse", onClick = { error("Focus selected a tab") },
+                                icon = { Spacer(Modifier.size(24.dp)) }, label = { Text(name) },
+                            )
+                        }
+                    }
+                }
+            }
+        }
+        ui.runOnIdle { assertTrue(input.requestInputMode(InputMode.Keyboard)) }
+        val toggle = ui.onNodeWithTag("toggle")
+        val library = ui.onNodeWithText("Library")
+        toggle.performSemanticsAction(SemanticsActions.RequestFocus)
+        val focusedSwitch = toggle.assertIsFocused().captureToImage().asAndroidBitmap()
+        val idleTab = library.assertIsNotFocused().captureToImage().asAndroidBitmap()
+        library.performSemanticsAction(SemanticsActions.RequestFocus)
+        val idleSwitch = toggle.assertIsNotFocused().assertIsOff().captureToImage().asAndroidBitmap()
+        val focusedTab = library.assertIsFocused().assertIsNotSelected().captureToImage().asAndroidBitmap()
+        assertFalse("No switch focus cue", focusedSwitch.sameAs(idleSwitch))
+        assertFalse("No tab focus cue", idleTab.sameAs(focusedTab))
     }
 
     @Test fun sliderOnlyObservesLiveBackdropWhileTheThumbIsLifted() {

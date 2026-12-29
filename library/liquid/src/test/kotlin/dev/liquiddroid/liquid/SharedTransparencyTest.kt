@@ -41,16 +41,22 @@ class SharedTransparencyTest {
         assertNull(settings.callback)
     }
 
-    @Test fun refreshesOnFirstAttachAndAfterTheLastReaderWasRemoved() {
+    @Test fun refreshesBeforeReturningFromIdleAndAgainIfSettingsChangeDuringRegistration() {
         val settings = Settings()
         val preference = SharedTransparency(settings)
+        repeat(32) { preference.prepare() }
+        assertEquals(1, settings.reads)
         settings.enabled = true
         preference.acquire()
         assertTrue(preference.reduced)
         preference.release()
         settings.enabled = false
-        preference.acquire()
+        repeat(32) { preference.prepare() }
+        assertEquals(3, settings.reads)
         assertFalse(preference.reduced)
+        settings.enabled = true
+        preference.acquire()
+        assertTrue(preference.reduced)
         preference.release()
         assertEquals(2, settings.registrations)
         assertEquals(2, settings.stops)

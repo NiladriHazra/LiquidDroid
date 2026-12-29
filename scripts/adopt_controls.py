@@ -506,13 +506,20 @@ def share_theme(source: str) -> tuple[str, list[str]]:
                for group in (app_hosts, live_hosts) for name in group}
     for local, bindings in names.items():
         for _, start in bindings:
-            hosts = aliases.get("".join(words[start:start + 7]))
+            hosts = aliases.get("".join(word.strip("`") for word in words[start:start + 7]))
             if hosts is not None:
                 hosts.add(local.strip("`"))
 
     def uses_host(body, hosts):
-        return any(word.strip("`") in hosts and (body[i + 1] in {"(", "{"} or (i and body[i - 1] == "::"))
-                   for i, word in enumerate(body[:-1]))
+        for i, word in enumerate(body):
+            if word.strip("`") not in hosts:
+                continue
+            if i and body[i - 1] == "::":
+                return True
+            # A trailing lambda may have a label, as in LiquidGlassTheme content@ { ... }.
+            if i + 1 < len(body) and (body[i + 1] in {"(", "{"} or body[i + 2:i + 4] == ["@", "{"]):
+                return True
+        return False
 
     if uses_host(words, app_hosts):
         return source, []

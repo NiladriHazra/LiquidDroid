@@ -18,10 +18,13 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.focus.focusProperties
+import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.input.InputMode
 import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.layout.onPlaced
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.layout.positionInParent
+import androidx.compose.ui.platform.LocalInputModeManager
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
@@ -29,6 +32,7 @@ import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.LayoutDirection
 import dev.liquiddroid.compose.LiquidSegments
+import dev.liquiddroid.compose.drawKeyboardFocus
 
 /** One destination, tab or segment, described by the app's own item call. */
 @Stable
@@ -36,6 +40,7 @@ internal class Choice(position: Float) {
     var position by mutableFloatStateOf(position)
     var width by mutableIntStateOf(0)
     var selected by mutableStateOf(false)
+    var focused by mutableStateOf(false)
     var enabled by mutableStateOf(true)
     var tall by mutableStateOf(false)
     var onClick by mutableStateOf({})
@@ -106,7 +111,7 @@ internal fun rememberChoice(
  */
 internal fun Modifier.choiceTarget(choices: Choices, choice: Choice, itemRole: Role = Role.Tab): Modifier =
     if (choices.mixed) selectable(choice.selected, enabled = choice.enabled, role = itemRole) { choice.onClick() }
-    else drawWithContent {}.selectable(
+    else drawWithContent {}.onFocusChanged { choice.focused = it.isFocused }.selectable(
         selected = choice.selected, enabled = choice.enabled, role = itemRole,
         interactionSource = null, indication = null,
     ) { if (choice.enabled) choice.onClick() }
@@ -122,13 +127,23 @@ internal fun Modifier.choicePlace(choice: Choice): Modifier = onPlaced {
 internal fun ChoiceLens(choices: Choices, height: Dp, modifier: Modifier = Modifier) {
     val items = choices.inOrder
     if (items.isEmpty() || choices.mixed) return
+    val input = LocalInputModeManager.current
     LiquidSegments(
         items = items.map { it to "" },
         selected = items.firstOrNull { it.selected },
         onSelected = { it.onClick() },
         onReselect = { it.onClick() },
         // The duplicate visual items must not become a second set of keyboard focus stops.
-        modifier = modifier.fillMaxWidth().focusProperties { canFocus = false }.clearAndSetSemantics {},
+        modifier = modifier.fillMaxWidth().focusProperties { canFocus = false }.clearAndSetSemantics {}
+            .drawWithContent {
+                drawContent()
+                if (input.inputMode == InputMode.Keyboard) {
+                    // Use physical bounds from the underlying target, including in RTL.
+                    items.firstOrNull { it.focused && it.enabled }?.let {
+                        drawKeyboardFocus(it.position, it.width.toFloat())
+                    }
+                }
+            },
         height = height,
         disabledItems = items.filterNot { it.enabled }.toSet(),
         itemContent = { item, _ -> item.content() },
