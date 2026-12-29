@@ -31,6 +31,7 @@ try {
     try {
         Start-Sleep -Seconds 3
         if ($supervisor.HasExited) { throw 'Supervised preview ended early.' }
+        if (Test-Path "$env:LIQUIDDROID_SHELL_HOME/taskbar.txt") { throw 'Supervised preview claimed the taskbar before exit.' }
         $finish=Start-Process -FilePath $Executable -ArgumentList '--quit' -PassThru
         if (!$finish.WaitForExit(15000) -or !$supervisor.WaitForExit(5000) -or $supervisor.ExitCode -ne 0 -or $finish.ExitCode -ne 0) {
             throw 'Recovery parent did not observe preview exit.'

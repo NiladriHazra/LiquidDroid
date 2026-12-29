@@ -926,7 +926,7 @@
 -    }
 -}
 -
-@@ -126,10 +86,73 @@
+@@ -126,10 +86,110 @@
 -/// It is being given back, so nobody may hide it again.
 -static RETURNED: AtomicBool = AtomicBool::new(false);
 -
@@ -942,7 +942,33 @@
 +const OWNER: PCWSTR = w!("LiquidDroid.Shell.Visible.v1");
 +static ACTIVE: AtomicBool = AtomicBool::new(false);
 +
++// All shell instances in this Windows session share Explorer. Serialize
++// ownership changes, including a previous guard racing with the next
++// launch. Do not keep the lock while waiting for Explorer to catch up.
++struct ReceiptLock(HANDLE);
++impl ReceiptLock {
++    fn acquire(timeout:u32) -> Option<Self> {
++        use windows::Win32::System::Threading::{CreateMutexW, WaitForSingleObject};
++        unsafe {
++            let handle=CreateMutexW(None,false,w!(r"Local\LiquidDroidShell-Taskbar-v1")).ok()?;
++            match WaitForSingleObject(handle,timeout) {
++                WAIT_OBJECT_0 | WAIT_ABANDONED => Some(Self(handle)),
++                _ => { let _=CloseHandle(handle); None }
++            }
++        }
++    }
++}
++impl Drop for ReceiptLock {
++    fn drop(&mut self) {
++        unsafe {
++            let _=windows::Win32::System::Threading::ReleaseMutex(self.0);
++            let _=CloseHandle(self.0);
++        }
++    }
++}
++
 +pub fn hidden() -> bool { note().exists() }
++pub fn owns_receipt(session:u32) -> bool { receipt()==Some(session) }
 +fn owner(h: HWND) -> u32 { unsafe { GetPropW(h, OWNER).0 as usize as u32 } }
 +fn visible(h: HWND) -> bool { unsafe { IsWindowVisible(h).as_bool() } }
 +fn hide_bar(h: HWND, session: u32) -> bool {
@@ -971,6 +997,7 @@
 +    let session = std::process::id();
 +    let bars = explorer_bars();
 +    if bars.is_empty() { return false; }
++    let Some(_lock)=ReceiptLock::acquire(150) else {return false};
 +    if !hidden() && smooth_core::store::write_atomic(&note(), &session.to_le_bytes()).is_err() { return false; }
 +    if receipt() != Some(session) { return false; }
 +    let mut claimed = false;
@@ -984,7 +1011,11 @@
 +}
 +pub fn cover() {
 +    if ACTIVE.load(SeqCst) {
-+        for h in explorer_bars() { hide_bar(h, std::process::id()); }
++        let bars=explorer_bars();
++        let Some(_lock)=ReceiptLock::acquire(0) else {return};
++        if ACTIVE.load(SeqCst) {
++            for h in bars { hide_bar(h, std::process::id()); }
++        }
 +    }
 +}
 +pub fn cover_again() { cover(); }
@@ -1005,12 +1036,18 @@
 +    ACTIVE.store(false, SeqCst);
 +    let bars = explorer_bars();
 +    if bars.is_empty() { return; }
-+    for &h in &bars { show_bar(h, session); }
++    {
++        let Some(_lock)=ReceiptLock::acquire(300) else {return};
++        if !owns_receipt(session) {return;}
++        for &h in &bars { show_bar(h, session); }
++    }
 +    for _ in 0..40 {
 +        std::thread::sleep(Duration::from_millis(25));
++        let Some(_lock)=ReceiptLock::acquire(0) else {continue};
++        if !owns_receipt(session) {return;}
 +        if bars.iter().all(|&h| release_bar(h, session)) {
-+            if receipt() == Some(session) { let _ = std::fs::remove_file(note()); }
-@@ -138,86 +161,10 @@
++            let _=std::fs::remove_file(note());
+@@ -138,86 +198,10 @@
 -        RETURNED.store(false, SeqCst);
 -        // Out of sight first: that needs no answer.
 -        cover();
@@ -1107,7 +1144,16 @@
 +    }
 +}
 +
-@@ -288,0 +236,49 @@
+@@ -288,0 +273,58 @@
++
++    #[test]
++    fn liquid_ownership_serializes_a_delayed_restore_and_new_claim() {
++        let claim=ReceiptLock::acquire(500).unwrap();
++        let other=|| std::thread::spawn(|| ReceiptLock::acquire(0).is_some()).join().unwrap();
++        assert!(!other());
++        drop(claim);
++        assert!(other());
++    }
 +
 +    #[test]
 +    fn liquid_ownership_keeps_preview_above_the_taskbar() {
@@ -1400,9 +1446,13 @@
 +        if !self.st.cfg.bar.order.contains(&Island::ScreenTime) { return; }
 --- a/crates/shell/src/guard.rs
 +++ b/crates/shell/src/guard.rs
-@@ -4 +3,0 @@
+@@ -1,2 +1 @@
+-//! A second, tiny process that waits for the first one to end. However that happens, the
+-//! Windows taskbar comes back.
++//! The recovery parent waits for the visible shell and retries an unfinished restoration.
+@@ -4 +2,0 @@
 -use std::os::windows::process::CommandExt;
-@@ -14,4 +13,16 @@
+@@ -14,4 +12,16 @@
 -fn spawn(how: &str, pid: u32) {
 -    if let Ok(exe) = std::env::current_exe() {
 -        // Its own process group, so closing a console does not take it along.
@@ -1423,15 +1473,15 @@
 +    if preview {
 +        if !result.success() { return Err(std::io::Error::other("Supervised preview failed")); }
 +        return Ok(());
-@@ -18,0 +30,7 @@
+@@ -18,0 +29,7 @@
 +    for _ in 0..30 {
-+        if !taskbar::hidden() { break; }
++        if !taskbar::owns_receipt(pid) { break; }
 +        taskbar::restore_session(pid);
-+        if !taskbar::hidden() { break; }
++        if !taskbar::owns_receipt(pid) { break; }
 +        std::thread::sleep(Duration::from_secs(1));
 +    }
 +    Ok(())
-@@ -20,52 +38,4 @@
+@@ -20,52 +37,4 @@
 -pub fn start() {
 -    spawn("--guard", std::process::id());
 -}
@@ -1488,7 +1538,7 @@
 +    use std::io::Read;
 +    let mut hello=[0;2];
 +    std::io::stdin().read_exact(&mut hello).is_ok() && &hello==b"OK"
-@@ -77,4 +47 @@
+@@ -77,4 +46 @@
 -    HSTRING::from(format!("Local\\SmoothShell-{id:016x}"))
 -}
 -fn running() -> bool {
@@ -1530,14 +1580,23 @@
 -  --uninstall   remove that copy
 -  --version";
 +const HELP: &str = "LiquidDroid Shell [--try | --replace | --quit | --restore | --version]";
-@@ -50,6 +42,0 @@
+@@ -40,0 +34,8 @@
++
++fn report_restore_failure(show:bool) -> ! {
++    if show {
++        install::failed(&windows::core::Error::new(windows::Win32::Foundation::E_FAIL,
++            "Windows could not confirm restoration. If the visible shell is unresponsive, end it in Task Manager and choose Restore Windows again."));
++    }
++    std::process::exit(4)
++}
+@@ -50,6 +50,0 @@
 -    let end = |r: windows::core::Result<()>| {
 -        if let Err(e) = r {
 -            install::failed(&e);
 -            std::process::exit(1);
 -        }
 -    };
-@@ -59 +46,18 @@
+@@ -59 +54,18 @@
 -        "" | "--try" => run(first == "--try"),
 +        "" | "--try" => run(true),
 +        "--replace" | "--guard-preview" => {
@@ -1553,11 +1612,11 @@
 +                w!("Use LiquidDroid Shell for this session?\n\nThe Windows taskbar and tray will be hidden. The Windows key, Alt+Tab and volume keys will use LiquidDroid, subject to your settings. Explorer stays running.\n\nPress Ctrl+Alt+Q, right-click the bar and choose Quit, or choose Restore Windows in the LiquidDroid window. If a preview is open, it will close first."),
 +                w!("Replace the Windows taskbar?"), MB_YESNO | MB_ICONQUESTION | MB_DEFBUTTON2) } != IDYES { return; }
 +            if let Some(pid) = win::call(win::Call::Quit) {
-+                if !guard::ended(pid, Duration::from_secs(6)) { return; }
++                if !guard::ended(pid, Duration::from_secs(6)) {report_restore_failure(first!="--quit");}
 +            }
 +            run(false);
 +        }
-@@ -66,6 +70 @@
+@@ -66,6 +78 @@
 -        "--guard" => guard::detach(arg(1).parse().unwrap_or(0)),
 -        "--watch" => guard::watch(arg(1).parse().unwrap_or(0)),
 -        "--handover" => update::hand_over(arg(1).parse().unwrap_or(0), arg(2), &args[3.min(args.len())..]),
@@ -1565,19 +1624,24 @@
 -        "--quit" => {
 -            // Come back only when it is gone, so that whatever follows can start a new one.
 +        "--restore" | "--quit" => {
-@@ -73 +72 @@
+@@ -73 +80,8 @@
 -                guard::ended(pid, Duration::from_secs(10));
-+                if !guard::ended(pid, Duration::from_secs(6)) { return; }
-@@ -74,0 +74 @@
-+            taskbar::restore();
-@@ -76,3 +75,0 @@
++                if !guard::ended(pid, Duration::from_secs(6)) {report_restore_failure(first!="--quit");}
++            }
++            // A newer shell may already own the taskbar. Do not restore its receipt.
++            if guard::alone() {
++                taskbar::restore();
++                if taskbar::hidden() {report_restore_failure(first!="--quit");}
++            } else {
++                report_restore_failure(first!="--quit");
+@@ -76,3 +89,0 @@
 -        "--install" => end(install::install()),
 -        "--uninstall" => end(install::uninstall()),
 -        "--claude-statusline" => install::claude_line(),
-@@ -92 +89 @@
+@@ -92 +103 @@
 -        match win::call(win::Call::Show) {
 +        match win::call(if trial {win::Call::Preview} else {win::Call::Show}) {
-@@ -99,7 +96,5 @@
+@@ -99,7 +110,5 @@
 -    let screens = var("SMOOTH_SCREEN").map_or(0, |s| s.split(',').filter_map(|n| n.trim().parse::<u32>().ok()).filter(|n| *n < 32).fold(0, |bits, n| bits | 1 << n));
 -    let how = app::Run { trial, hands_off: var("SMOOTH_TEST").is_some(), screens };
 -    if !trial {
@@ -1590,10 +1654,10 @@
 +    // We own the instance mutex. Even a preview must retire a stale
 +    // replacement receipt if it starts before the prior guard wakes.
 +    if taskbar::hidden() { taskbar::give_back(PATIENCE); }
-@@ -115 +110 @@
+@@ -115 +124 @@
 -            taskbar::give_back(PATIENCE);
 +            if !trial { taskbar::give_back(PATIENCE); }
-@@ -120 +115 @@
+@@ -120 +129 @@
 -            taskbar::give_back(PATIENCE);
 +            if !trial { taskbar::give_back(PATIENCE); }
 --- a/crates/shell/src/overlay.rs
