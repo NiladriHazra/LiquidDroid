@@ -9,6 +9,8 @@ use rune_kit::{
 use std::{cell::Cell, rc::Rc};
 mod adaptive;
 
+pub(crate) const SWITCH_TRAVEL: f32 = 22.;
+
 #[derive(Clone, Copy, Default, PartialEq, Eq, Debug)]
 pub enum Emphasis {
     #[default]
@@ -274,7 +276,7 @@ impl<S: 'static> crate::Controls<'_, S> {
         checked: bool,
         change: impl Fn(&mut S, bool) + 'static,
     ) -> El {
-        const TRAVEL: f32 = 22.;
+        const TRAVEL: f32 = SWITCH_TRAVEL;
         let g = self.glass;
         let checked_x = if checked { TRAVEL } else { 0. };
         let (motion, pose) = self.driver(key, LensProfile::Switch);

@@ -324,6 +324,45 @@ mod tests {
         }
     }
     #[test]
+    fn interrupting_a_drag_with_reduced_motion_leaves_no_idle_work() {
+        for profile in [
+            LensProfile::Slider,
+            LensProfile::Switch,
+            LensProfile::Tab,
+            LensProfile::Segment,
+        ] {
+            for hz in [60, 120] {
+                let dt = 1. / hz as f64;
+                for reduce in [false, true] {
+                    let mut lens = Lens::for_control(0., profile);
+                    lens.target(96., true);
+                    for _ in 0..hz / 10 {
+                        lens.advance(dt, false);
+                    }
+                    assert!(lens.active());
+                    lens.target(48., false);
+                    // Simulate a live preference change on the release frame.
+                    let release = lens.advance(0., reduce);
+                    if reduce {
+                        assert_eq!(release, Lens::at(48.).pose(false));
+                    }
+                    let mut steps = 0;
+                    while lens.active() && steps < 2 * hz {
+                        lens.advance(dt, reduce);
+                        steps += 1;
+                    }
+                    assert_eq!(steps == 0, reduce);
+                    assert!(!lens.active());
+                    for _ in 0..hz {
+                        assert_eq!(lens.advance(dt, false), Lens::at(48.).pose(false));
+                        assert!(!lens.active());
+                    }
+                    println!("{profile:?} {hz} Hz reduced={reduce} settling steps={steps}");
+                }
+            }
+        }
+    }
+    #[test]
     fn long_hold_releases_right_away_and_reduced_motion_skips_wait() {
         let mut lens = Lens::for_control(15., LensProfile::Slider);
         lens.target(20., true);
