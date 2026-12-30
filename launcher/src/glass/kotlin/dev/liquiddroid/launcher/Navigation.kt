@@ -7,6 +7,7 @@ import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.input.ImeAction
 import io.github.neoruaa.glasmio.ui.GlasmioTextField
 import androidx.compose.foundation.rememberScrollState
@@ -195,9 +196,14 @@ internal fun <T> ChoiceMenu(
         expanded = expanded, onExpandedChange = { expanded = it }, itemCount = items.size,
         reserveCheckmarkSpace = true, modifier = Modifier.fillMaxWidth(),
         anchor = { open ->
-            LiquidButton(onClick = open, modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)) {
+            // Distinguish the action from the identically titled section.
+            LiquidButton(onClick = open, modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)
+                .semantics {
+                    contentDescription = "Choose " + title.replaceFirstChar { it.lowercase() }
+                    stateDescription = selected
+                }) {
                 Text(selected, maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
-                io.github.neoruaa.glasmio.icons.SfIcon("chevron.up.chevron.down", title, size = 15.dp)
+                io.github.neoruaa.glasmio.icons.SfIcon("chevron.up.chevron.down", null, size = 15.dp)
             }
         }
     ) { layer, close ->

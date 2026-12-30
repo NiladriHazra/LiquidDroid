@@ -381,6 +381,12 @@ class SessionTest {
                 click("Selected apps only")
                 await("remember chosen app") { host.store.style.styling == restored }
                 click("Reset app choices")
+                visible("Reset app choices?")
+                click("Cancel")
+                await("cancel reset") { node("Reset app choices?") == null }
+                assertEquals(restored, Store(host).style.styling)
+                click("Reset app choices")
+                visible("Reset app choices?")
                 click("Reset choices")
                 await("reset selection") { host.store.style.styling == Styling() }
                 assertEquals(layout, host.store.layout)
@@ -421,7 +427,10 @@ class SessionTest {
                 click("Home settings")
                 click("Icons and dock")
                 visible("Large icons")
-                if (node("Tinted") == null) click("Icon finish")
+                await("icon finish options", ui = true) {
+                    node("Tinted") != null || node("Choose icon finish") != null
+                }
+                if (node("Tinted") == null) click("Choose icon finish")
                 click("Tinted")
                 await("tinted finish") { host.store.style.finish == Finish.Tinted }
                 click("Choose symbol color")

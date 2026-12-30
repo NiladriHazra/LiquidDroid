@@ -127,7 +127,7 @@ class GalleryTest {
         }
         if (reference) {
             LiquidDroidApp(settings, preserveMaterialTheme = false) {
-                LiquidGlassHost(Modifier.fillMaxSize(), settings, backdrop = wall) {
+                LiquidWallpaperLayer(modifier = Modifier.fillMaxSize(), wallpaper = wall) {
                     Box(Modifier.align(Alignment.Center)) { Controls(true, high) }
                 }
             }

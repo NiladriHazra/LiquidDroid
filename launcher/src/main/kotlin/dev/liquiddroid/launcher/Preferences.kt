@@ -44,6 +44,9 @@ internal fun PreferencesScreen(home: Home) {
     val rootScroll = rememberLazyListState()
     val scroll = if (overview) rootScroll else key(page) { rememberLazyListState() }
     var choosing by rememberSaveable { mutableStateOf(false) }
+    // A change of scope can swap the list while the action is being
+    // dispatched. A modal belongs to the screen, not a recycled list row.
+    var reset by rememberSaveable { mutableStateOf(false) }
     if (home.planning) {
         HomePlanner(home) { home.planning = false }
         return
@@ -89,7 +92,7 @@ internal fun PreferencesScreen(home: Home) {
                 if (overview) {
                     item("scope") {
                         Section("LiquidDroid style")
-                        StyleChoices(home) { choosing = true }
+                        StyleChoices(home, requestReset = { reset = true }) { choosing = true }
                         MenuItem(if (host.isHome) "Change default Home app" else "Set Liquid Home as default",
                             Glyph.Home) { host.chooseHome() }
                     }
@@ -256,6 +259,12 @@ internal fun PreferencesScreen(home: Home) {
                 }
             }
         }
+    }
+    HomeConfirmation(reset, "Reset app choices?",
+        "Return to Full launcher and clear your app selections. Your layout and other settings stay the same.",
+        "Reset choices", "Cancel", destructive = true, close = { reset = false }) {
+        home.store.styleApps(Styling())
+        reset = false
     }
 }
 

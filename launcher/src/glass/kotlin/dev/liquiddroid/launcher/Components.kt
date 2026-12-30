@@ -34,7 +34,9 @@ internal fun LauncherContainer(
 ) {
     val settings = LocalStyle.current.glassSettings()
     LiquidDroidApp(settings, preserveMaterialTheme = false) {
-        LiquidGlassHost(modifier, settings, backdrop = wallpaper, content = content)
+        // Like the gallery's Glass page, record this single still wallpaper
+        // once. All moving surfaces reuse the recording and its mip levels.
+        LiquidWallpaperLayer(modifier = modifier, wallpaper = wallpaper) { content() }
     }
 }
 

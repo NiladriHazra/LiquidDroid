@@ -20,9 +20,8 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 
 @Composable
-internal fun StyleChoices(home: Home, choose: () -> Unit) {
+internal fun StyleChoices(home: Home, requestReset: () -> Unit, choose: () -> Unit) {
     val styling = home.style.styling
-    var reset by remember { mutableStateOf(false) }
     val count = home.host.apps.orEmpty().asSequence().map { it.installation }
         .distinct().count { it in styling.selected }
     Choices("Where to use glass", StyleScope.entries, styling.scope, { it.title }) { scope ->
@@ -40,13 +39,7 @@ internal fun StyleChoices(home: Home, choose: () -> Unit) {
         else "Only selected apps marked Follows Home can change inside. Android keeps its own system screens.",
         color = Mist, fontSize = 14.sp, lineHeight = 19.sp, modifier = Modifier.padding(top = 10.dp))
     if (!styling.full || styling.selected.isNotEmpty()) {
-        MenuItem("Reset app choices", Glyph.Minus) { reset = true }
-    }
-    HomeConfirmation(reset, "Reset app choices?",
-        "Return to Full launcher and clear your app selections. Your layout and other settings stay the same.",
-        "Reset choices", "Cancel", destructive = true, close = { reset = false }) {
-        home.store.styleApps(Styling())
-        reset = false
+        MenuItem("Reset app choices", Glyph.Minus, requestReset)
     }
 }
 
