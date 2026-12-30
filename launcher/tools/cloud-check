@@ -36,8 +36,6 @@ adb start-server
 # https://developer.android.com/studio/run/emulator-acceleration
 graphics=(-gpu swiftshader)
 if [[ $name == LiquidHomeCi ]]; then graphics=(-gpu lavapipe); fi
-emulator -version >"$RUNNER_TEMP/$name-version.log" 2>&1
-grep -F 'Android emulator version' "$RUNNER_TEMP/$name-version.log" | head -1 || true
 echo "Android 15 renderer: ${graphics[1]}"
 emulator -avd "$name" -port "$port" -accel on -cores 2 -memory 2560 "${graphics[@]}" \
     -no-boot-anim -no-window -no-snapshot -no-audio -no-metrics -camera-front none -camera-back none \
@@ -46,6 +44,7 @@ emulator_pid=$!
 finish_avd() {
     local status=$?
     trap - EXIT
+    grep -m1 -Eo 'Android emulator version [0-9.]+' "$RUNNER_TEMP/$name-emulator.log" || true
     if [[ "$status" != 0 ]]; then
         # Hosted phone only. Keep raw guest logs, IDs and app details private.
         grep -Ei '(^| )((ERROR|FATAL) +[|:]|panic:)|grpc server|boot completed|failed to connect to adb' \
