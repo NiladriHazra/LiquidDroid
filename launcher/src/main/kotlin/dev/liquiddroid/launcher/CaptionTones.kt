@@ -1,6 +1,9 @@
 package dev.liquiddroid.launcher
 
 import kotlin.math.pow
+import kotlin.math.roundToInt
+
+internal const val ControlShade = .24f
 
 /** Sample a five-point majority under the glyphs. Relative luminance
  * 0.179 is where white and black have the same contrast ratio. */
@@ -14,13 +17,18 @@ internal class CaptionTones(pixels: IntArray) {
         }
     }
 
-    private val bright = BooleanArray(WIDTH * HEIGHT) { index ->
+    // Control Center dims the wallpaper. Account for the scrim on the
+    // wallpaper worker so captions need no bitmap reads as the panel moves.
+    private fun samples(pixels: IntArray, transmission: Float) = BooleanArray(WIDTH * HEIGHT) { index ->
         val pixel = pixels[index]
-        0.2126 * linear[(pixel ushr 16) and 255] + .7152 * linear[(pixel ushr 8) and 255] +
-            .0722 * linear[pixel and 255] >= .179
+        fun channel(shift: Int) = linear[(((pixel ushr shift) and 255) * transmission).roundToInt()]
+        0.2126 * channel(16) + .7152 * channel(8) + .0722 * channel(0) >= .179
     }
+    private val normal = samples(pixels, 1f)
+    private val shaded = samples(pixels, 1f - ControlShade)
 
-    fun darkText(centerX: Float, centerY: Float, labelWidth: Float): Boolean {
+    fun darkText(centerX: Float, centerY: Float, labelWidth: Float, controls: Boolean = false): Boolean {
+        val bright = if (controls) shaded else normal
         val row = (centerY * HEIGHT).toInt().coerceIn(0, HEIGHT - 1) * WIDTH
         var count = 0
         for (i in -2..2) {

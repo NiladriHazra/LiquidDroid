@@ -30,7 +30,13 @@ emulator -accel-check
 # this runner-local suite and never address another device.
 export ADB_LOCAL_TRANSPORT_MAX_PORT=5593
 adb start-server
-emulator -avd "$name" -port "$port" -accel on -cores 2 -memory 2560 -gpu swiftshader \
+# Two long UI runs lost the host emulator to SIGSEGV. Use Android's
+# documented GLES path for those checks. Keep the performance device
+# on its existing graphics path for comparison across revisions.
+# https://developer.android.com/studio/run/emulator-troubleshooting
+graphics=(-gpu swiftshader)
+if [[ $name == LiquidHomeCi ]]; then graphics+=(-feature -Vulkan); fi
+emulator -avd "$name" -port "$port" -accel on -cores 2 -memory 2560 "${graphics[@]}" \
     -no-boot-anim -no-window -no-snapshot -no-audio -no-metrics -camera-front none -camera-back none \
     >"$RUNNER_TEMP/$name-emulator.log" 2>&1 &
 emulator_pid=$!

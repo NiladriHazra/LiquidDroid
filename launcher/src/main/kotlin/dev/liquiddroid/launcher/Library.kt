@@ -33,8 +33,10 @@ import androidx.compose.ui.unit.sp
 internal fun Library(home: Home) {
     val host = home.host
     val requester = remember { FocusRequester() }
-    val state = rememberLazyListState()
     val query = home.query.trim()
+    // Keep the reading position through settings, start at the first result
+    // only when the search actually changes. No saved copy of the typed text.
+    val state = key(query) { rememberLazyListState() }
     val items = remember(host.apps, query) {
         if (query.isEmpty()) host.apps.orEmpty()
         else {
@@ -45,7 +47,6 @@ internal fun Library(home: Home) {
             results.flatMap { it }
         }
     }
-    LaunchedEffect(query) { state.scrollToItem(0) }
     val covered = home.settings || home.controlsVisible || home.menu != null
     LaunchedEffect(home.focusSearch, home.pager.settledPage, covered) {
         if (!covered && home.focusSearch && home.pager.settledPage == home.library) {

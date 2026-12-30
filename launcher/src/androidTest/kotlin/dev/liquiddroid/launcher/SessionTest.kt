@@ -473,6 +473,26 @@ class SessionTest {
         }
     }
 
+    // Target the launcher's editable accessibility node, never an IME or
+    // system window. Write text without sending Enter or launching any app.
+    private fun searchLibrary(term: String) {
+        fun field(n: AccessibilityNodeInfo): AccessibilityNodeInfo? {
+            if (n.isVisibleToUser && n.isEnabled && n.isEditable &&
+                n.actionList.any { it.id == AccessibilityNodeInfo.ACTION_SET_TEXT }) return n
+            for (i in 0 until n.childCount) field(n.getChild(i) ?: continue)?.let { return it }
+            return null
+        }
+        val args = android.os.Bundle().apply {
+            putCharSequence(AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE, term)
+        }
+        await("edit library search", ui = true) {
+            val automation = device.uiAutomation
+            if (Build.VERSION.SDK_INT >= 34) automation.clearCache()
+            val root = automation.rootInActiveWindow?.takeIf { it.packageName == device.targetContext.packageName }
+            root?.let(::field)?.performAction(AccessibilityNodeInfo.ACTION_SET_TEXT, args) == true
+        }
+    }
+
     @Test fun pageNavigation() {
         ActivityScenario.launch(HomeActivity::class.java).use { scenario ->
             lateinit var host: HomeActivity
@@ -495,13 +515,36 @@ class SessionTest {
                     assertTrue(control.performAction(id, android.os.Bundle().apply {
                         putFloat(AccessibilityNodeInfo.ACTION_ARGUMENT_PROGRESS_VALUE, page.toFloat())
                     }))
-                    visible("Search App Library, page ${page + 1} of ${pages.pageCount}")
+                    val label = "Search App Library, page ${page + 1} of ${pages.pageCount}"
+                    visible(label)
+                    if (page == 1) {
+                        click("Home settings")
+                        visible("Plan Home")
+                        visible("Full launcher")
+                        click("Done")
+                        visible(label)
+                    }
                 }
                 assertEquals(pages, host.store.layout)
                 assertTrue(Store(host).style.pageDots)
                 click("Search App Library")
                 visible("App Library")
-                report("page control forward, back, pin preservation and search passed")
+                searchLibrary("no.such.app.liquid.home.search")
+                visible("No matching apps")
+                val app = requireNotNull(host.apps).first()
+                searchLibrary(app.packageName)
+                visible("Options for ${app.name}")
+                click("Home settings")
+                visible("Plan Home")
+                visible("Full launcher")
+                click("Done")
+                visible("App Library")
+                visible(app.packageName)
+                visible("Options for ${app.name}")
+                click("Return home")
+                visible("Search App Library")
+                assertEquals(pages, host.store.layout)
+                report("page control restored page two and filtered library through settings without changing pins")
             } finally {
                 scenario.onActivity {
                     it.store.arrange(layout)

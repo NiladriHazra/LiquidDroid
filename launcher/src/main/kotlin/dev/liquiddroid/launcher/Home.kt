@@ -15,6 +15,7 @@ import androidx.compose.foundation.pager.PagerState
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.focusProperties
@@ -292,13 +293,7 @@ internal fun LiquidHome(host: HomeActivity) {
                     val search = AppSearch(home.query)
                     apps.any { (selected == null || it.installation in selected) && it.rank(search) >= 0 }
                 } else {
-                    val slots = home.layout.cells
-                    val visible = buildSet {
-                        dockSlots.forEach { slots[it]?.let { id -> add(id) } }
-                        if (includeGrid || home.editing) {
-                            for (pos in pageStart(page) until pageStart(page + 1)) slots[pos]?.let { id -> add(id) }
-                        }
-                    }
+                    val visible = home.layout.pageIcons(page, includeGrid || home.editing)
                     apps.any { it.id in visible && (selected == null || it.installation in selected) }
                 }
             }
@@ -359,17 +354,21 @@ internal fun LiquidHome(host: HomeActivity) {
                 val covered = home.settings || home.controlsVisible || home.menu != null
                 val behind = if (covered) Modifier.clearAndSetSemantics {}
                     .focusProperties { canFocus = false } else Modifier
-                Box(
+                // A zero-alpha layer still composes clock, icons and their lenses on
+                // every scope change. Detach only under the settled opaque screen.
+                // Keep the pager itself and each page's saved scroll position.
+                val pageState = rememberSaveableStateHolder()
+                val hidden = inspection == null && settings.currentState && settings.targetState &&
+                    !pager.isScrollInProgress
+                if (!scene.inspecting && appMap.isNotEmpty()) WarmIcons(scene, appMap, hidden)
+                if (!hidden) Box(
                     Modifier.fillMaxSize()
                         .then(behind)
                         .graphicsLayer {
                             // Keep the actual Home scene faintly visible while the controls
                             // move in. Reuse a small quantized set of effects during the drag.
                             renderEffect = blur?.get((scene.controls * 8f).toInt().coerceIn(0, 8))
-                            // Preserve the pager and its scroll state, but don't composite
-                            // the icon grid behind a stationary opaque settings screen.
-                            alpha = if (inspection == null && settings.currentState && settings.targetState) 0f
-                                else 1f - scene.controls * (if (blur == null) 1f else .66f)
+                            alpha = 1f - scene.controls * (if (blur == null) 1f else .66f)
                             if (!style.quiet) {
                                 if (launch != null) {
                                     transformOrigin = TransformOrigin(
@@ -388,8 +387,10 @@ internal fun LiquidHome(host: HomeActivity) {
                             Pill("Try again") { host.refresh() }
                             Pill("Home app settings") { host.open(Tool.Home) }
                         }
-                    } else {
+                    } else if (scene.inspecting) {
                         key(scene) { Pages(scene, appMap) }
+                    } else {
+                        pageState.SaveableStateProvider("desktop") { Pages(scene, appMap) }
                     }
                 }
                 if (scene.inspecting && scene.controlsVisible) {
@@ -498,7 +499,6 @@ private fun Pages(home: Home, apps: Map<String, App>) {
     BoxWithConstraints(Modifier.fillMaxSize().safeDrawingPadding(), contentAlignment = Alignment.TopCenter) {
         val width = maxWidth.coerceAtMost(536.dp)
         val metrics = homeMetrics(width, maxHeight, home.style)
-        if (!home.inspecting) PreloadNeighbors(home, apps)
         HorizontalPager(
             pager, Modifier.fillMaxSize(),
             userScrollEnabled = !home.inspecting && home.dragging == null,

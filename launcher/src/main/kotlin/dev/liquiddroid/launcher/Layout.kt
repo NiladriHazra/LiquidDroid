@@ -24,6 +24,14 @@ internal val dockSlots = -4..-1
 internal fun pageStart(page: Int) = if (page == 0) 0 else 16 + (page - 1) * 24
 internal fun pageOf(slot: Int) = if (slot < 16) 0 else 1 + (slot - 16) / 24
 
+// Includes only the dock for a minimal text page and a new blank edit page.
+internal fun Layout.pageIcons(page: Int, includeGrid: Boolean): Set<String> = buildSet {
+    dockSlots.mapNotNullTo(this, cells::get)
+    if (includeGrid && page in 0 until pageCount) {
+        (pageStart(page) until pageStart(page + 1)).mapNotNullTo(this, cells::get)
+    }
+}
+
 // Warm in both directions after settling. Prioritize the next page, stop at
 // App Library and never walk every installed app or request an empty slot.
 internal fun Layout.neighborIcons(page: Int): List<String> {

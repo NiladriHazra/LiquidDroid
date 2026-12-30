@@ -19,6 +19,16 @@ class LayoutTest {
         assertTrue(Layout(emptyMap()).neighborIcons(0).isEmpty())
     }
 
+    @Test fun returningFromSettingsWarmsJustTheRelevantPageAndDock() {
+        val cells = Layout(mapOf(-4 to "dock", -1 to "last", 0 to "first", 15 to "end",
+            16 to "next", 38 to "hole", 40 to "third"))
+        assertEquals(listOf("dock", "last", "first", "end"), cells.pageIcons(0, true).toList())
+        assertEquals(listOf("dock", "last", "next", "hole"), cells.pageIcons(1, true).toList())
+        assertEquals(setOf("dock", "last"), cells.pageIcons(1, false))
+        assertEquals(setOf("dock", "last"), cells.pageIcons(cells.pageCount, true))
+        assertTrue(Layout(emptyMap()).pageIcons(0, true).isEmpty())
+    }
+
     @Test fun favoritesHaveStableOrderAndAreNotDuplicated() {
         val layout = Layout.initial(ids, listOf(ids[4], ids[4], "missing", ids[0]))
         assertEquals(ids[4], layout.cells[-4])

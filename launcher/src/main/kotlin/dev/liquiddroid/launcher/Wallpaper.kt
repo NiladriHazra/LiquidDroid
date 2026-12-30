@@ -126,7 +126,7 @@ internal fun wallpaperFrame(sky: Sky, window: IntSize, photo: Bitmap): Wallpaper
         backdrop(photo, sky, (window.width * scale).roundToInt().coerceAtLeast(1),
             (window.height * scale).roundToInt().coerceAtLeast(1))
     }
-    val frame = WallpaperFrame(bitmap, window, sky)
+    val frame = WallpaperFrame(bitmap, window)
     bitmap.prepareToDraw()
     return frame
 }
@@ -141,7 +141,7 @@ private fun DrawScope.drawWallpaper(frame: WallpaperFrame, position: IntOffset) 
     }
 }
 
-internal class WallpaperFrame(val bitmap: Bitmap, val window: IntSize, sky: Sky) {
+internal class WallpaperFrame(val bitmap: Bitmap, val window: IntSize) {
     val image: ImageBitmap = bitmap.asImageBitmap()
     private val scale = maxOf(window.width.toFloat() / bitmap.width, window.height.toFloat() / bitmap.height)
     val size = IntSize((bitmap.width * scale).roundToInt(), (bitmap.height * scale).roundToInt())
@@ -149,7 +149,7 @@ internal class WallpaperFrame(val bitmap: Bitmap, val window: IntSize, sky: Sky)
 
     // Downsample the visible crop once on the decode worker. Measuring a text
     // background never reads from the display, GPU, or another application.
-    val tones = if (sky == Sky.Pearl) {
+    val tones = run {
         val thumb = createBitmap(CaptionTones.WIDTH, CaptionTones.HEIGHT)
         val dx = thumb.width.toFloat() / window.width
         val dy = thumb.height.toFloat() / window.height
@@ -159,7 +159,7 @@ internal class WallpaperFrame(val bitmap: Bitmap, val window: IntSize, sky: Sky)
         thumb.getPixels(pixels, 0, thumb.width, 0, 0, thumb.width, thumb.height)
         thumb.recycle()
         CaptionTones(pixels)
-    } else null
+    }
 }
 
 internal val LocalWallpaperFrame = staticCompositionLocalOf<WallpaperFrame?> { null }
@@ -207,22 +207,30 @@ internal fun WallpaperText(
     letterSpacing: TextUnit = TextUnit.Unspecified, maxLines: Int = 1,
     textAlign: TextAlign = TextAlign.Center
 ) {
-    val frame = LocalWallpaperFrame.current
+    WallpaperInk { position, ink ->
+        val shadow = with(LocalDensity.current) {
+            Shadow(if (ink == Color.Black) Color.White.copy(alpha = .72f) else Color.Black.copy(alpha = .84f),
+                Offset(0f, .6.dp.toPx()), 2.dp.toPx())
+        }
+        Text(text, modifier.then(position), color = ink,
+            fontSize = fontSize, fontWeight = fontWeight, textAlign = textAlign, style = TextStyle(shadow = shadow),
+            maxLines = maxLines, overflow = TextOverflow.Ellipsis, lineHeight = lineHeight, letterSpacing = letterSpacing)
+    }
+}
+
+@Composable
+internal fun WallpaperInk(content: @Composable (Modifier, Color) -> Unit) {
+    val controls = LocalSurface.current == HomeSurface.Controls
+    val frame = if (controls && (LocalStyle.current.solid || !usesGlass())) null else LocalWallpaperFrame.current
     val tones = frame?.tones
-    var darkInk by remember(frame) { mutableStateOf(false) }
+    var darkInk by remember(frame, controls) { mutableStateOf(false) }
     val position = if (frame == null || tones == null) Modifier else Modifier.onGloballyPositioned { coords ->
         val offset = coords.positionInRoot()
         val x = (offset.x + .5f * coords.size.width) / frame.window.width
         val y = (offset.y + .5f * coords.size.height) / frame.window.height
         if (x in 0f..1f && y in 0f..1f) {
-            darkInk = tones.darkText(x, y, coords.size.width.toFloat() / frame.window.width)
+            darkInk = tones.darkText(x, y, coords.size.width.toFloat() / frame.window.width, controls)
         }
     }
-    val shadow = with(LocalDensity.current) {
-        Shadow(if (darkInk) Color.White.copy(alpha = .72f) else Color.Black.copy(alpha = .84f),
-            Offset(0f, .6.dp.toPx()), 2.dp.toPx())
-    }
-    Text(text, modifier.then(position), color = if (darkInk) Color.Black else Color.White,
-        fontSize = fontSize, fontWeight = fontWeight, textAlign = textAlign, style = TextStyle(shadow = shadow),
-        maxLines = maxLines, overflow = TextOverflow.Ellipsis, lineHeight = lineHeight, letterSpacing = letterSpacing)
+    content(position, if (darkInk) Color.Black else Color.White)
 }

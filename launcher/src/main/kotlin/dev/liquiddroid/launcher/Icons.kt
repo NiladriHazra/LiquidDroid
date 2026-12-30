@@ -28,20 +28,29 @@ internal data class LaunchLift(val id: String, val progress: State<Float>)
 internal val LocalLaunch = compositionLocalOf<LaunchLift?> { null }
 
 @Composable
-internal fun PreloadNeighbors(home: Home, apps: Map<String, App>) {
+internal fun WarmIcons(home: Home, apps: Map<String, App>, hidden: Boolean) {
     val owner = LocalLifecycleOwner.current
     val pack = LocalIconPack.current.artwork
     val style = home.style
     val layout = home.layout
-    LaunchedEffect(owner, apps, layout, style.styling, style.finish, pack) {
+    LaunchedEffect(owner, apps, layout, style.styling, style.finish, style.minimal, pack, hidden) {
         owner.lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
             snapshotFlow {
-                if (home.pager.isScrollInProgress || home.controlsVisible || home.settings || home.editing ||
-                    home.menu != null || home.style.minimal) null else home.pager.settledPage
+                val page = home.pager.settledPage
+                when {
+                    home.pager.isScrollInProgress || home.controlsVisible || home.menu != null -> null
+                    hidden -> page.takeIf { it != home.library }
+                    home.settings || home.editing || style.minimal -> null
+                    else -> page
+                }
             }.collectLatest { page ->
                 if (page == null) return@collectLatest
                 delay(100)
-                for (id in layout.neighborIcons(page)) {
+                // While the desktop is detached, warm only the icons it will
+                // reveal. Rapid changes cancel stale work before decoding.
+                val ids = if (hidden) layout.pageIcons(page, !style.minimal || !style.styling.full || home.editing)
+                    else layout.neighborIcons(page)
+                for (id in ids) {
                     val app = apps[id] ?: continue
                     val treatment = style.styling.icon(app.installation, style.finish)
                     val native = treatment == IconTreatment.Android

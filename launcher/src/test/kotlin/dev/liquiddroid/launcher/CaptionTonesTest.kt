@@ -15,6 +15,14 @@ class CaptionTonesTest {
         assertFalse(flat(0xff0000ff.toInt()).darkText(.5f, .5f, .6f))
     }
 
+    @Test fun controlCaptionsConsiderTheShadeOverTheWallpaper() {
+        val gray = flat(0xff909090.toInt())
+        assertTrue(gray.darkText(.5f, .5f, .3f))
+        assertFalse(gray.darkText(.5f, .5f, .3f, controls = true))
+        assertTrue(flat(-1).darkText(.5f, .5f, .3f, controls = true))
+        assertFalse(flat(0xff000000.toInt()).darkText(.5f, .5f, .3f, controls = true))
+    }
+
     @Test fun majorityResistsAThinHighlightOrShadowAndClampsAtTheEdges() {
         val frame = CaptionTones(IntArray(CaptionTones.WIDTH * CaptionTones.HEIGHT) {
             val column = it % CaptionTones.WIDTH

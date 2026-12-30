@@ -61,7 +61,7 @@ internal fun ControlCenter(home: Home) {
             dismiss { home.showControls(false); true }
         }
         .graphicsLayer { alpha = home.controls }
-        .background(if (style.solid || !style.glassFor(HomeSurface.Controls)) Slate else Color.Black.copy(.24f))
+        .background(if (style.solid || !style.glassFor(HomeSurface.Controls)) Slate else Color.Black.copy(ControlShade))
         .safeDrawingPadding(), contentAlignment = Alignment.TopCenter) {
         Column(
             Modifier.widthIn(max = 560.dp).fillMaxSize()
@@ -101,19 +101,21 @@ internal fun ControlCenter(home: Home) {
                     }
                     Row(Modifier.fillMaxWidth().heightIn(min = 48.dp),
                         verticalAlignment = Alignment.CenterVertically) {
-                        Text("Brightness affects Home only", color = Mist, fontSize = 13.sp,
+                        WallpaperText("Brightness affects Home only", fontSize = 13.sp, maxLines = Int.MAX_VALUE,
+                            textAlign = TextAlign.Start, fontWeight = FontWeight.Normal,
                             modifier = Modifier.weight(1f))
                         if (host.overridesBrightness) Pill("Reset") { host.adjustLight(null) }
                     }
                     Spacer(Modifier.height(8.dp))
                 } else {
-                    Text("Hold and drag to reorder, or tap two controls to move one. Use the minus button to remove.",
-                        color = Mist, fontSize = 15.sp, lineHeight = 21.sp,
+                    WallpaperText("Hold and drag to reorder, or tap two controls to move one. Use the minus button to remove.",
+                        textAlign = TextAlign.Start, fontWeight = FontWeight.Normal, maxLines = Int.MAX_VALUE,
+                        fontSize = 15.sp, lineHeight = 21.sp,
                         modifier = Modifier.padding(bottom = 12.dp))
                 }
                 ToolGrid(home) { notifications = true }
                 if (editing) {
-                    Text("Panel layout", color = Color.White, fontWeight = FontWeight.Medium, fontSize = 19.sp,
+                    WallpaperText("Panel layout", fontSize = 19.sp, textAlign = TextAlign.Start, maxLines = Int.MAX_VALUE,
                         modifier = Modifier.fillMaxWidth().padding(top = 20.dp, bottom = 8.dp))
                     Choices("Panel layout", ControlLayout.entries, style.controls, { it.label }) {
                         home.store.customize(home.style.copy(controls = it))
@@ -121,7 +123,7 @@ internal fun ControlCenter(home: Home) {
                     Toggle("Show Now Playing", style.showPlayer) {
                         home.store.customize(home.style.copy(showPlayer = it))
                     }
-                    Text("Add a control", color = Color.White, fontWeight = FontWeight.Medium, fontSize = 19.sp,
+                    WallpaperText("Add a control", fontSize = 19.sp, textAlign = TextAlign.Start, maxLines = Int.MAX_VALUE,
                         modifier = Modifier.fillMaxWidth().padding(top = 20.dp, bottom = 8.dp))
                     Tool.entries.filter { it !in style.tools }.forEach { tool ->
                         MenuItem(tool.title, Glyph.valueOf(tool.name)) {
@@ -133,15 +135,17 @@ internal fun ControlCenter(home: Home) {
                         home.store.customize(home.style.copy(tools = defaultTools, controls = ControlLayout.Tiles, showPlayer = true))
                     }
                 } else {
-                    Text("Shortcuts open Android panels and apps.", color = Mist, fontSize = 13.sp,
-                        textAlign = TextAlign.Center, modifier = Modifier.padding(top = 20.dp))
+                    WallpaperText("Shortcuts open Android panels and apps.", fontSize = 13.sp, maxLines = Int.MAX_VALUE,
+                        fontWeight = FontWeight.Normal, modifier = Modifier.padding(top = 20.dp))
                 }
             }
             if (home.inspecting) Spacer(Modifier.height(66.dp))
             else Box(Modifier.fillMaxWidth().height(48.dp).then(dragHandle)
                 .semantics { contentDescription = "Dismiss controls" }
                 .press { home.showControls(false) }, Alignment.Center) {
-                Box(Modifier.width(50.dp).height(5.dp).background(Mist, CircleShape))
+                WallpaperInk { position, ink ->
+                    Box(Modifier.width(50.dp).height(5.dp).then(position).background(ink.copy(.82f), CircleShape))
+                }
             }
         }
     }
@@ -153,10 +157,10 @@ private fun Level(title: String, value: Float, glyph: Glyph, min: Float = 0f, ch
     Column(Modifier.fillMaxWidth().padding(horizontal = 4.dp)) {
         // Keep text away from the moving fill, including at large font scales.
         Row(Modifier.fillMaxWidth().clearAndSetSemantics {}, verticalAlignment = Alignment.CenterVertically) {
-            Symbol(glyph, 18.dp)
-            Text(title, color = Color.White, fontSize = 15.sp, fontWeight = FontWeight.Medium,
+            WallpaperInk { position, ink -> Box(position) { Symbol(glyph, 18.dp, ink) } }
+            WallpaperText(title, fontSize = 15.sp, textAlign = TextAlign.Start, maxLines = Int.MAX_VALUE,
                 modifier = Modifier.weight(1f).padding(horizontal = 9.dp))
-            Text("$percent%", color = Mist, fontSize = 14.sp)
+            WallpaperText("$percent%", fontSize = 14.sp)
         }
         Spacer(Modifier.height(6.dp))
         HomeLevel(value.coerceIn(min, 1f), change, Modifier.fillMaxWidth().heightIn(min = 48.dp)
@@ -213,7 +217,7 @@ private fun ToolGrid(home: Home, notifications: () -> Unit) {
                         } else {
                             Column(Modifier.weight(1f), horizontalAlignment = Alignment.CenterHorizontally) {
                                 GlassButton(tool.title, glyph, open)
-                                Text(tool.title, color = Color.White, textAlign = TextAlign.Center,
+                                WallpaperText(tool.title, maxLines = Int.MAX_VALUE,
                                     fontSize = 12.sp, lineHeight = 16.sp,
                                     modifier = Modifier.padding(top = 6.dp).clearAndSetSemantics {})
                             }
