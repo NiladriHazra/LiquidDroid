@@ -3,7 +3,7 @@
 //! the page for every pointer sample. See also Glasmio's VolumeSlider.
 use crate::state::Slide;
 use crate::surface::{px, Cx};
-use crate::ui::{g, Ui};
+use crate::ui::{g, Kind as ButtonKind, Ui};
 use smooth_compose::glass::{go, scale};
 use smooth_compose::parts::{glide, Frame};
 use smooth_compose::{
@@ -12,7 +12,6 @@ use smooth_compose::{
 };
 use smooth_core::color::{rgb, Color, Palette};
 use smooth_core::{rect, Rect};
-use smooth_motion::Motion;
 use std::rc::{Rc, Weak};
 use std::time::Duration;
 use windows::core::*;
@@ -119,7 +118,16 @@ impl Tile {
 #[derive(Clone, PartialEq)]
 pub enum Piece {
     Tile(Tile),
-    Meter { slide: Slide, glyph: char },
+    Button {
+        glyph: Option<char>,
+        caption: String,
+        kind: ButtonKind,
+    },
+    Rail(Slide),
+    Meter {
+        slide: Slide,
+        glyph: char,
+    },
     Segment,
     Tabs(Vec<(String, bool)>),
     Switch,
@@ -138,6 +146,12 @@ impl Part {
         let r = ui.p.area();
         match &self.piece {
             Piece::Tile(tile) => tile.paint(ui, r),
+            Piece::Button {
+                glyph,
+                caption,
+                kind,
+            } => ui.paint_button(r, *glyph, caption, *kind),
+            Piece::Rail(kind) => crate::rail::paint(ui, r, kind, if fill { 1. } else { 0. }, false),
             Piece::Meter { glyph, .. } => ui.meter(r, if fill { 1. } else { 0. }, *glyph),
             Piece::Segment => ui.selection(r),
             Piece::Tabs(keys) => {
@@ -199,6 +213,7 @@ struct VisualPart {
     fill: Option<(Layer, InsetClip)>,
     tabs: Option<Tabs>,
     toggle: Option<crate::switch::Toggle>,
+    knob: Option<crate::rail::Knob>,
     palette: Palette,
     target: Rect,
     origin: Option<(f32, f32, bool)>,
@@ -215,7 +230,7 @@ impl VisualPart {
         let frame = cx.gfx.compositor.CreateContainerVisual()?;
         let back = cx.gfx.layer()?;
         frame.Children()?.InsertAtTop(&back.visual)?;
-        let fill = if matches!(part.piece, Piece::Meter { .. }) {
+        let fill = if matches!(part.piece, Piece::Meter { .. } | Piece::Rail(_)) {
             let top = cx.gfx.layer()?;
             let clip = cx.gfx.compositor.CreateInsetClip()?;
             top.visual.SetClip(&clip)?;
@@ -238,7 +253,13 @@ impl VisualPart {
         } else {
             None
         };
+        let knob = if matches!(part.piece, Piece::Rail(_)) {
+            Some(crate::rail::Knob::new(cx, &frame)?)
+        } else {
+            None
+        };
         let mut v = Self {
+            knob,
             toggle,
             tabs,
             part: part.clone(),
@@ -309,12 +330,21 @@ impl VisualPart {
                 t.layout(cx, r, next.value)?;
                 self.down = false;
             }
+            if let (Some(k), Piece::Rail(s)) = (&mut self.knob, &next.piece) {
+                k.layout(cx, r, s, next.value)?;
+                self.dragging = false;
+            }
             self.origin = origin;
             self.map = map;
             self.scale = cx.scale;
             self.palette = cx.st.pal;
             self.opacity = opaque;
         } else if next.value != self.part.value {
+            if let Some(k) = &mut self.knob {
+                if !self.dragging {
+                    k.update(cx.motion, next.value)?;
+                }
+            }
             if let Some(t) = &mut self.toggle {
                 t.commit(cx.motion, next.value)?;
             }
@@ -328,6 +358,11 @@ impl VisualPart {
             glide(&self.frame, r.x, r.y, spring)?;
         }
         self.target = r;
+        if self.knob.is_some() && self.dragging {
+            // A clock or media refresh may redraw the underlying page.
+            // The in-flight gesture still owns this knob until release.
+            return Ok(());
+        }
         if let Some((_, clip)) = &self.fill {
             let right = (r.w * (1. - next.value)).round().max(0.);
             if resized || self.dragging || cx.motion.reduced {
@@ -377,7 +412,8 @@ impl VisualPart {
             Duration::ZERO,
         )
     }
-    fn slide(&mut self, motion: Motion, value: f32, extra: Option<f32>) -> Result<bool> {
+    fn slide(&mut self, cx: &Cx, value: f32, extra: Option<f32>) -> Result<bool> {
+        let motion = cx.motion;
         let Some((_, clip)) = &self.fill else {
             return Ok(false);
         };
@@ -388,6 +424,10 @@ impl VisualPart {
         }
         self.part.value = value.clamp(0., 1.);
         clip.SetRightInset((self.target.w * (1. - self.part.value)).round())?;
+        if let (Some(knob), Piece::Rail(kind)) = (&mut self.knob, &self.part.piece) {
+            knob.drag(cx, kind, self.opacity, self.part.value, self.dragging)?;
+            return Ok(true);
+        }
         let travel = extra.unwrap_or_default().round() as i32;
         if !motion.reduced && (starting || travel != self.last_extra || !self.dragging) {
             let (sx, sy, shift) = stretch(travel as f32, self.part.area.w, self.part.area.h);
@@ -479,6 +519,10 @@ impl Parts {
                 Y: item.target.y,
                 Z: 0.,
             })?;
+            // A recycled carriage must not keep the previous press.
+            if item.knob.is_some() || item.toggle.is_some() {
+                item.scale = 0.;
+            }
             item.down = false;
             item.dragging = false;
             item.last_extra = 0;
@@ -534,7 +578,7 @@ impl Parts {
     pub fn press(&mut self, cx: &Cx, index: usize, down: bool) -> Result<()> {
         if let Some(v) = self.0.iter_mut().find(|v| match &v.part.piece {
             Piece::Tabs(labels) => (v.part.index..v.part.index + labels.len()).contains(&index),
-            Piece::Tile(_) | Piece::Switch => v.part.index == index,
+            Piece::Tile(_) | Piece::Switch | Piece::Button { .. } => v.part.index == index,
             _ => false,
         }) {
             v.press(cx, down)?;
@@ -543,16 +587,16 @@ impl Parts {
     }
     pub fn slide(
         &mut self,
-        motion: Motion,
+        cx: &Cx,
         index: usize,
         kind: &Slide,
         value: f32,
         extra: Option<f32>,
     ) -> Result<bool> {
         if let Some(v) = self.0.iter_mut().find(|v| {
-            v.part.index == index && matches!(&v.part.piece,Piece::Meter{slide,..} if slide==kind)
+            v.part.index == index && matches!(&v.part.piece,Piece::Meter{slide,..} | Piece::Rail(slide) if slide==kind)
         }) {
-            return v.slide(motion, value, extra);
+            return v.slide(cx, value, extra);
         }
         Ok(false)
     }

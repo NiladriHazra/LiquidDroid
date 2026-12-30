@@ -264,8 +264,8 @@ fn compact(bg: [f32; 3], style: Control, dark: bool, clear: f32, spec: f32) -> [
         }
         (base, spec)
     };
-    let slope = 1. + spec * (-0.088 + 0.355 * clear);
-    let lift = spec * (0.147 + 0.053 * clear) * 255.;
+    let slope = 1. + reflection * (-0.088 + 0.355 * clear);
+    let lift = reflection * (0.147 + 0.053 * clear) * 255.;
     base.map(|c| c * slope + lift)
 }
 

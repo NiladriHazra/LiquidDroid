@@ -37,12 +37,59 @@ fn capsule(x: f32, y: f32, w: f32, h: f32) -> f32 {
 /// Stored at final physical resolution. The neutral portion around the
 /// curved rail remains transparent over both wallpaper and Live glass.
 pub fn lifted(w: u32, h: u32, dark: bool, on: bool) -> Option<Rc<Bitmap>> {
+    optical(w, h, dark, on, None)
+}
+
+/// Geometry shared between the pointer, the static view and the compositor.
+/// The hit target is larger than the glass. Raising the thumb never alters
+/// its end stops, even when the pointer travels outside the rail.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Rail {
+    pub knob: f32,
+    pub thickness: f32,
+}
+impl Rail {
+    pub const SETTINGS: Self = Self {
+        knob: 37.,
+        thickness: 6.,
+    };
+    pub const MIXER: Self = Self {
+        knob: 22.,
+        thickness: 5.,
+    };
+    pub const SEEK: Self = Self {
+        knob: 14.,
+        thickness: 4.,
+    };
+    pub fn center(self, width: f32, value: f32) -> f32 {
+        let travel = (width - self.knob).max(0.);
+        width * 0.5 + travel * (value.clamp(0., 1.) - 0.5)
+    }
+    pub fn value(self, width: f32, x: f32) -> f32 {
+        ((x - self.knob * 0.5) / (width - self.knob).max(1.)).clamp(0., 1.)
+    }
+    pub fn cap(self, w: u32, h: u32, dark: bool, color: Color) -> Option<Rc<Bitmap>> {
+        optical(
+            w,
+            h,
+            dark,
+            false,
+            Some((color, self.thickness * AT_REST.0 / self.knob)),
+        )
+    }
+}
+
+fn optical(w: u32, h: u32, dark: bool, on: bool, rail: Option<(Color, f32)>) -> Option<Rc<Bitmap>> {
     if !(8..=512).contains(&w) || !(8..=512).contains(&h) {
         return None;
     }
     let dpi = w as f32 / PLATE.0;
-    let (lw, lh) = HELD;
-    let ink = tint(dark, on);
+    let (lw, lh) = if rail.is_some() {
+        (AT_REST.0 * 1.55, AT_REST.1 * 1.55)
+    } else {
+        HELD
+    };
+    let ink = rail.map_or_else(|| tint(dark, on), |r| r.0);
     let track = [ink.b, ink.g, ink.r];
     let mut out = vec![0; (w * h * 4) as usize];
     for (n, px) in out.chunks_exact_mut(4).enumerate() {
@@ -76,7 +123,12 @@ pub fn lifted(w: u32, h: u32, dark: bool, on: bool) -> Option<Rc<Bitmap>> {
         let x0 = x + if on { 11. } else { -11. };
         let sx = x0 + nx * (outward - inner);
         let sy = y + ny * (outward - inner);
-        let coverage = (0.5 - capsule(sx, sy, 63., 28.) / pixel).clamp(0., 1.);
+        let depth = if let Some((_, thick)) = rail {
+            sy.abs() - thick * 0.5
+        } else {
+            capsule(sx, sy, 63., 28.)
+        };
+        let coverage = (0.5 - depth / pixel).clamp(0., 1.);
         let under = capsule(x, y - 7., lw, lh);
         let edge = gloss(d.max(0.), ny.abs(), pixel);
         let alpha = mask * (0.16 + 0.84 * coverage).max(edge);
@@ -168,6 +220,36 @@ fn liquid_switch_taps_reversals_competing_changes_and_last_sample() {
             assert!(!drag.change(0., initial));
             assert!(drag.change(d, initial));
             assert!(!drag.change(d, !initial));
+        }
+    }
+}
+
+#[test]
+fn liquid_rail_lift_preserves_contacts_and_detail_in_both_themes() {
+    for rail in [Rail::SETTINGS, Rail::MIXER, Rail::SEEK] {
+        for width in [72., 132., 168., 223.8, 312.] {
+            for i in 0..=200 {
+                let v = i as f32 / 200.;
+                assert!((rail.value(width, rail.center(width, v)) - v).abs() < 1e-5);
+            }
+            assert_eq!(rail.value(width, -880.), 0.);
+            assert_eq!(rail.value(width, width + 880.), 1.);
+        }
+        for dpi in [1., 1.25, 1.5, 1.75, 2., 3.] {
+            let k = rail.knob / AT_REST.0 * dpi;
+            let (w, h) = ((PLATE.0 * k).round() as u32, (PLATE.1 * k).round() as u32);
+            for dark in [true, false] {
+                let a = rail.cap(w, h, dark, rgb(0x0088ff)).unwrap();
+                let b = rail.cap(w, h, dark, rgb(0x999999)).unwrap();
+                assert_ne!(a.bgra, b.bgra);
+                let alpha = |x, y| a.bgra[((y * w + x) * 4 + 3) as usize];
+                assert_eq!(alpha(0, 0), 0);
+                assert!(alpha(w / 2, h / 2) > 235);
+                assert!(a
+                    .bgra
+                    .chunks_exact(4)
+                    .all(|p| p[..3].iter().all(|&c| c <= p[3])));
+            }
         }
     }
 }

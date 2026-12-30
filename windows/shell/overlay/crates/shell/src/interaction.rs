@@ -42,7 +42,7 @@ pub(super) fn exercise(gfx: &Rc<Gfx>, st: &mut State, file: &str) -> Result<()> 
         let specimen::Films {
             wall: map,
             controls,
-        } = specimen::frost(wall, finish, st.pal.dark, ctx.w, ctx.h);
+        } = specimen::frost(wall, finish, st.pal.dark, ctx.w, ctx.h, scale);
         let backdrop = gfx.layer()?;
         backdrop.paint(map.w as f32, map.h as f32, 1., |p| {
             p.blit(&map, p.area(), 1.)
@@ -204,6 +204,75 @@ pub(super) fn exercise(gfx: &Rc<Gfx>, st: &mut State, file: &str) -> Result<()> 
         sample(&mut report, "after_trim_submit", scale, &mut fresh);
         sample(&mut report, "open_submit", scale, &mut open);
         sample(&mut report, "collapse_submit", scale, &mut collapse);
+        // Exercise media, app mixes and settings without sending a
+        // command or touching a real session. Position is in projected
+        // panel space, including a partial opening at fractional scale.
+        let mut rail_times = vec![];
+        let mut presses = vec![];
+        for page in [
+            What::Settings(Page::Look),
+            What::Settings(Page::Bar),
+            What::Home,
+            What::Quick(Quick::Sound),
+        ] {
+            let (w, h) = views::size(st, &gfx.shared, ctx, &page);
+            let mut view = Surface::new(
+                &context!(),
+                &style,
+                (ctx.w * scale, ctx.h * scale),
+                &page,
+                smooth_core::rect(0., 0., w, h),
+                (0.5, 1.),
+            )?;
+            let mut count = 0;
+            for place in view.page.order() {
+                let Some(spot) = view.page.spot(place) else {
+                    continue;
+                };
+                let Act::Slide(kind) = spot.act.clone() else {
+                    continue;
+                };
+                if matches!(kind, Slide::Volume | Slide::Brightness(_)) {
+                    continue;
+                }
+                let v = spot.value;
+                let r = spot.r;
+                let rail = crate::rail::profile(&kind);
+                let contact = crate::rail::Contact::begin(st, &kind, v);
+                assert!(contact.current(st, &kind));
+                count += 1;
+                view.page.focus(&context!(), &page, Some(place))?;
+                for i in 0..=120 {
+                    let val = ((i * 37) % 101) as f32 / 100.;
+                    let k = 0.65 + 0.35 * i as f32 / 120.;
+                    let screen = r.scale(k).offset(17.5, 9.);
+                    let at = screen.x + rail.center(r.w, val) * k;
+                    let start = Instant::now();
+                    let sample = crate::rail::read(&kind, r.w, screen, at);
+                    assert!((sample - val).abs() < 0.0001);
+                    assert!(view
+                        .page
+                        .meter(&context!(), place, &kind, sample, Some(0.))?);
+                    let elapsed = start.elapsed().as_nanos();
+                    if i == 0 {
+                        presses.push(elapsed);
+                    } else {
+                        rail_times.push(elapsed);
+                    }
+                }
+                // A cancellation sends the value from the point of contact.
+                assert!(view.page.meter(&context!(), place, &kind, v, None)?);
+                assert_eq!(view.page.spot(place).unwrap().value, v);
+                motion.reduced = true;
+                assert!(view.page.meter(&context!(), place, &kind, 0., Some(0.))?);
+                assert!(view.page.meter(&context!(), place, &kind, 1., None)?);
+                assert_eq!(view.page.spot(place).unwrap().value, 1.);
+                motion.reduced = false;
+            }
+            assert!(count > 0, "missing test rail {page:?}");
+        }
+        sample(&mut report, "rail_first_submit", scale, &mut presses);
+        sample(&mut report, "rail_follow_submit", scale, &mut rail_times);
         motion.reduced = true;
         surface.redo(&context!(), &style)?;
         for (place, kind, _) in points {
@@ -214,6 +283,16 @@ pub(super) fn exercise(gfx: &Rc<Gfx>, st: &mut State, file: &str) -> Result<()> 
         }
         assert_eq!(surface.glass.left(Instant::now()), Duration::ZERO);
     }
+    let seek = crate::rail::Contact::begin(st, &Slide::Seek, 0.);
+    assert!(seek.current(st, &Slide::Seek));
+    st.track.as_mut().unwrap().title.push('!');
+    assert!(!seek.current(st, &Slide::Seek));
+    st.track.as_mut().unwrap().title.pop();
+    let tint = crate::rail::Contact::begin(st, &Slide::Tint, 0.);
+    let old = st.cfg.look.tint;
+    st.cfg.look.tint = old + 0.01;
+    assert!(!tint.current(st, &Slide::Tint));
+    st.cfg.look.tint = old;
     std::fs::write(file, report).expect("native interaction report");
     navigation(
         gfx,
