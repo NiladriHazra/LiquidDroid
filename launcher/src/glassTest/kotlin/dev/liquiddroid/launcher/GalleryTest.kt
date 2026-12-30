@@ -178,8 +178,37 @@ class GalleryTest {
             check(SystemClock.elapsedRealtime() < deadline) { "Synthetic frame never reached HWUI" }
             SystemClock.sleep(50)
         }
-        // Both paths start with their final values. No animation progress is compared here.
+        // First commit can precede the icon and the first rendered backdrop on
+        // a cold software GPU. Compare settled images from each path independently.
+        // Never use the difference between reference and Home to select a frame.
         SystemClock.sleep(1200)
+        val until = SystemClock.elapsedRealtime() + 15_000
+        var previous = copyWindow(scenario)
+        var stable = 0
+        var samples = 1
+        do {
+            SystemClock.sleep(250)
+            val committed = CountDownLatch(1)
+            scenario.onActivity { host ->
+                val view = host.window.decorView
+                view.viewTreeObserver.registerFrameCommitCallback { committed.countDown() }
+                view.invalidate()
+            }
+            assertTrue("Uncommitted sample", committed.await(5, TimeUnit.SECONDS))
+            val current = copyWindow(scenario)
+            samples++
+            val change = previous.maxOf { (key, pixels) -> difference(pixels, current.getValue(key)) }
+            stable = if (change < .01) stable + 1 else 0
+            if (stable == 2) {
+                report("settled sample direct=$reference high=$high frames=$samples change=$change")
+                return current
+            }
+            previous = current
+        } while (SystemClock.elapsedRealtime() < until)
+        error("Gallery controls did not settle, direct=$reference high=$high")
+    }
+
+    private fun copyWindow(scenario: ActivityScenario<HomeActivity>): Map<String, IntArray> {
         val ready = CountDownLatch(1)
         val rects = mutableMapOf<String, Rect>()
         lateinit var frame: Bitmap
@@ -271,10 +300,23 @@ class GalleryTest {
         ActivityScenario.launch(HomeActivity::class.java).use { scenario ->
             // Use a real window, but do not show any installed apps while reading pixels.
             scenario.onActivity { host -> host.setContent { Sample() } }
+            // Load the same glyphs on each path before measuring the steady state.
+            // Retain the cold readings as a diagnostic for first-frame regressions.
+            val cold = readWindow(scenario, true, false)
+            val warm = readWindow(scenario, false, false)
             val baseline = readWindow(scenario, true, false)
+            report("preset cold to warm direct=" + difference(cold.getValue("preset"), baseline.getValue("preset")) +
+                " first Home=" + difference(cold.getValue("preset"), warm.getValue("preset")))
             for (high in listOf(false, true)) {
                 val reference = if (high) readWindow(scenario, true, true) else baseline
                 val bound = readWindow(scenario, false, high)
+                if (!high) {
+                    // An initial mismatch that only appears in Home is still a failure.
+                    for ((name, pixels) in warm) {
+                        val shift = difference(pixels, bound.getValue(name))
+                        assertTrue("Home changed after warm-up at $name by $shift", shift < 1.0)
+                    }
+                }
                 for ((name, pixels) in reference) {
                     val delta = difference(pixels, bound.getValue(name))
                     report("gallery $name high=$high meanChannelDelta=$delta pixels=${pixels.size}")
