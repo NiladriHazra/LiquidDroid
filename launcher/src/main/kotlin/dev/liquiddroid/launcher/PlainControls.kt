@@ -38,7 +38,9 @@ internal fun PlainPane(
     val action = if (onClick != null) Modifier.combinedClickable(
         role = Role.Button, onClick = onClick, onLongClick = onLongClick
     ) else Modifier
-    Box(modifier.then(fill).then(action), contentAlignment = Alignment.Center, content = content)
+    CompositionLocalProvider(LocalContentColor provides Color.White) {
+        Box(modifier.then(fill).then(action), contentAlignment = Alignment.Center, content = content)
+    }
 }
 
 @Composable

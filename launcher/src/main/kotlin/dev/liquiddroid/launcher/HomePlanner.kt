@@ -1,7 +1,6 @@
 package dev.liquiddroid.launcher
 
 import androidx.activity.compose.BackHandler
-import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
@@ -11,7 +10,6 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.semantics.*
 import androidx.compose.ui.text.font.FontWeight
@@ -69,7 +67,7 @@ internal fun HomePlanner(home: Home, close: () -> Unit) {
         // An app disappeared or the system changed a preference while inspecting.
         SideEffect { home.inspection = null }
     }
-    Column(Modifier.fillMaxSize().blockBackground().background(Slate).safeDrawingPadding()
+    SettingsColumn(Modifier.fillMaxSize().blockBackground().safeDrawingPadding()
         .imePadding().semantics { paneTitle = "Plan Home" },
         horizontalAlignment = Alignment.CenterHorizontally) {
         HomeHeader("Plan Home", Modifier.widthIn(max = 600.dp).fillMaxWidth().padding(vertical = 6.dp),
@@ -149,9 +147,8 @@ private fun PlanPreview(home: Home, style: Preferences) {
     }
     val source = rememberPhoto(style.sky.file, miniature = true)
     val wall = rememberWallpaper(style.sky, window, source)
-    val frame = remember(wall, window) { wall?.let { WallpaperFrame(it.asImageBitmap(), window) } }
-    val lens = if (PortableLenses && style.needsGlass && !style.solid) rememberOptics(wall, window) else null
-    CompositionLocalProvider(LocalWallpaperFrame provides frame, LocalOptics provides lens) {
+    val lens = if (PortableLenses && style.needsGlass && !style.solid) rememberOptics(wall?.bitmap, window) else null
+    CompositionLocalProvider(LocalWallpaperFrame provides wall, LocalOptics provides lens) {
         StylePreview(home, style.strength, style)
     }
 }

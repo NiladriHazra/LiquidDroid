@@ -9,6 +9,7 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
+import androidx.compose.material3.LocalContentColor
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -23,9 +24,7 @@ import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.semantics.*
-import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -238,10 +237,7 @@ private fun Cell(home: Home, page: Int, slot: Int, app: App?, icon: Dp, modifier
                     }
                 }
                 if (!dock && home.style.labels) {
-                    Text(app.name, color = Color.White,
-                        style = TextStyle(shadow = Shadow(Color.Black.copy(.64f), Offset(0f, 1.5f), 4f)),
-                        fontSize = 12.sp, lineHeight = 16.sp, fontWeight = FontWeight.Medium,
-                        maxLines = 1, overflow = TextOverflow.Ellipsis,
+                    WallpaperText(app.name, fontSize = 12.sp, lineHeight = 16.sp,
                         modifier = Modifier.padding(top = 4.dp, start = 2.dp, end = 2.dp).clearAndSetSemantics {})
                 }
             }
@@ -271,9 +267,7 @@ private fun MinimalPage(home: Home, page: Int, rows: Int, apps: Map<String, App>
                 AppIcon(app, 36.dp, home.host.icons)
                 Spacer(Modifier.width(12.dp))
             }
-            Text(app.name, fontSize = 24.sp, color = Color.White, fontWeight = FontWeight.Medium,
-                style = TextStyle(shadow = Shadow(Color.Black.copy(.72f), Offset(0f, 2f), 6f)),
-                maxLines = 2, overflow = TextOverflow.Ellipsis)
+            WallpaperText(app.name, fontSize = 24.sp, maxLines = 2, textAlign = androidx.compose.ui.text.style.TextAlign.Start)
         }
     }
 }
@@ -304,13 +298,13 @@ private fun PageNavigation(home: Home, metrics: HomeMetrics) {
                         CustomAccessibilityAction("Edit Home Screen") { home.edit(); true }
                     )
                 }, CircleShape, onClick = { home.browse(true) }, onLongClick = { home.settings = true }) {
-                if (compact) Symbol(Glyph.Search, 21.dp)
+                if (compact) Symbol(Glyph.Search, 21.dp, LocalContentColor.current)
                 else Row(Modifier.padding(horizontal = 11.dp, vertical = 5.dp),
                     horizontalArrangement = Arrangement.spacedBy(4.dp, Alignment.CenterHorizontally),
                     verticalAlignment = Alignment.CenterVertically) {
-                    Symbol(Glyph.Search, 13.dp)
+                    Symbol(Glyph.Search, 13.dp, LocalContentColor.current)
                     Text("Search", fontSize = 12.sp, lineHeight = 15.sp,
-                        color = Color.White, fontWeight = FontWeight.Medium)
+                        color = LocalContentColor.current, fontWeight = FontWeight.Medium)
                 }
             }
         }

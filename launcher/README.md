@@ -4,7 +4,7 @@ Liquid Home is an Android launcher for the current user. It shows installed apps
 
 ## Build
 
-Use JDK 21 and the Android SDK with Platform 37 (`platforms;android-37.0`), Build Tools 37.0.0 and Platform Tools. Set `JAVA_HOME` and `ANDROID_HOME`, then run these commands from the repository root.
+Use JDK 21, Platform Tools, Android SDK Platform 37.1 (`platforms;android-37.1`) and Build Tools 37.0.0. Set `JAVA_HOME` and `ANDROID_HOME`. Run these commands from the repository root.
 
 ```sh
 ./launcher/prepare.sh
@@ -12,9 +12,11 @@ Use JDK 21 and the Android SDK with Platform 37 (`platforms;android-37.0`), Buil
 (cd launcher && python3 -B -m unittest -v test_verify_device)
 ```
 
-The Android 12+ build uses the actual [LiquidDroid Compose release](https://github.com/NiladriHazra/LiquidDroid/releases/tag/v0.4.0). Run the preparation script once. It checks the SHA-256 digest before extracting the packaged Maven repository, licenses and notices into the ignored `launcher/vendor` directory. Use `-PliquidHome` on every Gradle invocation for this build. On Windows, prepare in a POSIX shell and run `gradlew.bat -p launcher -PliquidHome assembleDebug assembleDebugAndroidTest testDebugUnitTest lintDebug`. The app is at `launcher/build/outputs/apk/debug/LiquidHome-debug.apk`. The test APK is at `launcher/build/outputs/apk/androidTest/debug/LiquidHome-debug-androidTest.apk`.
+The Android 12+ build uses the [LiquidDroid Compose v0.4.0 release](https://github.com/NiladriHazra/LiquidDroid/releases/tag/v0.4.0). Run preparation once. It checks the SHA-256 digest before extracting the packaged Maven repository, licenses and notices into the ignored `launcher/vendor` directory. A prepared checkout uses the gallery controls by default, including in Android Studio. The explicit `-PliquidHome` flag also requires the bundle and fails early if it is missing.
 
-For Android 10–11, omit `-PliquidHome` and preparation and install Platform 37.0. This compatibility build uses Android controls for those versions. Check the APK version name before testing. Version `1.1` uses LiquidDroid Compose and `1.1-compat` is the Android compatibility build.
+On Windows, prepare in a POSIX shell and run `gradlew.bat -p launcher -PliquidHome assembleDebug assembleDebugAndroidTest testDebugUnitTest lintDebug`. The app is at `launcher/build/outputs/apk/debug/LiquidHome-debug.apk`. The instrumentation APK is at `launcher/build/outputs/apk/androidTest/debug/LiquidHome-debug-androidTest.apk`.
+
+For Android 10–11, install SDK Platform 37.0 and use `-PliquidHome=false` to select the compatibility build. A checkout without the bundle or the flag also selects that build. Check the APK version before testing. Version `1.1` uses LiquidDroid Compose and `1.1-compat` uses the Android fallback.
 
 The standalone [Gradle build](settings.gradle.kts) uses the repository wrapper, packages the two official [Pearl wallpapers](../gallery/art) and [Lagoon photo](../library/glass/assets/lagoon.jpg) and compiles the [portable Rune backdrop](../library/portable/src/main/kotlin/dev/liquiddroid/portable/RuneBackdrop.kt) from source. A clean checkout contains the motion tables. Building the app needs no Rust installation, submodules, gallery build or local reports. Use `./scripts/liquiddroid` for the library and gallery. The [repository license](../LICENSE) applies.
 
@@ -101,17 +103,18 @@ The only successful result is a bundle with one Boolean named `enabled`. An unau
 
 ## Plan Home
 
-Open Home settings and tap the pencil beside Done. Type a request or pick an example and tap **Preview plan**. Read the proposed changes and affected apps before choosing **Apply plan**. The request stays on this device. The planner understands a small local command vocabulary. It never runs downloaded code, sends prompts to a model, reads messages, grants permissions or chooses the default launcher.
+Tap the gear above the dock, then the pencil in **Home settings**. Type an action or pick an example and tap **Preview plan**. **View Home** and **View Control Center** open a read-only preview of the proposed layout with your own shortcuts. Switch views, then tap **Back to plan** to edit or apply it. The preview blocks app launches and changes to device controls. The planner recognizes a fixed local vocabulary and never sends the request or app list off the phone.
 
 | Try | Result |
 | --- | --- |
 | `minimal, midnight, digital clock` | Text list, dark Pearl, digital clock, floating dock and compact controls |
 | `vivid, pearl, depth clock` | Color glass, light Pearl, layered Home clock and capsule dock |
+| `page dots, hide labels` | Keep the page control next to Search on multi-page layouts and hide app names |
 | `controls only, compact controls` | Clear the app selection and apply glass to Control Center alone |
 | `only Calendar + Files` | Replace the selection with those apps, if their names match exactly |
 | `classic, crystal, show player` | Restore the grid, neutral glass, tray and media panel |
 
-Combine actions with commas. Other actions include **Ocean**, **Iris**, **Ember**, **no clock**, **hide labels**, **show labels**, **large controls**, **hide player** and **full launcher**. Use a package name when an app label is ambiguous. The preview distinguishes **Icon only** from **Icon and app**. Unrecognized or contradictory requests apply nothing. An app or preference refresh can invalidate a pending preview. Applying a plan returns directly to Home. **Undo plan** restores the previous look while it is still the last applied plan in this Home session. Entering Edit from a text list reveals the grid for exact placement. Both presentations share the same shortcuts.
+Combine actions with commas. Other actions include **Ocean**, **Iris**, **Ember**, **no clock**, **hide labels**, **show labels**, **large controls**, **hide player**, **search pill** and **full launcher**. Use a package name when an app label is ambiguous. The preview distinguishes **Icon only** from **Icon and app**. Unrecognized or contradictory requests apply nothing. An app or preference refresh can invalidate a pending preview. Applying a plan returns directly to Home. **Undo plan** restores the previous look while it is still the last applied plan in this Home session. Entering Edit from a text list reveals the grid for exact placement. Both presentations share the same shortcuts.
 
 ## Installed icon packs
 
@@ -123,15 +126,16 @@ Discovery uses scoped ADW, Lawnchair and Nova intent queries in the current Andr
 
 - **Find apps.** Swipe up or past the last page, or tap Search. Swipe down away from the upper right to focus search. Search by label or package name and press Enter for the first result. Larger catalogs have an alphabet index with accessibility actions. New apps appear in the library without moving pinned apps.
 - **Arrange pages.** Hold a blank area or choose **Edit Home Screen** in settings. Drag an icon to a slot or the dock. Pause near an edge to turn the page. For tap placement, hold an app, select **Move to a position**, navigate to the page and tap a slot. Moving an existing shortcut onto another swaps them. Removing a shortcut leaves the app installed.
-- **Choose a look.** Tap the gear. New installs start with the original Rune Pearl art. Midnight uses its dark version. Existing wallpaper choices, including the Lagoon variants, are preserved. Combine these with Crystal, Ocean, Iris or Ember glass. Choose Tray, Capsule or Floating for the dock. Floating leaves the four shortcuts on the wallpaper. Icon size, labels, intensity, clock and date are separate choices.
-- **Pick an icon finish.** Clear uses monochrome art, adaptive foregrounds or desaturated icons. Color glass keeps the foreground colors. Tinted picks up the glass theme. Original color preserves the full artwork in Full launcher mode. No pack or app list is downloaded.
-- **Accessibility.** Reduce motion and Reduce transparency are independent. System settings, contrast preferences and power saving can limit effects.
-- **Open Control Center.** Pull down from the upper right inside Home, below the Android status bar. The sliders buttons beside Search and in App Library and the Search accessibility actions also open it. Pull up on the header or handle, use Close or press Back to dismiss. In Edit, drag or tap two shortcuts to reorder, or use accessibility actions. Choose Tiles or Compact under Panel layout. Show Now Playing can hide the player. Sliders remain available. Brightness applies to the Home window until reset. Volume adjusts the media stream on supported devices. Other shortcuts open available system panels or apps.
+- **Choose a look.** Tap the gear and open **Icons and dock** for size, finish, glass intensity, labels and the Crystal, Ocean, Iris and Ember themes. Tray and Capsule apply glass behind favorites. Floating leaves the shortcuts directly on the wallpaper. A live preview stays above the list on taller screens.
+- **Choose a wallpaper.** **Wallpaper and clock** includes Pearl, Midnight and the existing photo treatments. New installs start on Pearl. Earlier choices remain saved. With two or more Home pages, the gallery page control appears as you swipe. Enable **Keep page dots visible** to keep it beside Search and drag between pages.
+- **Pick an icon finish.** Color glass preserves foreground colors. Clear uses monochrome artwork, adaptive foregrounds or desaturated icons. Tinted uses the theme color. Tap the color well under Tinted to customize it or sample the current Home artwork. Opacity blends the chosen ink with white. **Use theme color** clears the override. Original color preserves the full app artwork in Full launcher mode. Other apps keep their Android artwork in Selected apps only mode.
+- **Accessibility.** In **Motion and access**, adjust Reduce motion and Reduce transparency independently. Android settings, contrast preferences and Battery Saver can limit effects. Long groups of choices use a checked menu when the labels would be clipped. Large text gets a separate toolbar title line.
+- **Open Control Center.** Pull down from the upper right inside Home, below the Android status bar. You can also use the controls button beside Search, the App Library toolbar or the Search accessibility actions. Pull up on the header or handle, use Close or press Back to dismiss. In Edit, drag or tap two shortcuts to reorder, or use accessibility actions. Choose Tiles or Compact under Panel layout. Show Now Playing can hide the player. Sliders remain available. Brightness applies to the Home window until reset. Volume adjusts the media stream on supported devices. Other shortcuts open available system panels or apps.
 - **Control music.** Use **Open music** without additional permissions. **Connect** explains the optional Android notification access needed for active media sessions. Tap the title to return to the player, expand the artwork, swipe for supported skips or scrub a seekable track. Live streams, unsupported actions and missing artwork depend on the player. Manage or revoke access through **Home settings → Now Playing access**.
 
 ### Clock, wallpaper and system shortcuts
 
-Choose Classic for the analog clock and calendar, Digital for a large readout or Depth for a wallpaper fold through the clock on Home. The date and clock open Android calendar and alarm apps. Reduce transparency makes the digits solid. **Preview Pearl in Android** and **Preview Midnight in Android** offer one original image through a temporary read-only URI to Android’s [wallpaper picker](https://developer.android.com/reference/android/app/WallpaperManager#getCropAndSetWallpaperIntent(android.net.Uri)). Confirm or cancel in Android. Some phones only expose the generic wallpaper settings. The system decides whether it offers a lock screen destination and draws its own secure clock. Changing the Home preset never changes the system wallpaper.
+Open **Wallpaper and clock**. Choose Classic for the analog clock and calendar, Digital for a large readout, or Depth to layer the Pearl or Midnight fold over the clock on Home. Other wallpapers use a plain digital clock in Depth mode. The date and clock open Android calendar and alarm apps. Reduce transparency makes the digits solid. **Preview Pearl in Android** and **Preview Midnight in Android** offer one original image through a temporary read-only URI to Android’s [wallpaper picker](https://developer.android.com/reference/android/app/WallpaperManager#getCropAndSetWallpaperIntent(android.net.Uri)). Confirm or cancel in Android. Some phones only expose the generic wallpaper settings. The system decides whether it offers a lock screen destination and draws its own secure clock. Changing the Home preset never changes the system wallpaper.
 
 Add **Files**, **Photos** or **Wallpaper** under **Control Center → Edit**. These route to installed apps through standard Android intents. Devices without a matching app show an unavailable message. Liquid Home never asks for file or photo access.
 
@@ -147,9 +151,20 @@ Android owns the Home role, Quick Settings, Recents, status bar and final app la
 
 ## Glass and motion
 
-The local Rune backdrop and the refractive shader share the chosen wallpaper. Crystal applies no theme tint. A compact contact falloff from LiquidDroid’s [lens](../library/glass/src/lens.wgsl) ties local highlight and refraction to the same press. On accelerated Android 13+ canvases an AGSL lens samples the wallpaper beneath each surface. Touch and filtered gravity move its edge reflections. Refraction is limited to this wallpaper. Older renderers use gradients and rim lighting. Reduced transparency gives controls an opaque base.
+Home uses the same [wallpaper layer as the gallery](../gallery/src/main/kotlin/dev/runedroid/gallery/Showcase.kt). [LiquidWallpaperLayer](../library/compose/src/main/kotlin/dev/liquiddroid/compose/LiquidWallpaperHost.kt) records the current wallpaper once for moving glass, leaving icons and text outside the recording. The [component bindings](src/glass/kotlin/dev/liquiddroid/launcher/Components.kt) and [navigation bindings](src/glass/kotlin/dev/liquiddroid/launcher/Navigation.kt) live in the launcher. Pearl and Midnight keep their original colors. Home uses a centered crop and downsamples on low-memory devices. Label contrast comes from the local wallpaper behind the text. The settings list uses the gallery’s uniform grouped background. Its live preview samples the selected artwork separately.
 
-Liquid Home reads saved preferences and registers system observers on worker threads. It prepares a shared lens off the UI thread and uses a gradient while preparing it. Gravity filtering runs off the main thread. After 1.2 seconds of stable readings the requested rate drops from about 30 to 8 Hz. Motion resumes at the faster rate after a change. Sensors pause when Home loses its resumed lifecycle. Media level reads run only while the sliders are visible and resumed. A late response cannot replace a more recent slider gesture.
+| Home interaction | Gallery and library source |
+| --- | --- |
+| Home, dock, icon contact and Control Center tiles | [LiquidPane and GlassSurface](../library/compose/src/main/kotlin/dev/liquiddroid/compose/LiquidGlass.kt) and the Clear recipe. The tray holds draggable installed activities. [LiquidDock](../library/compose/src/main/kotlin/dev/liquiddroid/compose/LiquidDock.kt) requires a selected navigation tab. |
+| Brightness, volume, progress, app selection and toggles | [ControlExamples](../gallery/src/main/kotlin/dev/runedroid/gallery/components/ControlExamples.kt) with LiquidSlider, LiquidVolumeSlider, LiquidSegments, LiquidSwitch and GlasmioProgressView |
+| Now Playing actions and scrubbing | [FadePlaybackActions](../gallery/src/main/kotlin/dev/runedroid/gallery/components/FadePlaybackActions.kt) for the with a prominent Play or Pause button, a compact symbol at large text sizes or narrow widths, and two 48 dp transport buttons. The timeline uses a non-continuous LiquidSlider and sends a single seek for a completed drag. |
+| Home pages and navigation | [Navigation](../gallery/src/main/kotlin/dev/runedroid/gallery/components/Navigation.kt), [LiquidToolbar](../library/compose/src/main/kotlin/dev/liquiddroid/compose/LiquidToolbar.kt), GlasmioPageControl and GlasmioSearchBar |
+| Settings, app sheets, reset and access prompts | [LiquidListPage](../library/compose/src/main/kotlin/dev/liquiddroid/compose/LiquidScaffold.kt), [PresentationExamples](../gallery/src/main/kotlin/dev/runedroid/gallery/components/PresentationExamples.kt), LiquidMenu, LiquidSheet and LiquidAlert |
+| Tinted icon customization | [PickerExamples](../gallery/src/main/kotlin/dev/runedroid/gallery/components/PickerExamples.kt), GlasmioColorWell and LiquidColorPicker. The eyedropper receives the in-memory Home wallpaper. |
+
+Crystal adds no theme tint. Home uses adaptive artwork from the current Android profile and the library's continuous rounded shape. Touch feedback follows the pressed icon. Reduced transparency gives controls an opaque alternative. The Android 10 compatibility build retains a separate portable renderer. It does not provide the gallery color picker.
+
+Preferences, app discovery and bitmap work run off the main thread. Gravity filtering runs on a sensor thread and slows from about 30 to 8 Hz after 1.2 seconds of stable readings. The listener pauses when Home loses its resumed lifecycle, when panels cover the icons or when motion or transparency is reduced. Media level reads run while the controls are visible and resumed. A late response cannot replace a newer slider gesture.
 
 Control Center and touch highlights sample the [LiquidDroid spring](../library/glass/src/dynamics.rs). The [generator](tools/spring.rs) samples position and velocity for unit displacement and unit release speed. Cubic Hermite interpolation reconstructs both at frame time. The 61 rows take 976 bytes of raw floats. No JNI call or idle animation timer is needed. The spring carries velocity across a retarget, stops at visible limits and follows Android's animator scale. A cancelled drag returns to the previous destination without a fling. A second touch cannot complete an opening, dismissal or search gesture. Zero scale, reduced motion and power saving bypass it.
 
@@ -169,21 +184,23 @@ For changes to either generator, set `BLOOD` to the absolute path of Blood 0.0.2
 
 ## Device tests
 
-A manual run of the [Liquid Home workflow](../.github/workflows/launcher.yml) runs the device suite on a disposable Android 15 x86_64 emulator after the host checks. Pull requests run only the host checks and APK builds. Only successful manual runs retain the tested debug APK for one day. Its ephemeral key may differ between runs. The workflow checks package identity, signature and wallpaper assets and prints SHA-256. No screenshots, keys, private settings or test packages are uploaded.
+A manual run of the [Liquid Home workflow](../.github/workflows/launcher.yml) runs the device suite on a disposable Android 15 x86_64 emulator after the host checks. Select the stress option to run the same APK on a second fresh AVD for frame timing, drawn pixels and CPU samples. Pull requests run only the host checks and APK builds. Only successful manual runs retain the tested debug APK for one day. Its ephemeral key may differ between runs. The workflow checks package identity, signature and wallpaper assets and prints SHA-256. No screenshots, keys, private settings or test packages are uploaded.
 
 Build both APKs, then use a fresh, unlocked phone AVD in portrait with default fonts and several installed apps. These tests require Python 3 and ADB. Use the exact serial and AVD name from the preview steps.
 
 ```sh
-python3 -B launcher/verify_device.py --serial emulator-5584 --avd LiquidHomeTest --install
+python3 -B launcher/verify_device.py --serial emulator-5584 --avd LiquidHomeTest --install --gallery
 python3 -B launcher/smoke.py --serial emulator-5584 --avd LiquidHomeTest
 ```
+
+The `--gallery` option requires the Compose build. [GalleryTest](src/glassTest/kotlin/dev/liquiddroid/launcher/GalleryTest.kt) compares direct library renders and Home bindings at the same coordinates on two synthetic backdrops. It also checks the original Pearl and Midnight assets, the crop and the two playback layouts. It measures the held media button, a distant control and the frame after cancellation. The test reads its own Android window through PixelCopy. A component match does not establish whole-screen parity. Omit `--gallery` for the compatibility build.
 
 Before using `--install`, leave the original Home app in the foreground. The harness waits for a stable Home resolver and focus, and checks the Home role holder separately on Android 15+. It installs both debug packages, tests a silent Android media session, exercises playback, seek, session loss, gesture handling, native artwork, app selection and reset, and checks the original Home resolver. It never grants Home or notification access. Use `--controller-only` for a window-independent check. The optional `--capture` flag writes test screens to the app's private emulator cache. Keep screenshots and logs local.
 
 For the optional cross-app check, use a fresh disposable AVD after the smoke suite. Keep the two debug packages installed. The test requires default styling, installs four isolated test packages, selects a small test icon pack through Home settings, checks its fallback and persistence, exercises both modes and reinstalls one fixture. It restores the default style, removes those fixtures and checks the original Home identity. Normal builds exclude the probe module.
 
 ```sh
-./launcher/gradlew -PappearanceProbes :probe:assembleDebug
+./launcher/gradlew -PliquidHome -PappearanceProbes :probe:assembleDebug
 python3 -B launcher/verify_appearance.py --serial emulator-5584 --avd LiquidHomeTest
 ```
 

@@ -62,7 +62,7 @@ internal fun AppStylePicker(home: Home, close: () -> Unit) {
     val list = rememberLazyListState()
     LaunchedEffect(query, filter) { list.scrollToItem(0) }
     BackHandler { close() }
-    Column(Modifier.fillMaxSize().blockBackground().background(Slate).safeDrawingPadding()
+    SettingsColumn(Modifier.fillMaxSize().blockBackground().safeDrawingPadding()
         .semantics { paneTitle = "Choose apps" },
         horizontalAlignment = Alignment.CenterHorizontally) {
         HomeHeader("Choose apps", Modifier.widthIn(max = 600.dp).fillMaxWidth().padding(vertical = 6.dp)) {

@@ -242,7 +242,7 @@ internal fun LiquidHome(host: HomeActivity) {
     val wall = rememberWallpaper(style.sky, window, photo)
     val pack = rememberIconPack(host, style.iconPack)
     val hasGlass = style.needsGlass && !style.solid
-    val lens = rememberOptics(if (hasGlass) wall else null, window)
+    val lens = rememberOptics(if (hasGlass) wall?.bitmap else null, window)
     val launch = host.launch
     val zoom = remember { Animatable(0f) }
     LaunchedEffect(launch, style.quiet) {
@@ -333,13 +333,12 @@ internal fun LiquidHome(host: HomeActivity) {
     BackHandler(host.isHome || pager.currentPage != 0 || home.settings || home.editing ||
         home.controlsVisible || home.menu != null) { home.back() }
 
-    val picture = remember(wall, window) { wall?.let { WallpaperFrame(it.asImageBitmap(), window) } }
     // Never capture the scene twice. The Compose build supplies its own host.
     val source = backdrop?.takeIf { hasGlass && lens == null }
     MaterialTheme(colorScheme = darkColorScheme(primary = Color(style.theme.accent), surface = Slate, onSurface = Color.White)) {
         CompositionLocalProvider(
             LocalStyle provides style, LocalIconPack provides pack,
-            LocalGlass provides source, LocalWallpaperFrame provides picture,
+            LocalGlass provides source, LocalWallpaperFrame provides wall,
             LocalLight provides light, LocalOptics provides lens,
             LocalLaunch provides if (launch == null || style.quiet) null else LaunchLift(launch.id, zoom.asState())
         ) {
@@ -351,8 +350,11 @@ internal fun LiquidHome(host: HomeActivity) {
                         .then(if (source != null) Modifier.runeSource(source) else Modifier).wallpaper(wall))
                 }
             ) {
+                Box(Modifier.matchParentSize().systemBarShade(style.sky))
                 val apps = host.apps
                 val appMap = remember(apps) { apps.orEmpty().associateBy { it.id } }
+                val settings = remember { MutableTransitionState(false) }
+                settings.targetState = home.settings
                 val covered = home.settings || home.controlsVisible || home.menu != null
                 val behind = if (covered) Modifier.clearAndSetSemantics {}
                     .focusProperties { canFocus = false } else Modifier
@@ -363,7 +365,10 @@ internal fun LiquidHome(host: HomeActivity) {
                             // Keep the actual Home scene faintly visible while the controls
                             // move in. Reuse a small quantized set of effects during the drag.
                             renderEffect = blur?.get((scene.controls * 8f).toInt().coerceIn(0, 8))
-                            alpha = 1f - scene.controls * (if (blur == null) 1f else .66f)
+                            // Preserve the pager and its scroll state, but don't composite
+                            // the icon grid behind a stationary opaque settings screen.
+                            alpha = if (inspection == null && settings.currentState && settings.targetState) 0f
+                                else 1f - scene.controls * (if (blur == null) 1f else .66f)
                             if (!style.quiet) {
                                 if (launch != null) {
                                     transformOrigin = TransformOrigin(
@@ -399,7 +404,7 @@ internal fun LiquidHome(host: HomeActivity) {
                     }
                 }
                 val duration = if (style.quiet) 0 else 400
-                AnimatedVisibility(home.settings,
+                AnimatedVisibility(visibleState = settings,
                     modifier = if (home.settings) Modifier else Modifier.clearAndSetSemantics {},
                     enter = fadeIn(tween(if (style.quiet) 0 else 165)) + slideInVertically(tween(duration, easing = HomeEase)) { it / 8 },
                     exit = fadeOut(tween(if (style.quiet) 0 else 155)) + slideOutVertically(tween(duration / 2, easing = HomeEase)) { it / 8 }

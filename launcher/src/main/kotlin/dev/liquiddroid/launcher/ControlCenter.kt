@@ -7,6 +7,7 @@ import androidx.compose.foundation.gestures.*
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.Text
+import androidx.compose.material3.LocalContentColor
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.lifecycle.Lifecycle
@@ -199,8 +200,8 @@ private fun ToolGrid(home: Home, notifications: () -> Unit) {
                             ) {
                                 Column(Modifier.padding(vertical = 12.dp, horizontal = 4.dp),
                                     horizontalAlignment = Alignment.CenterHorizontally) {
-                                    Symbol(glyph, 26.dp)
-                                    Text(tool.title, color = Color.White, textAlign = TextAlign.Center,
+                                    Symbol(glyph, 26.dp, LocalContentColor.current)
+                                    Text(tool.title, color = LocalContentColor.current, textAlign = TextAlign.Center,
                                         fontSize = 13.sp, lineHeight = 16.sp, fontWeight = FontWeight.Medium,
                                         modifier = Modifier.padding(top = 7.dp))
                                 }
@@ -269,8 +270,8 @@ private fun ToolGrid(home: Home, notifications: () -> Unit) {
                                 verticalAlignment = Alignment.CenterVertically) {
                                 Column(Modifier.weight(1f).padding(end = 4.dp)) {
                                     Symbol(if (highlighted) Glyph.Check else glyph, 22.dp,
-                                        if (highlighted) Accent else Color.White)
-                                    Text(tool.title, color = Color.White, fontSize = 14.sp, lineHeight = 17.sp,
+                                        if (highlighted) Accent else LocalContentColor.current)
+                                    Text(tool.title, color = LocalContentColor.current, fontSize = 14.sp, lineHeight = 17.sp,
                                         modifier = Modifier.padding(top = 4.dp))
                                 }
                                 GlassButton("Remove ${tool.title}", Glyph.Minus) {

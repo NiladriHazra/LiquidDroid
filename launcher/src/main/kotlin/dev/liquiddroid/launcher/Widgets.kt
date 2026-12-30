@@ -6,6 +6,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.Text
+import androidx.compose.material3.LocalContentColor
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -13,7 +14,6 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.*
 import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.graphics.drawscope.Stroke
-import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.graphics.drawscope.rotate
@@ -22,7 +22,6 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -62,6 +61,7 @@ internal fun Widgets(host: HomeActivity, modifier: Modifier) {
     }
     Row(modifier, horizontalArrangement = Arrangement.spacedBy(19.dp), verticalAlignment = Alignment.CenterVertically) {
         Widget(Modifier.weight(1f), "Clock", "Alarms, $time", { host.open(Tool.Alarm) }) {
+            val ink = LocalContentColor.current
             Canvas(Modifier.fillMaxSize().padding(12.dp)) {
                 val r = size.minDimension / 2
                 drawCircle(Brush.radialGradient(listOf(Color.White.copy(.05f), Color.White.copy(.01f),
@@ -70,7 +70,7 @@ internal fun Widgets(host: HomeActivity, modifier: Modifier) {
                 for (i in 0 until 60) {
                     rotate(i * 6f) {
                         val major = i % 5 == 0
-                        drawLine(if (major) Color.White else Mist.copy(.62f),
+                        drawLine(if (major) ink else ink.copy(.62f),
                             center - Offset(0f, r * if (major) .8f else .9f), center - Offset(0f, r * .95f),
                             (if (major) 2.15.dp else .88.dp).toPx(), StrokeCap.Round)
                     }
@@ -81,9 +81,9 @@ internal fun Widgets(host: HomeActivity, modifier: Modifier) {
                             width.dp.toPx(), StrokeCap.Round)
                     }
                 }
-                hand((now.hour % 12) * 30f + now.minute * .5f, .51f, 5f, Color.White)
-                hand(now.minute * 6f, .72f, 3.25f, Color.White)
-                drawCircle(Color.White, 4.4.dp.toPx())
+                hand((now.hour % 12) * 30f + now.minute * .5f, .51f, 5f, ink)
+                hand(now.minute * 6f, .72f, 3.25f, ink)
+                drawCircle(ink, 4.4.dp.toPx())
                 drawCircle(Color.Black.copy(.46f), 1.8.dp.toPx())
             }
         }
@@ -101,15 +101,16 @@ private fun Widget(modifier: Modifier, label: String, description: String, actio
             Box(Modifier.fillMaxSize().clearAndSetSemantics {}) { content() }
         }
         if (LocalStyle.current.labels) {
-            Text(label, color = Color.White, fontSize = 12.sp, lineHeight = 16.sp,
-                style = TextStyle(shadow = Shadow(Color.Black.copy(.64f), Offset(0f, 1.5f), 4f)),
-                fontWeight = FontWeight.Medium, modifier = Modifier.padding(top = 4.dp).clearAndSetSemantics {})
+            WallpaperText(label, fontSize = 12.sp, lineHeight = 16.sp,
+                modifier = Modifier.padding(top = 4.dp).clearAndSetSemantics {})
         }
     }
 }
 
 @Composable
 private fun Month(now: ZonedDateTime, locale: Locale) {
+    val ink = LocalContentColor.current
+    val inverted = if (ink.luminance() > .179f) Slate else Color.White
     val today = now.toLocalDate()
     val first = today.withDayOfMonth(1)
     val start = WeekFields.of(locale).firstDayOfWeek
@@ -119,10 +120,10 @@ private fun Month(now: ZonedDateTime, locale: Locale) {
         val month = today.format(DateTimeFormatter.ofPattern("MMMM", locale))
         val compact = maxWidth < 112.dp || maxHeight < 110.dp || LocalDensity.current.fontScale > 1.17f
         Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.Center) {
-            Text(month, fontSize = 15.sp, lineHeight = 18.sp, fontWeight = FontWeight.Bold, color = Color.White,
+            Text(month, fontSize = 15.sp, lineHeight = 18.sp, fontWeight = FontWeight.Bold, color = ink,
                 maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(start = 3.dp))
             if (compact) {
-                Text(today.dayOfMonth.toString(), fontSize = 32.sp, lineHeight = 40.sp, color = Color.White)
+                Text(today.dayOfMonth.toString(), fontSize = 32.sp, lineHeight = 40.sp, color = ink)
             } else {
                 Spacer(Modifier.height(5.dp))
                 repeat(weeks + 1) { row ->
@@ -136,8 +137,8 @@ private fun Month(now: ZonedDateTime, locale: Locale) {
                                 else -> ""
                             }
                             Box(Modifier.weight(1f).fillMaxHeight(), Alignment.Center) {
-                                if (current) Box(Modifier.fillMaxHeight().aspectRatio(1f).background(Color.White, CircleShape))
-                                Text(text, color = if (current) Slate else if (row == 0) Mist else Color.White,
+                                if (current) Box(Modifier.fillMaxHeight().aspectRatio(1f).background(ink, CircleShape))
+                                Text(text, color = if (current) inverted else if (row == 0) ink.copy(.8f) else ink,
                                     fontSize = if (row == 0 || weeks == 6) 9.sp else 10.sp, lineHeight = 11.sp,
                                     fontWeight = if (row == 0 || current) FontWeight.Bold else FontWeight.Medium)
                             }
@@ -157,20 +158,17 @@ private fun HomeClock(
     val style = LocalStyle.current
     val depth = face == ClockFace.Depth && !style.solid && frame != null &&
         (style.sky == Sky.Pearl || style.sky == Sky.Midnight)
-    val textShadow = Shadow(Color.Black.copy(.62f), Offset(0f, 2f), 7f)
     Column(modifier, horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
-        Text(caption, color = Color.White, fontWeight = FontWeight.Medium, maxLines = 1,
-            overflow = TextOverflow.Ellipsis, style = TextStyle(shadow = textShadow),
-            textAlign = TextAlign.Center, fontSize = 17.sp,
+        WallpaperText(caption, fontWeight = FontWeight.Medium, fontSize = 17.sp,
             modifier = Modifier.heightIn(min = 48.dp).press { host.open(Tool.Calendar) }
                 .padding(top = 10.dp, start = 10.dp, end = 10.dp))
         BoxWithConstraints(Modifier.fillMaxWidth().weight(1f, fill = false)
             .semantics { contentDescription = "Alarms, $time" }.press { host.open(Tool.Alarm) },
             contentAlignment = Alignment.Center) {
             val typeSize = with(LocalDensity.current) { minOf(maxWidth * .31f, maxHeight * .83f).toSp() }
-            Text(display, color = Color.White, fontSize = typeSize, lineHeight = typeSize * 1.11f,
+            WallpaperText(display, fontSize = typeSize, lineHeight = typeSize * 1.11f,
                 fontWeight = if (depth) FontWeight.Bold else FontWeight.Light,
-                letterSpacing = (-.045).em, maxLines = 1, style = TextStyle(shadow = textShadow),
+                letterSpacing = (-.045).em,
                 modifier = Modifier.clearAndSetSemantics {}
                     .then(if (depth) Modifier.pearlDepth(frame) else Modifier))
         }

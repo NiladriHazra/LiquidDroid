@@ -435,8 +435,11 @@ class SessionTest {
                 await("tinted finish") { host.store.style.finish == Finish.Tinted }
                 click("Choose symbol color")
                 visible("Spectrum")
+                // AndroidX maps selected to isChecked for a swatch. Only a
+                // Role.Tab exposes this state through AccessibilityNodeInfo.isSelected.
+                assertFalse(checked(visible("#3A87FD")))
                 click("#3A87FD")
-                await("picked swatch") { node("#3A87FD")?.isSelected == true }
+                await("picked swatch") { node("#3A87FD")?.let(::checked) == true }
                 click("Close")
                 await("symbol color persisted") { host.store.style.symbolTint == 0xff3a87fd.toInt() }
                 assertEquals(host.store.style.symbolTint, Store(host).style.symbolTint)

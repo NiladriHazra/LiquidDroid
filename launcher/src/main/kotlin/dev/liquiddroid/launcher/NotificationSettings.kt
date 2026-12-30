@@ -1,7 +1,6 @@
 package dev.liquiddroid.launcher
 
 import androidx.activity.compose.BackHandler
-import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -34,7 +33,7 @@ internal fun NotificationSettings(home: Home, back: () -> Unit) {
     val list = rememberLazyListState()
     LaunchedEffect(query) { list.scrollToItem(0) }
     BackHandler { back() }
-    Column(Modifier.fillMaxSize().blockBackground().background(Slate).safeDrawingPadding()
+    SettingsColumn(Modifier.fillMaxSize().blockBackground().safeDrawingPadding()
         .imePadding().semantics { paneTitle = "Notification settings" },
         horizontalAlignment = Alignment.CenterHorizontally) {
         HomeHeader("Notifications", Modifier.widthIn(max = 560.dp).fillMaxWidth().padding(vertical = 6.dp)) {

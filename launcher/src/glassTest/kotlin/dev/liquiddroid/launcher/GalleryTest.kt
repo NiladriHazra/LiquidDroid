@@ -50,7 +50,7 @@ class GalleryTest {
 
     @Composable
     private fun Region(name: String, body: @Composable () -> Unit) {
-        Box(Modifier.fillMaxWidth().height(74.dp).onGloballyPositioned {
+        Box(Modifier.fillMaxWidth().height(68.dp).onGloballyPositioned {
             val r = it.boundsInWindow()
             areas[name] = Rect(r.left.roundToInt(), r.top.roundToInt(), r.right.roundToInt(), r.bottom.roundToInt())
         }, contentAlignment = Alignment.Center) { body() }
@@ -90,8 +90,17 @@ class GalleryTest {
             }
             Region("media") {
                 if (reference) LiquidIconButton(if (high) GlassSymbol.Pause else GlassSymbol.Play,
-                    "Transport", size = 56.dp, iconSize = 26.dp, onClick = {})
+                    "Transport", prominent = true, size = 52.dp, onClick = {})
                 else TransportButton("Transport", true, pause = high) { presses.incrementAndGet() }
+            }
+            Region("transport") {
+                Row(Modifier.fillMaxWidth(.8f)) {
+                    val label = if (high) "Pause" else "Play"
+                    if (reference) LiquidButton(onClick = {}, modifier = Modifier.weight(1f), style = ButtonStyle.Prominent) {
+                        LiquidIcon(if (high) GlassSymbol.Pause else GlassSymbol.Play, null, size = 16.dp)
+                        androidx.compose.material3.Text(label, maxLines = 1)
+                    } else PrimaryTransport(label, true, high, false) {}
+                }
             }
             Region("button") {
                 if (reference) LiquidButton("Done", {}, Modifier.heightIn(min = 48.dp),
@@ -158,7 +167,7 @@ class GalleryTest {
             check(host.hasWindowFocus())
             val root = host.window.decorView
             rects.putAll(areas)
-            check(rects.size == 10 && rects.values.none { it.isEmpty })
+            check(rects.size == 11 && rects.values.none { it.isEmpty })
             frame = Bitmap.createBitmap(root.width, root.height, Bitmap.Config.ARGB_8888)
             PixelCopy.request(host.window, frame, { code -> result = code; ready.countDown() }, Handler(Looper.getMainLooper()))
         }
@@ -215,7 +224,29 @@ class GalleryTest {
         assertEquals("Cancellation triggered playback", 0, presses.get())
     }
 
+    private fun originalPearl() {
+        val assets = androidx.test.platform.app.InstrumentationRegistry.getInstrumentation().targetContext.assets
+        for (sky in listOf(Sky.Pearl, Sky.Midnight)) {
+            val source = requireNotNull(assets.open(sky.file).use { android.graphics.BitmapFactory.decodeStream(it) })
+            val phone = androidx.compose.ui.unit.IntSize(1080, 2340)
+            val frame = wallpaperFrame(sky, phone, source)
+            assertSame("A full-size copy was made for glass", source, frame.bitmap)
+            assertTrue(frame.size.width >= phone.width && frame.size.height >= phone.height)
+            assertTrue(abs(frame.offset.x * 2 + frame.size.width - phone.width) <= 1)
+            assertTrue(abs(frame.offset.y * 2 + frame.size.height - phone.height) <= 1)
+            val rendered = backdrop(source, sky, source.width, source.height)
+            try {
+                assertTrue("Global filter on ${sky.name}", source.sameAs(rendered))
+                report("original ${sky.name} preserved at ${source.width}x${source.height}")
+            } finally {
+                rendered.recycle()
+                source.recycle()
+            }
+        }
+    }
+
     @Test fun controls() {
+        originalPearl()
         ActivityScenario.launch(HomeActivity::class.java).use { scenario ->
             // Use a real window, but do not show any installed apps while reading pixels.
             scenario.onActivity { host -> host.setContent { Sample() } }

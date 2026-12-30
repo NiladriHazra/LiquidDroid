@@ -9,10 +9,12 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.Layout
+import androidx.compose.ui.platform.LocalDensity
 import kotlin.math.abs
 import kotlin.math.roundToInt
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
+import androidx.compose.material3.LocalContentColor
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -54,8 +56,8 @@ internal fun MusicPanel(home: Home) {
                 verticalAlignment = Alignment.CenterVertically) {
                 GlassButton("Open music", Glyph.Music) { sessions.openPlayer(home.host) }
                 Column(Modifier.weight(1f).padding(horizontal = 12.dp)) {
-                    Text("Not Playing", color = Color.White, fontSize = 17.sp, fontWeight = FontWeight.SemiBold)
-                    Text(if (sessions.granted) "Choose music" else "Now Playing", color = Mist, fontSize = 14.sp)
+                    Text("Not Playing", color = LocalContentColor.current, fontSize = 17.sp, fontWeight = FontWeight.SemiBold)
+                    Text(if (sessions.granted) "Choose music" else "Now Playing", color = LocalContentColor.current.copy(alpha = .82f), fontSize = 14.sp)
                 }
                 if (sessions.granted) {
                     Pill("Open") { sessions.openPlayer(home.host) }
@@ -105,9 +107,9 @@ internal fun MusicPanel(home: Home) {
                     }, verticalArrangement = Arrangement.Center) {
                         Crossfade(title, animationSpec = tween(if (quiet) 0 else 165), label = "Track title") {
                             Text(it, fontSize = 19.sp, lineHeight = 22.sp, fontWeight = FontWeight.SemiBold,
-                                color = Color.White, maxLines = if (expanded) 3 else 1, overflow = TextOverflow.Ellipsis)
+                                color = LocalContentColor.current, maxLines = if (expanded) 3 else 1, overflow = TextOverflow.Ellipsis)
                         }
-                        Text(secondary, fontSize = 14.sp, lineHeight = 18.sp, color = Mist, maxLines = 1,
+                        Text(secondary, fontSize = 14.sp, lineHeight = 18.sp, color = LocalContentColor.current.copy(alpha = .82f), maxLines = 1,
                             overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 3.dp))
                     }
                     GlassButton(if (expanded) "Collapse player" else "Expand player",
@@ -134,17 +136,20 @@ internal fun MusicPanel(home: Home) {
             } else {
                 Spacer(Modifier.height(8.dp))
             }
-            Row(Modifier.fillMaxWidth().heightIn(min = 55.dp), verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceEvenly) {
-                TransportButton("Previous track", state.supports(PlaybackState.ACTION_SKIP_TO_PREVIOUS),
-                    skip = -1) { sessions.skip(track, false) }
-                TransportButton(if (state.pause) "Pause" else "Play", state.toggleEnabled,
-                    pause = state.pause) { sessions.toggle(track) }
-                TransportButton("Next track", state.supports(PlaybackState.ACTION_SKIP_TO_NEXT),
-                    skip = 1) { sessions.skip(track, true) }
+            BoxWithConstraints(Modifier.fillMaxWidth()) {
+                val compact = maxWidth < 172.dp + 120.dp * LocalDensity.current.fontScale
+                Row(Modifier.fillMaxWidth().heightIn(min = 55.dp), verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(12.dp, Alignment.CenterHorizontally)) {
+                    TransportButton("Previous track", state.supports(PlaybackState.ACTION_SKIP_TO_PREVIOUS),
+                        skip = -1) { sessions.skip(track, false) }
+                    PrimaryTransport(if (state.pause) "Pause" else "Play", state.toggleEnabled,
+                        state.pause, compact) { sessions.toggle(track) }
+                    TransportButton("Next track", state.supports(PlaybackState.ACTION_SKIP_TO_NEXT),
+                        skip = 1) { sessions.skip(track, true) }
+                }
             }
             if (expanded) {
-                Text(track.app, color = Mist, fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(track.app, color = LocalContentColor.current.copy(alpha = .82f), fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
         }
     }
@@ -186,7 +191,7 @@ private fun Cover(track: Track?, modifier: Modifier) {
     Box(modifier.clip(shape).background(Frost), Alignment.Center) {
         Crossfade(bitmap, animationSpec = tween(if (LocalStyle.current.quiet) 0 else 200), label = "Artwork") {
             if (it != null && !it.isRecycled) Image(it.asImageBitmap(), null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
-            else Box(Modifier.fillMaxSize(), Alignment.Center) { Symbol(Glyph.Music, 32.dp, Mist) }
+            else Box(Modifier.fillMaxSize(), Alignment.Center) { Symbol(Glyph.Music, 32.dp, LocalContentColor.current.copy(alpha = .82f)) }
         }
     }
 }
@@ -226,8 +231,8 @@ private fun Timeline(track: Track, quiet: Boolean, seek: (Long) -> Unit) {
             Spacer(Modifier.height(6.dp))
         }
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-            Text(timelineLabel(elapsed), color = Mist, fontSize = 12.sp)
-            Text(if (duration > 0) timelineLabel(duration) else "Duration unknown", color = Mist, fontSize = 12.sp)
+            Text(timelineLabel(elapsed), color = LocalContentColor.current.copy(alpha = .82f), fontSize = 12.sp)
+            Text(if (duration > 0) timelineLabel(duration) else "Duration unknown", color = LocalContentColor.current.copy(alpha = .82f), fontSize = 12.sp)
         }
     }
 }

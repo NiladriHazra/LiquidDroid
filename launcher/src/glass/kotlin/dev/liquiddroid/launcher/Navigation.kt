@@ -220,7 +220,9 @@ internal fun <T> ChoiceMenu(
 internal fun HomeListPage(
     modifier: Modifier, state: LazyListState, padding: PaddingValues, content: LazyListScope.() -> Unit
 ) {
-    if (usesGlass() && !LocalStyle.current.quiet) {
+    // Switching icon scope must not replace the lazy list, its action owners or
+    // their scroll position. Only reduced motion opts out of gallery overscroll.
+    if (!LocalStyle.current.quiet) {
         LiquidListPage(modifier, padding, state, content)
         return
     }

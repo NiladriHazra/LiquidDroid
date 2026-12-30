@@ -56,8 +56,8 @@ internal fun PreferencesScreen(home: Home) {
         return
     }
     BackHandler(!overview) { page = SettingsPage.Overview }
-    Column(
-        Modifier.fillMaxSize().blockBackground().background(Slate).semantics { paneTitle = page.title }
+    SettingsColumn(
+        Modifier.fillMaxSize().blockBackground().semantics { paneTitle = page.title }
             .safeDrawingPadding(),
         horizontalAlignment = Alignment.CenterHorizontally
     ) {

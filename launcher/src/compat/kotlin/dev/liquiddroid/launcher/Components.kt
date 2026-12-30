@@ -1,9 +1,11 @@
 package dev.liquiddroid.launcher
 
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
@@ -22,6 +24,15 @@ internal fun LauncherContainer(
     wallpaper: @Composable BoxScope.() -> Unit,
     content: @Composable BoxScope.() -> Unit
 ) = Box(modifier) { wallpaper(); content() }
+
+@Composable
+internal fun SettingsColumn(
+    modifier: Modifier, horizontalAlignment: Alignment.Horizontal, content: @Composable ColumnScope.() -> Unit
+) {
+    Box(Modifier.fillMaxSize().background(Slate)) {
+        Column(modifier, horizontalAlignment = horizontalAlignment, content = content)
+    }
+}
 
 @Composable
 internal fun PreviewBackdrop(modifier: Modifier, content: @Composable BoxScope.() -> Unit) =
@@ -63,6 +74,11 @@ internal fun HomeLevel(
     value: Float, change: (Float) -> Unit, modifier: Modifier, range: ClosedFloatingPointRange<Float>,
     volume: Boolean = false, finished: (() -> Unit)? = null
 ) = PlainLevel(value, change, modifier, range, finished)
+
+@Composable
+internal fun RowScope.PrimaryTransport(
+    label: String, enabled: Boolean, pause: Boolean, compact: Boolean, action: () -> Unit
+) = TransportButton(label, enabled, pause = pause, action = action)
 
 @Composable
 internal fun TransportButton(label: String, enabled: Boolean, skip: Int = 0, pause: Boolean = false, action: () -> Unit) {

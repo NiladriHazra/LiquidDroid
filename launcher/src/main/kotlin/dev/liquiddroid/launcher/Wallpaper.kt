@@ -11,7 +11,27 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.drawscope.clipRect
+import androidx.compose.ui.graphics.drawscope.DrawScope
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Shadow
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.TextUnit
+import androidx.compose.ui.unit.dp
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.statusBars
+import androidx.compose.foundation.layout.navigationBars
+import androidx.compose.material3.Text
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.unit.IntOffset
@@ -27,12 +47,21 @@ import kotlin.math.roundToInt
 // asks for other sources, at thumbnail resolution. Never substitute a different scene.
 @Composable
 internal fun rememberPhoto(file: String, miniature: Boolean = false): Bitmap? {
-    val assets = LocalContext.current.assets
+    val context = LocalContext.current
+    val assets = context.assets
+    val lowRam = remember(context) {
+        context.getSystemService(android.app.ActivityManager::class.java)?.isLowRamDevice == true
+    }
     return key(file, miniature) {
         produceState<Bitmap?>(null, assets) {
             value = withContext(Dispatchers.IO) {
                 val options = BitmapFactory.Options().apply {
-                    inSampleSize = if (miniature) 8 else if (file == "lagoon.jpg") 1 else 2
+                    inSampleSize = when {
+                        miniature -> 8
+                        file == "lagoon.jpg" -> 1
+                        PortableLenses || lowRam -> 2
+                        else -> 1
+                    }
                 }
                 try {
                     assets.open(file).use { BitmapFactory.decodeStream(it, null, options) }
@@ -44,7 +73,7 @@ internal fun rememberPhoto(file: String, miniature: Boolean = false): Bitmap? {
     }
 }
 
-private fun backdrop(photo: Bitmap, sky: Sky, w: Int, h: Int): Bitmap {
+internal fun backdrop(photo: Bitmap, sky: Sky, w: Int, h: Int): Bitmap {
     val image = createBitmap(w, h)
     val scale = maxOf(w.toFloat() / photo.width, h.toFloat() / photo.height)
     val x = (w - photo.width * scale) / 2f
@@ -57,12 +86,13 @@ private fun backdrop(photo: Bitmap, sky: Sky, w: Int, h: Int): Bitmap {
         Sky.Alpine -> tones.setScale(.68f, .98f, .88f, 1f)
         Sky.Ink -> tones.setSaturation(.06f)
     }
-    paint.colorFilter = ColorMatrixColorFilter(tones)
+    if (sky == Sky.Dusk || sky == Sky.Alpine || sky == Sky.Ink) paint.colorFilter = ColorMatrixColorFilter(tones)
     Canvas(image).apply {
         drawBitmap(photo, null, RectF(x, y, w - x, h - y), paint)
-        // Neutral attenuation behind white labels, including bright water and sand.
+        // The two original Rune images reach the glass unchanged. Preserve
+        // the selected photographic treatments on existing layouts.
         drawColor(when (sky) {
-            Sky.Midnight -> 0x08000000
+            Sky.Pearl, Sky.Midnight -> 0x00000000
             Sky.Ink -> 0x99000000.toInt()
             else -> 0x59000000
         })
@@ -71,30 +101,63 @@ private fun backdrop(photo: Bitmap, sky: Sky, w: Int, h: Int): Bitmap {
 }
 
 @Composable
-internal fun rememberWallpaper(sky: Sky, window: IntSize, photo: Bitmap?): Bitmap? {
-    val wall by produceState<Bitmap?>(null, sky, window, photo) {
+internal fun rememberWallpaper(sky: Sky, window: IntSize, photo: Bitmap?): WallpaperFrame? {
+    val wall by produceState<WallpaperFrame?>(null, sky, window, photo) {
         // Keep the last frame during decode so rapid changes never flash a blank surface.
         if (photo != null && window.width > 0 && window.height > 0) {
             value = withContext(Dispatchers.Default) {
-                val scale = (1120f / maxOf(window.width, window.height)).coerceAtMost(1f)
-                backdrop(photo, sky, (window.width * scale).roundToInt().coerceAtLeast(1),
-                    (window.height * scale).roundToInt().coerceAtLeast(1))
+                wallpaperFrame(sky, window, photo)
             }
         }
     }
     return wall
 }
 
-internal fun Modifier.wallpaper(bitmap: Bitmap?) = drawWithCache {
-    val image = bitmap?.asImageBitmap()
-    onDrawBehind {
-        if (image != null) drawImage(image, dstSize = IntSize(size.width.roundToInt(), size.height.roundToInt()))
+internal fun wallpaperFrame(sky: Sky, window: IntSize, photo: Bitmap): WallpaperFrame {
+    // Like GalleryArtwork, keep the original and center-crop as it is drawn.
+    // No full-size crop allocation, global dimming or intermediate upscale.
+    val bitmap = if (!PortableLenses && (sky == Sky.Pearl || sky == Sky.Midnight)) photo else {
+        // The portable shader samples a window-aligned, memory-bounded bitmap.
+        val scale = (1120f / maxOf(window.width, window.height)).coerceAtMost(1f)
+        backdrop(photo, sky, (window.width * scale).roundToInt().coerceAtLeast(1),
+            (window.height * scale).roundToInt().coerceAtLeast(1))
+    }
+    val frame = WallpaperFrame(bitmap, window, sky)
+    bitmap.prepareToDraw()
+    return frame
+}
+
+internal fun Modifier.wallpaper(frame: WallpaperFrame?) = drawWithCache {
+    onDrawBehind { if (frame != null) drawWallpaper(frame, IntOffset.Zero) }
+}
+
+private fun DrawScope.drawWallpaper(frame: WallpaperFrame, position: IntOffset) {
+    clipRect {
+        drawImage(frame.image, dstOffset = frame.offset - position, dstSize = frame.size)
     }
 }
 
-// The settings sample is a window onto the same wallpaper and shares
-// Home's shader. No second full-size surface is captured for the preview.
-internal data class WallpaperFrame(val image: ImageBitmap, val window: IntSize)
+internal class WallpaperFrame(val bitmap: Bitmap, val window: IntSize, sky: Sky) {
+    val image: ImageBitmap = bitmap.asImageBitmap()
+    private val scale = maxOf(window.width.toFloat() / bitmap.width, window.height.toFloat() / bitmap.height)
+    val size = IntSize((bitmap.width * scale).roundToInt(), (bitmap.height * scale).roundToInt())
+    val offset = Alignment.Center.align(size, window, LayoutDirection.Ltr)
+
+    // Downsample the visible crop once on the decode worker. Measuring a text
+    // background never reads from the display, GPU, or another application.
+    val tones = if (sky == Sky.Pearl) {
+        val thumb = createBitmap(CaptionTones.WIDTH, CaptionTones.HEIGHT)
+        val dx = thumb.width.toFloat() / window.width
+        val dy = thumb.height.toFloat() / window.height
+        Canvas(thumb).drawBitmap(bitmap, null, RectF(offset.x * dx, offset.y * dy,
+            (offset.x + size.width) * dx, (offset.y + size.height) * dy), Paint(Paint.FILTER_BITMAP_FLAG))
+        val pixels = IntArray(thumb.width * thumb.height)
+        thumb.getPixels(pixels, 0, thumb.width, 0, 0, thumb.width, thumb.height)
+        thumb.recycle()
+        CaptionTones(pixels)
+    } else null
+}
+
 internal val LocalWallpaperFrame = staticCompositionLocalOf<WallpaperFrame?> { null }
 
 @Composable
@@ -103,7 +166,59 @@ internal fun Modifier.wallpaperPreview(): Modifier {
     val position = remember { mutableStateOf(IntOffset.Zero) }
     return onGloballyPositioned { position.value = it.positionInRoot().round() }.drawWithCache {
         onDrawBehind {
-            drawImage(frame.image, dstOffset = -position.value, dstSize = frame.window)
+            drawWallpaper(frame, position.value)
         }
     }
+}
+
+// Keep Android's white system glyphs readable without staining the
+// wallpaper sampled by a pane, a moving icon or the color picker.
+@Composable
+internal fun Modifier.systemBarShade(sky: Sky): Modifier {
+    if (sky != Sky.Pearl) return this
+    val density = LocalDensity.current
+    val status = WindowInsets.statusBars.getTop(density).toFloat()
+    val navigation = WindowInsets.navigationBars.getBottom(density).toFloat()
+    return drawWithCache {
+        val shade = Color.Black.copy(alpha = .52f)
+        val top = Brush.verticalGradient(0f to shade, .58f to shade.copy(alpha = .35f),
+            1f to Color.Transparent, endY = (status * 1.5f).coerceAtLeast(1f))
+        val height = navigation * 1.4f
+        val bottom = Brush.verticalGradient(listOf(Color.Transparent, shade),
+            startY = size.height - height.coerceAtLeast(1f), endY = size.height)
+        onDrawBehind {
+            if (status > 0f) drawRect(top, size = Size(size.width, status * 1.5f))
+            if (navigation > 0f) drawRect(bottom, topLeft = Offset(0f, size.height - height),
+                size = Size(size.width, height))
+        }
+    }
+}
+
+/** One consistent foreground for the full label. Sample only the wallpaper
+ * underneath it, and switch the shadow in the same frame as the lettering. */
+@Composable
+internal fun WallpaperText(
+    text: String, fontSize: TextUnit, modifier: Modifier = Modifier,
+    fontWeight: FontWeight = FontWeight.Medium, lineHeight: TextUnit = TextUnit.Unspecified,
+    letterSpacing: TextUnit = TextUnit.Unspecified, maxLines: Int = 1,
+    textAlign: TextAlign = TextAlign.Center
+) {
+    val frame = LocalWallpaperFrame.current
+    val tones = frame?.tones
+    var darkInk by remember(frame) { mutableStateOf(false) }
+    val position = if (frame == null || tones == null) Modifier else Modifier.onGloballyPositioned { coords ->
+        val offset = coords.positionInRoot()
+        val x = (offset.x + .5f * coords.size.width) / frame.window.width
+        val y = (offset.y + .5f * coords.size.height) / frame.window.height
+        if (x in 0f..1f && y in 0f..1f) {
+            darkInk = tones.darkText(x, y, coords.size.width.toFloat() / frame.window.width)
+        }
+    }
+    val shadow = with(LocalDensity.current) {
+        Shadow(if (darkInk) Color.White.copy(alpha = .72f) else Color.Black.copy(alpha = .84f),
+            Offset(0f, .6.dp.toPx()), 2.dp.toPx())
+    }
+    Text(text, modifier.then(position), color = if (darkInk) Color.Black else Color.White,
+        fontSize = fontSize, fontWeight = fontWeight, textAlign = textAlign, style = TextStyle(shadow = shadow),
+        maxLines = maxLines, overflow = TextOverflow.Ellipsis, lineHeight = lineHeight, letterSpacing = letterSpacing)
 }

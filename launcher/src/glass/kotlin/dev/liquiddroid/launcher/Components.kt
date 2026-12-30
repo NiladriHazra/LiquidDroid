@@ -9,6 +9,7 @@ import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.isSpecified
 import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.graphics.Color
@@ -47,6 +48,18 @@ private fun Preferences.glassSettings() = GlassSettings(
     diffusion = strength,
     adaptiveColor = true
 )
+
+@Composable
+internal fun SettingsColumn(
+    modifier: Modifier, horizontalAlignment: Alignment.Horizontal, content: @Composable ColumnScope.() -> Unit
+) {
+    // Gallery lists use a uniform backdrop so their lenses never sample a
+    // wallpaper hidden behind an opaque settings page. The preview has its own host.
+    val background = io.github.neoruaa.glasmio.core.LocalGlassColors.current.groupedBackground
+    LiquidGlassHost(background = background, modifier = Modifier.fillMaxSize()) {
+        Column(modifier, horizontalAlignment = horizontalAlignment, content = content)
+    }
+}
 
 @Composable
 internal fun PreviewBackdrop(modifier: Modifier, content: @Composable BoxScope.() -> Unit) {
@@ -136,6 +149,21 @@ internal fun HomeLevel(
 }
 
 @Composable
+internal fun RowScope.PrimaryTransport(
+    label: String, enabled: Boolean, pause: Boolean, compact: Boolean, action: () -> Unit
+) {
+    // Match the gallery's FadePlaybackActions on both sides of its width threshold.
+    if (compact || !enabled || !usesGlass()) {
+        TransportButton(label, enabled, pause = pause, action = action)
+    } else {
+        LiquidButton(onClick = action, modifier = Modifier.weight(1f), style = ButtonStyle.Prominent) {
+            LiquidIcon(if (pause) GlassSymbol.Pause else GlassSymbol.Play, null, size = 16.dp)
+            androidx.compose.material3.Text(label, maxLines = 1)
+        }
+    }
+}
+
+@Composable
 internal fun TransportButton(label: String, enabled: Boolean, skip: Int = 0, pause: Boolean = false, action: () -> Unit) {
     val symbol = when {
         skip < 0 -> GlassSymbol.PreviousTrack
@@ -145,10 +173,9 @@ internal fun TransportButton(label: String, enabled: Boolean, skip: Int = 0, pau
     }
     val main = skip == 0
     if (usesGlass()) {
-        val size = if (main) 56.dp else 48.dp
-        val iconSize = if (main) 26.dp else 22.dp
+        val size = if (main) 52.dp else 48.dp
         if (enabled) {
-            LiquidIconButton(symbol, label, size = size, iconSize = iconSize, onClick = action)
+            LiquidIconButton(symbol, label, prominent = main, size = size, onClick = action)
         } else {
             // Suppress the descendant action and its separate virtual label.
             // A missing transport command gets one non-clickable, disabled node.
@@ -158,7 +185,7 @@ internal fun TransportButton(label: String, enabled: Boolean, skip: Int = 0, pau
                 disabled()
             }) {
                 LiquidIconButton(onClick = {}, enabled = false, size = size) {
-                    LiquidIcon(symbol, null, size = iconSize)
+                    LiquidIcon(symbol, null, size = 22.dp)
                 }
             }
         }
