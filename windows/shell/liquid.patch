@@ -132,13 +132,15 @@
 +checksum = "0c790de23124f9ab44544d7ac05d60440adc586479ce501c1d6d7da3cd8c9cf5"
 +
 +[[package]]
-@@ -140,0 +267,3 @@
+@@ -123,0 +250 @@
++ "windows-collections",
+@@ -140,0 +268,3 @@
 +dependencies = [
 + "rune-motion",
 +]
-@@ -145,0 +275 @@
+@@ -145,0 +276 @@
 + "rune-paint",
-@@ -196,0 +327,9 @@
+@@ -196,0 +328,9 @@
 +name = "tokio"
 +version = "1.55.1"
 +source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -148,7 +150,7 @@
 +]
 +
 +[[package]]
-@@ -271,0 +411,54 @@
+@@ -271,0 +412,54 @@
 +name = "wasm-bindgen"
 +version = "0.2.131"
 +source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -217,13 +219,47 @@
 -license = "MIT OR Apache-2.0"
 +# Smooth originals retain their MIT/Apache terms. The combined optics are GPL.
 +license.workspace = true
+@@ -15,0 +17 @@
++windows-collections.workspace = true
+--- a/crates/compose/src/effect.rs
++++ b/crates/compose/src/effect.rs
+@@ -34 +34 @@
+-        Ok(HSTRING::new())
++        Ok(if self.id==CLSID_D2D1GaussianBlur { HSTRING::from("Softness") } else { HSTRING::new() })
+@@ -45,2 +45,12 @@
+-    fn GetNamedPropertyMapping(&self, _: &PCWSTR, _: *mut u32, _: *mut GRAPHICS_EFFECT_PROPERTY_MAPPING) -> Result<()> {
+-        Err(E_INVALIDARG.into())
++    fn GetNamedPropertyMapping(&self, name:&PCWSTR, index:*mut u32, mapping:*mut GRAPHICS_EFFECT_PROPERTY_MAPPING) -> Result<()> {
++        if self.id!=CLSID_D2D1GaussianBlur || name.is_null() || index.is_null() || mapping.is_null() {
++            return Err(E_INVALIDARG.into());
++        }
++        // IGraphicsEffectD2D1Interop supplies a null-terminated property name
++        // and two writable outputs. BlurAmount is D2D standard deviation.
++        unsafe {
++            if name.as_wide()!=w!("BlurAmount").as_wide(){ return Err(E_INVALIDARG.into()); }
++            *index=D2D1_GAUSSIANBLUR_PROP_STANDARD_DEVIATION.0 as u32;
++            *mapping=GRAPHICS_EFFECT_PROPERTY_MAPPING_DIRECT;
++        }
++        Ok(())
+@@ -58 +68,2 @@
+-    fn GetSource(&self, _: u32) -> Result<IGraphicsEffectSource> {
++    fn GetSource(&self, index: u32) -> Result<IGraphicsEffectSource> {
++        if index!=0 { return Err(E_INVALIDARG.into()); }
 --- a/crates/compose/src/gfx.rs
 +++ b/crates/compose/src/gfx.rs
-@@ -85,0 +86,2 @@
+@@ -27,0 +28 @@
++    pub(crate) detail: std::cell::OnceCell<Option<CompositionEffectFactory>>,
+@@ -56 +57 @@
+-            Ok(Rc::new(Gfx { compositor, shared: Rc::new(Shared::new(&factory)?), factory, device: RefCell::new(device), d3d: RefCell::new(d3d), surfaces, generation: Cell::new(1) }))
++            Ok(Rc::new(Gfx { compositor, shared: Rc::new(Shared::new(&factory)?), factory, device: RefCell::new(device), d3d: RefCell::new(d3d), surfaces, generation: Cell::new(1), detail: std::cell::OnceCell::new() }))
+@@ -85,0 +87,2 @@
 +    #[doc(hidden)]
 +    pub fn test_device(&self)->ID3D11Device {self.d3d.borrow().clone()}
 --- a/crates/compose/src/glass.rs
 +++ b/crates/compose/src/glass.rs
+@@ -17 +17 @@
+-use windows_numerics::{Vector2, Vector3};
++use windows_numerics::{Vector2, Vector3, Vector4};
 @@ -43,0 +44,3 @@
 +    pub bevel: CompositionNineGridBrush,
 +    pub wallpaper: Option<Rc<crate::Bitmap>>,
@@ -284,7 +320,10 @@
 +    spot: CompositionRadialGradientBrush,
 +    last_light: Cell<Option<(i32,i32)>>,
 +    active: Cell<bool>,
-@@ -142 +196,10 @@
+@@ -119,0 +174,2 @@
++        props.InsertVector4(h!("plate"),Vector4::default())?;
++        props.InsertScalar(h!("aligned"),0.)?;
+@@ -142 +198,10 @@
 -        for v in [&backdrop, &tint] {
 +        let bevel=c.CreateSpriteVisual()?;
 +        let bend=c.CreateSpriteVisual()?;
@@ -296,7 +335,7 @@
 +        glint.SetBrush(&spot)?;
 +        glint.SetOpacity(0.0)?;
 +        for v in [&backdrop, &bend, &tint, &bevel, &glint] {
-@@ -172,0 +236,12 @@
+@@ -172,0 +238,12 @@
 +            bevel,
 +            glint,
 +            bend,
@@ -309,13 +348,16 @@
 +            spot,
 +            last_light: Cell::new(None),
 +            active: Cell::new(false),
-@@ -188,0 +264,5 @@
+@@ -188,0 +266,5 @@
 +    pub fn source(&self, at: Rect) -> Option<crate::lens::Light> {
 +        let v=self.rim.Size().ok()?;
 +        let map=self.wallpaper.borrow().clone()?;
 +        Some(crate::lens::Light{map, size:(v.X,v.Y),origin:(at.x,at.y)})
 +    }
-@@ -205,0 +286,19 @@
+@@ -198 +280 @@
+-    fn expr(&self, e: &HSTRING) -> Result<ExpressionAnimation> {
++    pub(crate) fn expr(&self, e: &HSTRING) -> Result<ExpressionAnimation> {
+@@ -205,0 +288,34 @@
 +        let active=!matches!(s.backdrop,Backdrop::Solid);
 +        self.active.set(active);
 +        self.finish.set(s.finish);
@@ -324,7 +366,7 @@
 +        self.dpi.set((s.shadow_reach / 34.).max(0.5));
 +        self.trim();
 +        self.last_bend.set(None);
-+        self.bend.SetOpacity(if matches!(s.backdrop,Backdrop::Live){0.55}else{1.0})?;
++        self.props.InsertScalar(h!("aligned"),0.)?;
 +        self.refract(self.target())?;
 +        self.last_light.set(None);
 +        self.glint.SetOpacity(0.0)?;
@@ -332,21 +374,36 @@
 +        // The sampled wallpaper edge already includes its highlight.
 +        // Double exposure creates a white contour, especially under Clear.
 +        let overlay = matches!(s.backdrop,Backdrop::Live) || s.wallpaper.is_none();
-+        self.bevel.SetIsVisible(active && overlay)?;
++        self.bevel.SetIsVisible(active)?;
 +        self.rim.SetIsVisible(overlay || !active)?;
-+        if active && overlay { self.bevel.SetBrush(&s.bevel)?; }
-@@ -211 +310,2 @@
++        if active { self.bevel.SetBrush(&s.bevel)?; }
++        // A destination texture stretched over a travelling corner leaves
++        // bands of the wrong wallpaper in the interior. A shared nine-slice
++        // carries the edge until the rays line up in monitor coordinates.
++        for (sprite,edge) in [(&self.bend,false),(&self.bevel,true)] {
++            if !active || s.wallpaper.is_none() || (edge && overlay) {
++                sprite.StopAnimation(h!("Opacity"))?;
++                sprite.SetOpacity(if edge {1.} else {0.})?;
++                continue;
++            }
++            let expression=self.expr(h!("bias + weight * g.aligned * Clamp(1 - Max(Max(Abs(g.px - g.w * g.ax - g.plate.X), Abs(g.py - g.h * g.ay - g.plate.Y)), Max(Abs(g.w - g.plate.Z), Abs(g.h - g.plate.W))) * rate, 0, 1)"))?;
++            expression.SetScalarParameter(h!("rate"),1./(24.*self.dpi.get()))?;
++            expression.SetScalarParameter(h!("bias"),if edge {1.}else{0.})?;
++            expression.SetScalarParameter(h!("weight"),if edge {-1.}else if overlay {0.55}else{1.})?;
++            sprite.StartAnimation(h!("Opacity"),&expression)?;
++        }
+@@ -211 +327,2 @@
 -                    let fx = Effect::saturation(src.cast::<IGraphicsEffectSource>()?, if p.dark { 1.55 } else { 1.35 });
 +                    let scatter = Effect::blur(src.cast::<IGraphicsEffectSource>()?, (s.shadow_reach * 0.10).clamp(2.0,8.0));
 +                    let fx = Effect::saturation(scatter.cast::<IGraphicsEffectSource>()?, if p.dark { 1.68 } else { 1.49 });
-@@ -242,0 +343 @@
+@@ -242,0 +360 @@
 +        let dye = if active { s.finish.tint(p) } else { (p.solid,p.solid) };
-@@ -246,2 +347,2 @@
+@@ -246,2 +364,2 @@
 -        tint.ColorStops()?.Append(&c.CreateColorGradientStopWithOffsetAndColor(0.0, ui_color(p.tint.0))?)?;
 -        tint.ColorStops()?.Append(&c.CreateColorGradientStopWithOffsetAndColor(1.0, ui_color(p.tint.1))?)?;
 +        tint.ColorStops()?.Append(&c.CreateColorGradientStopWithOffsetAndColor(0.0, ui_color(dye.0))?)?;
 +        tint.ColorStops()?.Append(&c.CreateColorGradientStopWithOffsetAndColor(1.0, ui_color(dye.1))?)?;
-@@ -251,3 +352,5 @@
+@@ -251,3 +369,5 @@
 -        rim.SetStartPoint(Vector2 { X: 0.0, Y: 0.0 })?;
 -        rim.SetEndPoint(Vector2 { X: 0.0, Y: 1.0 })?;
 -        rim.ColorStops()?.Append(&c.CreateColorGradientStopWithOffsetAndColor(0.0, ui_color(p.rim))?)?;
@@ -355,7 +412,7 @@
 +        rim.ColorStops()?.Append(&c.CreateColorGradientStopWithOffsetAndColor(0.0, ui_color(p.rim.alpha(if active {0.34} else {p.rim.a})))?)?;
 +        rim.ColorStops()?.Append(&c.CreateColorGradientStopWithOffsetAndColor(0.48,ui_color(p.rim.alpha(0.09)))?)?;
 +        rim.ColorStops()?.Append(&c.CreateColorGradientStopWithOffsetAndColor(0.85,ui_color(p.rim.alpha(0.21)))?)?;
-@@ -262,0 +366,55 @@
+@@ -262,0 +383,58 @@
 +    // Follow real input only. Do not submit another compositor change for
 +    // sub-pixel jitter or run any animation while reduced motion is active.
 +    pub fn light(&self, point: Option<(f32,f32)>, motion: Option<Spring>) -> Result<()> {
@@ -385,6 +442,8 @@
 +        let r=s.rect;
 +        let key=[r.x,r.y,r.w,r.h,s.radius].map(|x|x.round() as i32);
 +        if self.last_bend.get()==Some(key){return Ok(());}
++        self.props.InsertVector4(h!("plate"),Vector4{X:r.x,Y:r.y,Z:r.w,W:r.h})?;
++        self.props.InsertScalar(h!("aligned"),1.)?;
 +        let previous=self.last_bend.get().filter(|k|k[2] as i64*k[3] as i64<=1_048_576)
 +            .and_then(|k|self.bend.Brush().ok().map(|b|(k,b)));
 +        if let Some((_,brush))=self.previous_bend.take().filter(|(k,_)|*k==key) {
@@ -398,6 +457,7 @@
 +            self.bend.SetIsVisible(false)?;
 +            self.bend.SetBrush(None::<&CompositionBrush>)?;
 +            self.last_bend.set(None);
++            self.props.InsertScalar(h!("aligned"),0.)?;
 +            return Ok(());
 +        };
 +        let layer=self.gfx.layer()?;
@@ -411,14 +471,14 @@
 +
 +    pub fn trim(&self) { self.previous_bend.take(); }
 +
-@@ -263,0 +422,2 @@
+@@ -263,0 +442,2 @@
 +        self.trim();
 +        self.last_bend.set(None);
-@@ -298,0 +459,3 @@
+@@ -298,0 +479,3 @@
 +        // Recompute only for a new destination. The visual follows the
 +        // existing expression tree during the transition.
 +        self.refract(s)?;
-@@ -349,0 +513,3 @@
+@@ -349,0 +533,3 @@
 +        if self.active.get() && self.last_light.get().is_some() {
 +            go(&self.glint,h!("Opacity"),None,if down{1.0}else{0.72},on,Duration::ZERO)?;
 +        }
@@ -428,6 +488,8 @@
 +pub mod liquid;
 +pub mod material;
 +pub mod lens;
+@@ -9,0 +13 @@
++pub mod transition;
 --- a/crates/compose/src/painter.rs
 +++ b/crates/compose/src/painter.rs
 @@ -49,0 +50 @@
@@ -914,26 +976,26 @@
 +    /// Glasmio control response, frequency = sqrt(stiffness) for unit mass.
 +    pub fn level(&self) -> Option<Spring> { self.spring(15.707963,1.) }
 +    pub fn release(&self) -> Option<Spring> { self.spring(12.566371,0.70) }
-@@ -184,0 +169,9 @@
+@@ -184,0 +169,7 @@
 +    }
-+    /// Let the departing label leave before the controls beneath it respond.
-+    /// The longer opening delay keeps the top of a growing panel legible.
-+    pub fn panel_content(&self, growing: bool) -> (Duration, Duration, Duration) {
-+        if growing {
-+            (self.time(85.), self.time(88.), self.time(172.))
-+        } else {
-+            (self.time(64.), self.time(65.), self.time(128.))
-+        }
-@@ -244,0 +238,12 @@
++    /// Keep the source readable as the glass starts moving, then hand
++    /// off both opacities on a single curve. The midpoint is the first
++    /// time the incoming page may handle pointer input.
++    pub fn panel_content(&self,growing:bool)->(Duration,Duration) {
++        if growing {(self.time(48.),self.time(148.))}
++        else {(self.time(12.),self.time(104.))}
+@@ -244,0 +236,14 @@
 +
 +    #[test]
-+    fn panel_controls_never_overlap_and_reduced_motion_has_no_delay() {
-+        for speed in [Speed::Relaxed, Speed::Normal, Speed::Snappy] {
-+            for opening in [true, false] {
-+                let motion = Motion { speed, ..Default::default() };
-+                let (out, delay, fade) = motion.panel_content(opening);
-+                assert!(out <= delay && !fade.is_zero());
-+                assert_eq!(Motion { reduced: true, ..motion }.panel_content(opening), (Duration::ZERO,Duration::ZERO,Duration::ZERO));
++    fn panel_handoff_has_one_owner_and_reduced_motion_has_no_delay() {
++        for speed in [Speed::Relaxed,Speed::Normal,Speed::Snappy] {
++            for opening in [true,false] {
++                let motion=Motion{speed,..Default::default()};
++                let (hold,blend)=motion.panel_content(opening);
++                assert!(!blend.is_zero() && hold<blend);
++                let switch=hold+blend/2;
++                assert!(switch>hold && switch<hold+blend);
++                assert_eq!(Motion{reduced:true,..motion}.panel_content(opening),(Duration::ZERO,Duration::ZERO));
 +            }
 +        }
 +    }
@@ -2066,7 +2128,11 @@
 +                let thick = spot.r.h > 26.0 && !matches!(s,Slide::Volume|Slide::Brightness(_));
 +                self.slide(s,r,thick,x,n,slot,place);
 +                Grab::Slide(s.clone(),r,thick,h,slot,place)
-@@ -476 +483,7 @@
+@@ -403 +410,2 @@
+-            s.page.press(cx, place, at.map(|(x, y)| (x - s.rect.x, y - s.rect.y)))?;
++            let point=at.map(|(x,y)|s.projection(cx.scale,Instant::now()).local(x,y));
++            s.page.press(cx,place,point)?;
+@@ -476 +484,7 @@
 -            Grab::Slide(s, ..) => self.slide_end(&s),
 +            Grab::Slide(s,r,thick,win,slot,place) => {
 +                // WM_LBUTTONUP can arrive before the last WM_MOUSEMOVE.
@@ -2075,10 +2141,10 @@
 +                }
 +                self.meter_end(&s,win,slot,place);
 +            }
-@@ -500 +513 @@
+@@ -500 +514 @@
 -            Grab::Slide(s, ..) => self.slide_end(&s),
 +            Grab::Slide(s,_,_,win,slot,place) => self.meter_end(&s,win,slot,place),
-@@ -518,3 +531,22 @@
+@@ -518,3 +532,22 @@
 -    fn slide(&mut self, s: &Slide, r: Rect, thick: bool, x: f32) {
 -        let v = if thick { (x - r.x - r.h / 2.0) / (r.w - r.h) } else { (x - r.x) / r.w };
 -        self.slide_to(s, v.clamp(0.0, 1.0));
@@ -2104,11 +2170,11 @@
 +            // Keep changes already queued by keyboard, audio or other apps.
 +            self.dirty=(self.dirty & !topic::SOUND) | pending;
 +        }
-@@ -528 +560,2 @@
+@@ -528 +561,2 @@
 -                (self.st.sound.volume, self.st.sound.muted) = (v, false);
 +                self.st.sound.volume=v;
 +                if v>0. {self.st.sound.muted=false;}
-@@ -556 +589,13 @@
+@@ -556 +590,13 @@
 -    fn slide_end(&mut self, s: &Slide) {
 +    fn meter_end(&mut self,s:&Slide,win:isize,slot:Slot,place:Place) {
 +        if matches!(s,Slide::Volume|Slide::Brightness(_)) {
@@ -2123,7 +2189,16 @@
 +        self.slide_end(s);
 +    }
 +    fn slide_end(&mut self,s:&Slide) {
-@@ -1059,5 +1104 @@
+@@ -684 +730,4 @@
+-        let Some((left, size)) = self.screens[n].surface(slot).and_then(|s| s.page.edit(f).map(|(r, q)| (r.x + s.rect.x, q))) else { return };
++        let Some(surface)=self.screens[n].surface(slot) else{return;};
++        let Some((bounds,size))=surface.page.edit(f) else{return;};
++        let (x,_)=surface.projection(self.screens[n].scale,Instant::now()).local(x,0.);
++        let left=bounds.x;
+@@ -1016 +1065 @@
+-                if let Some(r) = s.surface(slot).and_then(|f| Some(f.page.caret()?.offset(f.rect.x, f.rect.y))) {
++                if let Some(r) = s.surface(slot).and_then(|f| Some(f.projection(s.scale,Instant::now()).screen(f.page.caret()?))) {
+@@ -1059,5 +1108 @@
 -            Key::Tray => {
 -                self.open(What::Quick(Quick::Main), Some(self.here()), None);
 -                // The icons only have places once Quick settings has been painted.
@@ -2298,10 +2373,21 @@
 +            .map(|b| Slot::Bar(b.0));
 +        let now=Instant::now();
 +        [Slot::Menu, Slot::Sheet, Slot::Pop].into_iter().chain(visible(true)).chain(visible(false)).find_map(|s| {
-@@ -683,0 +696,2 @@
-+            // Swallow a premature tap instead of activating the next layer.
-+            if !f.accepts(x,y,self.scale,now) {return Some((s,None));}
-@@ -708,0 +723,4 @@
+@@ -683,2 +695,8 @@
+-            let (lx, ly) = f.local(x, y).or_else(below)?;
+-            Some((s, f.page.hit(lx, ly)))
++            let bounds=f.rect.contains(x,y);
++            if !bounds && below().is_none(){return None;}
++            let projection=f.projection(self.scale,now);
++            let (lx,ly)=if bounds {projection.local(x,y)} else {below()?};
++            // Only the incoming page can handle events. Swallow a tap
++            // during the transfer instead of sending it to the layer below.
++            if !f.accepts(x,y,self.scale,now,projection){return Some((s,None));}
++            Some((s,f.page.hit(lx,ly)))
+@@ -689 +707 @@
+-        Some((f.page.spot(p)?, f.page.place(p)?.offset(f.rect.x, f.rect.y)))
++        Some((f.page.spot(p)?,f.projection(self.scale,Instant::now()).screen(f.page.place(p)?)))
+@@ -708,0 +727,4 @@
 +    }
 +
 +    pub fn trim(&mut self) {
@@ -2421,7 +2507,7 @@
 @@ -676 +718 @@
 -    st.wallpapers = os::wallpaper::choices(12);
 +    // Isolated rendering never opens personal wallpaper choices.
-@@ -679,0 +722,73 @@
+@@ -679,0 +722,75 @@
 +
 +// App-only motion evidence. Sample the actual compositor geometry track, then
 +// paint the panel's own Direct2D content at those coordinates. No screen DC.
@@ -2460,30 +2546,32 @@
 +            let s=panel_glass.shape(start+Duration::from_secs_f64(i as f64/60.));
 +            let opening = to == large;
 +            let elapsed = Duration::from_secs_f64(i as f64/60.);
-+            let (fade_out,delay,into) = motion.panel_content(opening);
-+            // Match the composition fade's cubic Bezier control points.
-+            let ease = |t:f32| {
-+                let (mut lo,mut hi)=(0_f32,1_f32);
-+                for _ in 0..16 {
-+                    let x=(lo+hi)*0.5;
-+                    let u=1.-x;
-+                    if 3.*u*u*x*0.16 + 3.*u*x*x*0.3 + x*x*x<t {lo=x;} else {hi=x;}
-+                }
-+                1.-(1.-lo).powi(3)
-+            };
-+            let leaving=1.-ease(elapsed.as_secs_f32()/fade_out.as_secs_f32());
-+            let entering=ease(elapsed.saturating_sub(delay).as_secs_f32()/into.as_secs_f32());
-+            assert!(leaving.min(entering) < 0.001);
++            let (delay,into)=motion.panel_content(opening);
++            // Match the composition crossfade. This deterministic geometry
++            // study omits the optional transient LayerVisual blur.
++            let t=(elapsed.saturating_sub(delay).as_secs_f32()/into.as_secs_f32()).min(1.);
++            let (mut lo,mut hi)=(0_f32,1_f32);
++            for _ in 0..16 {
++                let x=(lo+hi)*0.5;
++                let u=1.-x;
++                if 3.*u*u*x*0.36+3.*u*x*x*0.28+x*x*x<t {lo=x;}else{hi=x;}
++            }
++            let entering=lo*lo*(3.-2.*lo);
++            let leaving=1.-entering;
++            assert!((entering+leaving-1.).abs()<0.0001);
 +            let (pill,controls)=if opening {(leaving,entering)} else {(entering,leaving)};
 +            assert!((s.rect.bottom()-large.rect.bottom()).abs()<0.05);
 +            if i==47 {assert!((s.rect.h-to.rect.h).abs()<1.0);}
 +            let frame=gfx.offscreen(w,h,1.,|p|{
 +                p.image(wall,p.area(),0.,1.);
 +                glass(p,st,s.rect,s.radius,Some(&frost));
-+                // Keep text at the destination scale while the glass reveals it.
++                let project=|page:Rect| {
++                    let r=rect(0.,0.,page.w,page.h);
++                    smooth_compose::transition::Projection::new(s.rect,r,(0.5,1.)).screen(r)
++                };
 +                p.clip(s.rect.inset(2.,2.));
-+                if pill>0. {p.image_fit(&compact,small.rect,pill);}
-+                if controls>0. {p.image_fit(&full,large.rect,controls);}
++                if pill>0. {p.blit(&compact,project(small.rect),pill);}
++                if controls>0. {p.blit(&full,project(large.rect),controls);}
 +                p.unclip();
 +            })?;
 +            out.write_all(&frame).unwrap();
@@ -2513,21 +2601,23 @@
 +            reveal_tray: false,
 --- a/crates/shell/src/surface.rs
 +++ b/crates/shell/src/surface.rs
-@@ -71,0 +72 @@
+@@ -8,0 +9 @@
++use smooth_compose::transition::{crossfade,remove_detail,Projection};
+@@ -71,0 +73 @@
 +    parts: crate::controls::Parts,
-@@ -92 +93 @@
+@@ -92 +94 @@
 -        Ok(Body { clip, scroller, strips: BTreeMap::new(), hover, ring: None, focus: None, caret: None, thumb, area, total, scroll: 0.0, out: Out::default() })
 +        Ok(Body { clip, scroller, strips: BTreeMap::new(), hover, ring: None, focus: None, caret: None, thumb, area, total, scroll: 0.0, out: Out::default(), parts:Default::default() })
-@@ -121,0 +123 @@
+@@ -121,0 +124 @@
 +                    ui.retained=matches!(w,What::Settings(_)|What::Quick(_)|What::Home);
-@@ -134,0 +137 @@
+@@ -134,0 +138 @@
 +        self.parts.update(cx,&self.scroller,&self.out.parts,None)?;
-@@ -170,2 +173,2 @@
+@@ -170,2 +174,2 @@
 -        const EDGE: f32 = 24.0;
 -        if r.y < 60.0 {
 +        let edge=((self.area.h-r.h)*0.5).clamp(0.,24.);
 +        if r.y < 60.0 && r.bottom()+edge <= self.area.h {
-@@ -173,4 +176,4 @@
+@@ -173,4 +177,4 @@
 -        } else if r.y - EDGE < self.scroll {
 -            self.go(cx, w, r.y - EDGE, spring)
 -        } else if r.bottom() + EDGE > self.scroll + self.area.h {
@@ -2536,25 +2626,40 @@
 +            self.go(cx, w, r.y - edge, spring)
 +        } else if r.bottom() + edge > self.scroll + self.area.h {
 +            self.go(cx, w, r.bottom() + edge - self.area.h, spring)
-@@ -200,0 +204,4 @@
+@@ -200,0 +205,4 @@
 +        if cx.motion.reduced {
 +            self.thumb.StopAnimation(h!("Opacity"))?;
 +            return self.thumb.SetOpacity(0.65);
 +        }
-@@ -258,0 +266 @@
+@@ -258,0 +267,3 @@
 +    pieces: crate::controls::Parts,
-@@ -285,0 +294 @@
++    projected: bool,
++    detail_until: Option<Instant>,
+@@ -262 +273 @@
+-    fn new(cx: &Cx, glass: &Glass) -> Result<Page> {
++    fn new(cx: &Cx, glass: &Glass, soften:bool) -> Result<Page> {
+@@ -264 +275 @@
+-        let (root, above) = (c.CreateContainerVisual()?, c.CreateContainerVisual()?);
++        let (root, above) = (cx.gfx.panel_root(soften)?, c.CreateContainerVisual()?);
+@@ -285,0 +297,3 @@
 +            pieces:Default::default(),
-@@ -318 +327,3 @@
++            projected:false,
++            detail_until:None,
+@@ -311,0 +326,4 @@
++            if self.projected {
++                glass.project(&self.root)?;
++                glass.project(&self.above)?;
++            }
+@@ -318 +336,3 @@
 -        self.chrome.paint(at.w, at.h, k, |p| {
 +        self.chrome.paint(at.w, at.h, k, |painter| {
 +            painter.light = glass.source(p);
 +            let p = painter;
-@@ -319,0 +331 @@
+@@ -319,0 +340 @@
 +            ui.retained=true;
-@@ -323,0 +336 @@
+@@ -323,0 +345 @@
 +        self.pieces.update(cx,&self.root,&self.out.parts,glass.source(p).as_ref())?;
-@@ -585,0 +599,15 @@
+@@ -585,0 +608,15 @@
 +    pub fn meter(&mut self,cx:&Cx,p:Place,kind:&crate::state::Slide,value:f32,overflow:Option<f32>)->Result<bool> {
 +        let (spots,pieces,i)=match p {
 +            Place::Chrome(i)=>(&mut self.out.spots,&mut self.pieces,i),
@@ -2570,24 +2675,46 @@
 +        }
 +        Ok(false)
 +    }
-@@ -588,0 +617,4 @@
+@@ -588,0 +626,4 @@
 +        match p {
 +            Place::Chrome(i) => self.pieces.press(cx.motion,i,at.is_some())?,
 +            Place::Body(i) => if let Some(b)=&mut self.body {b.parts.press(cx.motion,i,at.is_some())?;},
 +        }
-@@ -787 +819,5 @@
+@@ -759,0 +801,9 @@
++    fn project(&mut self,glass:&Glass) -> Result<()> {
++        glass.project(&self.root)?;
++        glass.project(&self.above)?;
++        self.projected=true;
++        Ok(())
++    }
++    pub fn resolving(&self)->bool {
++        self.detail_until.is_some() && self.root.cast::<LayerVisual>().and_then(|layer|layer.Effect()).is_ok()
++    }
+@@ -776 +826,5 @@
+-        self.gone.iter().map(|g| g.2).min()
++        if self.detail_until.is_some_and(|end|now>=end) {
++            remove_detail(&self.root);
++            self.detail_until=None;
++        }
++        self.gone.iter().map(|g| g.2).chain(self.detail_until).min()
+@@ -787 +841,5 @@
 -    old: Vec<(Page, Instant)>,
 +    old: Vec<(Page, Instant, bool)>,
 +    // Keep at most one group of detached Quick Settings control layers
 +    // during rapid reversals. Never retain a page or a text-entry field.
 +    spare: crate::controls::Parts,
 +    ready: Option<Instant>,
-@@ -801 +837 @@
+@@ -801 +859 @@
 -        let mut s = Surface { what: what.clone(), key: views::key(cx.st, what), swapped: false, page: Page::new(cx, &glass)?, glass, old: vec![], rect: r };
-+        let mut s = Surface { what: what.clone(), key: views::key(cx.st, what), swapped: false, page: Page::new(cx, &glass)?, glass, old: vec![], spare: Default::default(), ready: None, rect: r };
-@@ -816,0 +853 @@
++        let mut s = Surface { what: what.clone(), key: views::key(cx.st, what), swapped: false, page: Page::new(cx, &glass, false)?, glass, old: vec![], spare: Default::default(), ready: None, rect: r };
+@@ -816,0 +875 @@
 +        let save = matches!(self.what, What::Quick(crate::state::Quick::Main));
-@@ -827,0 +865,10 @@
+@@ -827 +886,14 @@
+-            let mut next = Page::new(cx, &self.glass)?;
++            let morph = r.h.max(self.rect.h)>r.h.min(self.rect.h)*1.75 && !cx.motion.reduced && spring.is_some();
++            let soften = morph && cx.st.look.transparency && cx.st.cfg.look.glass!=smooth_core::config::Glass::Solid
++                && r.w*r.h*cx.scale*cx.scale < 2_500_000.;
++            let mut next = Page::new(cx, &self.glass, soften)?;
 +            if matches!(what,What::Quick(crate::state::Quick::Main)) {
 +                let mut spare=std::mem::take(&mut self.spare);
 +                if spare.attach(&next.root).is_ok() {
@@ -2595,53 +2722,87 @@
 +                } else {
 +                    // A stale compositor surface must not leave partial children.
 +                    next.remove(&self.glass);
-+                    next=Page::new(cx,&self.glass)?;
++                    next=Page::new(cx,&self.glass,soften)?;
 +                }
 +            }
-@@ -839 +886,7 @@
+@@ -839,13 +911,29 @@
 -            let (out, into) = (cx.motion.content_out(), cx.motion.content_in());
-+            let morph = r.h.max(self.rect.h) > r.h.min(self.rect.h)*1.75;
-+            let (out, delay, into) = if morph {
-+                cx.motion.panel_content(r.h>self.rect.h)
-+            } else {
-+                (cx.motion.content_out(), cx.motion.content_out().mul_f32(0.5), cx.motion.content_in())
-+            };
-+            self.ready = (!into.is_zero()).then(|| Instant::now()+delay+into.mul_f32(0.10));
-@@ -843,2 +896,4 @@
+-            if !into.is_zero() {
+-                let (ax, ay) = self.glass.anchor();
+-                for v in [&next.root, &next.above] {
 -                    fade(v, Some(0.0), 1.0, into, out.mul_f32(0.5))?;
 -                    // It opens up together with the glass.
-+                    fade(v, Some(0.0), 1.0, into, delay)?;
-+                    // Keep labels at native scale for a large reveal. The
-+                    // animated glass clips the full-resolution layer.
-+                    if morph {continue;}
-@@ -851 +906 @@
+-                    v.SetCenterPoint(Vector3 { X: next.size.w * ax, Y: next.size.h * ay, Z: 0.0 })?;
+-                    zoom(v, Some(0.95), 1.0, into * 3)?;
+-                }
+-            }
+-            let was = std::mem::replace(&mut self.page, next);
+-            was.leave(out)?;
 -            self.old.push((was, Instant::now() + out));
-+            self.old.push((was, Instant::now() + out, save));
-@@ -859,0 +915 @@
++            let out=if morph {
++                let (hold,blend)=cx.motion.panel_content(r.h>self.rect.h);
++                next.project(&self.glass)?;
++                self.page.project(&self.glass)?;
++                crossfade(&self.page.root,&next.root,hold,blend)?;
++                crossfade(&self.page.above,&next.above,hold,blend)?;
++                if soften && cx.gfx.resolve_detail(&next.root,cx.scale,hold,blend).is_ok() {
++                    next.detail_until=Some(Instant::now()+hold+blend+Duration::from_millis(32));
++                }
++                self.ready=Some(Instant::now()+hold+blend/2);
++                hold+blend
++            } else {
++                let out=cx.motion.content_out();
++                let delay=out.mul_f32(0.5);
++                let into=cx.motion.content_in();
++                self.ready=(!into.is_zero()).then(|| Instant::now()+delay+into.mul_f32(0.10));
++                if !into.is_zero() {
++                    let (ax,ay)=self.glass.anchor();
++                    for v in [&next.root,&next.above] {
++                        fade(v,Some(0.0),1.0,into,delay)?;
++                        v.SetCenterPoint(Vector3{X:next.size.w*ax,Y:next.size.h*ay,Z:0.})?;
++                        zoom(v,Some(0.95),1.0,into*3)?;
++                    }
++                }
++                self.page.leave(out)?;
++                out
++            };
++            let was=std::mem::replace(&mut self.page,next);
++            self.old.push((was,Instant::now()+out,save));
+@@ -859,0 +948 @@
 +        self.ready = None;
-@@ -861 +917,3 @@
+@@ -861 +950,3 @@
 -        for (p, _) in self.old.drain(..) {
 +        if cx.motion.reduced { self.glass.move_to(self.shape(cx,self.rect),None)?; }
 +        self.spare=Default::default();
 +        for (p, _, _) in self.old.drain(..) {
-@@ -871,0 +930,7 @@
-+    /// A moving panel can cover only part of its destination and its
-+    /// controls stay inactive until the incoming layer is visible.
-+    pub fn accepts(&self, x:f32,y:f32,k:f32,now:Instant) -> bool {
-+        if self.ready.is_some_and(|t| now<t) {return false;}
+@@ -864 +955 @@
+-        let mut next = Page::new(cx, &self.glass)?;
++        let mut next = Page::new(cx, &self.glass,false)?;
+@@ -872,3 +963,16 @@
+-    /// A point of the overlay as a point of the page, if it is on this glass.
+-    pub fn local(&self, x: f32, y: f32) -> Option<(f32, f32)> {
+-        self.rect.contains(x, y).then_some((x - self.rect.x, y - self.rect.y))
++    /// Invert the composition transform for input on an arriving page.
++    /// Pointer, accessibility bounds and caret placement share this map.
++    pub fn projection(&self,k:f32,now:Instant)->Projection {
++        if self.page.projected && !self.glass.settled(now) {
++            return Projection::new(self.glass.shape(now).rect.scale(1./k),self.page.size.scale(1./k),self.glass.anchor());
++        }
++        Projection::new(self.rect,self.rect,(0.,0.))
++    }
++    pub fn accepts(&self,x:f32,y:f32,k:f32,now:Instant,projection:Projection)->bool {
++        if self.ready.is_some_and(|t|now<t) || !projection.readable() {return false;}
 +        if matches!(self.what,What::Island(_)) {return true;}
 +        self.glass.shape(now).covers(x*k,y*k)
 +    }
-@@ -875,0 +941,4 @@
 +    pub fn trim(&mut self) {
 +        self.spare=Default::default();
 +        self.glass.trim();
-+    }
-@@ -878 +947,2 @@
+@@ -878 +982,2 @@
 -        self.old.retain(|(p, t)| {
 +        let spare=&mut self.spare;
 +        self.old.retain_mut(|(p, t, save)| {
-@@ -880,0 +951,3 @@
+@@ -880,0 +986,3 @@
 +                if *save && p.pieces.detach(&p.root).is_ok() {
 +                    *spare=std::mem::take(&mut p.pieces);
 +                }

@@ -24,7 +24,8 @@ Copy-Item 'COPYING','README.md','NOTICES.txt','LICENSE-APACHE' $shell
 function Invoke-ShellFrame {
     param([string]$View, [string]$Name, [string]$Theme, [string]$Wall, [string]$Scale, [string[]]$Options)
     $file = "$proof/shell-$Name.png"
-    $arguments = @('--render',$View,"`"$file`"",$Theme,"scale=$Scale","`"wall=$Wall`"",'accent=#146de6')
+    $accent = if ($View -eq 'chart') { 'accent=#086ae8' } else { 'accent=#146de6' }
+    $arguments = @('--render',$View,"`"$file`"",$Theme,"scale=$Scale","`"wall=$Wall`"",$accent)
     if ($Lagoon) { $arguments += "`"cover=$Lagoon`"" }
     $arguments += $Options
     $trace = Join-Path ([IO.Path]::GetTempPath()) ([IO.Path]::GetRandomFileName())
@@ -60,6 +61,7 @@ if ($Night -and $Lagoon -and $Reference) {
     Invoke-ShellFrame settings-look look dark $Night 1.5 @('regular')
     Invoke-ShellFrame chart optics light $Lagoon 1.875 @("`"reference=$Reference`"","`"report=$proof/optics.csv`"")
     Get-Content "$proof/optics.csv"
+    Get-Content "$proof/control-optics.csv"
 }
 # Confirm the actual packaged shell can draw a solid surface without the DLL.
 Move-Item "$shell/liquid_motion.dll" "$shell/liquid_motion.dll.away"

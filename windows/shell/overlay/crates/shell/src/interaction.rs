@@ -179,7 +179,22 @@ pub(super) fn exercise(gfx: &Rc<Gfx>, st: &mut State, file: &str) -> Result<()> 
                 let target = surface.glass.target().rect;
                 assert!((target.w - at.w * scale).abs() <= 1.);
                 assert!((target.bottom() - rect.bottom() * scale).abs() <= 1.);
+                // Simulate 60 Hz without sleeping. A painted control and
+                // its inverse-projected pointer must agree through reversals.
+                let spot = surface.page.order().first().copied().expect("a control");
+                let bounds = surface.page.place(spot).unwrap();
+                for step in 0..24 {
+                    let t = begin + Duration::from_secs_f64(step as f64 / 60.);
+                    let project = surface.projection(scale, t);
+                    let drawn = project.screen(bounds);
+                    let (x, y) = project.local(drawn.cx(), drawn.cy());
+                    assert!((x - bounds.cx()).abs() < 0.02 && (y - bounds.cy()).abs() < 0.02);
+                    if step == 0 {
+                        assert!(!surface.accepts(drawn.cx(), drawn.cy(), scale, t, project));
+                    }
+                }
                 let _ = surface.tick(Instant::now() + Duration::from_secs(3));
+                assert!(!surface.page.resolving());
             }
         }
         sample(&mut report, "after_trim_submit", scale, &mut fresh);

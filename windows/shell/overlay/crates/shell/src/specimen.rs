@@ -248,6 +248,29 @@ pub(super) fn gallery(
         ),
     ];
     let filters = charts.map(|(mode, ..)| frost(&original, mode, false, fw, fh));
+    // The next three controls have independent registration and masks.
+    // Use the same dimensions, colours and blur radii as gallery/materials.rs
+    // and controls.rs. The reference is still unopened while they render.
+    let controls = [
+        ("Grade", rect(18., 491., 348., 32.)),
+        ("Appearance", rect(18., 552., 348., 50.)),
+        ("Fine tune", rect(18., 622., 348., 50.)),
+    ];
+    let source = |sigma: f32| {
+        let mut px = Pixels {
+            w,
+            h,
+            bgra: original.bgra.clone(),
+        };
+        px.diffuse(sigma * dpi);
+        Light {
+            map: Bitmap::new(w, h, px.bgra),
+            size: (w as f32, h as f32),
+            origin: (0., 0.),
+        }
+    };
+    let track = source(Finish::Regular.diffusion());
+    let button = source(3.5);
     let pixels = gfx.offscreen(w, h, dpi, |p| {
         p.blit(&original, p.area(), 1.);
         for ((mode, r, name, caption), source) in charts.iter().zip(&filters) {
@@ -264,6 +287,23 @@ pub(super) fn gallery(
                 Ui::style(15., 400, ink.alpha(0.71), Align::Left),
             );
         }
+        p.light = Some(track.clone());
+        let mut ui = Ui::new(
+            p,
+            st,
+            Ctx {
+                apps: 0,
+                monitor: 1,
+                w: fw,
+                h: fh,
+            },
+        );
+        let mut items = ["Small", "Medium", "Large"].map(|s| (s.to_string(), false, Act::None));
+        items[2].1 = true;
+        ui.segments(controls[0].1, &items);
+        ui.p.light = Some(button.clone());
+        ui.button(controls[1].1, None, controls[1].0, Kind::Normal, Act::None);
+        ui.button(controls[2].1, None, controls[2].0, Kind::Primary, Act::None);
     })?;
     let reference = os::image::load(reference, 2048)?;
     assert_eq!((reference.w, reference.h), (w, h));
@@ -323,6 +363,48 @@ pub(super) fn gallery(
             writeln!(log, "{name},{region},{count},{mean:.4},{p95}").unwrap();
         }
     }
+    // Keep the control numbers separate from both large panels. Do not
+    // hide font or icon differences in the whole-control measurement.
+    let mut component_csv = String::from("control,region,pixels,mean_abs_rgb,p95_abs_rgb\n");
+    for (name, r) in controls {
+        let bounds = r.scale(dpi);
+        let radius = bounds.h * 0.5;
+        let mut errors = ErrorStats::default();
+        for row in bounds.y.floor() as u32..bounds.bottom().ceil() as u32 {
+            for col in bounds.x.floor() as u32..bounds.right().ceil() as u32 {
+                let (x, y) = (col as f32 + 0.5, row as f32 + 0.5);
+                let (u, v) = ((x - bounds.cx()).abs(), (y - bounds.cy()).abs());
+                let d = radius - (u - bounds.w * 0.5 + radius).max(0.).hypot(v);
+                if d < 0. {
+                    continue;
+                }
+                let label = if name == "Grade" {
+                    v <= 17.
+                        && [0.5, 1.5, 2.5]
+                            .iter()
+                            .any(|i| (x - (bounds.x + bounds.w * i / 3.)).abs() <= 56.)
+                } else {
+                    u <= 112. && v <= 22.
+                };
+                let offset = ((row * w + col) * 4) as usize;
+                for channel in offset..offset + 3 {
+                    let err = pixels[channel].abs_diff(reference.bgra[channel]);
+                    errors.push(2, err);
+                    errors.push(if label { 3 } else { usize::from(d < 8. * dpi) }, err);
+                }
+            }
+        }
+        for (index, region) in ["face", "rim", "whole", "label_area"]
+            .into_iter()
+            .enumerate()
+        {
+            let (count, mean, p95) = errors.stats(index);
+            assert!(count > 1000);
+            writeln!(component_csv, "{name},{region},{count},{mean:.4},{p95}").unwrap();
+        }
+    }
+    let components = std::path::Path::new(report).with_file_name("control-optics.csv");
+    std::fs::write(components, component_csv).expect("control measurement");
     std::fs::write(report, log).expect("material measurement");
     os::image::save_png(std::path::Path::new(out), &Pixels { w, h, bgra: pixels })
 }

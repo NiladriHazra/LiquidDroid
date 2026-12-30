@@ -12,7 +12,9 @@ GPL additions and ships under the workspace license.
 
 The optical material adapts LiquidDroid's Android gallery shader, lens.wgsl
 and Optics.kt, to Rust, Blood and Direct2D. The level control adapts the
-geometry, fill clipping and motion of GlasmioVolumeSlider.kt by NEORUAA,
+geometry, fill clipping and motion of GlasmioVolumeSlider.kt. The panel
+handoff adapts LiquidMenuMorphMotion.kt and LiquidMenuMorphSurface.kt
+by NEORUAA,
 copyright 2026 NEORUAA, from Glasmio at 53cd0dd45f6cd39244bfd060a06a675632c2bcb1.
 https://github.com/NEORUAA/Glasmio/tree/53cd0dd45f6cd39244bfd060a06a675632c2bcb1
 The originals are licensed under Apache-2.0. See LICENSE-APACHE.

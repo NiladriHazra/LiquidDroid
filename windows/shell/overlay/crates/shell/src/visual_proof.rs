@@ -199,7 +199,10 @@ impl Probe<'_> {
         let mut submitted = [0u128; 5];
         let mut arrived = [0u128; 5];
         let mut last = [0u128; 5];
-        let mut events = String::from("phase,elapsed_ms,system_100ns,changed_pixels\n");
+        let mut events = String::from(
+            "phase,elapsed_ms,system_100ns,changed_pixels,transfer_bright_pixels,peak_luma\n",
+        );
+        let mut lowest = [u32::MAX; 5];
         self.stage = "first compositor frame";
         while start.elapsed() < Duration::from_secs(9) {
             // The XAML-free compositor commits through the STA message
@@ -235,10 +238,26 @@ impl Probe<'_> {
                         arrived[phase] = us;
                     }
                     last[phase] = us;
+                    // Fixed ROI of the synthetic Night fixture. Both the
+                    // island and the controls have bright ink here. Neither
+                    // the unmodified background nor its diffused face does.
+                    let mut bright = 0;
+                    let mut peak = 0u32;
+                    for y in 420..511 {
+                        let line =
+                            &pixels.bgra[4 * (y * W as usize + 92)..4 * (y * W as usize + 372)];
+                        for [b, g, r, _] in line.as_chunks::<4>().0 {
+                            let luma = *b as u32 * 722 + *g as u32 * 7152 + *r as u32 * 2126;
+                            peak = peak.max(luma);
+                            bright += u32::from(luma > 1_000_000);
+                        }
+                    }
+                    lowest[phase] = lowest[phase].min(bright);
                     writeln!(
                         events,
-                        "{phase},{},{ticks},{changed}",
-                        start.elapsed().as_millis()
+                        "{phase},{},{ticks},{changed},{bright},{:.2}",
+                        start.elapsed().as_millis(),
+                        peak as f32 * 0.0001
                     )
                     .unwrap();
                     if film.len() < 192 && stamp.is_none_or(|last| ticks > last) {
@@ -259,6 +278,7 @@ impl Probe<'_> {
                     views::topic::ALL,
                     motion.panel(),
                 )?;
+                writeln!(self.log, "detail_effect_on_open={}", s.page.resolving()).unwrap();
                 for (i, spot) in s.page.out.spots.iter().enumerate() {
                     if matches!(spot.act, Act::Slide(Slide::Volume)) {
                         level = Some(Place::Chrome(i));
@@ -270,6 +290,7 @@ impl Probe<'_> {
                 phase = 1;
             } else if phase == 1 && elapsed >= 850 {
                 self.stage = "press actual tile";
+                writeln!(self.log, "detail_effect_at_rest={}", s.page.resolving()).unwrap();
                 issued[2] = start.elapsed().as_micros();
                 let (p, at) = selection.ok_or_else(|| Error::from(E_INVALIDARG))?;
                 s.page.hover(&cx, Some(p))?;
@@ -316,6 +337,11 @@ impl Probe<'_> {
         if shots.iter().any(Option::is_none) || milestones.contains(&0) || distinct < 8 {
             return Err(E_FAIL.into());
         }
+        writeln!(
+            self.log,
+            "minimum_bright_pixels={lowest:?} roi=[92,420,372,511) threshold=100"
+        )
+        .unwrap();
         self.stage = "validate level pixels";
         let panel = place(&panel);
         let x = (panel.x + 148.) as usize;
