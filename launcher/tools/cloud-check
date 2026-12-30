@@ -30,12 +30,15 @@ emulator -accel-check
 # this runner-local suite and never address another device.
 export ADB_LOCAL_TRANSPORT_MAX_PORT=5593
 adb start-server
-# Two long UI runs lost the host emulator to SIGSEGV. Use Android's
-# documented GLES path for those checks. Keep the performance device
-# on its existing graphics path for comparison across revisions.
-# https://developer.android.com/studio/run/emulator-troubleshooting
+# Use Android's Mesa driver for the UI suite. Extended SwiftShader UI
+# runs have lost the emulator process (host SIGSEGV). Keep the separate
+# stress run on its original driver so timing comparisons stay meaningful.
+# https://developer.android.com/studio/run/emulator-acceleration
 graphics=(-gpu swiftshader)
-if [[ $name == LiquidHomeCi ]]; then graphics+=(-feature -Vulkan); fi
+if [[ $name == LiquidHomeCi ]]; then graphics=(-gpu lavapipe); fi
+emulator -version >"$RUNNER_TEMP/$name-version.log" 2>&1
+grep -F 'Android emulator version' "$RUNNER_TEMP/$name-version.log" | head -1 || true
+echo "Android 15 renderer: ${graphics[1]}"
 emulator -avd "$name" -port "$port" -accel on -cores 2 -memory 2560 "${graphics[@]}" \
     -no-boot-anim -no-window -no-snapshot -no-audio -no-metrics -camera-front none -camera-back none \
     >"$RUNNER_TEMP/$name-emulator.log" 2>&1 &
