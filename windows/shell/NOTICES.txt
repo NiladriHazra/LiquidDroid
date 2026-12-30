@@ -5,7 +5,10 @@ This separate program is based on Smooth 0.6 by Smooth contributors.
 https://github.com/fursonek/smooth/tree/f8599a83c7216d11eca02cb884f4af203839281f
 GPL-3.0-only. See COPYING. Changes by LiquidDroid, 2026-12-29. See README.md
 and the matching modified source code, patch, build files and vendored
-dependency notices in Source.zip.
+dependency notices in Source.zip. The original Smooth motion, shapes and
+composition crates carry their own MIT and Apache notices. Those remain
+in the source archive. This build of smooth-compose includes LiquidDroid
+GPL additions and ships under the workspace license.
 
 The optical material adapts LiquidDroid's Android gallery shader, lens.wgsl
 and Optics.kt, to Rust, Blood and Direct2D. The level control adapts the
@@ -15,7 +18,9 @@ https://github.com/NEORUAA/Glasmio/tree/53cd0dd45f6cd39244bfd060a06a675632c2bcb1
 The originals are licensed under Apache-2.0. See LICENSE-APACHE.
 This port uses the system's Segoe glyphs. It does not include SF Symbols.
 
-Rune supplies the motion solver. The optical normal adapts Rune's
+Rune supplies the motion solver and the wallpaper filter's curve and
+13-tap Jimenez weights. diffusion.rs adapts backdrop_blur.wgsl into
+separable filters on the CPU. The optical normal adapts Rune's
 clip.wgsl continuous corner calculation by analytically differentiating
 the shape. Original source at
 https://github.com/anomalyco/rune/tree/0d3b016b85bc78ebecd6634d0bed019a9b364b83

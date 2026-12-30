@@ -1,7 +1,76 @@
 --- a/Cargo.lock
 +++ b/Cargo.lock
-@@ -60,0 +61,13 @@
+@@ -5,0 +6,18 @@
++name = "bumpalo"
++version = "3.20.4"
++source = "registry+https://github.com/rust-lang/crates.io-index"
++checksum = "87a0cf66fd1eb2fb7b822cb78370d82303750809bc6ba855f3f58e517d3238db"
++
++[[package]]
++name = "bytemuck"
++version = "1.25.2"
++source = "registry+https://github.com/rust-lang/crates.io-index"
++checksum = "95832e849adfb21180ccb6826a99da14e5d266ae5c2e668e1602cf234f153797"
++
++[[package]]
++name = "cfg-if"
++version = "1.0.5"
++source = "registry+https://github.com/rust-lang/crates.io-index"
++checksum = "4e7648175b45a9a48536d676f68d918270699102aa8dab5496df06904c914600"
++
++[[package]]
+@@ -17,0 +36,24 @@
++name = "futures-core"
++version = "0.3.34"
++source = "registry+https://github.com/rust-lang/crates.io-index"
++checksum = "92d699e522242e69e3003b94ecc1f960f3a5e015aa7c5d7486e65ad01dd94f5e"
++
++[[package]]
++name = "futures-task"
++version = "0.3.34"
++source = "registry+https://github.com/rust-lang/crates.io-index"
++checksum = "cd417de3d1d015fc3bfd2b1ea46dfc7bab72ef86f1cc7cc9c78e728b34a6d1fd"
++
++[[package]]
++name = "futures-util"
++version = "0.3.34"
++source = "registry+https://github.com/rust-lang/crates.io-index"
++checksum = "0d50a92467f8ba5dd6e3ee5d4bd04d73ab2e4e1c44474a0674821dfce14b79bc"
++dependencies = [
++ "futures-core",
++ "futures-task",
++ "pin-project-lite",
++ "slab",
 +]
++
++[[package]]
+@@ -39,0 +82,18 @@
++name = "js-sys"
++version = "0.3.108"
++source = "registry+https://github.com/rust-lang/crates.io-index"
++checksum = "33915f1f0a132c7128a9498205a2a52446ad796544e3e3b95dda059c48b7a849"
++dependencies = [
++ "cfg-if",
++ "futures-util",
++ "tokio",
++ "wasm-bindgen",
++]
++
++[[package]]
++name = "libc"
++version = "0.2.192"
++source = "registry+https://github.com/rust-lang/crates.io-index"
++checksum = "8cccbe505377e09edd634cc071be482879f2a2c6e8503a71693da34dba924308"
++
++[[package]]
+@@ -45,0 +106,6 @@
++name = "pin-project-lite"
++version = "0.2.19"
++source = "registry+https://github.com/rust-lang/crates.io-index"
++checksum = "f120c8d5021b34abd2f2ffd7ee96687cbcd6c54a3e68d86b6169f4a5cd480ffe"
++
++[[package]]
+@@ -61,0 +128,54 @@
 +
 +[[package]]
 +name = "rune-alloc"
@@ -9,15 +78,131 @@
 +source = "git+https://github.com/anomalyco/rune?rev=0d3b016b85bc78ebecd6634d0bed019a9b364b83#0d3b016b85bc78ebecd6634d0bed019a9b364b83"
 +
 +[[package]]
++name = "rune-core"
++version = "0.0.1"
++source = "git+https://github.com/anomalyco/rune?rev=0d3b016b85bc78ebecd6634d0bed019a9b364b83#0d3b016b85bc78ebecd6634d0bed019a9b364b83"
++dependencies = [
++ "js-sys",
++ "libc",
++ "rune-alloc",
++ "rune-motion",
++ "rune-time",
++ "rune-win32",
++ "wasm-bindgen",
++ "web-sys",
++]
++
++[[package]]
 +name = "rune-motion"
 +version = "0.1.0"
 +source = "git+https://github.com/anomalyco/rune?rev=0d3b016b85bc78ebecd6634d0bed019a9b364b83#0d3b016b85bc78ebecd6634d0bed019a9b364b83"
 +dependencies = [
 + "rune-alloc",
-@@ -140,0 +154,3 @@
++]
++
++[[package]]
++name = "rune-paint"
++version = "0.0.1"
++source = "git+https://github.com/anomalyco/rune?rev=0d3b016b85bc78ebecd6634d0bed019a9b364b83#0d3b016b85bc78ebecd6634d0bed019a9b364b83"
++dependencies = [
++ "bytemuck",
++ "rune-core",
++ "rune-motion",
++]
++
++[[package]]
++name = "rune-time"
++version = "0.1.0"
++source = "git+https://github.com/anomalyco/rune?rev=0d3b016b85bc78ebecd6634d0bed019a9b364b83#0d3b016b85bc78ebecd6634d0bed019a9b364b83"
++
++[[package]]
++name = "rune-win32"
++version = "0.1.0"
++source = "git+https://github.com/anomalyco/rune?rev=0d3b016b85bc78ebecd6634d0bed019a9b364b83#0d3b016b85bc78ebecd6634d0bed019a9b364b83"
++
++[[package]]
++name = "rustversion"
++version = "1.0.23"
++source = "registry+https://github.com/rust-lang/crates.io-index"
++checksum = "cf54715a573b99ac80df0bc206da022bcd442c974952c7b9720069370852e21f"
+@@ -117,0 +238,6 @@
++name = "slab"
++version = "0.4.12"
++source = "registry+https://github.com/rust-lang/crates.io-index"
++checksum = "0c790de23124f9ab44544d7ac05d60440adc586479ce501c1d6d7da3cd8c9cf5"
++
++[[package]]
+@@ -140,0 +267,3 @@
 +dependencies = [
 + "rune-motion",
 +]
+@@ -145,0 +275 @@
++ "rune-paint",
+@@ -196,0 +327,9 @@
++name = "tokio"
++version = "1.55.1"
++source = "registry+https://github.com/rust-lang/crates.io-index"
++checksum = "a24fcb985fb3225094813ef0a31bf46ac93c9cae3c875f0930cf111b55c347ec"
++dependencies = [
++ "pin-project-lite",
++]
++
++[[package]]
+@@ -271,0 +411,54 @@
++name = "wasm-bindgen"
++version = "0.2.131"
++source = "registry+https://github.com/rust-lang/crates.io-index"
++checksum = "18e5f814917065b8ddd19846d13f505774b4a5467eecb0bbe8d4b09212855868"
++dependencies = [
++ "cfg-if",
++ "rustversion",
++ "wasm-bindgen-macro",
++ "wasm-bindgen-shared",
++]
++
++[[package]]
++name = "wasm-bindgen-macro"
++version = "0.2.131"
++source = "registry+https://github.com/rust-lang/crates.io-index"
++checksum = "d872aa2e0562d356030319721e531a8ed7d9a5993665fdbec34164f39b91b1a8"
++dependencies = [
++ "quote",
++ "wasm-bindgen-macro-support",
++]
++
++[[package]]
++name = "wasm-bindgen-macro-support"
++version = "0.2.131"
++source = "registry+https://github.com/rust-lang/crates.io-index"
++checksum = "7ee02243e690d838d8614750216a99a50c90d06273916bfe0fc863c708b95fe1"
++dependencies = [
++ "bumpalo",
++ "proc-macro2",
++ "quote",
++ "syn 3.0.10",
++ "wasm-bindgen-shared",
++]
++
++[[package]]
++name = "wasm-bindgen-shared"
++version = "0.2.131"
++source = "registry+https://github.com/rust-lang/crates.io-index"
++checksum = "dade1fafdb9d96e4fe7a4797eab844745770c213fed7782d44f9315167bc87b4"
++dependencies = [
++ "unicode-ident",
++]
++
++[[package]]
++name = "web-sys"
++version = "0.3.108"
++source = "registry+https://github.com/rust-lang/crates.io-index"
++checksum = "9c9d4be7b2cd23cc3846041f92aad9858065ac34a8c384770c82e5f6a5a2f937"
++dependencies = [
++ "js-sys",
++ "wasm-bindgen",
++]
++
++[[package]]
 --- a/Cargo.toml
 +++ b/Cargo.toml
 @@ -31 +31 @@
@@ -26,6 +211,12 @@
 @@ -48 +48 @@
 -  "Win32_System_Variant", "Win32_System_WinRT", "Win32_System_WinRT_Composition",
 +  "Win32_System_Variant", "Win32_System_WinRT", "Win32_System_WinRT_Composition", "Win32_System_WinRT_Direct3D11",
+--- a/crates/compose/Cargo.toml
++++ b/crates/compose/Cargo.toml
+@@ -8 +8,2 @@
+-license = "MIT OR Apache-2.0"
++# Smooth originals retain their MIT/Apache terms. The combined optics are GPL.
++license.workspace = true
 --- a/crates/compose/src/gfx.rs
 +++ b/crates/compose/src/gfx.rs
 @@ -85,0 +86,2 @@
@@ -746,6 +937,10 @@
 +            }
 +        }
 +    }
+--- a/crates/platform/Cargo.toml
++++ b/crates/platform/Cargo.toml
+@@ -14,0 +15 @@
++rune-paint = { git = "https://github.com/anomalyco/rune", rev = "0d3b016b85bc78ebecd6634d0bed019a9b364b83", default-features = false }
 --- a/crates/platform/examples/probe.rs
 +++ b/crates/platform/examples/probe.rs
 @@ -118,13 +118 @@
@@ -797,25 +992,21 @@
 @@ -48 +48 @@
 -    /// Three box passes: close to a Gaussian and fast.
 +    /// Preserve the original integral radius for thumbnails.
-@@ -49,0 +50,11 @@
+@@ -49,0 +50,7 @@
 +        self.boxes([radius.min(4096);3]);
 +    }
-+    /// Three separable box passes. Choose neighbouring odd widths to
-+    /// approximate sigma in physical image pixels, even below 2x DPI.
++    /// The Android gallery and Windows panel share Rune's diffusion curve.
 +    pub fn diffuse(&mut self, sigma: f32) {
-+        let v = sigma.clamp(0., 64.).powi(2);
-+        let r = ((v + 0.25).sqrt() - 0.5).floor();
-+        let wide = (3. * (v - r*(r+1.)) / (2. * (r+1.))).round() as usize;
-+        self.boxes(std::array::from_fn(|i| r as usize + usize::from(i<wide)));
++        crate::diffusion::apply(&mut self.bgra, self.w as usize, self.h as usize, sigma);
 +    }
 +    fn boxes(&mut self, radii: [usize;3]) {
-@@ -51,3 +62,2 @@
+@@ -51,3 +58,2 @@
 -        if w == 0 || h == 0 || radius == 0 {
 -            return;
 -        }
 +        if w == 0 || h == 0 || radii == [0;3] {return;}
 +        let stride = w*4;
-@@ -55,9 +65,18 @@
+@@ -55,9 +61,18 @@
 -        let pass = |src: &[u8], dst: &mut [u8], n: usize, lines: usize, step: usize, line: usize| {
 -            for l in 0..lines {
 -                let at = |i: isize| l * line + (i.clamp(0, n as isize - 1) as usize) * step;
@@ -843,7 +1034,7 @@
 +                    for c in 0..4 {
 +                        dst[x*4+c]=(sum[c]/span) as u8;
 +                        sum[c]=sum[c]+src[add+c] as u32-src[drop+c] as u32;
-@@ -67,4 +86,16 @@
+@@ -67,4 +82,16 @@
 -        };
 -        for _ in 0..3 {
 -            pass(&self.bgra, &mut tmp, w, h, 4, w * 4);
@@ -864,7 +1055,7 @@
 +                    columns[i]=columns[i]+a[i] as u32-b[i] as u32;
 +                }
 +            }
-@@ -248,0 +280,19 @@
+@@ -248,0 +276,60 @@
 +    fn liquid_diffusion_treats_highlights_and_shadows_equally() {
 +        for (w,h) in [(19,43),(256,1),(1,83),(1,1)] {
 +            let data = (0..w*h).flat_map(|i| {
@@ -876,12 +1067,53 @@
 +                let mut p = original.clone();
 +                p.diffuse(sigma);
 +                for px in p.bgra.chunks_exact(4) {
-+                    assert_eq!(px[0] as u16 + px[1] as u16,255);
++                    assert!((px[0] as u16 + px[1] as u16).abs_diff(255) <= 1); // ties on half-byte values
 +                    assert_eq!(&px[2..],&[121,255]);
 +                }
 +                if sigma==0. {assert_eq!(p.bgra,original.bgra);}
 +            }
 +        }
++    }
++    #[test]
++    fn liquid_wallpaper_worker_timings() {
++        use std::{fmt::Write, hint::black_box, time::Instant};
++        let Some(path)=std::env::var_os("LIQUID_FILTER_REPORT") else {return};
++        let mut report=String::from("width,height,sigma,filter,samples,p50_us,p95_us,peak_us\n");
++        for (w,h,sigma) in [(691u32,389u32,4.41_f32),(1440,810,1.0875),
++            (1440,810,1.63125),(1920,1080,1.45),(720,1560,2.71875),(720,1560,22.96875)] {
++            let original=Pixels{w,h,bgra:(0..w*h).flat_map(|i| {
++                let v=((i*79+i/117)%211) as u8;
++                [v,255-v,v+22,255]
++            }).collect()};
++            // Identical image for both paths, alternating order. Time only
++            // diffusion on the worker. Exclude reset, IO, grade and drawing.
++            let mut image=original.clone();
++            let mut results=[Vec::new(),Vec::new()];
++            for i in 0..22 {
++                for phase in [i%2,1-i%2] {
++                    image.bgra.copy_from_slice(&original.bgra);
++                    let start=Instant::now();
++                    if phase==0 {
++                        let v=sigma*sigma;
++                        let r=((v+0.25).sqrt()-0.5).floor();
++                        let wide=(3.*(v-r*(r+1.))/(2.*(r+1.))).round() as usize;
++                        image.boxes(std::array::from_fn(|k|r as usize+usize::from(k<wide)));
++                    } else {
++                        image.diffuse(sigma);
++                    }
++                    black_box(&image);
++                    let elapsed=start.elapsed().as_micros();
++                    if i>=2 {results[phase].push(elapsed);}
++                    assert_eq!(image.bgra[3],255);
++                    assert_ne!(image.bgra[0..64],original.bgra[0..64]);
++                }
++            }
++            for (kind,mut t) in ["prior_boxes","rune"].into_iter().zip(results) {
++                t.sort_unstable();
++                writeln!(report,"{w},{h},{sigma},{kind},{},{},{},{}",t.len(),t[9],t[18],t[19]).unwrap();
++            }
++        }
++        std::fs::write(path,report).unwrap();
 +    }
 +    #[test]
 --- a/crates/platform/src/keys.rs
@@ -891,6 +1123,10 @@
 @@ -279 +280 @@
 -                    0x42 if !self.shift => Some(Key::Tray),
 +                    0x42 if !self.shift && TRAY.load(Relaxed) => Some(Key::Tray),
+--- a/crates/platform/src/lib.rs
++++ b/crates/platform/src/lib.rs
+@@ -8,0 +9 @@
++mod diffusion;
 --- a/crates/platform/src/power.rs
 +++ b/crates/platform/src/power.rs
 @@ -3 +2,0 @@
@@ -2286,6 +2522,20 @@
 +                    ui.retained=matches!(w,What::Settings(_)|What::Quick(_)|What::Home);
 @@ -134,0 +137 @@
 +        self.parts.update(cx,&self.scroller,&self.out.parts,None)?;
+@@ -170,2 +173,2 @@
+-        const EDGE: f32 = 24.0;
+-        if r.y < 60.0 {
++        let edge=((self.area.h-r.h)*0.5).clamp(0.,24.);
++        if r.y < 60.0 && r.bottom()+edge <= self.area.h {
+@@ -173,4 +176,4 @@
+-        } else if r.y - EDGE < self.scroll {
+-            self.go(cx, w, r.y - EDGE, spring)
+-        } else if r.bottom() + EDGE > self.scroll + self.area.h {
+-            self.go(cx, w, r.bottom() + EDGE - self.area.h, spring)
++        } else if r.y - edge < self.scroll {
++            self.go(cx, w, r.y - edge, spring)
++        } else if r.bottom() + edge > self.scroll + self.area.h {
++            self.go(cx, w, r.bottom() + edge - self.area.h, spring)
 @@ -200,0 +204,4 @@
 +        if cx.motion.reduced {
 +            self.thumb.StopAnimation(h!("Opacity"))?;
@@ -2872,6 +3122,9 @@
 @@ -58 +58 @@
 -            PAD * 2.0 + 2.0 * 62.0 + 8.0 + 12.0 + sliders * 48.0 + 2.0 * 66.0 + 8.0 + 12.0 + if n > 0.0 { 28.0 + n * 42.0 + 8.0 } else { 0.0 } + 36.0
 +            PAD * 2.0 + 2.0 * 62.0 + 8.0 + 12.0 + sliders * 54.0 + 2.0 * 66.0 + 8.0 + 12.0 + if n > 0.0 { 28.0 + n * 42.0 + 8.0 } else { 0.0 } + 36.0
+@@ -63 +63 @@
+-        Quick::Power => PAD * 2.0 + 48.0 + if st.battery.is_some() { 76.0 } else { 0.0 } + if st.mode.is_some() { 28.0 + 40.0 + 12.0 } else { 0.0 } + 28.0 + st.plans.len() as f32 * 42.0 + 44.0,
++        Quick::Power => PAD * 2. + 48. + power_height(st) + 44.,
 @@ -65 +65,2 @@
 -    (W, h.min(ctx.h - 24.0))
 +    let (w,max_height)=super::room(st,ctx);
@@ -2970,26 +3223,49 @@
 @@ -263 +277 @@
 -        for r in a.cut_top(66.0).columns(4, 8.0) {
 +        for r in a.cut_top(h).columns(4, 8.0) {
-@@ -346,6 +360,4 @@
+@@ -317,3 +331,20 @@
+-fn power(ui: &mut Ui, mut a: Rect) {
+-    let (st, c) = (ui.st, ui.c);
+-    head(ui, &mut a, tr("Power"), None);
++fn power_height(st:&State) -> f32 {
++    let battery=if st.battery.is_some(){76.}else{0.};
++    let mode=if st.mode.is_some(){80.}else{0.};
++    let plans=if st.plans.is_empty(){0.}else{28.+st.plans.len() as f32*42.};
++    battery+mode+plans
++}
++
++fn power(ui:&mut Ui,mut a:Rect) {
++    head(ui,&mut a,tr("Power"),None);
++    let foot=a.cut_bottom(36.);
++    a.cut_bottom(8.);
++    // Only Back and the native settings shortcut stay pinned. At 200% DPI
++    // a battery and mode selector can consume the entire list viewport.
++    let total=power_height(ui.st);
++    if total>0. { ui.out.body=Some((a,total)); }
++    ui.button(foot,None,tr("Power settings"),Kind::Normal,Act::Url("ms-settings:powersleep".into()));
++}
++
++fn power_options(ui:&mut Ui,mut a:Rect) {
++    let (st,c)=(ui.st,ui.c);
+@@ -345,7 +376,7 @@
+-    ui.text(tr("Plan"), a.cut_top(28.0).inset(4.0, 0.0), 12.5, 600, c.dim);
 -    for p in &st.plans {
 -        let r = a.cut_top(42.0).inset(0.0, 2.0);
 -        choice(ui, r, &p.name, p.active, Act::Plan(p.id));
 -    }
 -    a.cut_top(8.0);
 -    ui.button(a.cut_top(36.0), None, tr("Power settings"), Kind::Normal, Act::Url("ms-settings:powersleep".into()));
-+    let foot=a.cut_bottom(36.);
-+    a.cut_bottom(8.);
-+    if !st.plans.is_empty() {ui.out.body=Some((a,st.plans.len() as f32 *42.));}
-+    ui.button(foot, None, tr("Power settings"), Kind::Normal, Act::Url("ms-settings:powersleep".into()));
-@@ -434,0 +447,7 @@
-+        Quick::Power => {
-+            for p in &st.plans {
-+                let r = a.cut_top(42.0).inset(0.0, 2.0);
-+                choice(ui,r,&p.name,p.active,Act::Plan(p.id));
-+            }
++    if !st.plans.is_empty() {
++        ui.text(tr("Plan"),a.cut_top(28.).inset(4.,0.),12.5,600,c.dim);
++        for p in &st.plans {
++            let row=a.cut_top(42.).inset(0.,2.);
++            choice(ui,row,&p.name,p.active,Act::Plan(p.id));
 +        }
++    }
+@@ -434,0 +466,2 @@
++        Quick::Power => power_options(ui,a),
 +        Quick::Main if scroll_levels(st,ui.ctx) => main_controls(ui,a,true),
-@@ -436 +455 @@
+@@ -436 +469 @@
 -        _ => {}
 +        Quick::Main => shortcuts(ui,a,52.),
 --- a/crates/shell/src/views/settings.rs

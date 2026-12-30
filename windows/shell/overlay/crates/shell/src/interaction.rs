@@ -300,6 +300,7 @@ fn navigation(gfx: &Rc<Gfx>, st: &mut State, dest: std::path::PathBuf) -> Result
                     let line = spot.r;
                     let field = matches!(spot.act, Act::Field(Field::Agenda));
                     let day = matches!(spot.act, Act::Day(_));
+                    let energy = matches!(spot.act, Act::Mode(_) | Act::Plan(_));
                     assert!(
                         line.h >= 12. && line.w >= 12.,
                         "tiny target {name} {p:?} {line:?}"
@@ -317,8 +318,12 @@ fn navigation(gfx: &Rc<Gfx>, st: &mut State, dest: std::path::PathBuf) -> Result
                     if field {
                         edited += 1;
                     }
-                    if field || day {
-                        assert_eq!(hit, Some(p), "{name} hidden calendar action");
+                    if field || day || energy {
+                        assert_eq!(
+                            hit,
+                            Some(p),
+                            "{name} unreachable action at {r:?}, {width}x{height} scale {scale}"
+                        );
                     }
                 }
                 if what == What::Home {
