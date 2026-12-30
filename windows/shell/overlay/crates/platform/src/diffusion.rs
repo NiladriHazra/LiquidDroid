@@ -126,6 +126,16 @@ impl Level {
     }
 }
 
+// The input here is a convex combination of BGRA8 samples. At 2^23 the
+// spacing between adjacent f32 values is one, so the addition rounds to
+// nearest, ties to even. Its low byte is the original channel's integer.
+// Avoid four scalar rintf calls per output texel on baseline x64.
+#[inline]
+fn quantize(channel: f32) -> u8 {
+    debug_assert!((-0.001..=255.001).contains(&channel));
+    (8_388_608. + channel.max(0.)).to_bits() as u8
+}
+
 pub(crate) fn apply(data: &mut [u8], w: usize, h: usize, sigma: f32) {
     if w == 0 || h == 0 || !sigma.is_finite() || sigma <= 0. {
         return;
@@ -158,17 +168,32 @@ pub(crate) fn apply(data: &mut [u8], w: usize, h: usize, sigma: f32) {
     // A downscaled display texture can ask for a sub-level blur. Crossfade
     // variance all the way to zero instead of clamping to a foggy minimum.
     let blend = (sigma / SIGMAS[0]).min(1.).powi(2);
-    current.expand(w, h, |i, colour| {
-        for (v, x) in pixels[i].iter_mut().zip(colour) {
-            let v0 = *v as f32;
-            *v = (v0 + (x - v0) * blend).round_ties_even() as u8;
-        }
-    });
+    if blend == 1. {
+        current.expand(w, h, |i, colour| {
+            pixels[i] = colour.map(quantize);
+        });
+    } else {
+        current.expand(w, h, |i, colour| {
+            let src = pixels[i];
+            pixels[i] = std::array::from_fn(|c| {
+                let v = src[c] as f32;
+                quantize(v + (colour[c] - v) * blend)
+            });
+        });
+    }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn liquid_u8_output_matches_scalar_rounding_including_half_values() {
+        for n in 0..=(255 * 1024) {
+            let v = n as f32 / 1024.;
+            assert_eq!(quantize(v), v.round_ties_even() as u8);
+        }
+    }
 
     #[test]
     fn liquid_filter_matches_rune_at_each_half_texel() {

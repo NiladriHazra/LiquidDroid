@@ -213,6 +213,15 @@
 @@ -48 +48 @@
 -  "Win32_System_Variant", "Win32_System_WinRT", "Win32_System_WinRT_Composition",
 +  "Win32_System_Variant", "Win32_System_WinRT", "Win32_System_WinRT_Composition", "Win32_System_WinRT_Direct3D11",
+@@ -60,0 +61,8 @@
++# Keep size optimisation for the OS bindings and the shell. Let LLVM
++# vectorise BGRA arithmetic on the worker and the two paint kernels.
++[profile.release.package.smooth-platform]
++opt-level = 3
++
++[profile.release.package.smooth-compose]
++opt-level = 3
++
 --- a/crates/compose/Cargo.toml
 +++ b/crates/compose/Cargo.toml
 @@ -8 +8,2 @@
@@ -3285,7 +3294,7 @@
 +            PAD * 2.0 + 2.0 * 62.0 + 8.0 + 12.0 + sliders * 54.0 + 2.0 * 66.0 + 8.0 + 12.0 + if n > 0.0 { 28.0 + n * 42.0 + 8.0 } else { 0.0 } + 36.0
 @@ -63 +63 @@
 -        Quick::Power => PAD * 2.0 + 48.0 + if st.battery.is_some() { 76.0 } else { 0.0 } + if st.mode.is_some() { 28.0 + 40.0 + 12.0 } else { 0.0 } + 28.0 + st.plans.len() as f32 * 42.0 + 44.0,
-+        Quick::Power => PAD * 2. + 48. + power_height(st) + 44.,
++        Quick::Power => PAD*2.+48.+PowerRows::FULL.height(st)+44.,
 @@ -65 +65,2 @@
 -    (W, h.min(ctx.h - 24.0))
 +    let (w,max_height)=super::room(st,ctx);
@@ -3384,15 +3393,31 @@
 @@ -263 +277 @@
 -        for r in a.cut_top(66.0).columns(4, 8.0) {
 +        for r in a.cut_top(h).columns(4, 8.0) {
-@@ -317,3 +331,20 @@
+@@ -317,3 +331,37 @@
 -fn power(ui: &mut Ui, mut a: Rect) {
 -    let (st, c) = (ui.st, ui.c);
 -    head(ui, &mut a, tr("Power"), None);
-+fn power_height(st:&State) -> f32 {
-+    let battery=if st.battery.is_some(){76.}else{0.};
-+    let mode=if st.mode.is_some(){80.}else{0.};
-+    let plans=if st.plans.is_empty(){0.}else{28.+st.plans.len() as f32*42.};
-+    battery+mode+plans
++#[derive(Clone,Copy)]
++struct PowerRows {
++    battery:f32,
++    mode:f32,
++    heading:f32,
++    plan:f32,
++}
++impl PowerRows {
++    const FULL:Self=Self{battery:76.,mode:80.,heading:28.,plan:42.};
++    fn height(self,st:&State)->f32 {
++        let battery=if st.battery.is_some(){self.battery}else{0.};
++        let mode=if st.mode.is_some(){self.mode}else{0.};
++        let plans=if st.plans.is_empty(){0.}else{self.heading+st.plans.len() as f32*self.plan};
++        battery+mode+plans
++    }
++    fn fitting(st:&State,space:f32)->Self {
++        for p in [Self::FULL,Self{battery:64.,mode:70.,heading:24.,plan:40.}] {
++            if p.height(st)<=space {return p;}
++        }
++        Self{battery:46.,mode:56.,heading:22.,plan:36.}
++    }
 +}
 +
 +fn power(ui:&mut Ui,mut a:Rect) {
@@ -3401,14 +3426,46 @@
 +    a.cut_bottom(8.);
 +    // Only Back and the native settings shortcut stay pinned. At 200% DPI
 +    // a battery and mode selector can consume the entire list viewport.
-+    let total=power_height(ui.st);
++    let total=PowerRows::fitting(ui.st,a.h).height(ui.st);
 +    if total>0. { ui.out.body=Some((a,total)); }
 +    ui.button(foot,None,tr("Power settings"),Kind::Normal,Act::Url("ms-settings:powersleep".into()));
 +}
 +
 +fn power_options(ui:&mut Ui,mut a:Rect) {
 +    let (st,c)=(ui.st,ui.c);
-@@ -345,7 +376,7 @@
++    let layout=PowerRows::fitting(st,a.h);
+@@ -321,2 +369,2 @@
+-        let mut r = a.cut_top(64.0);
+-        a.cut_top(12.0);
++        let slim=layout.battery<52.;
++        let mut r=a.cut_top(layout.battery).cut_top(layout.battery-if slim {4.}else{10.});
+@@ -325 +373 @@
+-        let ring = r.cut_left(44.0);
++        let ring=r.cut_left(if slim {32.}else{44.});
+@@ -327 +375 @@
+-        ui.p.ring(ring.cx(), ring.cy(), 18.0, 4.5, b.percent as f32 / 100.0, col, c.track);
++        ui.p.ring(ring.cx(), ring.cy(), if slim {13.}else{18.}, if slim {3.}else{4.5}, b.percent as f32 / 100.0, col, c.track);
+@@ -329 +377 @@
+-        ui.text(&smooth_core::i18n::percent(b.percent), rect(r.x, r.cy() - 21.0, r.w, 22.0), 17.0, 600, c.text);
++        let pct=smooth_core::i18n::percent(b.percent);
+@@ -337 +385,8 @@
+-        ui.text(&sub, rect(r.x, r.cy() + 2.0, r.w, 18.0), 12.5, 400, c.dim);
++        if slim {
++            let pct_area=r.cut_left(62.);
++            ui.text(&pct,pct_area,16.,600,c.text);
++            ui.text(&sub,r,12.5,400,c.dim);
++        } else {
++            ui.text(&pct,rect(r.x,r.cy()-21.,r.w,22.),17.,600,c.text);
++            ui.text(&sub,rect(r.x,r.cy()+2.,r.w,18.),12.5,400,c.dim);
++        }
+@@ -340 +395,2 @@
+-        ui.text(tr("Mode"), a.cut_top(28.0).inset(4.0, 0.0), 12.5, 600, c.dim);
++        let mut slot=a.cut_top(layout.mode);
++        ui.text(tr("Mode"),slot.cut_top(layout.heading).inset(4.,0.),12.5,600,c.dim);
+@@ -342,10 +398,9 @@
+-        ui.segments(a.cut_top(40.0), &items);
+-        a.cut_top(12.0);
+-    }
 -    ui.text(tr("Plan"), a.cut_top(28.0).inset(4.0, 0.0), 12.5, 600, c.dim);
 -    for p in &st.plans {
 -        let r = a.cut_top(42.0).inset(0.0, 2.0);
@@ -3416,17 +3473,19 @@
 -    }
 -    a.cut_top(8.0);
 -    ui.button(a.cut_top(36.0), None, tr("Power settings"), Kind::Normal, Act::Url("ms-settings:powersleep".into()));
++        ui.segments(slot.cut_top(40.),&items);
++    }
 +    if !st.plans.is_empty() {
-+        ui.text(tr("Plan"),a.cut_top(28.).inset(4.,0.),12.5,600,c.dim);
++        ui.text(tr("Plan"),a.cut_top(layout.heading).inset(4.,0.),12.5,600,c.dim);
 +        for p in &st.plans {
-+            let row=a.cut_top(42.).inset(0.,2.);
++            let row=a.cut_top(layout.plan).inset(0.,2.);
 +            choice(ui,row,&p.name,p.active,Act::Plan(p.id));
 +        }
 +    }
-@@ -434,0 +466,2 @@
+@@ -434,0 +490,2 @@
 +        Quick::Power => power_options(ui,a),
 +        Quick::Main if scroll_levels(st,ui.ctx) => main_controls(ui,a,true),
-@@ -436 +469 @@
+@@ -436 +493 @@
 -        _ => {}
 +        Quick::Main => shortcuts(ui,a,52.),
 --- a/crates/shell/src/views/settings.rs

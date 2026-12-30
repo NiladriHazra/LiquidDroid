@@ -60,7 +60,8 @@ impl Finish {
                 (Self::Regular, false) => (0.550 + y * 0.472, 0.928),
             };
             for (component, c) in px.iter_mut().zip([b, g, r]) {
-                *component = ((level + saturation * (c - y)) * 255.).round() as u8;
+                let value = (level + saturation * (c - y)) * 255.;
+                *component = (value + 0.5) as u8;
             }
         }
     }
