@@ -1217,8 +1217,9 @@
 +                    0x42 if !self.shift && TRAY.load(Relaxed) => Some(Key::Tray),
 --- a/crates/platform/src/lib.rs
 +++ b/crates/platform/src/lib.rs
-@@ -8,0 +9 @@
+@@ -8,0 +9,2 @@
 +mod diffusion;
++mod sampling;
 --- a/crates/platform/src/power.rs
 +++ b/crates/platform/src/power.rs
 @@ -3 +2,0 @@
@@ -1756,6 +1757,26 @@
 @@ -252 +259 @@
 -        let r = ShellExecuteW(None, if admin { w!("runas") } else { w!("open") }, &HSTRING::from(target), &HSTRING::from(args), &HSTRING::from(dir), SW_SHOWNORMAL);
 +        let r = ShellExecuteW(None, w!("open"), &HSTRING::from(target), &HSTRING::from(args), &HSTRING::from(dir), SW_SHOWNORMAL);
+--- a/crates/platform/src/wallpaper.rs
++++ b/crates/platform/src/wallpaper.rs
+@@ -65,14 +65,3 @@
+-fn crop(i: &Pixels, w: u32, h: u32) -> Pixels {
+-    let k = (w as f32 / i.w as f32).max(h as f32 / i.h as f32);
+-    let (sw, sh) = ((w as f32 / k) as u32, (h as f32 / k) as u32);
+-    let (x, y) = ((i.w - sw.min(i.w)) / 2, (i.h - sh.min(i.h)) / 2);
+-    let mut out = Vec::with_capacity((w * h * 4) as usize);
+-    for r in 0..h {
+-        let sy = (y + (r as f32 / k) as u32).min(i.h - 1);
+-        for c in 0..w {
+-            let sx = (x + (c as f32 / k) as u32).min(i.w - 1);
+-            let at = ((sy * i.w + sx) * 4) as usize;
+-            out.extend_from_slice(&i.bgra[at..at + 4]);
+-        }
+-    }
+-    Pixels { w, h, bgra: out }
++pub fn crop(i: &Pixels, w: u32, h: u32) -> Pixels {
++    let bgra=crate::sampling::cover(&i.bgra,(i.w,i.h),(w,h));
++    Pixels { w,h,bgra }
 --- a/crates/platform/src/wins.rs
 +++ b/crates/platform/src/wins.rs
 @@ -116,4 +116,3 @@
@@ -2448,7 +2469,7 @@
 +    let id = serial.fetch_add(1, Relaxed).wrapping_add(1);
 @@ -516,0 +521 @@
 +        if serial.load(Relaxed) != id {return;}
-@@ -519,9 +524,25 @@
+@@ -519,9 +524,11 @@
 -        let blurred = screens
 -            .into_iter()
 -            .map(|(id, x, y, w, h)| {
@@ -2458,28 +2479,14 @@
 -            })
 -            .collect();
 -        link.send(Msg::Wallpaper(small, accent, blurred));
-+        // One filtered image per monitor. Theme, DPI and display changes can
++        // One picture decoded per monitor. Theme, DPI and display changes can
 +        // supersede a decode. Never present an older job after a newer one.
 +        let mut plates = Vec::new();
 +        for (monitor,x,y,w,h,dpi) in screens {
 +            if serial.load(Relaxed) != id {return;}
-+            let ratio = if finish==smooth_compose::material::Finish::Clear {0.75_f32} else {0.36};
-+            let scale = ratio.min(1920./w as f32).min(1920./h as f32);
-+            let mut p = os::wallpaper::pixels(&os::wallpaper::current(x+w/2,y+h/2),
-+                (w as f32*scale).round().max(1.) as u32, (h as f32*scale).round().max(1.) as u32);
-+            if serial.load(Relaxed) != id {return;}
-+            // Share the decode and monitor transform. The thinner layer
-+            // stays in sRGB until each control applies its own tint.
-+            let thin=if finish==smooth_compose::material::Finish::Live {
-+                None
-+            } else {
-+                let mut thin=p.clone();
-+                thin.diffuse(smooth_compose::lens::DIFFUSION*dpi*scale);
-+                Some(thin)
-+            };
-+            if serial.load(Relaxed) != id {return;}
-+            p.diffuse(finish.diffusion()*dpi*scale);
-+            finish.grade(&mut p.bgra,dark);
++            let plan=crate::plates::Plan::screen(w.max(1) as u32,h.max(1) as u32,dpi,finish);
++            let photo=os::wallpaper::pixels(&os::wallpaper::current(x+w/2,y+h/2),plan.w,plan.h);
++            let Some((p,thin))=plan.filter(photo,dark,||serial.load(Relaxed)!=id) else {return;};
 +            plates.push((monitor,p,thin));
 +        }
 +        if serial.load(Relaxed) == id {link.send(Msg::Wallpaper(id,small,accent,plates));}
@@ -2488,7 +2495,9 @@
 @@ -4,0 +5,2 @@
 +mod controls;
 +mod switch;
-@@ -30,8 +32 @@
+@@ -10,0 +13 @@
++mod plates;
+@@ -30,8 +33 @@
 -const HELP: &str = "smooth [option]
 -  (nothing)     start, or open the settings of the running copy
 -  --try         start beside the Windows taskbar: nothing is hidden, no keys are taken
@@ -2498,7 +2507,7 @@
 -  --uninstall   remove that copy
 -  --version";
 +const HELP: &str = "LiquidDroid Shell [--try | --replace | --quit | --restore | --version]";
-@@ -40,0 +36,8 @@
+@@ -40,0 +37,8 @@
 +
 +fn report_restore_failure(show:bool) -> ! {
 +    if show {
@@ -2507,14 +2516,14 @@
 +    }
 +    std::process::exit(4)
 +}
-@@ -50,6 +52,0 @@
+@@ -50,6 +53,0 @@
 -    let end = |r: windows::core::Result<()>| {
 -        if let Err(e) = r {
 -            install::failed(&e);
 -            std::process::exit(1);
 -        }
 -    };
-@@ -59 +56,18 @@
+@@ -59 +57,18 @@
 -        "" | "--try" => run(first == "--try"),
 +        "" | "--try" => run(true),
 +        "--replace" | "--guard-preview" => {
@@ -2534,7 +2543,7 @@
 +            }
 +            run(false);
 +        }
-@@ -66,6 +80 @@
+@@ -66,6 +81 @@
 -        "--guard" => guard::detach(arg(1).parse().unwrap_or(0)),
 -        "--watch" => guard::watch(arg(1).parse().unwrap_or(0)),
 -        "--handover" => update::hand_over(arg(1).parse().unwrap_or(0), arg(2), &args[3.min(args.len())..]),
@@ -2542,7 +2551,7 @@
 -        "--quit" => {
 -            // Come back only when it is gone, so that whatever follows can start a new one.
 +        "--restore" | "--quit" => {
-@@ -73 +82,8 @@
+@@ -73 +83,8 @@
 -                guard::ended(pid, Duration::from_secs(10));
 +                if !guard::ended(pid, Duration::from_secs(6)) {report_restore_failure(first!="--quit");}
 +            }
@@ -2552,14 +2561,14 @@
 +                if taskbar::hidden() {report_restore_failure(first!="--quit");}
 +            } else {
 +                report_restore_failure(first!="--quit");
-@@ -76,3 +91,0 @@
+@@ -76,3 +92,0 @@
 -        "--install" => end(install::install()),
 -        "--uninstall" => end(install::uninstall()),
 -        "--claude-statusline" => install::claude_line(),
-@@ -92 +105 @@
+@@ -92 +106 @@
 -        match win::call(win::Call::Show) {
 +        match win::call(if trial {win::Call::Preview} else {win::Call::Show}) {
-@@ -99,7 +112,5 @@
+@@ -99,7 +113,5 @@
 -    let screens = var("SMOOTH_SCREEN").map_or(0, |s| s.split(',').filter_map(|n| n.trim().parse::<u32>().ok()).filter(|n| *n < 32).fold(0, |bits, n| bits | 1 << n));
 -    let how = app::Run { trial, hands_off: var("SMOOTH_TEST").is_some(), screens };
 -    if !trial {
@@ -2572,10 +2581,10 @@
 +    // We own the instance mutex. Even a preview must retire a stale
 +    // replacement receipt if it starts before the prior guard wakes.
 +    if taskbar::hidden() { taskbar::give_back(PATIENCE); }
-@@ -115 +126 @@
+@@ -115 +127 @@
 -            taskbar::give_back(PATIENCE);
 +            if !trial { taskbar::give_back(PATIENCE); }
-@@ -120 +131 @@
+@@ -120 +132 @@
 -            taskbar::give_back(PATIENCE);
 +            if !trial { taskbar::give_back(PATIENCE); }
 --- a/crates/shell/src/overlay.rs
@@ -2660,7 +2669,7 @@
 +            st.cover=Some((cover.clone(),Bitmap::new(cover.w,cover.h,cover.bgra.clone()),tint));
 +        }
 +        if let Some(reference)=val("reference") {
-+            return specimen::gallery(&gfx,&st,reference,&args[1],val("report").expect("stats file"));
++            return specimen::gallery(&gfx,&st,reference,&args[1],val("report").expect("stats file"),has("monitor"));
 +        }
 +        if has("fallback") {
 +            assert!(!smooth_compose::liquid::blood());
@@ -2738,7 +2747,7 @@
 -    let mut ctx = Ctx { apps: 10, monitor: 1, w: 1920.0, h: 1080.0 };
 +    let mut ctx = Ctx { apps: 10, monitor: 1, w:viewport.0,h:viewport.1 };
 @@ -462,0 +527 @@
-+    let frost=st.wallpaper.as_ref().map(|wall|specimen::frost(wall,specimen::finish(st),st.pal.dark,w,h));
++    let frost=st.wallpaper.as_ref().map(|wall|specimen::frost(wall,specimen::finish(st),st.pal.dark,w,h,scale));
 @@ -474 +539 @@
 -                    glass(p, st, r, views::radius(&what, r.h));
 +                    glass(p, st, r, views::radius(&what, r.h),frost.as_ref());
@@ -2794,7 +2803,7 @@
 +    };
 +    let (compact,full)=(draw(&bar,small.rect)?,draw(&panel,large.rect)?);
 +    let wall=st.wallpaper.as_ref().expect("motion fixture requires Pearl");
-+    let frost=specimen::frost(wall,specimen::finish(st),st.pal.dark,w as f32,h as f32);
++    let frost=specimen::frost(wall,specimen::finish(st),st.pal.dark,w as f32,h as f32,1.);
 +    let panel_glass=Glass::new(gfx,(w as f32,h as f32))?;
 +    panel_glass.set_anchor(0.5,1.)?;
 +    let motion=Motion::default();

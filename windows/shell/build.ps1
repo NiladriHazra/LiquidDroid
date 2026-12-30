@@ -16,8 +16,9 @@ try {
     cargo test --locked --release -p smooth-compose -p smooth-platform liquid_
     Get-Content $env:LIQUID_FILTER_REPORT
 } finally { Remove-Item Env:LIQUID_FILTER_REPORT }
-cargo build --locked --release -p smooth-shell
-cargo build --locked --release -p smooth-platform --example probe
+# Share Windows bindings between the shell and the upstream build check.
+# The example is never run or included in the executable distribution.
+cargo build --locked --release -p smooth-shell -p smooth-platform --bin liquiddroid-shell --example probe
 $exe = Join-Path $shell 'liquiddroid-shell.exe'
 Copy-Item 'target/release/liquiddroid-shell.exe' $exe
 Copy-Item "$Distribution/liquid_motion.dll" $shell
@@ -72,6 +73,9 @@ if ($Night -and $Lagoon -and $Reference) {
     Invoke-ShellFrame chart optics light $Lagoon 1.875 @("`"reference=$Reference`"","`"report=$proof/optics.csv`"")
     Get-Content "$proof/optics.csv"
     Get-Content "$proof/control-optics.csv"
+    Invoke-ShellFrame chart monitor light $Lagoon 1.875 @('monitor',"`"reference=$Reference`"","`"report=$proof/monitor-optics.csv`"")
+    Get-Content "$proof/monitor-optics.csv"
+    Get-Content "$proof/monitor-controls.csv"
 }
 # Confirm the actual packaged shell can draw a solid surface without the DLL.
 Move-Item "$shell/liquid_motion.dll" "$shell/liquid_motion.dll.away"

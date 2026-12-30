@@ -1,6 +1,6 @@
 # LiquidDroid Shell
 
-Optional, separate GPL-3.0-only Windows shell based on [Smooth 0.6](https://github.com/fursonek/smooth/tree/f8599a83c7216d11eca02cb884f4af203839281f), copyright Smooth contributors. Changes dated 2026-12-29 by the LiquidDroid project. The patch identifies modifications and the overlay adds the material and portable integration. Original MIT and Apache notices in the individual crates remain applicable. The existing window picker remains independent.
+Optional, separate GPL-3.0-only Windows shell based on [Smooth 0.6](https://github.com/fursonek/smooth/tree/f8599a83c7216d11eca02cb884f4af203839281f), copyright Smooth contributors. Changes dated 2026-12-29 and 2026-12-30 by the LiquidDroid project. The patch identifies modifications and the overlay adds the material and portable integration. Original MIT and Apache notices in the individual crates remain applicable. The existing window picker remains independent.
 
 ## Run and recover
 
@@ -16,6 +16,19 @@ The data directory is `%LOCALAPPDATA%\LiquidDroid Shell`. It holds local configu
 
 The shell uses the window list, app index, wallpaper, device and playback information to display the desktop. Audio visualization, clipboard history, message codes, notification display, screenshot tracking and usage providers are off by default. If enabled, the audio visualizer samples playback locally only while the waveform is visible and motion is allowed. Enable only the features you want. System actions such as opening apps, changing volume or adjusting Windows settings take effect normally and persist on exit. A network service you choose for search, calendar or weather can receive the corresponding request. No sign-in or telemetry service is required to run the shell.
 
+## Choose a material
+
+The first-run view and Settings offer four choices. Regular is the initial choice for a new profile. Changing the material preserves other preferences.
+
+| Setting | What the shell can show |
+| --- | --- |
+| Regular | A diffused copy of the Windows wallpaper with a stronger bend near the rim. Buttons sample a second, thinner layer. |
+| Clear | More wallpaper detail at the same edge. Use Regular for busy pictures. |
+| Live | Windows supplies the changing blur from windows behind the surface on supported desktops. The shell can bend wallpaper at the edge, but it never reads another app's pixels through this material. |
+| Solid | Opaque controls for lower cost and contrast. Windows contrast themes, reduced transparency and energy saver take precedence over a glass choice. |
+
+The shell and its glass are separate from the window picker. Applying a DWM attribute with the picker cannot replace another application's widgets, change an opaque client area or assign this shader to Windows itself.
+
 ## Engine and tradeoffs
 
 | Layer | Implementation and rationale |
@@ -23,8 +36,8 @@ The shell uses the window list, app index, wallpaper, device and playback inform
 | Windows behavior | [Smooth 0.6](https://github.com/fursonek/smooth/tree/f8599a83c7216d11eca02cb884f4af203839281f) provides the island layout, search, window switcher, per-display overlays, media and settings. This build removes the private tray host, private DWM thumbnail entry point, updater, installer, elevated launches and automatic restart. [DWM thumbnails](https://learn.microsoft.com/en-us/windows/win32/api/dwmapi/nf-dwmapi-dwmregisterthumbnail) may have square corners. The native notification area remains with Explorer. |
 | Motion | [Rune motion](https://github.com/anomalyco/rune/tree/0d3b016b85bc78ebecd6634d0bed019a9b364b83/crates/rune-motion) evaluates the shell spring positions and velocities when targets move. The Windows compositor interpolates visuals at display cadence. Panel opening uses a spring, collapse returns without overshoot and input can interrupt a transition. Glyphs and text use separate Direct2D and DirectWrite layers. |
 | Optics | [Blood 0.0.25](https://github.com/anomalyco/blood/tree/v0.0.25) builds a 257-point table with four optical channels across the glass edge. The shell calls the DLL once, checks every value against Rust and uses the Rust path if the DLL is unavailable or mismatched. The pre-alpha compiler stays outside the input loop. This is a native Rust shell using Rune and Blood in motion and optics. |
-| Material | [Windows Composition](https://learn.microsoft.com/en-us/windows/uwp/composition/composition-effects) supplies host backdrop blur, saturation, clipping, shadow, nine-grid bevel and light that follows the pointer. The wallpaper layer bends a cached copy of the display's wallpaper close to the rim, with a distance field and bilinear sampling derived from LiquidDroid’s Android optics. The live blur is system-composited. Arbitrary foreground app pixels are never read back for refraction. Custom optics apply to the shell's own surfaces. |
-| Rendering cost | Direct2D paints native content to reusable layers using D3D11 WARP first, with hardware fallback. Composition owns movement. Live blur costs more compositor work. Wallpaper uses a cached texture and Solid removes refraction. Windows contrast themes, disabled transparency and energy saver suppress the glass path. Disabled animations skip spring motion. No browser, WebGL runtime, per-frame DLL call or desktop capture is required. [Win2D](https://github.com/microsoft/Win2D) and [Windows App SDK](https://github.com/microsoft/WindowsAppSDK) offer alternative drawing and application layers. Smooth already uses the underlying Windows interfaces directly. |
+| Material | [Windows Composition](https://learn.microsoft.com/en-us/windows/uwp/composition/composition-effects) supplies host backdrop blur, saturation, clipping, shadow, an edge highlight and light that follows the pointer. The wallpaper layer bends a cached copy of the display's wallpaper close to the rim, with a distance field and bilinear sampling derived from LiquidDroid’s Android optics. The live blur is system-composited. Arbitrary foreground app pixels are never read back for refraction. Custom optics apply to the shell's own surfaces. |
+| Rendering cost | Direct2D paints native content to reusable layers using D3D11 WARP first, with hardware fallback. Composition owns movement. Live blur costs more compositor work. Regular and Clear use two cached samples per display and Solid removes refraction. Windows contrast themes, disabled transparency and energy saver suppress the glass path. Disabled animations skip spring motion. No browser, WebGL runtime, per-frame DLL call or desktop capture is required. [Win2D](https://github.com/microsoft/Win2D) and [Windows App SDK](https://github.com/microsoft/WindowsAppSDK) offer alternative drawing and application layers. Smooth already uses the underlying Windows interfaces directly. |
 
 ## Build from source
 
@@ -46,6 +59,10 @@ The GPL in `COPYING` covers the modified shell. Retain all upstream notices and 
 
 The Windows job tests the visibility routines on disposable windows, including 120 repeated cycles, a foreign marker, a previously hidden window and handle destruction. It never hides the runner's actual taskbar. It starts a preview with an isolated data folder, checks the guard handshake and orderly quit, and records a short process CPU sample after warmup. Process CPU excludes DWM, GPU and other processes.
 
-The PNGs use the native offscreen Direct2D renderer, synthetic content and the project's Pearl artwork. The animated PNG samples opening and closing geometry from the shell's Rune tracks at 60 samples per second using the panel fade timings and test-only content layering. This is a rendering check. It cannot measure display refresh, input latency or the final DWM output. Blank thumbnail placeholders in switcher evidence keep other windows private.
+The output uses only app-owned test scenes and original LiquidDroid gallery artwork. The large review layouts combine several pages for inspection. They do not imply that all three panels open together on the desktop.
+
+- `shell-optics.png` compares the native renderer against the Android Lagoon example at 720 × 1560. `shell-monitor.png` applies the smaller sample grid and filter used by the desktop. The original JPEG supplies the artwork. The Android reference opens only after the Windows pixels are rendered. The CSV files report absolute RGB differences on a scale of 0 to 255 for the face, rim and entire shape, including the text. These are registered test scenes, before optional contrast protection on the two large panes.
+- `navigation.csv` exercises hit testing across screen sizes, scale and placement. `interaction.csv` measures native submission cost. `diffusion.csv` measures the background filter alone. None of these gives display latency or battery usage.
+- `shell-motion.png` samples Rune opening and closing geometry at 60 samples per second. For observed frames see `visual-proof.txt`. Where available, [CreateFromVisual](https://learn.microsoft.com/en-us/uwp/api/windows.graphics.capture.graphicscaptureitem.createfromvisual) records a detached Composition tree with synthetic content and the actual shell renderer. The timestamp logs and lossless animations describe frames received by the test. They cannot establish the final desktop output, physical input latency or the display's refresh rate.
 
 On a disposable interactive Windows 11 session, test preview and confirmed replacement at mixed DPI, taskbar auto-hide, Win+B, Explorer recreation, fullscreen, secure desktop return, the recovery helper after killing the main process and battery saver. Check each display's hit regions and the real backdrop against light, dark and moving windows. For power and frame pacing, compare equal-duration native desktop, Solid, Wallpaper and Live workloads at fixed refresh, brightness and power mode. Collect Windows Performance Recorder CPU, graphics and power traces across idle, panel opening, dragging and fullscreen. Report frame intervals, CPU and energy separately.

@@ -18,28 +18,31 @@ pub(super) struct Films {
     pub wall: Rc<Bitmap>,
     pub controls: Option<Rc<Bitmap>>,
 }
-pub(super) fn frost(wall: &Bitmap, finish: Finish, dark: bool, w: f32, h: f32) -> Films {
-    let mut px = Pixels {
+pub(super) fn frost(wall: &Bitmap, finish: Finish, dark: bool, w: f32, h: f32, dpi: f32) -> Films {
+    let plan = crate::plates::Plan::screen(
+        (w * dpi).round() as u32,
+        (h * dpi).round() as u32,
+        dpi,
+        finish,
+    );
+    films(wall, dark, plan)
+}
+
+fn films(wall: &Bitmap, dark: bool, plan: crate::plates::Plan) -> Films {
+    let original = Pixels {
         w: wall.w,
         h: wall.h,
         bgra: wall.bgra.clone(),
     };
-    let k = (w / wall.w as f32).max(h / wall.h as f32);
-    let blur = if finish == Finish::Live {
-        13.
+    let source = if (plan.w, plan.h) == (wall.w, wall.h) {
+        original
     } else {
-        finish.diffusion()
+        os::wallpaper::crop(&original, plan.w, plan.h)
     };
-    let controls = (finish != Finish::Live).then(|| {
-        let mut thin = px.clone();
-        thin.diffuse(smooth_compose::lens::DIFFUSION / k);
-        Bitmap::new(thin.w, thin.h, thin.bgra)
-    });
-    px.diffuse(blur / k);
-    finish.grade(&mut px.bgra, dark);
+    let (base, controls) = plan.filter(source, dark, || false).expect("current plate");
     Films {
-        wall: Bitmap::new(px.w, px.h, px.bgra),
-        controls,
+        wall: Bitmap::new(base.w, base.h, base.bgra),
+        controls: controls.map(|p| Bitmap::new(p.w, p.h, p.bgra)),
     }
 }
 
@@ -138,7 +141,7 @@ pub(super) fn scene(gfx: &Rc<Gfx>, st: &State, scale: f32) -> Result<(u32, u32, 
     let frost = st
         .wallpaper
         .as_ref()
-        .map(|b| frost(b, finish, st.pal.dark, w, h));
+        .map(|b| frost(b, finish, st.pal.dark, w, h, scale));
     let (pw, ph) = ((w * scale).round() as u32, (h * scale).round() as u32);
     let pixels = gfx.offscreen(pw, ph, scale, |p| {
         if let Some(wall) = &st.wallpaper {
@@ -218,6 +221,7 @@ pub(super) fn gallery(
     reference: &str,
     out: &str,
     report: &str,
+    monitor: bool,
 ) -> Result<()> {
     use std::fmt::Write;
     let original = st.wallpaper.as_ref().expect("Lagoon JPEG");
@@ -260,7 +264,22 @@ pub(super) fn gallery(
             "Deeper refraction",
         ),
     ];
-    let filters = charts.map(|(mode, ..)| frost(&original, mode, false, fw, fh));
+    let filters = charts.map(|(mode, ..)| {
+        if monitor {
+            frost(&original, mode, false, fw, fh, dpi)
+        } else {
+            films(
+                &original,
+                false,
+                crate::plates::Plan {
+                    w,
+                    h,
+                    density: dpi,
+                    finish: mode,
+                },
+            )
+        }
+    });
     // The next three controls have independent registration and masks.
     // Use the same dimensions, colours and blur radii as gallery/materials.rs
     // and controls.rs. The reference is still unopened while they render.
@@ -269,22 +288,22 @@ pub(super) fn gallery(
         ("Appearance", rect(18., 552., 348., 50.)),
         ("Fine tune", rect(18., 622., 348., 50.)),
     ];
-    let source = |sigma: f32| {
-        let mut px = Pixels {
-            w,
-            h,
-            bgra: original.bgra.clone(),
-        };
-        px.diffuse(sigma * dpi);
-        Light {
-            map: Bitmap::new(w, h, px.bgra),
-            transmit: true,
-            size: (w as f32, h as f32),
-            origin: (0., 0.),
-        }
+    // Match the optical map actually passed to retained controls. Both
+    // kinds of control share the thin film. The labels are separate.
+    let thin = filters[0].controls.as_ref().expect("thin map");
+    let k = (w as f32 / thin.w as f32).max(h as f32 / thin.h as f32);
+    let size = (thin.w as f32 * k, thin.h as f32 * k);
+    let control_map = Light {
+        map: thin.clone(),
+        transmit: true,
+        size,
+        origin: ((size.0 - w as f32) * 0.5, (size.1 - h as f32) * 0.5),
     };
-    let track = source(Finish::Regular.diffusion());
-    let button = source(smooth_compose::lens::DIFFUSION);
+    // The Android inset is measured in *pixels*. 128 physical pixels
+    // become 68.2667 DIPs here. Snap both ends exactly as the compositor
+    // does for retained controls. Keep the historical masks unchanged.
+    let bounds = controls
+        .map(|(_, r)| crate::surface::px(r.offset(0., 128. / dpi - 68.), dpi).scale(1. / dpi));
     let pixels = gfx.offscreen(w, h, dpi, |p| {
         p.blit(&original, p.area(), 1.);
         for ((mode, r, name, caption), source) in charts.iter().zip(&filters) {
@@ -301,7 +320,7 @@ pub(super) fn gallery(
                 Ui::style(15., 400, ink.alpha(0.71), Align::Left),
             );
         }
-        p.light = Some(track.clone());
+        p.light = Some(control_map.clone());
         let mut ui = Ui::new(
             p,
             st,
@@ -314,10 +333,9 @@ pub(super) fn gallery(
         );
         let mut items = ["Small", "Medium", "Large"].map(|s| (s.to_string(), false, Act::None));
         items[2].1 = true;
-        ui.segments(controls[0].1, &items);
-        ui.p.light = Some(button.clone());
-        ui.button(controls[1].1, None, controls[1].0, Kind::Normal, Act::None);
-        ui.button(controls[2].1, None, controls[2].0, Kind::Primary, Act::None);
+        ui.segments(bounds[0], &items);
+        ui.button(bounds[1], None, controls[1].0, Kind::Normal, Act::None);
+        ui.button(bounds[2], None, controls[2].0, Kind::Primary, Act::None);
     })?;
     let reference = os::image::load(reference, 2048)?;
     assert_eq!((reference.w, reference.h), (w, h));
@@ -417,7 +435,11 @@ pub(super) fn gallery(
             writeln!(component_csv, "{name},{region},{count},{mean:.4},{p95}").unwrap();
         }
     }
-    let components = std::path::Path::new(report).with_file_name("control-optics.csv");
+    let components = std::path::Path::new(report).with_file_name(if monitor {
+        "monitor-controls.csv"
+    } else {
+        "control-optics.csv"
+    });
     std::fs::write(components, component_csv).expect("control measurement");
     std::fs::write(report, log).expect("material measurement");
     os::image::save_png(std::path::Path::new(out), &Pixels { w, h, bgra: pixels })

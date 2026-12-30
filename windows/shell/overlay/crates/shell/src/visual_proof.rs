@@ -123,7 +123,7 @@ impl Probe<'_> {
         let specimen::Films {
             wall: blurry,
             controls,
-        } = specimen::frost(&shot, Finish::Regular, st.pal.dark, W as f32, H as f32);
+        } = specimen::frost(&shot, Finish::Regular, st.pal.dark, W as f32, H as f32, 1.);
         let map = gfx.layer()?;
         map.paint(W as f32, H as f32, 1., |p| p.blit(&blurry, p.area(), 1.))?;
         map.stretch()?;
