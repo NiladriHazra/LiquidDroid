@@ -640,13 +640,11 @@ class SessionTest {
     private fun elapsedPreview(before: String, seconds: IntRange) {
         val clock = Regex("[0-3]:[0-5][0-9]")
         var reported = listOf<String>()
-        var observed: Float? = null
         try {
             await("held thumb updates the elapsed time") {
                 val values = mutableListOf<String>()
                 fun read(n: AccessibilityNodeInfo) {
                     if (n.packageName != device.targetContext.packageName) return
-                    if (n.contentDescription == "Playback position") observed = n.rangeInfo?.current
                     n.text?.toString()?.takeIf { it.matches(clock) && n.isVisibleToUser }?.let(values::add)
                     for (i in 0 until n.childCount) n.getChild(i)?.let(::read)
                 }
@@ -659,7 +657,7 @@ class SessionTest {
                 }
             }
         } finally {
-            report("synthetic slider position=$observed, displayed times=$reported")
+            report("synthetic track displayed times=$reported")
         }
     }
 

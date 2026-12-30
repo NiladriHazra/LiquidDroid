@@ -289,8 +289,8 @@ internal fun LiquidHome(host: HomeActivity) {
             home.style.motionTarget(surface, portablePanel) { selected, includeGrid ->
                 val apps = host.apps.orEmpty()
                 if (surface == HomeSurface.Library) {
-                    val query = home.query.trim()
-                    apps.any { (selected == null || it.installation in selected) && it.matchesQuery(query) }
+                    val search = AppSearch(home.query)
+                    apps.any { (selected == null || it.installation in selected) && it.rank(search) >= 0 }
                 } else {
                     val slots = home.layout.cells
                     val visible = buildSet {

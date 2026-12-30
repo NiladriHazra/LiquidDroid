@@ -27,6 +27,8 @@ internal data class App(
     val followsHome: Boolean
 ) {
     val packageName get() = info.componentName.packageName
+    private val index = searchLetters(name)
+    fun rank(search: AppSearch) = search.rank(name, index, packageName)
 }
 
 internal fun readApps(context: Context, launcher: LauncherApps): List<App> {

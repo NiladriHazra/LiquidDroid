@@ -25,9 +25,9 @@ internal fun NotificationSettings(home: Home, back: () -> Unit) {
     val host = home.host
     var query by rememberSaveable { mutableStateOf("") }
     val apps = remember(host.apps, query) {
-        val term = query.trim()
+        val search = AppSearch(query)
         host.apps.orEmpty().distinctBy { it.packageName }.filter {
-            it.name.contains(term, true) || it.packageName.contains(term, true)
+            it.rank(search) >= 0
         }
     }
     val list = rememberLazyListState()

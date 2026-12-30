@@ -51,10 +51,10 @@ internal fun AppStylePicker(home: Home, close: () -> Unit) {
     var query by rememberSaveable { mutableStateOf("") }
     var filter by rememberSaveable { mutableStateOf(AppFilter.All) }
     val matches = remember(apps, query, filter, styling.selected) {
-        val term = query.trim()
+        val search = AppSearch(query)
         apps.filter {
             filter.accepts(it.followsHome, it.installation in styling.selected) &&
-                (it.name.contains(term, true) || it.packageName.contains(term, true))
+                it.rank(search) >= 0
         }
     }
     val count = apps.count { it.installation in styling.selected }

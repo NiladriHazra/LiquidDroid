@@ -29,9 +29,6 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 
-internal fun App.matchesQuery(query: String) =
-    name.contains(query, true) || packageName.contains(query, true)
-
 @Composable
 internal fun Library(home: Home) {
     val host = home.host
@@ -39,7 +36,14 @@ internal fun Library(home: Home) {
     val state = rememberLazyListState()
     val query = home.query.trim()
     val items = remember(host.apps, query) {
-        host.apps.orEmpty().filter { it.matchesQuery(query) }.sortedBy { !it.name.startsWith(query, true) }
+        if (query.isEmpty()) host.apps.orEmpty()
+        else {
+            val search = AppSearch(query)
+            // Read each rank once and keep the localized order within a band.
+            val results = Array(5) { mutableListOf<App>() }
+            for (app in host.apps.orEmpty()) results.getOrNull(app.rank(search))?.add(app)
+            results.flatMap { it }
+        }
     }
     LaunchedEffect(query) { state.scrollToItem(0) }
     val covered = home.settings || home.controlsVisible || home.menu != null
@@ -72,7 +76,7 @@ internal fun Library(home: Home) {
         }
         HomeSearch(home.query, { home.query = it }, "Search apps",
             Modifier.widthIn(max = 610.dp).fillMaxWidth().padding(horizontal = 18.dp), enabled = !covered && home.pager.settledPage == home.library, requester = requester) {
-            items.firstOrNull()?.let { choose(it) }
+            if (query.isNotEmpty()) items.firstOrNull()?.let { choose(it) }
         }
         if (items.isEmpty()) Text("No matching apps", color = Mist, modifier = Modifier.padding(32.dp))
         Row(Modifier.widthIn(max = 610.dp).fillMaxWidth().padding(horizontal = 18.dp).weight(1f)) {
