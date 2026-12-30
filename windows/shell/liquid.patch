@@ -269,11 +269,12 @@
 @@ -17 +17 @@
 -use windows_numerics::{Vector2, Vector3};
 +use windows_numerics::{Vector2, Vector3, Vector4};
-@@ -43,0 +44,3 @@
+@@ -43,0 +44,4 @@
 +    pub bevel: CompositionNineGridBrush,
 +    pub wallpaper: Option<Rc<crate::Bitmap>>,
++    pub controls: Option<Rc<crate::Bitmap>>,
 +    pub finish: crate::material::Finish,
-@@ -58 +61,14 @@
+@@ -58 +62,14 @@
 -        Ok(GlassStyle { backdrop, shadow: nine, shadow_reach: reach })
 +        // A single, shared premultiplied profile tracks the surface on the
 +        // compositor. Growing the pill only stretches the flat center.
@@ -288,8 +289,8 @@
 +            bevel.SetInsets(r)?;
 +            bevel.SetSource(surface.brush())?;
 +        }
-+        Ok(GlassStyle { backdrop, shadow: nine, shadow_reach: reach, bevel, wallpaper: None, finish: Default::default() })
-@@ -88,0 +105,24 @@
++        Ok(GlassStyle { backdrop, shadow: nine, shadow_reach: reach, bevel, wallpaper: None, controls: None, finish: Default::default() })
+@@ -88,0 +106,24 @@
 +impl Shape {
 +    /// Clip hits to the current rounded geometry, in physical pixels.
 +    pub fn covers(&self, x: f32, y: f32) -> bool {
@@ -314,11 +315,12 @@
 +    }
 +}
 +
-@@ -94,0 +135,14 @@
+@@ -94,0 +136,15 @@
 +    bevel: SpriteVisual,
 +    glint: SpriteVisual,
 +    bend: SpriteVisual,
 +    wallpaper: RefCell<Option<Rc<crate::Bitmap>>>,
++    controls: RefCell<Option<Rc<crate::Bitmap>>>,
 +    last_bend: Cell<Option<[i32;5]>>,
 +    // One previous optical destination for a fast reversal. This is a
 +    // texture of the wallpaper alone, with no labels or foreground pixels.
@@ -329,10 +331,10 @@
 +    spot: CompositionRadialGradientBrush,
 +    last_light: Cell<Option<(i32,i32)>>,
 +    active: Cell<bool>,
-@@ -119,0 +174,2 @@
+@@ -119,0 +176,2 @@
 +        props.InsertVector4(h!("plate"),Vector4::default())?;
 +        props.InsertScalar(h!("aligned"),0.)?;
-@@ -142 +198,10 @@
+@@ -142 +200,10 @@
 -        for v in [&backdrop, &tint] {
 +        let bevel=c.CreateSpriteVisual()?;
 +        let bend=c.CreateSpriteVisual()?;
@@ -344,11 +346,12 @@
 +        glint.SetBrush(&spot)?;
 +        glint.SetOpacity(0.0)?;
 +        for v in [&backdrop, &bend, &tint, &bevel, &glint] {
-@@ -172,0 +238,12 @@
+@@ -172,0 +240,13 @@
 +            bevel,
 +            glint,
 +            bend,
 +            wallpaper: RefCell::new(None),
++            controls: RefCell::new(None),
 +            last_bend: Cell::new(None),
 +            previous_bend: RefCell::new(None),
 +            dpi: Cell::new(1.0),
@@ -357,21 +360,25 @@
 +            spot,
 +            last_light: Cell::new(None),
 +            active: Cell::new(false),
-@@ -188,0 +266,5 @@
+@@ -188,0 +269,6 @@
 +    pub fn source(&self, at: Rect) -> Option<crate::lens::Light> {
 +        let v=self.rim.Size().ok()?;
-+        let map=self.wallpaper.borrow().clone()?;
-+        Some(crate::lens::Light{map, size:(v.X,v.Y),origin:(at.x,at.y)})
++        let thin=self.controls.borrow();
++        let map=thin.clone().or_else(||self.wallpaper.borrow().clone())?;
++        Some(crate::lens::Light{map, transmit:thin.is_some(), size:(v.X,v.Y),origin:(at.x,at.y)})
 +    }
-@@ -198 +280 @@
+@@ -198 +284 @@
 -    fn expr(&self, e: &HSTRING) -> Result<ExpressionAnimation> {
 +    pub(crate) fn expr(&self, e: &HSTRING) -> Result<ExpressionAnimation> {
-@@ -205,0 +288,34 @@
+@@ -205,0 +292,37 @@
 +        let active=!matches!(s.backdrop,Backdrop::Solid);
 +        self.active.set(active);
 +        self.finish.set(s.finish);
 +        self.dark.set(p.dark);
 +        self.wallpaper.replace(s.wallpaper.clone().filter(|_|active));
++        // Live samples the compositor. Never cover a live face with a
++        // substitute from the wallpaper, even during a style change.
++        self.controls.replace(s.controls.clone().filter(|_| matches!(s.backdrop,Backdrop::Wallpaper(_))));
 +        self.dpi.set((s.shadow_reach / 34.).max(0.5));
 +        self.trim();
 +        self.last_bend.set(None);
@@ -401,18 +408,18 @@
 +            expression.SetScalarParameter(h!("weight"),if edge {-1.}else if overlay {0.55}else{1.})?;
 +            sprite.StartAnimation(h!("Opacity"),&expression)?;
 +        }
-@@ -211 +327,2 @@
+@@ -211 +334,2 @@
 -                    let fx = Effect::saturation(src.cast::<IGraphicsEffectSource>()?, if p.dark { 1.55 } else { 1.35 });
 +                    let scatter = Effect::blur(src.cast::<IGraphicsEffectSource>()?, (s.shadow_reach * 0.10).clamp(2.0,8.0));
 +                    let fx = Effect::saturation(scatter.cast::<IGraphicsEffectSource>()?, if p.dark { 1.68 } else { 1.49 });
-@@ -242,0 +360 @@
+@@ -242,0 +367 @@
 +        let dye = if active { s.finish.tint(p) } else { (p.solid,p.solid) };
-@@ -246,2 +364,2 @@
+@@ -246,2 +371,2 @@
 -        tint.ColorStops()?.Append(&c.CreateColorGradientStopWithOffsetAndColor(0.0, ui_color(p.tint.0))?)?;
 -        tint.ColorStops()?.Append(&c.CreateColorGradientStopWithOffsetAndColor(1.0, ui_color(p.tint.1))?)?;
 +        tint.ColorStops()?.Append(&c.CreateColorGradientStopWithOffsetAndColor(0.0, ui_color(dye.0))?)?;
 +        tint.ColorStops()?.Append(&c.CreateColorGradientStopWithOffsetAndColor(1.0, ui_color(dye.1))?)?;
-@@ -251,3 +369,5 @@
+@@ -251,3 +376,5 @@
 -        rim.SetStartPoint(Vector2 { X: 0.0, Y: 0.0 })?;
 -        rim.SetEndPoint(Vector2 { X: 0.0, Y: 1.0 })?;
 -        rim.ColorStops()?.Append(&c.CreateColorGradientStopWithOffsetAndColor(0.0, ui_color(p.rim))?)?;
@@ -421,7 +428,7 @@
 +        rim.ColorStops()?.Append(&c.CreateColorGradientStopWithOffsetAndColor(0.0, ui_color(p.rim.alpha(if active {0.34} else {p.rim.a})))?)?;
 +        rim.ColorStops()?.Append(&c.CreateColorGradientStopWithOffsetAndColor(0.48,ui_color(p.rim.alpha(0.09)))?)?;
 +        rim.ColorStops()?.Append(&c.CreateColorGradientStopWithOffsetAndColor(0.85,ui_color(p.rim.alpha(0.21)))?)?;
-@@ -262,0 +383,58 @@
+@@ -262,0 +390,58 @@
 +    // Follow real input only. Do not submit another compositor change for
 +    // sub-pixel jitter or run any animation while reduced motion is active.
 +    pub fn light(&self, point: Option<(f32,f32)>, motion: Option<Spring>) -> Result<()> {
@@ -480,14 +487,14 @@
 +
 +    pub fn trim(&self) { self.previous_bend.take(); }
 +
-@@ -263,0 +442,2 @@
+@@ -263,0 +449,2 @@
 +        self.trim();
 +        self.last_bend.set(None);
-@@ -298,0 +479,3 @@
+@@ -298,0 +486,3 @@
 +        // Recompute only for a new destination. The visual follows the
 +        // existing expression tree during the transition.
 +        self.refract(s)?;
-@@ -349,0 +533,3 @@
+@@ -349,0 +540,3 @@
 +        if self.active.get() && self.last_light.get().is_some() {
 +            go(&self.glint,h!("Opacity"),None,if down{1.0}else{0.72},on,Duration::ZERO)?;
 +        }
@@ -510,7 +517,7 @@
 @@ -221 +224 @@
 -        Self { dc, gfx, base, scale, size, seen: rect(0.0, 0.0, size.0, size.1), clips: vec![] }
 +        Self { dc, gfx, base, scale, size, light:None, seen: rect(0.0, 0.0, size.0, size.1), clips: vec![] }
-@@ -256,0 +260,24 @@
+@@ -256,0 +260,32 @@
 +        }
 +    }
 +    // Cached control rims and the independent painted face. Clip and
@@ -520,6 +527,14 @@
 +        if let Some(edge)=self.shared().optics.texture(self.light.as_ref(),area,radius,self.scale,kind) {
 +            self.blit(&edge,area,1.);
 +        }
++    }
++    /// Attach a calibrated image only where the incoming wallpaper is
++    /// available. Callers retain their system / contrast safe fill.
++    pub fn control(&self,area:Rect,radius:f32,kind:crate::lens::Control,dark:bool)->bool {
++        if !self.sees(area) {return true;}
++        let Some(lens)=self.shared().optics.texture(self.light.as_ref(),area,radius,
++            self.scale,crate::lens::Kind::Control(kind,dark)) else {return false;};
++        self.grid_image(&lens,area,radius,1.)
 +    }
 +    pub fn lens(&self, area:Rect, radius:f32, base:Color) {
 +        use crate::lens::Kind;
@@ -535,7 +550,7 @@
 +    pub fn blit(&self,b:&Bitmap,area:Rect,opacity:f32) {
 +        if let Some(img)=self.upload(b) {
 +            unsafe {self.dc.DrawBitmap(&img,Some(&r(area)),opacity,D2D1_INTERPOLATION_MODE_LINEAR,None,None)}
-@@ -416,0 +444,28 @@
+@@ -416,0 +452,30 @@
 +    // Same crop as image() but reveal only the material's bounds.
 +    pub fn frosted(&self,b:&Bitmap,a:Rect,radius:f32) {
 +        let full=self.area();
@@ -552,8 +567,8 @@
 +    }
 +    /// Pre-sampled optical depth on the device grid. Keep the texture 1:1
 +    /// with the target instead of stretching the last partial texel.
-+    pub fn grid_image(&self,b:&Bitmap,a:Rect,radius:f32,opacity:f32) {
-+        let Some(img)=self.upload(b) else{return};
++    pub fn grid_image(&self,b:&Bitmap,a:Rect,radius:f32,opacity:f32)->bool {
++        let Some(img)=self.upload(b) else{return false};
 +        let k=1.0/self.scale;
 +        let m=Matrix3x2{M11:k,M12:0.,M21:0.,M22:k,M31:(a.x*self.scale).floor()*k,M32:(a.y*self.scale).floor()*k};
 +        unsafe {
@@ -561,10 +576,12 @@
 +            let bp=D2D1_BRUSH_PROPERTIES{opacity,transform:m};
 +            if let Ok(br)=self.dc.CreateBitmapBrush(&img,Some(&props),Some(&bp)){
 +                self.dc.FillRoundedRectangle(&D2D1_ROUNDED_RECT{rect:r(a),radiusX:radius,radiusY:radius},&br);
++                return true;
 +            }
 +        }
++        false
 +    }
-@@ -449,0 +505 @@
+@@ -449,0 +515 @@
 +        p.light = self.light.as_ref().map(|l|l.offset(r.x*self.scale,r.y*self.scale));
 --- a/crates/compose/src/thumbs.rs
 +++ b/crates/compose/src/thumbs.rs
@@ -1863,7 +1880,9 @@
 +            Act::RestartExplorer => {}
 --- a/crates/shell/src/app.rs
 +++ b/crates/shell/src/app.rs
-@@ -169,0 +170 @@
+@@ -169 +169,2 @@
+-    walls: HashMap<isize, Rc<Bitmap>>,
++    walls: HashMap<isize, (Rc<Bitmap>, Option<Rc<Bitmap>>)>,
 +    wall_epoch: std::sync::Arc<std::sync::atomic::AtomicU64>,
 @@ -253,0 +255,5 @@
 +        if !run.trial {
@@ -1912,31 +1931,41 @@
 -            Msg::Wallpaper(small, accent, blurred) => {
 +            Msg::Wallpaper(id, small, accent, blurred) => {
 +                if id != self.wall_epoch.load(Relaxed) {return;}
-@@ -1207 +1235 @@
+@@ -1152 +1180,3 @@
+-                self.walls = blurred.into_iter().map(|(id, p)| (id, Bitmap::new(p.w, p.h, p.bgra))).collect();
++                self.walls = blurred.into_iter().map(|(id, p, thin)| {
++                    (id, (Bitmap::new(p.w,p.h,p.bgra),thin.map(|t|Bitmap::new(t.w,t.h,t.bgra))))
++                }).collect();
+@@ -1207 +1237 @@
 -        self.st.cfg.look.glass == Glass::Wallpaper || (self.st.cfg.look.glass == Glass::Live && !util::win11())
 +        matches!(self.st.cfg.look.glass, Glass::Wallpaper | Glass::Clear) || (self.st.cfg.look.glass == Glass::Live && !util::win11())
-@@ -1214 +1242,4 @@
+@@ -1213,2 +1243,8 @@
+-            let wall = self.walls.get(&s.m.id).filter(|_| use_wall);
 -            let _ = s.restyle(&self.st, self.motion, solid, wall);
++            let plates = self.walls.get(&s.m.id);
++            let edge = plates.map(|(b,_)|b);
++            let wall = edge.filter(|_|use_wall);
++            let thin = plates.and_then(|(_,t)|t.as_ref()).filter(|_|use_wall);
 +            // Never flash Live behind wallpaper mode while an image is
 +            // being decoded, including at startup and during a theme switch.
 +            let pending = use_wall && wall.is_none();
-+            let _ = s.restyle(&self.st, self.motion, solid || pending, wall, self.walls.get(&s.m.id));
-@@ -1219 +1250 @@
++            let _ = s.restyle(&self.st, self.motion, solid || pending, wall, edge, thin);
+@@ -1219 +1255 @@
 -        let v = if self.wallpaper_glass() { self.screens.iter().map(|s| (s.m.id, s.m.x, s.m.y, s.m.w, s.m.h)).collect() } else { vec![] };
 +        let v = if !self.solid() { self.screens.iter().map(|s| (s.m.id, s.m.x, s.m.y, s.m.w, s.m.h, s.scale)).collect() } else { vec![] };
-@@ -1221 +1252,3 @@
+@@ -1221 +1257,3 @@
 -        jobs::wallpaper(&self.link, main, v);
 +        use smooth_compose::material::Finish;
 +        let finish=if self.st.cfg.look.glass==Glass::Clear {Finish::Clear} else if self.wallpaper_glass() {Finish::Regular} else {Finish::Live};
 +        jobs::wallpaper(&self.link, main, v, finish, self.st.pal.dark, self.wall_epoch.clone());
-@@ -1258,0 +1292 @@
+@@ -1258,0 +1297 @@
 +            self.work_bounds();
-@@ -1312,0 +1347 @@
+@@ -1312,0 +1352 @@
 +        keys::TRAY.store(on && self.st.replacing, Relaxed);
-@@ -1315 +1350 @@
+@@ -1315 +1355 @@
 -        let alt_tab = !self.run.trial && g.alt_tab;
 +        let alt_tab = on && g.alt_tab;
-@@ -1327,0 +1363,22 @@
+@@ -1327,0 +1368,22 @@
 +    // Explorer owns the real notification area. Reveal it without capturing
 +    // other programs' icon messages, and without persisting any preference.
 +    pub fn toggle_taskbar(&mut self) {
@@ -1959,9 +1988,9 @@
 +        self.work_bounds();
 +        self.after(Tick::Display, 500);
 +    }
-@@ -1330 +1386,0 @@
+@@ -1330 +1391,0 @@
 -        self.take_keys();
-@@ -1333,2 +1389,9 @@
+@@ -1333,2 +1394,9 @@
 -        if on && g.replace_taskbar {
 -            taskbar::hide();
 +        self.st.replacing = on && g.replace_taskbar;
@@ -1973,13 +2002,13 @@
 +                    "Windows could not hand over the taskbar. LiquidDroid is running in preview."));
 +                return;
 +            }
-@@ -1336,3 +1398,0 @@
+@@ -1336,3 +1403,0 @@
 -            // Better before there is a tray host of ours in between, but not at any price.
 -            taskbar::finish(Duration::from_millis(300));
 -            tray::start(self.link.post(Msg::Tray));
-@@ -1343,0 +1404 @@
+@@ -1343,0 +1409 @@
 +        self.take_keys();
-@@ -1344,0 +1406,13 @@
+@@ -1344,0 +1411,13 @@
 +    }
 +    // Preview occupies only the usable work area on each display. Its
 +    // invisible hit region must end before the native taskbar as well.
@@ -1993,17 +2022,17 @@
 +                self.dirty |= topic::ALL;
 +            }
 +        }
-@@ -1347,0 +1422 @@
+@@ -1347,0 +1427 @@
 +        self.work_bounds();
-@@ -1350 +1425 @@
+@@ -1350 +1430 @@
 -        let on = c.bar.reserve_space && c.bar.hide == Hide::Never && c.general.replace_taskbar && !self.run.trial;
 +        let on = c.bar.reserve_space && c.bar.hide == Hide::Never && self.st.replacing && !self.st.reveal_tray;
-@@ -1559 +1634 @@
+@@ -1559 +1639 @@
 -        (util::monitor_at(x, y) == s.m.id).then_some(if self.st.cfg.bar.edge == Edge::Bottom { s.m.y + s.m.h - y } else { y - s.m.y })
 +        (util::monitor_at(x, y) == s.m.id).then_some(if self.st.cfg.bar.edge == Edge::Bottom { s.m.y + (s.ctx.h * s.scale).round() as i32 - y } else { y - s.m.y })
-@@ -1587,0 +1663 @@
+@@ -1587,0 +1668 @@
 +        if !self.st.cfg.bar.order.contains(&Island::ScreenTime) { return; }
-@@ -2122 +2198,2 @@
+@@ -2122 +2203,2 @@
 -            if was.look.glass != now.look.glass {
 +            if was.look.glass != now.look.glass || was.look.theme != now.look.theme {
 +                self.walls.clear();
@@ -2218,7 +2247,7 @@
 +++ b/crates/shell/src/jobs.rs
 @@ -67 +67 @@
 -    Wallpaper(Pixels, Option<Color>, Vec<(isize, Pixels)>),
-+    Wallpaper(u64, Pixels, Option<Color>, Vec<(isize, Pixels)>),
++    Wallpaper(u64, Pixels, Option<Color>, Vec<(isize, Pixels, Option<Pixels>)>),
 @@ -514 +514,5 @@
 -pub fn wallpaper(link: &Link, main: (i32, i32), screens: Vec<(isize, i32, i32, i32, i32)>) {
 +pub fn wallpaper(link: &Link, main: (i32, i32), screens: Vec<(isize, i32, i32, i32, i32, f32)>,
@@ -2228,7 +2257,7 @@
 +    let id = serial.fetch_add(1, Relaxed).wrapping_add(1);
 @@ -516,0 +521 @@
 +        if serial.load(Relaxed) != id {return;}
-@@ -519,9 +524,15 @@
+@@ -519,9 +524,25 @@
 -        let blurred = screens
 -            .into_iter()
 -            .map(|(id, x, y, w, h)| {
@@ -2248,9 +2277,19 @@
 +            let mut p = os::wallpaper::pixels(&os::wallpaper::current(x+w/2,y+h/2),
 +                (w as f32*scale).round().max(1.) as u32, (h as f32*scale).round().max(1.) as u32);
 +            if serial.load(Relaxed) != id {return;}
++            // Share the decode and monitor transform. The thinner layer
++            // stays in sRGB until each control applies its own tint.
++            let thin=if finish==smooth_compose::material::Finish::Live {
++                None
++            } else {
++                let mut thin=p.clone();
++                thin.diffuse(smooth_compose::lens::DIFFUSION*dpi*scale);
++                Some(thin)
++            };
++            if serial.load(Relaxed) != id {return;}
 +            p.diffuse(finish.diffusion()*dpi*scale);
 +            finish.grade(&mut p.bgra,dark);
-+            plates.push((monitor,p));
++            plates.push((monitor,p,thin));
 +        }
 +        if serial.load(Relaxed) == id {link.send(Msg::Wallpaper(id,small,accent,plates));}
 --- a/crates/shell/src/main.rs
@@ -2351,9 +2390,9 @@
 +++ b/crates/shell/src/overlay.rs
 @@ -261 +261,2 @@
 -    pub fn restyle(&mut self, st: &State, motion: Motion, solid: bool, wall: Option<&Rc<Bitmap>>) -> Result<()> {
-+    pub fn restyle(&mut self, st: &State, motion: Motion, solid: bool, wall: Option<&Rc<Bitmap>>, edge: Option<&Rc<Bitmap>>) -> Result<()> {
++    pub fn restyle(&mut self, st: &State, motion: Motion, solid: bool, wall: Option<&Rc<Bitmap>>, edge: Option<&Rc<Bitmap>>, controls: Option<&Rc<Bitmap>>) -> Result<()> {
 +        if solid || wall.is_none() { self.wall = None; }
-@@ -274,0 +276,7 @@
+@@ -274,0 +276,8 @@
 +        use smooth_compose::material::Finish;
 +        self.style.finish = match st.cfg.look.glass {
 +            smooth_core::config::Glass::Clear => Finish::Clear,
@@ -2361,16 +2400,17 @@
 +            _ => Finish::Live,
 +        };
 +        self.style.wallpaper = edge.cloned().filter(|_| !solid);
-@@ -309 +317,4 @@
++        self.style.controls = controls.cloned().filter(|_| !solid);
+@@ -309 +318,4 @@
 -            Edge::Bottom => (m.x, m.y + m.h - h, m.x + m.w, m.y + m.h),
 +            Edge::Bottom => {
 +                let bottom = m.y + (self.ctx.h*self.scale).round() as i32;
 +                (m.x, bottom - h, m.x + m.w, bottom)
 +            },
-@@ -597 +608 @@
+@@ -597 +609 @@
 -            let y = if st.cfg.bar.edge == Edge::Bottom { self.m.h - strip } else { 0 };
 +            let y = if st.cfg.bar.edge == Edge::Bottom { (self.ctx.h*k).round() as i32 - strip } else { 0 };
-@@ -673,5 +684,6 @@
+@@ -673,5 +685,6 @@
 -        let mut slots = vec![Slot::Menu, Slot::Sheet, Slot::Pop];
 -        // An open panel covers its neighbours.
 -        let (open, rest): (Vec<_>, Vec<_>) = self.bar.iter().filter(|b| self.side.shows(b.0)).partition(|b| !matches!(b.1.what, What::Island(_)));
@@ -2382,7 +2422,7 @@
 +            .map(|b| Slot::Bar(b.0));
 +        let now=Instant::now();
 +        [Slot::Menu, Slot::Sheet, Slot::Pop].into_iter().chain(visible(true)).chain(visible(false)).find_map(|s| {
-@@ -683,2 +695,8 @@
+@@ -683,2 +696,8 @@
 -            let (lx, ly) = f.local(x, y).or_else(below)?;
 -            Some((s, f.page.hit(lx, ly)))
 +            let bounds=f.rect.contains(x,y);
@@ -2393,10 +2433,10 @@
 +            // during the transfer instead of sending it to the layer below.
 +            if !f.accepts(x,y,self.scale,now,projection){return Some((s,None));}
 +            Some((s,f.page.hit(lx,ly)))
-@@ -689 +707 @@
+@@ -689 +708 @@
 -        Some((f.page.spot(p)?, f.page.place(p)?.offset(f.rect.x, f.rect.y)))
 +        Some((f.page.spot(p)?,f.projection(self.scale,Instant::now()).screen(f.page.place(p)?)))
-@@ -708,0 +727,4 @@
+@@ -708,0 +728,4 @@
 +    }
 +
 +    pub fn trim(&mut self) {
@@ -2477,7 +2517,7 @@
 -    }
 -    p.fill_gradient(r, radius, &[(0.0, st.pal.tint.0), (1.0, st.pal.tint.1)], false);
 -    p.stroke(r, radius, 1.0, st.pal.rim);
-+fn glass(p:&mut Painter,st:&State,r:Rect,radius:f32,frost:Option<&Rc<Bitmap>>) {
++fn glass(p:&mut Painter,st:&State,r:Rect,radius:f32,frost:Option<&specimen::Films>) {
 +    specimen::surface(p,st,r,radius,frost,specimen::finish(st),false);
 @@ -452 +503 @@
 -fn paint(gfx: &Rc<Gfx>, st: &State, list: &[What], scale: f32) -> Result<(u32, u32, Vec<u8>)> {
@@ -2612,21 +2652,26 @@
 +++ b/crates/shell/src/surface.rs
 @@ -8,0 +9 @@
 +use smooth_compose::transition::{crossfade,remove_detail,Projection};
-@@ -71,0 +73 @@
+@@ -71,0 +73,2 @@
 +    parts: crate::controls::Parts,
-@@ -92 +94 @@
++    light: Option<smooth_compose::lens::Light>,
+@@ -92 +95 @@
 -        Ok(Body { clip, scroller, strips: BTreeMap::new(), hover, ring: None, focus: None, caret: None, thumb, area, total, scroll: 0.0, out: Out::default() })
-+        Ok(Body { clip, scroller, strips: BTreeMap::new(), hover, ring: None, focus: None, caret: None, thumb, area, total, scroll: 0.0, out: Out::default(), parts:Default::default() })
-@@ -121,0 +124 @@
++        Ok(Body { clip, scroller, strips: BTreeMap::new(), hover, ring: None, focus: None, caret: None, thumb, area, total, scroll: 0.0, out: Out::default(), parts:Default::default(),light:None })
+@@ -118,0 +122 @@
++            let light=self.light.as_ref().map(|l|l.offset(0.,y*k));
+@@ -119,0 +124 @@
++                p.light=light;
+@@ -121,0 +127 @@
 +                    ui.retained=matches!(w,What::Settings(_)|What::Quick(_)|What::Home);
-@@ -134,0 +138 @@
-+        self.parts.update(cx,&self.scroller,&self.out.parts,None)?;
-@@ -170,2 +174,2 @@
+@@ -134,0 +141 @@
++        self.parts.update(cx,&self.scroller,&self.out.parts,self.light.as_ref())?;
+@@ -170,2 +177,2 @@
 -        const EDGE: f32 = 24.0;
 -        if r.y < 60.0 {
 +        let edge=((self.area.h-r.h)*0.5).clamp(0.,24.);
 +        if r.y < 60.0 && r.bottom()+edge <= self.area.h {
-@@ -173,4 +177,4 @@
+@@ -173,4 +180,4 @@
 -        } else if r.y - EDGE < self.scroll {
 -            self.go(cx, w, r.y - EDGE, spring)
 -        } else if r.bottom() + EDGE > self.scroll + self.area.h {
@@ -2635,40 +2680,51 @@
 +            self.go(cx, w, r.y - edge, spring)
 +        } else if r.bottom() + edge > self.scroll + self.area.h {
 +            self.go(cx, w, r.bottom() + edge - self.area.h, spring)
-@@ -200,0 +205,4 @@
+@@ -200,0 +208,4 @@
 +        if cx.motion.reduced {
 +            self.thumb.StopAnimation(h!("Opacity"))?;
 +            return self.thumb.SetOpacity(0.65);
 +        }
-@@ -258,0 +267,3 @@
+@@ -258,0 +270,3 @@
 +    pieces: crate::controls::Parts,
 +    projected: bool,
 +    detail_until: Option<Instant>,
-@@ -262 +273 @@
+@@ -262 +276 @@
 -    fn new(cx: &Cx, glass: &Glass) -> Result<Page> {
 +    fn new(cx: &Cx, glass: &Glass, soften:bool) -> Result<Page> {
-@@ -264 +275 @@
+@@ -264 +278 @@
 -        let (root, above) = (c.CreateContainerVisual()?, c.CreateContainerVisual()?);
 +        let (root, above) = (cx.gfx.panel_root(soften)?, c.CreateContainerVisual()?);
-@@ -285,0 +297,3 @@
+@@ -285,0 +300,3 @@
 +            pieces:Default::default(),
 +            projected:false,
 +            detail_until:None,
-@@ -311,0 +326,4 @@
+@@ -311,0 +329,4 @@
 +            if self.projected {
 +                glass.project(&self.root)?;
 +                glass.project(&self.above)?;
 +            }
-@@ -318 +336,3 @@
+@@ -318 +339,3 @@
 -        self.chrome.paint(at.w, at.h, k, |p| {
 +        self.chrome.paint(at.w, at.h, k, |painter| {
 +            painter.light = glass.source(p);
 +            let p = painter;
-@@ -319,0 +340 @@
+@@ -319,0 +343 @@
 +            ui.retained=true;
-@@ -323,0 +345 @@
+@@ -323,0 +348 @@
 +        self.pieces.update(cx,&self.root,&self.out.parts,glass.source(p).as_ref())?;
-@@ -585,0 +608,15 @@
+@@ -346 +371,9 @@
+-                self.body.as_mut().unwrap().paint(cx, w, true)?;
++                let b=self.body.as_mut().unwrap();
++                // A scrolling strip is reused across many screen positions.
++                // Keep the backdrop visible through it instead of baking
++                // a wallpaper cut-out into the moving list.
++                b.light=if b.limit()==0. {
++                    let offset=px(area,k);
++                    glass.source(p).map(|l|l.offset(offset.x,offset.y))
++                } else {None};
++                b.paint(cx,w,true)?;
+@@ -585,0 +619,15 @@
 +    pub fn meter(&mut self,cx:&Cx,p:Place,kind:&crate::state::Slide,value:f32,overflow:Option<f32>)->Result<bool> {
 +        let (spots,pieces,i)=match p {
 +            Place::Chrome(i)=>(&mut self.out.spots,&mut self.pieces,i),
@@ -2684,12 +2740,12 @@
 +        }
 +        Ok(false)
 +    }
-@@ -588,0 +626,4 @@
+@@ -588,0 +637,4 @@
 +        match p {
 +            Place::Chrome(i) => self.pieces.press(cx.motion,i,at.is_some())?,
 +            Place::Body(i) => if let Some(b)=&mut self.body {b.parts.press(cx.motion,i,at.is_some())?;},
 +        }
-@@ -759,0 +801,9 @@
+@@ -759,0 +812,9 @@
 +    fn project(&mut self,glass:&Glass) -> Result<()> {
 +        glass.project(&self.root)?;
 +        glass.project(&self.above)?;
@@ -2699,26 +2755,26 @@
 +    pub fn resolving(&self)->bool {
 +        self.detail_until.is_some() && self.root.cast::<LayerVisual>().and_then(|layer|layer.Effect()).is_ok()
 +    }
-@@ -776 +826,5 @@
+@@ -776 +837,5 @@
 -        self.gone.iter().map(|g| g.2).min()
 +        if self.detail_until.is_some_and(|end|now>=end) {
 +            remove_detail(&self.root);
 +            self.detail_until=None;
 +        }
 +        self.gone.iter().map(|g| g.2).chain(self.detail_until).min()
-@@ -787 +841,5 @@
+@@ -787 +852,5 @@
 -    old: Vec<(Page, Instant)>,
 +    old: Vec<(Page, Instant, bool)>,
 +    // Keep at most one group of detached Quick Settings control layers
 +    // during rapid reversals. Never retain a page or a text-entry field.
 +    spare: crate::controls::Parts,
 +    ready: Option<Instant>,
-@@ -801 +859 @@
+@@ -801 +870 @@
 -        let mut s = Surface { what: what.clone(), key: views::key(cx.st, what), swapped: false, page: Page::new(cx, &glass)?, glass, old: vec![], rect: r };
 +        let mut s = Surface { what: what.clone(), key: views::key(cx.st, what), swapped: false, page: Page::new(cx, &glass, false)?, glass, old: vec![], spare: Default::default(), ready: None, rect: r };
-@@ -816,0 +875 @@
+@@ -816,0 +886 @@
 +        let save = matches!(self.what, What::Quick(crate::state::Quick::Main));
-@@ -827 +886,14 @@
+@@ -827 +897,14 @@
 -            let mut next = Page::new(cx, &self.glass)?;
 +            let morph = r.h.max(self.rect.h)>r.h.min(self.rect.h)*1.75 && !cx.motion.reduced && spring.is_some();
 +            let soften = morph && cx.st.look.transparency && cx.st.cfg.look.glass!=smooth_core::config::Glass::Solid
@@ -2734,7 +2790,7 @@
 +                    next=Page::new(cx,&self.glass,soften)?;
 +                }
 +            }
-@@ -839,13 +911,29 @@
+@@ -839,13 +922,29 @@
 -            let (out, into) = (cx.motion.content_out(), cx.motion.content_in());
 -            if !into.is_zero() {
 -                let (ax, ay) = self.glass.anchor();
@@ -2777,17 +2833,17 @@
 +            };
 +            let was=std::mem::replace(&mut self.page,next);
 +            self.old.push((was,Instant::now()+out,save));
-@@ -859,0 +948 @@
+@@ -859,0 +959 @@
 +        self.ready = None;
-@@ -861 +950,3 @@
+@@ -861 +961,3 @@
 -        for (p, _) in self.old.drain(..) {
 +        if cx.motion.reduced { self.glass.move_to(self.shape(cx,self.rect),None)?; }
 +        self.spare=Default::default();
 +        for (p, _, _) in self.old.drain(..) {
-@@ -864 +955 @@
+@@ -864 +966 @@
 -        let mut next = Page::new(cx, &self.glass)?;
 +        let mut next = Page::new(cx, &self.glass,false)?;
-@@ -872,3 +963,16 @@
+@@ -872,3 +974,16 @@
 -    /// A point of the overlay as a point of the page, if it is on this glass.
 -    pub fn local(&self, x: f32, y: f32) -> Option<(f32, f32)> {
 -        self.rect.contains(x, y).then_some((x - self.rect.x, y - self.rect.y))
@@ -2807,11 +2863,11 @@
 +    pub fn trim(&mut self) {
 +        self.spare=Default::default();
 +        self.glass.trim();
-@@ -878 +982,2 @@
+@@ -878 +993,2 @@
 -        self.old.retain(|(p, t)| {
 +        let spare=&mut self.spare;
 +        self.old.retain_mut(|(p, t, save)| {
-@@ -880,0 +986,3 @@
+@@ -880,0 +997,3 @@
 +                if *save && p.pieces.detach(&p.root).is_ok() {
 +                    *spare=std::mem::take(&mut p.pieces);
 +                }
@@ -2823,7 +2879,7 @@
 +    pub parts: Vec<Part>,
 @@ -180,0 +183 @@
 +    pub retained: bool,
-@@ -202 +205,29 @@
+@@ -202 +205,35 @@
 -        Ui { p, st, c: st.pal, out: Out::default(), ctx }
 +        Ui { p, st, c: st.pal, out: Out::default(), ctx, retained:false }
 +    }
@@ -2845,8 +2901,14 @@
 +        } else {self.selection(r);}
 +    }
 +    pub fn selection(&self,r:Rect) {
-+        if self.glass() {self.p.fill(r.offset(0.,1.),r.h*0.5,Color::BLACK.alpha(0.14));}
-+        self.lens(r,r.h*0.5,self.c.raised);
++        let c=crate::controls::selection_color(&self.c,!self.glass());
++        if self.glass() && !self.c.dark {
++            self.p.fill(r.inset(-0.5,-0.5).offset(0.,1.),r.h*0.5,Color::BLACK.alpha(0.085));
++        }
++        self.p.fill(r,r.h*0.5,c);
++    }
++    pub fn control(&self,r:Rect,radius:f32,style:smooth_compose::lens::Control)->bool {
++        self.glass() && self.p.control(r,radius,style,self.c.dark)
 +    }
 +    pub fn lens(&self, r: Rect, q: f32, color: Color) {
 +        if self.glass() {
@@ -2854,19 +2916,33 @@
 +        } else {
 +            self.p.fill(r,q,color);
 +        }
-@@ -223 +254,2 @@
+@@ -223 +260,2 @@
 -        self.p.fill(r, 16.0, self.c.card);
 +        self.p.fill(r, 18.0, self.c.card);
 +        if self.glass() {self.p.relief(r,18.,smooth_compose::lens::Kind::Bed);}
-@@ -244 +276 @@
+@@ -244 +282 @@
 -        self.p.icon(glyph, r, 15.0, self.c.dim);
 +        self.p.icon(glyph, r, 16.0, self.c.dim);
-@@ -253,2 +285,2 @@
+@@ -253,2 +291,7 @@
 -        let q = (r.h / 2.0).min(14.0);
 -        self.p.fill(r, q, bg);
 +        let q = r.h / 2.0;
-+        self.lens(r, q, bg);
-@@ -273,7 +305,45 @@
++        use smooth_compose::lens::Control;
++        let material=if kind==Kind::Primary { Control::tinted(bg) } else { Control::Button };
++        if kind!=Kind::Quiet && !self.control(r,q,material) { self.lens(r,q,bg); }
++        // Match the optical size of large controls while leaving room
++        // for localized text on small timer and confirmation chips.
++        let (size,weight)=if r.h>=48. {(17.,500)}else if r.h>=38. {(15.,500)}else{(13.,600)};
+@@ -258 +301 @@
+-                let w = self.p.measure(label, 13.0, 600) + 22.0;
++                let w = self.p.measure(label, size, weight) + 22.0;
+@@ -262 +305 @@
+-                self.text(label, row, 13.0, 600, fg);
++                self.text(label, row, size, weight, fg);
+@@ -264 +307 @@
+-            None => self.center(label, r.inset(8.0, 0.0), 13.0, 600, fg),
++            None => self.center(label, r.inset(8.0, 0.0), size, weight, fg),
+@@ -273,7 +316,50 @@
 -    fn draw_toggle(&self, r: Rect, pad: f32, on: bool) {
 -        let t = rect(r.right() - pad - 42.0, r.cy() - 12.0, 42.0, 24.0);
 -        self.p.fill(t, 12.0, if on { self.c.accent } else { self.c.track });
@@ -2880,7 +2956,7 @@
 +        if self.glass() {
 +            self.p.fill(r.inset(-0.75,-0.75).offset(0.,1.5),q+0.75,Color::BLACK.alpha(0.085));
 +            self.p.fill(r.offset(0.,1.),q,Color::BLACK.alpha(0.14));
-+            self.lens(r,q,Color::WHITE);
++            self.p.fill(r,q,Color::WHITE);
 +        } else {
 +            self.p.fill(r,q,Color::WHITE);
 +            self.p.stroke(r,q,1.,Color::BLACK.alpha(0.4));
@@ -2900,26 +2976,31 @@
 +    pub fn meter(&mut self, r:Rect, v:f32, glyph:char) {
 +        let c=self.c;
 +        let q=r.h*0.5;
-+        let amount=(r.w*v*self.p.scale).round()/self.p.scale;
++        let amount=if v>=1. {r.w}else{(r.w*v*self.p.scale).round()/self.p.scale};
 +        let slot=rect(r.x+4.,r.y,r.h,r.h);
 +        let glyph_size=(r.h*0.48).min(20.);
 +        let trough=Color::BLACK.alpha(if c.dark {0.31} else {0.19});
 +        let fill=if c.dark { Color::WHITE } else {smooth_core::color::rgb(0xfdfdff)};
-+        self.well(r,q,trough);
-+        self.p.icon(glyph,slot,glyph_size,c.text);
++        // The moving meter is two static layers with one compositor
++        // clip. No duplicate refraction pass under the opaque fill.
++        if amount<r.w {
++            if !self.control(r,q,smooth_compose::lens::Control::Meter) {
++                self.well(r,q,trough);
++            }
++            self.p.icon(glyph,slot,glyph_size,c.text);
++        }
 +        if amount>0. {
 +            self.p.clip(rect(r.x,r.y,amount.min(r.w),r.h));
 +            if self.glass() {
-+                self.p.fill_gradient(r,q,&[(0.,fill),(1.,smooth_core::color::rgb(0xedeff7))],false);
++                self.p.fill(r,q,fill);
 +            } else {
 +                self.p.fill(r,q,if c.dark {fill} else {c.accent});
 +            }
 +            self.p.icon(glyph,slot,glyph_size,if c.dark || self.glass() {smooth_core::color::rgb(0x12141c)} else {c.on_accent});
 +            self.p.unclip();
 +        }
-+        if self.glass() { self.p.relief(r,q,smooth_compose::lens::Kind::Cap); }
 +    }
-@@ -281,12 +351,16 @@
+@@ -281,12 +367,26 @@
 -        let v = value.clamp(0.0, 1.0);
 -        let q = r.h / 2.0;
 -        self.p.fill(r, q, self.c.track);
@@ -2948,28 +3029,46 @@
 +        s.role=Role::Slider;
 +        s.glow=None;
 +        s.value=v;
-@@ -295,2 +369,3 @@
++    }
++    pub fn tab_track(&self,track:Rect) {
++        let q=track.h*0.5;
++        if self.control(track,q,smooth_compose::lens::Control::Segments) {
++            let wash=smooth_core::color::rgb(0x767680).alpha(if self.c.dark{0.24}else{31./255.});
++            self.p.fill(track,q,wash);
++        } else {self.well(track,q,self.c.well);}
++    }
++    pub fn tab_caption(&self,cell:Rect,label:&str,on:bool) {
++        self.center(label,cell.inset(3.,0.),13.,if on {600}else{500},if on {self.c.text}else{self.c.dim});
+@@ -295,5 +395,12 @@
 -        self.p.fill(r, 12.0, self.c.well);
 -        let cells = r.inset(3.0, 3.0).columns(items.len(), 3.0);
-+        self.well(r,r.h*0.5,self.c.well);
-+        let cells = r.inset(2.0, 2.0).columns(items.len(), 0.0);
-+        let rail=self.out.spots.len();
-@@ -299 +374,3 @@
+-        for ((label, on, act), cell) in items.iter().zip(cells) {
+-            if *on {
 -                self.p.fill(cell, 9.5, self.c.raised);
-+                if self.retained {
-+                    self.out.parts.push(Part{piece:Piece::Segment,area:cell,index:rail,value:0.});
-+                } else {self.selection(cell);}
-@@ -302 +379 @@
++        if items.is_empty() {return;}
++        let track=r.center(r.w,r.h.min(32.));
++        if self.retained {
++            let keys=items.iter().map(|(s,on,_)|(s.clone(),*on)).collect();
++            self.out.parts.push(Part{piece:Piece::Tabs(keys),area:track,index:self.out.spots.len(),value:0.});
++        } else {self.tab_track(track);}
++        let cells = r.columns(items.len(), 0.0);
++        for ((label, on, act), hit) in items.iter().zip(cells) {
++            let cell=hit.center(hit.w,track.h).inset(2.,2.);
++            if !self.retained {
++                if *on {self.selection(cell);}
++                self.tab_caption(cell,label,*on);
+@@ -301,2 +408 @@
+-            self.center(label, cell.inset(4.0, 0.0), 12.5, if *on { 600 } else { 400 }, if *on { self.c.text } else { self.c.dim });
 -            let s = self.spot(cell, label, 9.5, act.clone());
-+            let s = self.spot(cell, label, cell.h*0.5, act.clone());
-@@ -308 +385,2 @@
++            let s = self.spot(hit, label, cell.h*0.5, act.clone());
+@@ -308 +414,2 @@
 -        self.p.fill(r, (r.h / 2.0).min(14.0), if on { self.c.raised } else { self.c.well });
 +        self.well(r, r.h*0.5, self.c.well);
 +        if on { self.p.stroke(r,r.h*0.5,1.5,self.c.accent); }
-@@ -314 +392 @@
+@@ -314 +421 @@
 -        let s = self.spot(r, placeholder, 14.0, Act::Field(f));
 +        let s = self.spot(r, placeholder, r.h*0.5, Act::Field(f));
-@@ -397,0 +476,14 @@
+@@ -397,0 +505,14 @@
 +    // Keep the actual application icon whenever Windows supplies one.
 +    // Known app roles get distinct system glyphs on minimal installs.
 +    let fallback=match name {

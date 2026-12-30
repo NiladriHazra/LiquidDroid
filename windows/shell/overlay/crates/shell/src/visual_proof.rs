@@ -120,13 +120,17 @@ impl Probe<'_> {
             H,
             gfx.offscreen(W, H, 1., |p| p.image(original, p.area(), 0., 1.))?,
         );
-        let blurry = specimen::frost(&shot, Finish::Regular, st.pal.dark, W as f32, H as f32);
+        let specimen::Films {
+            wall: blurry,
+            controls,
+        } = specimen::frost(&shot, Finish::Regular, st.pal.dark, W as f32, H as f32);
         let map = gfx.layer()?;
         map.paint(W as f32, H as f32, 1., |p| p.blit(&blurry, p.area(), 1.))?;
         map.stretch()?;
         let mut style = GlassStyle::new(gfx, Backdrop::Wallpaper(map.brush().cast()?), 1., 0.6)?;
         style.finish = Finish::Regular;
         style.wallpaper = Some(blurry);
+        style.controls = controls;
         let ctx = Ctx {
             apps: 10,
             monitor: 1,

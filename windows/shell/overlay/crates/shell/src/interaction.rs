@@ -39,7 +39,10 @@ pub(super) fn exercise(gfx: &Rc<Gfx>, st: &mut State, file: &str) -> Result<()> 
     for scale in [1., 1.25, 1.5, 2.] {
         let wall = st.wallpaper.as_ref().expect("test image");
         let finish = smooth_compose::material::Finish::Regular;
-        let map = specimen::frost(wall, finish, st.pal.dark, ctx.w, ctx.h);
+        let specimen::Films {
+            wall: map,
+            controls,
+        } = specimen::frost(wall, finish, st.pal.dark, ctx.w, ctx.h);
         let backdrop = gfx.layer()?;
         backdrop.paint(map.w as f32, map.h as f32, 1., |p| {
             p.blit(&map, p.area(), 1.)
@@ -52,6 +55,7 @@ pub(super) fn exercise(gfx: &Rc<Gfx>, st: &mut State, file: &str) -> Result<()> 
             0.70,
         )?;
         style.wallpaper = Some(map);
+        style.controls = controls;
         style.finish = finish;
         let mut motion = Motion::default();
         macro_rules! context {

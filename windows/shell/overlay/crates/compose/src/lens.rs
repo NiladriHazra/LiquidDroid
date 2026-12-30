@@ -1,6 +1,7 @@
-//! Local control optics. Backdrop comes from the same display-local map
-//! as the parent. A well catches light below, a pressable cap from above.
-//! The independent cached relief contains no text or user interaction data.
+//! Local control optics, derived from LiquidDroid's Apache-2.0
+//! library/glass/src/lens.wgsl and controls.rs (2026-12-30).
+//! One thin diffusion of the display-local wallpaper feeds the controls.
+//! The cached layer never contains labels, window content or user input.
 use crate::liquid::sample;
 use crate::material::{gloss, Finish, Image, Optic};
 use crate::Bitmap;
@@ -9,8 +10,13 @@ use std::cell::RefCell;
 use std::collections::VecDeque;
 use std::rc::{Rc, Weak};
 
+/// The smaller point spread used by controls, in logical pixels.
+pub const DIFFUSION: f32 = 3.5;
+
 #[derive(Clone)]
 pub struct Light {
+    /// False on a live system backdrop. In that case add only the lip.
+    pub transmit: bool,
     pub map: Rc<Bitmap>,
     pub size: (f32, f32),
     pub origin: (f32, f32),
@@ -31,11 +37,27 @@ pub enum Kind {
     Glass,
     Well,
     Bed,
+    Control(Control, bool),
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum Control {
+    Button,
+    Tinted([u8; 3]),
+    Segments,
+    Tile,
+    Meter,
+}
+
+impl Control {
+    pub fn tinted(c: smooth_shapes::color::Color) -> Self {
+        Self::Tinted([c.b, c.g, c.r].map(|v| (v * 255. + 0.5) as u8))
+    }
 }
 
 #[derive(PartialEq)]
 struct Key {
-    geometry: [i32; 8],
+    geometry: [u32; 10],
     kind: Kind,
 }
 
@@ -64,29 +86,41 @@ impl Cache {
         if rect.w <= 1. || rect.h <= 1. || !(0.4..=8.).contains(&dpi) {
             return None;
         }
-        let w = (rect.w * dpi).round() as u32;
-        let h = (rect.h * dpi).round() as u32;
+        let control = matches!(kind, Kind::Control(..));
+        if control
+            && !source.is_some_and(|l| {
+                l.transmit && l.map.w > 0 && l.map.h > 0 && l.size.0 > 0. && l.size.1 > 0.
+            })
+        {
+            return None;
+        }
+        let physical = rect.scale(dpi);
+        let phase = if control {
+            (physical.x.rem_euclid(1.), physical.y.rem_euclid(1.))
+        } else {
+            (0., 0.)
+        };
+        let (rw, rh) = if control {
+            (physical.w, physical.h)
+        } else {
+            (physical.w.round(), physical.h.round())
+        };
+        if rw < 1. || rh < 1. {
+            return None;
+        }
+        let w = (rw + phase.0).ceil() as u32;
+        let h = (rh + phase.1).ceil() as u32;
         // A shared plate is never allocated for a giant scrolling list.
         if w < 2 || h < 2 || w > 4096 || h > 2048 || w * h > 540_000 {
             return None;
         }
-        let source = source.filter(|_| matches!(kind, Kind::Glass | Kind::Cap));
+        let source = source.filter(|_| control || matches!(kind, Kind::Glass | Kind::Cap));
         let (x, y) = source.map_or((0., 0.), |l| {
             (rect.x * dpi + l.origin.0, rect.y * dpi + l.origin.1)
         });
         let (sw, sh) = source.map_or((0., 0.), |l| l.size);
         let key = Key {
-            geometry: [
-                w as f32,
-                h as f32,
-                radius * dpi * 8.,
-                dpi * 128.,
-                x,
-                y,
-                sw,
-                sh,
-            ]
-            .map(|v| v.round() as i32),
+            geometry: [rw, rh, radius, dpi, x, y, sw, sh, phase.0, phase.1].map(f32::to_bits),
             kind,
         };
         let weak = source.map_or_else(Weak::new, |l| Rc::downgrade(&l.map));
@@ -101,13 +135,22 @@ impl Cache {
             return Some(v);
         }
         let geo = Optic {
-            bounds: smooth_shapes::rect(x, y, w as f32, h as f32),
+            bounds: smooth_shapes::rect(x, y, rw, rh),
             radius: radius * dpi,
             dpi,
             finish: Finish::Live,
             dark: false,
         };
-        let data = relief(geo, source, kind, w, h);
+        let data = if let Kind::Control(style, dark) = kind {
+            let source = source?;
+            let image = Image {
+                source: &source.map,
+                extent: source.size,
+            };
+            transmit(Optic { dark, ..geo }, image, style, (w, h), phase)
+        } else {
+            relief(geo, source, kind, w, h)
+        };
         let edge = Bitmap::new(w, h, data);
         let mut bytes = 0;
         cache.retain(|entry| {
@@ -127,6 +170,105 @@ impl Cache {
     }
 }
 
+/// The clip is rasterised once by Direct2D, after this optical pass.
+/// Evaluating a full pixel of colour at the cut edge avoids a double
+/// antialiased seam on fractional-DPI capsules.
+fn transmit(
+    geo: Optic,
+    image: Image,
+    style: Control,
+    (w, h): (u32, u32),
+    phase: (f32, f32),
+) -> Vec<u8> {
+    let r = geo.bounds;
+    let (a, b) = (r.w * 0.5, r.h * 0.5);
+    let short = a.min(b);
+    let width = (0.5 * short).min(20. * geo.dpi);
+    let peak = short.min(60. * geo.dpi);
+    let edge = width.max(8. * geo.dpi).max(geo.radius);
+    let clear = match style {
+        Control::Segments => 0.,
+        Control::Tile => 0.22,
+        Control::Meter => 0.,
+        Control::Button | Control::Tinted(..) => 0.38,
+    };
+    let mut out = vec![255; w as usize * h as usize * 4];
+    for (j, row) in out.chunks_exact_mut(w as usize * 4).enumerate() {
+        let y = j as f32 + 0.5 - phase.1 - b;
+        for (i, pixel) in row.chunks_exact_mut(4).enumerate() {
+            let x = i as f32 + 0.5 - phase.0 - a;
+            let (sx, sy, spec) = if x.abs() <= a - edge && y.abs() <= b - edge {
+                (r.cx() + x, r.cy() + y, 0.)
+            } else {
+                let (d, [nx, ny]) = geo.normal([x, y]);
+                let shift = if d < width {
+                    sample(d / width)[0] * peak
+                } else {
+                    0.
+                };
+                let sx = (r.cx() + x - nx * shift).clamp(r.x + 0.5, r.right() - 0.5);
+                let sy = (r.cy() + y - ny * shift).clamp(r.y + 0.5, r.bottom() - 0.5);
+                let spec = gloss(
+                    d / geo.dpi,
+                    ny.abs(),
+                    (nx.abs() + ny.abs()).max(0.01) / geo.dpi,
+                );
+                (sx, sy, spec)
+            };
+            let bg = image.bilinear(sx, sy);
+            let color = compact(bg, style, geo.dark, clear, spec);
+            for (v, c) in pixel.iter_mut().zip(color) {
+                *v = (c + 0.5) as u8;
+            }
+        }
+    }
+    out
+}
+
+/// Display-space grade. Saturation and exposure operate on the incident
+/// sample before the highlight. Keep the bright edge out of text contrast
+/// protection so it doesn't turn grey when a white window is behind it.
+#[inline]
+fn compact(bg: [f32; 3], style: Control, dark: bool, clear: f32, spec: f32) -> [f32; 3] {
+    let y = bg[0] * 0.0722 + bg[1] * 0.7152 + bg[2] * 0.2126;
+    let (base, reflection) = if let Control::Tinted(ink) = style {
+        let coverage = 0.86 + 0.14 * 0.36 * (y / 255.);
+        (
+            std::array::from_fn(|i| bg[i] * 0.0896 + ink[i] as f32 * coverage),
+            spec * 0.52,
+        )
+    } else {
+        let reduce = y * (0.40 / 255.);
+        let gain = 1. - reduce;
+        let (slope, sat, black) = if dark {
+            (gain, gain * (1.3 + 0.39 * reduce), 0.125)
+        } else {
+            (0.504, 0.96, 0.125 + 0.395 * (1. - clear))
+        };
+        let mix = |x: f32, z: f32| x + (z - x) * clear;
+        let value = black * 255. + y * mix(slope, 0.955);
+        let sat = mix(sat, 1.06);
+        let neutral = if dark {
+            // Small desktop labels stay white as the incident field goes
+            // from black to daylight. Roll off the shoulder continuously.
+            let shoulder = (value - 65.).max(0.);
+            value - shoulder * (shoulder / (shoulder + 27.))
+        } else {
+            value
+        };
+        let sat = if dark { sat * neutral / value } else { sat };
+        let mut base = bg.map(|c| neutral + sat * (c - y));
+        if style == Control::Meter {
+            let dim = if dark { 0.56 } else { 0.72 };
+            base = base.map(|c| c * dim);
+        }
+        (base, spec)
+    };
+    let slope = 1. + spec * (-0.088 + 0.355 * clear);
+    let lift = spec * (0.147 + 0.053 * clear) * 255.;
+    base.map(|c| c * slope + lift)
+}
+
 fn relief(geo: Optic, source: Option<&Light>, kind: Kind, w: u32, h: u32) -> Vec<u8> {
     let k = geo.dpi;
     let r = geo.bounds;
@@ -135,10 +277,11 @@ fn relief(geo: Optic, source: Option<&Light>, kind: Kind, w: u32, h: u32) -> Vec
     let lens_width = (short * 0.54).min(k * 10.).max(1.);
     let dir = if kind == Kind::Well { -1. } else { 1. };
     let strength = match kind {
-        Kind::Cap => 1.,
-        Kind::Glass => 0.74,
-        Kind::Well => 0.52,
-        Kind::Bed => 0.27,
+        Kind::Cap => 0.56,
+        Kind::Glass => 0.41,
+        Kind::Well => 0.26,
+        Kind::Bed => 0.18,
+        Kind::Control(..) => unreachable!(),
     };
     let far = (geo.radius.min(short).max(lens_width) + 1.).ceil() as u32;
     let map = source.map(|l| Image {
@@ -204,6 +347,7 @@ fn liquid_nested_lens_uses_screen_coordinates_and_a_bounded_cache() {
         row[..200 * 4].fill(0);
     }
     let light = Light {
+        transmit: false,
         map: Bitmap::new(400, 120, bytes),
         size: (400., 120.),
         origin: (0., 0.),
@@ -237,4 +381,69 @@ fn liquid_nested_lens_uses_screen_coordinates_and_a_bounded_cache() {
             .sum::<usize>()
             <= 6 * 1024 * 1024
     );
+}
+
+#[test]
+fn liquid_control_reads_the_backdrop_and_preserves_dpi_phase() {
+    let cache = Cache::default();
+    let mut data = vec![255; 384 * 120 * 4];
+    for row in data.chunks_exact_mut(384 * 4) {
+        for (i, px) in row.chunks_exact_mut(4).enumerate() {
+            let g = if i < 122 { 32 } else { 192 };
+            px[..3].fill(g);
+        }
+    }
+    let mut light = Light {
+        map: Bitmap::new(384, 120, data),
+        transmit: true,
+        size: (384., 120.),
+        origin: (0., 0.),
+    };
+    for dpi in [1., 1.25, 1.5, 1.75, 2.] {
+        let r = smooth_shapes::rect(15.25, 5.25, 150., 40.);
+        let key = Kind::Control(Control::Button, false);
+        let draw = |l: &Light, r| cache.texture(Some(l), r, 20., dpi, key);
+        let a = draw(&light, r).unwrap();
+        assert!(Rc::ptr_eq(&a, &draw(&light, r).unwrap()));
+        let dx = r.x * dpi;
+        assert_eq!(a.w, ((r.right() * dpi).ceil() - dx.floor()) as u32);
+        let row = &a.bgra[(a.h / 2 * a.w * 4) as usize..][..a.w as usize * 4];
+        let split = row.chunks_exact(4).position(|q| q[0] > 180).unwrap();
+        assert_eq!(split as f32 + dx.floor(), 122.);
+        let b = draw(&light, r.offset(0.25 / dpi, 0.)).unwrap();
+        assert!(!Rc::ptr_eq(&a, &b));
+        let other = draw(&light.offset(12., 0.), r).unwrap();
+        assert_eq!(
+            other.bgra[((a.h / 2 * a.w + split as u32 - 12) * 4) as usize],
+            row[split * 4]
+        );
+        assert!(a.bgra.chunks_exact(4).all(|q| q[3] == 255));
+    }
+    light.transmit = false;
+    assert!(cache
+        .texture(
+            Some(&light),
+            smooth_shapes::rect(0., 0., 200., 40.),
+            20.,
+            1.,
+            Kind::Control(Control::Button, false)
+        )
+        .is_none());
+}
+
+#[test]
+fn liquid_control_tint_and_dark_rolloff_are_monotone() {
+    let mut last = 0.;
+    for i in 0..=255 {
+        let gray = [i as f32; 3];
+        let value = compact(gray, Control::Button, true, 0.38, 0.)[0];
+        assert!(value >= last && value < 92.);
+        last = value;
+        let blue = compact(gray, Control::Tinted([232, 106, 8]), false, 0.38, 0.);
+        assert!(blue[0] > blue[1] && blue[1] > blue[2]);
+        let lit = compact(gray, Control::Tinted([232, 106, 8]), false, 0.38, 1.);
+        for c in 0..3 {
+            assert!(lit[c] > blue[c]);
+        }
+    }
 }

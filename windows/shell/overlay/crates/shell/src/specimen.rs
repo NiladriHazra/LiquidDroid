@@ -14,7 +14,11 @@ pub(super) fn finish(st: &State) -> Finish {
     }
 }
 
-pub(super) fn frost(wall: &Bitmap, finish: Finish, dark: bool, w: f32, h: f32) -> Rc<Bitmap> {
+pub(super) struct Films {
+    pub wall: Rc<Bitmap>,
+    pub controls: Option<Rc<Bitmap>>,
+}
+pub(super) fn frost(wall: &Bitmap, finish: Finish, dark: bool, w: f32, h: f32) -> Films {
     let mut px = Pixels {
         w: wall.w,
         h: wall.h,
@@ -26,9 +30,17 @@ pub(super) fn frost(wall: &Bitmap, finish: Finish, dark: bool, w: f32, h: f32) -
     } else {
         finish.diffusion()
     };
+    let controls = (finish != Finish::Live).then(|| {
+        let mut thin = px.clone();
+        thin.diffuse(smooth_compose::lens::DIFFUSION / k);
+        Bitmap::new(thin.w, thin.h, thin.bgra)
+    });
     px.diffuse(blur / k);
     finish.grade(&mut px.bgra, dark);
-    Bitmap::new(px.w, px.h, px.bgra)
+    Films {
+        wall: Bitmap::new(px.w, px.h, px.bgra),
+        controls,
+    }
 }
 
 pub(super) fn surface(
@@ -36,7 +48,7 @@ pub(super) fn surface(
     st: &State,
     r: Rect,
     radius: f32,
-    back: Option<&Rc<Bitmap>>,
+    back: Option<&Films>,
     recipe: Finish,
     sample: bool,
 ) {
@@ -55,7 +67,7 @@ pub(super) fn surface(
         p.stroke(r, radius, 1., st.pal.rim);
         return;
     }
-    if let Some(wall) = back {
+    if let Some(Films { wall, controls }) = back {
         let a = p.area();
         let k = (a.w / wall.w as f32).max(a.h / wall.h as f32) * dpi;
         let size = (wall.w as f32 * k, wall.h as f32 * k);
@@ -86,7 +98,8 @@ pub(super) fn surface(
             );
         }
         p.light = Some(Light {
-            map: wall.clone(),
+            map: controls.as_ref().unwrap_or(wall).clone(),
+            transmit: controls.is_some(),
             size,
             origin: o,
         });
@@ -265,12 +278,13 @@ pub(super) fn gallery(
         px.diffuse(sigma * dpi);
         Light {
             map: Bitmap::new(w, h, px.bgra),
+            transmit: true,
             size: (w as f32, h as f32),
             origin: (0., 0.),
         }
     };
     let track = source(Finish::Regular.diffusion());
-    let button = source(3.5);
+    let button = source(smooth_compose::lens::DIFFUSION);
     let pixels = gfx.offscreen(w, h, dpi, |p| {
         p.blit(&original, p.area(), 1.);
         for ((mode, r, name, caption), source) in charts.iter().zip(&filters) {

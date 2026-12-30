@@ -5,11 +5,15 @@ use crate::state::Slide;
 use crate::surface::{px, Cx};
 use crate::ui::{g, Ui};
 use smooth_compose::glass::{go, scale};
-use smooth_compose::parts::glide;
-use smooth_compose::{lens::Light, Layer};
-use smooth_core::color::Palette;
+use smooth_compose::parts::{glide, Frame};
+use smooth_compose::{
+    lens::{Control, Light},
+    Bitmap, Layer,
+};
+use smooth_core::color::{rgb, Color, Palette};
 use smooth_core::{rect, Rect};
 use smooth_motion::Motion;
+use std::rc::{Rc, Weak};
 use std::time::Duration;
 use windows::core::*;
 use windows::UI::Composition::*;
@@ -32,10 +36,22 @@ impl Tile {
                 .accent
                 .mix(c.card, 0.28)
                 .alpha(if c.dark { 0.23 } else { 0.135 });
-            ui.lens(r, 21., if self.on { tint } else { c.card });
+            if ui.control(r, 21., Control::Tile) {
+                if self.on {
+                    ui.p.fill(r, 21., c.accent.alpha(if c.dark { 0.085 } else { 0.055 }));
+                }
+            } else {
+                ui.lens(r, 21., if self.on { tint } else { c.card });
+            }
             let mut a = r.inset(11., 0.);
             let icon = a.cut_left(36.).center(36., 36.);
-            ui.lens(icon, 18., if self.on { c.accent } else { c.track });
+            if self.on {
+                if !ui.control(icon, 18., Control::tinted(c.accent)) {
+                    ui.p.fill(icon, 18., c.accent);
+                }
+            } else {
+                ui.p.fill(icon, 18., c.track);
+            }
             ui.p.icon(
                 self.glyph,
                 icon,
@@ -55,11 +71,25 @@ impl Tile {
             );
             ui.text(sub, rect(a.x, a.cy() + 1., a.w, 16.), 12., 400, c.dim);
         } else {
-            ui.lens(r, 21., if self.on { c.raised } else { c.card });
-            let accent = if c.dark {
-                smooth_core::color::readable(c.accent).mix(c.text, 0.56)
+            // A positive state has an unmistakable filled silhouette
+            // in both themes. Do not rely on a small hue change alone.
+            let accent = if self.on && ui.glass() {
+                ui.p.fill(r, 21., Color::WHITE.alpha(0.95));
+                let mut a = c.accent;
+                for _ in 0..12 {
+                    if a.contrast(Color::WHITE) >= 3.5 {
+                        break;
+                    }
+                    a = a.mix(Color::BLACK, 0.12);
+                }
+                a
             } else {
-                c.accent
+                if self.on {
+                    ui.p.fill(r, 21., c.accent);
+                } else if !ui.control(r, 21., Control::Tile) {
+                    ui.lens(r, 21., c.card);
+                }
+                c.on_accent
             };
             ui.p.icon(
                 self.glyph,
@@ -72,7 +102,15 @@ impl Tile {
                 rect(r.x + 3., r.bottom() - 24., r.w - 6., 16.),
                 11.,
                 if self.on { 600 } else { 400 },
-                if self.on { c.text } else { c.dim },
+                if self.on {
+                    if ui.glass() {
+                        rgb(0x17171a)
+                    } else {
+                        c.on_accent
+                    }
+                } else {
+                    c.text
+                },
             );
         }
     }
@@ -83,6 +121,7 @@ pub enum Piece {
     Tile(Tile),
     Meter { slide: Slide, glyph: char },
     Segment,
+    Tabs(Vec<(String, bool)>),
     Switch,
 }
 
@@ -101,6 +140,15 @@ impl Part {
             Piece::Tile(tile) => tile.paint(ui, r),
             Piece::Meter { glyph, .. } => ui.meter(r, if fill { 1. } else { 0. }, *glyph),
             Piece::Segment => ui.selection(r),
+            Piece::Tabs(keys) => {
+                if fill {
+                    for (cell, (label, on)) in r.columns(keys.len(), 0.).into_iter().zip(keys) {
+                        ui.tab_caption(cell.inset(2., 2.), label, *on);
+                    }
+                } else {
+                    ui.tab_track(r);
+                }
+            }
             Piece::Switch => ui.thumb(r),
         }
     }
@@ -127,14 +175,32 @@ pub fn value_at(r: Rect, inset: bool, x: f32) -> f32 {
     v.clamp(0., 1.)
 }
 
+pub fn selection_color(palette: &Palette, opaque: bool) -> Color {
+    match (palette.dark, opaque) {
+        (false, _) => Color::WHITE,
+        (true, false) => Color::WHITE.alpha(0.26),
+        (true, true) => rgb(0x5a5a5f),
+    }
+}
+
+// Layering matters: the plate transmits a refracted image, the selector
+// glides over it and labels stay sharp on a separate layer above both.
+struct Tabs {
+    indicator: Frame,
+    labels: Layer,
+}
+
 struct VisualPart {
     part: Part,
     frame: ContainerVisual,
     back: Layer,
     fill: Option<(Layer, InsetClip)>,
+    tabs: Option<Tabs>,
     palette: Palette,
     target: Rect,
-    origin: Option<(f32, f32)>,
+    origin: Option<(f32, f32, bool)>,
+    map: Weak<Bitmap>,
+    scale: f32,
     last_extra: i32,
     dragging: bool,
     opacity: bool,
@@ -155,7 +221,17 @@ impl VisualPart {
         } else {
             None
         };
+        let tabs = if matches!(part.piece, Piece::Tabs(_)) {
+            let indicator = Frame::new(cx.gfx, (1., 1.), 0., Color::WHITE)?;
+            let labels = cx.gfx.layer()?;
+            frame.Children()?.InsertAtTop(&indicator.visual)?;
+            frame.Children()?.InsertAtTop(&labels.visual)?;
+            Some(Tabs { indicator, labels })
+        } else {
+            None
+        };
         let mut v = Self {
+            tabs,
             part: part.clone(),
             frame,
             back,
@@ -163,6 +239,8 @@ impl VisualPart {
             palette: cx.st.pal,
             target: Default::default(),
             origin: None,
+            map: Weak::new(),
+            scale: 0.,
             last_extra: 0,
             dragging: false,
             opacity: false,
@@ -176,8 +254,11 @@ impl VisualPart {
         let opaque =
             !cx.st.look.transparency || cx.st.cfg.look.glass == smooth_core::config::Glass::Solid;
         let resized = first || self.target.w != r.w || self.target.h != r.h;
-        let origin = light.map(|m| (m.origin.0 + r.x, m.origin.1 + r.y));
+        let origin = light.map(|m| (m.origin.0 + r.x, m.origin.1 + r.y, m.transmit));
+        let map = light.map_or_else(Weak::new, |m| Rc::downgrade(&m.map));
         if resized
+            || !map.ptr_eq(&self.map)
+            || cx.scale != self.scale
             || self.origin != origin
             || self.back.stale()
             || self.palette != cx.st.pal
@@ -201,7 +282,23 @@ impl VisualPart {
             if let Some((top, _)) = &self.fill {
                 draw(top, true)?;
             }
+            if let (Some(tabs), Piece::Tabs(keys)) = (&self.tabs, &next.piece) {
+                let marker = &tabs.indicator;
+                let area = rect(0., 0., r.w / cx.scale, r.h / cx.scale);
+                marker.visual.SetSize(Vector2 { X: r.w, Y: r.h })?;
+                marker.color(cx.gfx, selection_color(&cx.st.pal, opaque))?;
+                if let Some(on) = keys.iter().position(|(_, on)| *on) {
+                    let cell = px(area.columns(keys.len(), 0.)[on].inset(2., 2.), cx.scale);
+                    let spring = if resized { None } else { cx.motion.follow() };
+                    marker.go(cell, cell.h * 0.5, spring, Duration::ZERO)?;
+                } else {
+                    marker.hide(Duration::ZERO)?;
+                }
+                draw(&tabs.labels, true)?;
+            }
             self.origin = origin;
+            self.map = map;
+            self.scale = cx.scale;
             self.palette = cx.st.pal;
             self.opacity = opaque;
         }
@@ -239,12 +336,28 @@ impl VisualPart {
             return Ok(());
         }
         self.down = down;
-        let (to, spring) = if down {
-            (0.955, motion.feedback())
+        let spring = if down {
+            motion.feedback()
         } else {
-            (1., motion.release())
+            motion.release()
         };
-        scale(&self.frame, None, to, spring, Duration::ZERO)
+        if let Some(tabs) = &self.tabs {
+            return tabs
+                .indicator
+                .squeeze(if down { -1.5 * self.scale } else { 0. }, spring);
+        }
+        let lift = if matches!(self.part.piece, Piece::Switch) {
+            1.36
+        } else {
+            1. + (4. / self.part.area.w.max(1.)).min(0.055)
+        };
+        scale(
+            &self.frame,
+            None,
+            if down { lift } else { 1. },
+            spring,
+            Duration::ZERO,
+        )
     }
     fn slide(&mut self, motion: Motion, value: f32, extra: Option<f32>) -> Result<bool> {
         let Some((_, clip)) = &self.fill else {
@@ -299,7 +412,13 @@ impl Parts {
         let children = host.Children()?;
         let mut pixels = 0.;
         for item in &mut self.0 {
-            pixels += item.target.w * item.target.h * if item.fill.is_some() { 2. } else { 1. };
+            pixels += item.target.w
+                * item.target.h
+                * if item.fill.is_some() || item.tabs.is_some() {
+                    2.
+                } else {
+                    1.
+                };
             // Cap temporary reuse at 4 MiB of BGRA payload per display.
             if pixels > 1_048_576. {
                 self.0.clear();
@@ -312,7 +431,7 @@ impl Parts {
     pub fn attach(&mut self, host: &ContainerVisual) -> Result<()> {
         let children = host.Children()?;
         for item in &mut self.0 {
-            if item.back.stale() {
+            if item.back.stale() || item.tabs.as_ref().is_some_and(|t| t.labels.stale()) {
                 return Err(windows::Win32::Foundation::E_FAIL.into());
             }
             if let Some((l, clip)) = &item.fill {
@@ -383,8 +502,10 @@ impl Parts {
         Ok(())
     }
     pub fn press(&mut self, motion: Motion, index: usize, down: bool) -> Result<()> {
-        if let Some(v) = self.0.iter_mut().find(|v| {
-            v.part.index == index && matches!(v.part.piece, Piece::Tile(_) | Piece::Switch)
+        if let Some(v) = self.0.iter_mut().find(|v| match &v.part.piece {
+            Piece::Tabs(labels) => (v.part.index..v.part.index + labels.len()).contains(&index),
+            Piece::Tile(_) | Piece::Switch => v.part.index == index,
+            _ => false,
         }) {
             v.press(motion, down)?;
         }
