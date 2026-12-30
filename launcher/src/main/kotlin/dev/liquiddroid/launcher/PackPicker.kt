@@ -16,17 +16,20 @@ import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
-internal val LocalIconPack = compositionLocalOf<IconPack?> { null }
+internal data class PackSelection(val artwork: IconPack? = null, val loading: Boolean = false)
+internal val LocalIconPack = compositionLocalOf { PackSelection() }
 
 @Composable
-internal fun rememberIconPack(host: HomeActivity, selected: String?): IconPack? {
-    if (selected == null) return null
-    val pack = host.packs?.find { it.key == selected } ?: return null
-    val apps = host.apps ?: return null
+internal fun rememberIconPack(host: HomeActivity, selected: String?): PackSelection {
+    if (selected == null) return PackSelection()
+    val available = host.packs ?: return PackSelection(loading = true)
+    val pack = available.find { it.key == selected } ?: return PackSelection()
+    val apps = host.apps ?: return PackSelection(loading = true)
     val ids = remember(apps) { apps.mapTo(mutableSetOf()) { it.id } }
     return key(pack, ids) {
-        produceState<IconPack?>(null) {
-            value = withContext(Dispatchers.IO) { IconPack.open(host.packageManager, pack, ids) }
+        produceState(PackSelection(loading = true)) {
+            val artwork = withContext(Dispatchers.IO) { IconPack.open(host.packageManager, pack, ids) }
+            value = PackSelection(artwork)
         }.value
     }
 }
@@ -37,13 +40,19 @@ internal fun PackPicker(home: Home) {
     val packs = home.host.packs
     val key = home.style.iconPack
     val current = packs?.find { it.key == key }
-    val active = LocalIconPack.current
-    val title = current?.title ?: if (key == null) "App icons" else "Pack unavailable"
+    val selection = LocalIconPack.current
+    val active = selection.artwork
+    val title = when {
+        key == null -> "App icons"
+        packs == null -> "Checking packs"
+        else -> current?.title ?: "Pack unavailable"
+    }
     MenuItem("Icon source · $title", Glyph.Apps) { open = true }
     val detail = when {
         packs == null -> "Checking installed packs…"
         key != null && current == null -> "Using app icons. Choose a pack again after reinstalling it."
-        key != null && active == null -> "Using app icons until a supported pack loads."
+        selection.loading -> "Reading icon mappings…"
+        key != null && active == null -> "Couldn’t read this pack. Using app icons. Choose another source to switch."
         active != null -> {
             val count = home.host.apps.orEmpty().count { active.maps(it.id) }
             "$count matching shortcuts. Unsupported artwork keeps the app icon."
@@ -51,7 +60,13 @@ internal fun PackPicker(home: Home) {
         packs.isEmpty() -> "No compatible packs found. Choose a finish for your app icons below."
         else -> "Choose installed artwork, then adjust its finish."
     }
-    Text(detail, color = Mist, fontSize = 14.sp, lineHeight = 19.sp)
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        if (!home.style.quiet && (packs == null || selection.loading)) {
+            CatalogProgress()
+            Spacer(Modifier.width(8.dp))
+        }
+        Text(detail, color = Mist, fontSize = 14.sp, lineHeight = 19.sp)
+    }
     fun choose(value: String?) {
         home.store.customize(home.style.copy(iconPack = value))
         open = false

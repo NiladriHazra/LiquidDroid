@@ -634,6 +634,35 @@ class SessionTest {
     @Test fun controllerCallbacks() = exercise(ui = false)
     @Test fun silentSession() = exercise(ui = true)
 
+    // The Android slider and a Text node can expose distinct accessibility
+    // descriptions. Check the visible elapsed label against the synthetic
+    // three-minute track. Do not depend on a platform-generated percentage.
+    private fun elapsedPreview(before: String, seconds: IntRange) {
+        val clock = Regex("[0-3]:[0-5][0-9]")
+        var reported = listOf<String>()
+        var observed: Float? = null
+        try {
+            await("held thumb updates the elapsed time") {
+                val values = mutableListOf<String>()
+                fun read(n: AccessibilityNodeInfo) {
+                    if (n.packageName != device.targetContext.packageName) return
+                    if (n.contentDescription == "Playback position") observed = n.rangeInfo?.current
+                    n.text?.toString()?.takeIf { it.matches(clock) && n.isVisibleToUser }?.let(values::add)
+                    for (i in 0 until n.childCount) n.getChild(i)?.let(::read)
+                }
+                val automation = device.uiAutomation
+                if (Build.VERSION.SDK_INT >= 34) automation.clearCache()
+                automation.rootInActiveWindow?.let(::read)
+                reported = values
+                before !in values && "3:00" in values && values.any { value ->
+                    value[0].digitToInt() * 60 + value.takeLast(2).toInt() in seconds
+                }
+            }
+        } finally {
+            report("synthetic slider position=$observed, displayed times=$reported")
+        }
+    }
+
     private fun plainSeek(
         activity: ActivityScenario<HomeActivity>, media: Sessions, seeks: java.util.concurrent.atomic.AtomicInteger
     ) {
@@ -652,7 +681,7 @@ class SessionTest {
             val y = bar.exactCenterY()
             visible("1:30")
             swipe(host, x, y, bar.left + bar.width() * .2f, y, cancel = true) {
-                await("plain seek preview") { node("1:30") == null && node("3:00") != null }
+                elapsedPreview("1:30", 1..85)
             }
             visible("1:30")
             assertEquals("Cancelled plain scrub", count, seeks.get())
@@ -732,24 +761,19 @@ class SessionTest {
                     await("pause callback") { media.track?.transport?.status == PlaybackState.STATE_PAUSED }
                     if (ui) {
                         visible("Play")
-                        val bar = bounds("Playback position")
                         lateinit var player: HomeActivity
                         requireNotNull(scenario).onActivity { player = it }
                         visible("0:20")
+                        val bar = bounds("Playback position")
+                        val end = bar.left + bar.width() * .75f
                         swipe(player, bar.exactCenterX(), bar.exactCenterY(),
-                            bar.right - 12f, bar.exactCenterY(), cancel = true) {
-                            await("held thumb updates the elapsed time") {
-                                if (Build.VERSION.SDK_INT < 30) node("0:20") == null && node("3:00") != null
-                                else {
-                                    val description = node("Playback position")?.stateDescription?.toString()
-                                    description != null && description != "0:20" && node(description) != null
-                                }
-                            }
+                            end, bar.exactCenterY(), cancel = true) {
+                            elapsedPreview("0:20", 105..170)
                             assertEquals("Preview sent an early seek", 0, seeks.get())
                         }
                         visible("0:20")
                         assertEquals("Cancelled scrub committed a seek", 20000L, requireNotNull(media.track).transport.position)
-                        swipe(player, bar.exactCenterX(), bar.exactCenterY(), bar.right - 18f, bar.exactCenterY())
+                        swipe(player, bar.exactCenterX(), bar.exactCenterY(), end, bar.exactCenterY())
                         await("single release seek") { (media.track?.transport?.position ?: 0L) > 90000L }
                         assertEquals("Released drag sent multiple seeks", 1, seeks.get())
                         report("live seek preview, cancellation and single release passed")

@@ -30,7 +30,7 @@ internal val LocalLaunch = compositionLocalOf<LaunchLift?> { null }
 @Composable
 internal fun PreloadNeighbors(home: Home, apps: Map<String, App>) {
     val owner = LocalLifecycleOwner.current
-    val pack = LocalIconPack.current
+    val pack = LocalIconPack.current.artwork
     val style = home.style
     val layout = home.layout
     LaunchedEffect(owner, apps, layout, style.styling, style.finish, pack) {
@@ -65,7 +65,7 @@ internal fun AppIcon(
     val color = treatment == IconTreatment.ColorGlass
     // A package change can replace art without changing the activity id.
     // Recheck the cache when Android refreshes LauncherActivityInfo.
-    val pack = LocalIconPack.current?.takeIf { !native && it.maps(app.id) }
+    val pack = LocalIconPack.current.artwork?.takeIf { !native && it.maps(app.id) }
     // Pin the result while this cell is composed, even if paging evicts its
     // cache entry. An initial is a last resort for a broken Android drawable.
     val result = key(app.info, app.installation, native, color, cache, pack) {
