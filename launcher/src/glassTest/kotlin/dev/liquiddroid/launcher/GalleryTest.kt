@@ -25,6 +25,7 @@ import dev.liquiddroid.compose.*
 import dev.liquiddroid.liquid.ButtonStyle
 import dev.liquiddroid.liquid.GlassAppearance
 import io.github.neoruaa.glasmio.ui.GlasmioGroupedList
+import io.github.neoruaa.glasmio.ui.GlasmioListRow
 import io.github.neoruaa.glasmio.ui.GlasmioTextField
 import io.github.neoruaa.glasmio.ui.GlasmioProgressView
 import java.util.concurrent.CountDownLatch
@@ -40,7 +41,7 @@ import org.junit.runner.RunWith
 @RunWith(AndroidJUnit4::class)
 class GalleryTest {
     private val areas = linkedMapOf<String, Rect>()
-    private val presented = mutableStateOf<Pair<Boolean, Boolean>?>(null)
+    private val presented = java.util.concurrent.atomic.AtomicReference<Pair<Boolean, Boolean>?>()
     private val direct = mutableStateOf(true)
     private val presses = java.util.concurrent.atomic.AtomicInteger()
     private val light = mutableStateOf(false)
@@ -50,7 +51,7 @@ class GalleryTest {
 
     @Composable
     private fun Region(name: String, body: @Composable () -> Unit) {
-        Box(Modifier.fillMaxWidth().height(68.dp).onGloballyPositioned {
+        Box(Modifier.fillMaxWidth().height(63.dp).onGloballyPositioned {
             val r = it.boundsInWindow()
             areas[name] = Rect(r.left.roundToInt(), r.top.roundToInt(), r.right.roundToInt(), r.bottom.roundToInt())
         }, contentAlignment = Alignment.Center) { body() }
@@ -71,6 +72,17 @@ class GalleryTest {
                 if (reference) GlasmioGroupedList {
                     GlasmioTextField(command, {}, placeholder = "What should change?")
                 } else PlanField(command, {}) {}
+            }
+            Region("preset") {
+                val title = if (high) "Vivid" else "Minimal"
+                val detail = if (high) "Pearl" else "Midnight"
+                Box(Modifier.fillMaxWidth(.78f)) {
+                    GlasmioGroupedList {
+                        if (reference) GlasmioListRow(title, subtitle = detail, showTopSeparator = false,
+                            leading = { LiquidIcon(GlassSymbol.Home, null, size = 22.dp, tint = Accent) }, onClick = {})
+                        else PlanRow(title, detail, Glyph.Home, false) {}
+                    }
+                }
             }
             Region("level") {
                 if (reference) LiquidSlider(value, {}, track, valueRange = .08f..1f)
@@ -124,10 +136,19 @@ class GalleryTest {
     private fun Sample() {
         val high = light.value
         val reference = direct.value
-        LaunchedEffect(reference, high) {
-            withFrameNanos { }
-            withFrameNanos { }
-            presented.value = reference to high
+        // A pair of frame-clock ticks can precede a slow HWUI submission or
+        // stall on a static scene. Wait for the actual committed window buffer.
+        val view = androidx.compose.ui.platform.LocalView.current
+        DisposableEffect(view, reference, high) {
+            val observer = view.viewTreeObserver
+            val active = java.util.concurrent.atomic.AtomicBoolean(true)
+            val callback = Runnable { if (active.get()) presented.set(reference to high) }
+            observer.registerFrameCommitCallback(callback)
+            view.invalidate()
+            onDispose {
+                active.set(false)
+                if (observer.isAlive) observer.unregisterFrameCommitCallback(callback)
+            }
         }
         val paint = if (high) listOf(Color(0xffb4cddd), Color(0xff9a7460), Color(0xffdfdae1))
             else listOf(Color(0xff182337), Color(0xff583726), Color(0xff221d32))
@@ -152,8 +173,8 @@ class GalleryTest {
             direct.value = reference
             light.value = high
         }
-        val deadline = SystemClock.elapsedRealtime() + 15_000L
-        while (presented.value != (reference to high)) {
+        val deadline = SystemClock.elapsedRealtime() + if (presented.get() == null) 45_000L else 15_000L
+        while (presented.get() != (reference to high)) {
             check(SystemClock.elapsedRealtime() < deadline) { "Synthetic frame never reached HWUI" }
             SystemClock.sleep(50)
         }
@@ -167,7 +188,7 @@ class GalleryTest {
             check(host.hasWindowFocus())
             val root = host.window.decorView
             rects.putAll(areas)
-            check(rects.size == 11 && rects.values.none { it.isEmpty })
+            check(rects.size == 12 && rects.values.none { it.isEmpty })
             frame = Bitmap.createBitmap(root.width, root.height, Bitmap.Config.ARGB_8888)
             PixelCopy.request(host.window, frame, { code -> result = code; ready.countDown() }, Handler(Looper.getMainLooper()))
         }

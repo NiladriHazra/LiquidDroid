@@ -5,6 +5,25 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class PlaybackTest {
+    @Test fun cancelledAndReversedScrubsRequireAFreshRelease() {
+        val scrub = SeekGesture()
+        scrub.begin()
+        scrub.preview(.4f)
+        scrub.preview(.9f)
+        assertNull(scrub.finish())
+        scrub.pointerUp()
+        scrub.begin()
+        scrub.preview(.6f)
+        assertNull(scrub.finish())
+        scrub.begin()
+        scrub.preview(.8f)
+        scrub.preview(.33f)
+        scrub.pointerUp()
+        assertEquals(.33f, requireNotNull(scrub.finish()), 0f)
+        assertNull(scrub.finish())
+        assertFalse(scrub.dragging)
+    }
+
     private val active = Transport(PlaybackState.STATE_PLAYING,
         PlaybackState.ACTION_PAUSE or PlaybackState.ACTION_SEEK_TO, 22000, 45000, 1000, 1.5f)
 

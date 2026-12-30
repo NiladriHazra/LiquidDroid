@@ -77,7 +77,9 @@ class HomeActivity : ComponentActivity() {
         private set
     internal var fixedVolume by mutableStateOf(false)
         private set
-    private var levelsGeneration = 0
+    private var volumeGeneration = 0L
+    private var brightnessGeneration = 0L
+    private var volumeKnown = false
     private var refreshJob: Job? = null
     private val request = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) {
         refreshRole()
@@ -111,7 +113,11 @@ class HomeActivity : ComponentActivity() {
         enableEdgeToEdge(SystemBarStyle.dark(0), SystemBarStyle.dark(0))
         // Show the window before waiting for disk or system-server work.
         // Package callbacks are delivered on main only after Store is ready.
-        setContent { if (ready) LiquidHome(this) else StartingHome() }
+        // The static launch surface is cheap. Avoid composing an empty glass
+        // scene just before the app catalog and dock arrive on a cold start.
+        setContent {
+            if (ready && (apps != null || error)) LiquidHome(this) else StartingHome()
+        }
         lifecycleScope.launch {
             val effects = withContext(Dispatchers.IO) { SystemEffects(this@HomeActivity, store) }
             ready = true
@@ -293,36 +299,41 @@ class HomeActivity : ComponentActivity() {
         }
     }
 
-    // Only the visible controls need these Binder calls. Discard an old
-    // response if the user moved a slider while the read was running.
+    // A brightness gesture must not discard the initial music volume or vice
+    // versa. Only a newer edit to the same control invalidates its snapshot.
     internal suspend fun readSliders() {
-        val revision = levelsGeneration
+        val volumeRevision = volumeGeneration
+        val lightRevision = brightnessGeneration
         val (fixed, current, light) = withContext(Dispatchers.IO) {
             Triple(sound.isVolumeFixed, sound.getStreamVolume(AudioManager.STREAM_MUSIC).toFloat() / maxVolume,
                 Settings.System.getInt(contentResolver, Settings.System.SCREEN_BRIGHTNESS, 128) / 255f)
         }
         fixedVolume = fixed
-        if (revision != levelsGeneration) return
-        volume = current
-        if (!overridesBrightness) brightness = light.coerceIn(.08f, 1f)
+        if (volumeRevision == volumeGeneration) {
+            volume = current
+            volumeKnown = true
+        }
+        if (lightRevision == brightnessGeneration && !overridesBrightness) brightness = light.coerceIn(.08f, 1f)
     }
 
     internal fun adjustVolume(value: Float) {
-        levelsGeneration++
-        val index = (maxVolume * value).roundToInt()
-        if ((volume * maxVolume).roundToInt() == index) return
+        if (!value.isFinite()) return
+        val index = (maxVolume * value.coerceIn(0f, 1f)).roundToInt()
+        if (volumeKnown && (volume * maxVolume).roundToInt() == index) return
         try {
             if (index != sound.getStreamVolume(AudioManager.STREAM_MUSIC)) {
                 sound.setStreamVolume(AudioManager.STREAM_MUSIC, index, 0)
             }
             volume = sound.getStreamVolume(AudioManager.STREAM_MUSIC).toFloat() / maxVolume
+            volumeGeneration++
+            volumeKnown = true
         } catch (_: SecurityException) {
             note("Use the system volume panel")
         }
     }
 
     internal fun adjustLight(value: Float?) {
-        levelsGeneration++
+        brightnessGeneration++
         overridesBrightness = value != null
         window.attributes = window.attributes.apply {
             screenBrightness = value?.coerceIn(.08f, 1f) ?: WindowManager.LayoutParams.BRIGHTNESS_OVERRIDE_NONE

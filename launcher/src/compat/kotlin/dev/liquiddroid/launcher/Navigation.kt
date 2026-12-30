@@ -73,6 +73,18 @@ internal fun GalleryToolbar(
 }
 
 @Composable
+internal fun PlanRow(
+    title: String, detail: String, icon: Glyph, separator: Boolean = true, action: (() -> Unit)? = null
+) {
+    AppSelectionRow(Modifier.fillMaxWidth().heightIn(min = 54.dp)
+        .then(if (action == null) Modifier else Modifier.press(action)),
+        leading = { Symbol(icon, 22.dp, Accent) },
+        title = { Text(title, color = Color.White) },
+        detail = { Text(detail, color = Mist, style = MaterialTheme.typography.bodySmall) },
+        trailing = { if (action != null) Symbol(Glyph.Right, 18.dp, Mist) })
+}
+
+@Composable
 internal fun PlanField(request: String, change: (String) -> Unit, preview: () -> Unit) {
     OutlinedTextField(request, change, Modifier.fillMaxWidth(),
         label = { Text("What should change?") }, singleLine = true,

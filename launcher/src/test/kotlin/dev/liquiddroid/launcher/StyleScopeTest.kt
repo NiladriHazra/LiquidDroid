@@ -8,6 +8,29 @@ class StyleScopeTest {
     private val dialer = installationKey("com.android.dialer", 810)
     private val plain = Styling(StyleScope.Selected)
 
+    @Test fun motionUsesOnlyTheVisibleIconsAndIndependentPortablePanel() {
+        val minimal = Preferences(minimal = true, styling = plain.copy(selected = setOf(maps)))
+        fun visible(prefs: Preferences, item: String) =
+            prefs.motionTarget(HomeSurface.Dock, false) { selected, grid ->
+                grid && (selected == null || item in selected)
+            }
+        assertTrue(visible(minimal, maps))
+        assertFalse(visible(minimal, dialer))
+        assertFalse(visible(minimal.copy(styling = Styling()), maps))
+        assertFalse(visible(minimal.copy(solid = true), maps))
+        assertFalse(visible(minimal.copy(quiet = true), maps))
+        assertTrue(minimal.motionTarget(HomeSurface.Library, false) { selected, _ -> selected == setOf(maps) })
+        assertFalse(minimal.motionTarget(HomeSurface.Controls, false) { _, _ -> true })
+        for (panel in HomeSurface.entries) {
+            val scoped = Preferences(styling = plain, surfaces = setOf(panel))
+            for (visible in HomeSurface.entries) {
+                assertEquals(panel == visible, scoped.motionTarget(visible, true) { _, _ -> false })
+                assertFalse(scoped.motionTarget(visible, false) { _, _ -> false })
+                assertFalse(scoped.copy(quiet = true).motionTarget(visible, true) { _, _ -> false })
+            }
+        }
+    }
+
     @Test fun existingLayoutsDefaultToTheFullLauncherAndRetainTheirChosenFinish() {
         val old = Preferences(finish = Finish.Original)
         assertTrue(old.styling.full)

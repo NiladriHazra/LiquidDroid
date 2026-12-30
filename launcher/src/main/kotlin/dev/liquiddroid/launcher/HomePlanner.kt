@@ -21,6 +21,7 @@ internal data class PlanInspection(val style: Preferences, val panel: Boolean)
 @Composable
 internal fun HomePlanner(home: Home, close: () -> Unit) {
     val style = home.style
+    var guide by rememberSaveable { mutableStateOf(false) }
     var request by rememberSaveable { mutableStateOf("") }
     var error by remember { mutableStateOf<String?>(null) }
     val apps = remember(home.host.apps) {
@@ -54,6 +55,7 @@ internal fun HomePlanner(home: Home, close: () -> Unit) {
     val inspection = home.inspection
     BackHandler {
         when {
+            guide -> guide = false
             inspection != null -> home.inspection = null
             pending != null -> proposal = null
             else -> close()
@@ -71,37 +73,40 @@ internal fun HomePlanner(home: Home, close: () -> Unit) {
         .imePadding().semantics { paneTitle = "Plan Home" },
         horizontalAlignment = Alignment.CenterHorizontally) {
         HomeHeader("Plan Home", Modifier.widthIn(max = 600.dp).fillMaxWidth().padding(vertical = 6.dp),
-            navigation = { Pill("Cancel", false, close) })
+            navigation = { Pill("Cancel", false, close) }) {
+            if (pending == null) Pill("Options") { focus.clearFocus(); guide = true }
+        }
         Column(Modifier.widthIn(max = 600.dp).fillMaxWidth().weight(1f)
             .verticalScroll(scroll).padding(horizontal = 20.dp).padding(bottom = 24.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp)) {
             error?.let { Text(it, color = Color.White, modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite }) }
             if (pending == null) {
-                Text("Combine local actions with commas. Nothing changes until you apply the plan.",
+                Text("Pick a look or write your own. Nothing changes until you apply it.",
                     color = Mist, fontSize = 15.sp, lineHeight = 21.sp)
                 PlanField(request, { request = it.take(300); proposal = null; error = null }) { preview(request) }
-                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                    Pill("Preview plan", true) { preview(request) }
-                    if (previous != null) Pill("Undo plan") {
-                        home.store.customize(previous.first)
-                        home.undoPlan = null
-                        showHome()
+                if (request.isNotBlank()) Pill("Preview plan", true) { preview(request) }
+                if (previous != null) Pill("Undo plan") {
+                    home.store.customize(previous.first)
+                    home.undoPlan = null
+                    showHome()
+                }
+                Text("Try a look", color = Color.White, fontSize = 19.sp, fontWeight = FontWeight.SemiBold,
+                    modifier = Modifier.semantics { heading() })
+                HomeGroup {
+                    for (preset in HomePreset.entries) {
+                        val icon = when (preset) {
+                            HomePreset.Minimal -> Glyph.Alarm
+                            HomePreset.Vivid -> Glyph.Wallpaper
+                            HomePreset.Classic -> Glyph.Home
+                            HomePreset.Controls -> Glyph.Controls
+                        }
+                        PlanRow(preset.title, preset.detail, icon, preset.ordinal > 0) {
+                            request = preset.request
+                            preview(request)
+                        }
                     }
                 }
-                Text("Try a plan", color = Color.White, fontSize = 19.sp, fontWeight = FontWeight.SemiBold)
-                listOf("Minimal, midnight, digital clock", "Vivid, pearl, depth clock",
-                    "Controls only, compact controls", "Classic, crystal, show player").forEach { example ->
-                    MenuItem(example, Glyph.Edit) {
-                        focus.clearFocus()
-                        proposal = null
-                        request = example
-                        error = null
-                    }
-                }
-                Text("Choose Classic, Minimal or Vivid. Add Crystal, Ocean, Iris or Ember. Try Pearl, Midnight, Depth clock, Digital clock, No clock, Page dots, Search pill, Show labels, Hide labels, Compact controls, Large controls, Show player or Hide player.",
-                    color = Mist, lineHeight = 20.sp, fontSize = 14.sp)
-                Text("For specific apps use “only” followed by exact app names or packages separated by +. This replaces the previous selection. “Full launcher” also enables all supporting apps. Rules run on your phone without sending your request anywhere.",
-                    color = Mist, lineHeight = 20.sp, fontSize = 14.sp)
+                Text("Plans run entirely on this phone.", color = Mist, fontSize = 14.sp)
             } else {
                 Text("Review changes", color = Color.White, fontWeight = FontWeight.SemiBold, fontSize = 19.sp,
                     modifier = Modifier.semantics { heading() })
@@ -133,6 +138,23 @@ internal fun HomePlanner(home: Home, close: () -> Unit) {
                     } else error = "Your apps or preferences changed. Preview again."
                 }
             }
+        }
+    }
+    AppOptions(guide, "Plan options", { guide = false }) {
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            Text("Separate choices with commas.", color = Mist, fontSize = 15.sp,
+                modifier = Modifier.weight(1f).padding(end = 12.dp))
+            Pill("Done", true) { guide = false }
+        }
+        Spacer(Modifier.height(12.dp))
+        HomeGroup {
+            PlanRow("Layout", "Classic, Minimal or Vivid", Glyph.Home, false)
+            PlanRow("Glass", "Crystal, Ocean, Iris or Ember", Glyph.Display)
+            PlanRow("Wallpaper", "Pearl or Midnight", Glyph.Wallpaper)
+            PlanRow("Clock", "Depth clock, Digital clock or No clock", Glyph.Alarm)
+            PlanRow("Home", "Page dots or Search pill. Show labels or Hide labels.", Glyph.Apps)
+            PlanRow("Control Center", "Compact controls or Large controls. Show player or Hide player.", Glyph.Controls)
+            PlanRow("App choices", "Type “only Calendar + Files” with exact app names or packages to replace your selection. “Controls only” clears it. “Full launcher” enables all apps that follow Home.", Glyph.Settings)
         }
     }
 }

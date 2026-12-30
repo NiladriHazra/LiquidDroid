@@ -48,3 +48,18 @@ internal data class Styling(
         current == null || current == it
     })
 }
+
+// Gallery buttons drive their own highlights. The portable renderer can also
+// illuminate a panel independently of the installed icons shown on that panel.
+internal inline fun Preferences.motionTarget(
+    surface: HomeSurface, portablePanel: Boolean,
+    hasIcon: (selected: Set<String>?, includeGrid: Boolean) -> Boolean
+): Boolean {
+    if (quiet || solid) return false
+    if (portablePanel && glassFor(surface)) return true
+    if (surface == HomeSurface.Controls || !styling.hasGlass) return false
+    if (styling.full && finish == Finish.Original) return false
+    // The full minimal list renders names. Its selected-only version retains
+    // a small icon for each chosen app. Dock icons stay visible in both modes.
+    return hasIcon(styling.selected.takeUnless { styling.full }, !minimal || !styling.full)
+}

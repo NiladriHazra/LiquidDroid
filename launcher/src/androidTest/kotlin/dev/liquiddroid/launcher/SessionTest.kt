@@ -27,12 +27,14 @@ import org.junit.runner.RunWith
 @FixMethodOrder(MethodSorters.NAME_ASCENDING)
 class SessionTest {
     private val device = InstrumentationRegistry.getInstrumentation()
-    private fun node(name: String): AccessibilityNodeInfo? {
+    private fun node(
+        name: String, accepts: (AccessibilityNodeInfo) -> Boolean = { true }
+    ): AccessibilityNodeInfo? {
         fun search(n: AccessibilityNodeInfo): AccessibilityNodeInfo? {
             val description = n.contentDescription?.toString()
-            if (description == name || n.text?.toString() == name ||
+            val match = description == name || n.text?.toString() == name ||
                 (name == "Search App Library" && description?.startsWith("Search App Library,") == true)
-            ) return n
+            if (match && accepts(n)) return n
             for (i in 0 until n.childCount) search(n.getChild(i) ?: continue)?.let { return it }
             return null
         }
@@ -85,15 +87,19 @@ class SessionTest {
         // A state write can precede recomposition. A selected radio button, for
         // example, is not clickable again until Android sees the new selection.
         await("action on $label", ui = true) {
-            var current = node(label)
-            while (current != null && current.packageName == device.targetContext.packageName) {
-                if (accepts(current)) {
-                    owner = current
-                    break
+            // A heading, outgoing animation and live button may share a name.
+            // Keep looking until the matching label has the requested action.
+            node(label) { candidate ->
+                var current: AccessibilityNodeInfo? = candidate
+                while (current != null && current.packageName == device.targetContext.packageName) {
+                    if (accepts(current)) {
+                        owner = current
+                        break
+                    }
+                    current = current.parent
                 }
-                current = current.parent
-            }
-            owner != null
+                owner != null
+            } != null
         }
         return requireNotNull(owner)
     }
@@ -119,7 +125,8 @@ class SessionTest {
     // Deliver the gesture to this Activity only. A system dialog cannot receive any event.
     private fun swipe(
         activity: HomeActivity, x: Float, y: Float, endX: Float, endY: Float,
-        duration: Long = 360, hold: Long = 0, cancel: Boolean = false, reverse: Boolean = false
+        duration: Long = 360, hold: Long = 0, cancel: Boolean = false, reverse: Boolean = false,
+        beforeLift: (() -> Unit)? = null
     ) {
         val start = SystemClock.uptimeMillis()
         fun send(action: Int, t: Float) {
@@ -142,8 +149,12 @@ class SessionTest {
             send(android.view.MotionEvent.ACTION_MOVE, (14 - it) / 15f)
         }
         SystemClock.sleep(80)
-        send(if (cancel) android.view.MotionEvent.ACTION_CANCEL else android.view.MotionEvent.ACTION_UP,
-            if (reverse) 0f else 1f)
+        try {
+            beforeLift?.invoke()
+        } finally {
+            send(if (cancel) android.view.MotionEvent.ACTION_CANCEL else android.view.MotionEvent.ACTION_UP,
+                if (reverse) 0f else 1f)
+        }
         SystemClock.sleep(650)
     }
 
@@ -201,9 +212,12 @@ class SessionTest {
             visible("Edit controls")
             SystemClock.sleep(450)
             capture("edit-initial")
-            val tools = host.store.style.tools
+            val beforeEdit = host.store.style
+            val tools = beforeEdit.tools
             require(tools.size >= 2)
             try {
+                val edited = beforeEdit.copy(controls = ControlLayout.Compact, showPlayer = !beforeEdit.showPlayer)
+                scenario.onActivity { it.store.customize(edited) }
                 val first = bounds(tools[0].title)
                 val second = bounds(tools[1].title)
                 assertTrue("Unexpected edit targets $first $second", !first.isEmpty && !second.isEmpty)
@@ -211,12 +225,14 @@ class SessionTest {
                     second.exactCenterY(), hold = 890)
                 capture("drag-result")
                 await("reordered controls from $first to $second") { host.store.style.tools == tools.reorder(0, 1) }
+                assertEquals("Drag lost panel edits", edited.copy(tools = tools.reorder(0, 1)), Store(host).style)
                 capture("verified-edit")
                 click(tools[1].title)
                 click(tools[0].title)
                 await("tap to move controls back") { host.store.style.tools == tools }
+                assertEquals("Tap lost panel edits", edited, Store(host).style)
             } finally {
-                scenario.onActivity { it.store.customize(it.store.style.copy(tools = tools)) }
+                scenario.onActivity { it.store.customize(beforeEdit) }
             }
             click("Done")
             visible("Home brightness")
@@ -520,8 +536,11 @@ class SessionTest {
             try {
                 click("Home settings")
                 click("Plan Home")
-                click("Minimal, midnight, digital clock")
-                click("Preview plan")
+                click("Options")
+                visible("Separate choices with commas.")
+                click("Done")
+                visible("Try a look")
+                click("Minimal")
                 visible("Apply plan")
                 click("View Home")
                 visible("Back to plan")
@@ -549,8 +568,7 @@ class SessionTest {
                 visible("Search App Library")
                 click("Home settings")
                 click("Plan Home")
-                click("Vivid, pearl, depth clock")
-                click("Preview plan")
+                click("Vivid")
                 visible("Review changes")
                 click("Edit plan")
                 click("Preview plan")
@@ -615,6 +633,37 @@ class SessionTest {
 
     @Test fun controllerCallbacks() = exercise(ui = false)
     @Test fun silentSession() = exercise(ui = true)
+
+    private fun plainSeek(
+        activity: ActivityScenario<HomeActivity>, media: Sessions, seeks: java.util.concurrent.atomic.AtomicInteger
+    ) {
+        lateinit var host: HomeActivity
+        activity.onActivity { host = it }
+        val initial = host.store.style
+        val original = visible("Playback position")
+        val count = seeks.get()
+        try {
+            activity.onActivity { it.store.customize(initial.copy(styling = Styling(StyleScope.Selected), surfaces = emptySet())) }
+            await("plain player slider", ui = true) {
+                node("Playback position")?.let { it != original && it.isVisibleToUser } == true
+            }
+            val bar = bounds("Playback position")
+            val x = bar.exactCenterX()
+            val y = bar.exactCenterY()
+            visible("1:30")
+            swipe(host, x, y, bar.left + bar.width() * .2f, y, cancel = true) {
+                await("plain seek preview") { node("1:30") == null && node("3:00") != null }
+            }
+            visible("1:30")
+            assertEquals("Cancelled plain scrub", count, seeks.get())
+            swipe(host, x, y, bar.left + bar.width() * .2f, y)
+            await("plain seek callback") { (media.track?.transport?.position ?: -1L) in 1L..89000L }
+            assertEquals("One plain release", count + 1, seeks.get())
+            report("plain seek preview, cancellation and single release passed")
+        } finally {
+            activity.onActivity { it.store.customize(initial) }
+        }
+    }
 
     private fun exercise(ui: Boolean) {
         val session = MediaSession(device.targetContext, "Liquid Home transport test")
@@ -686,9 +735,24 @@ class SessionTest {
                         val bar = bounds("Playback position")
                         lateinit var player: HomeActivity
                         requireNotNull(scenario).onActivity { player = it }
+                        visible("0:20")
                         swipe(player, bar.exactCenterX(), bar.exactCenterY(),
-                            bar.right - 12f, bar.exactCenterY(), cancel = true)
+                            bar.right - 12f, bar.exactCenterY(), cancel = true) {
+                            await("held thumb updates the elapsed time") {
+                                if (Build.VERSION.SDK_INT < 30) node("0:20") == null && node("3:00") != null
+                                else {
+                                    val description = node("Playback position")?.stateDescription?.toString()
+                                    description != null && description != "0:20" && node(description) != null
+                                }
+                            }
+                            assertEquals("Preview sent an early seek", 0, seeks.get())
+                        }
+                        visible("0:20")
                         assertEquals("Cancelled scrub committed a seek", 20000L, requireNotNull(media.track).transport.position)
+                        swipe(player, bar.exactCenterX(), bar.exactCenterY(), bar.right - 18f, bar.exactCenterY())
+                        await("single release seek") { (media.track?.transport?.position ?: 0L) > 90000L }
+                        assertEquals("Released drag sent multiple seeks", 1, seeks.get())
+                        report("live seek preview, cancellation and single release passed")
                         val progressId = AccessibilityNodeInfo.AccessibilityAction.ACTION_SET_PROGRESS.id
                         val scrub = actionOwner("Playback position") { node ->
                             node.actionList.any { it.id == progressId }
@@ -700,15 +764,22 @@ class SessionTest {
                             scrub.performAction(progressId, args))
                     } else device.runOnMainSync { media.seek(requireNotNull(media.track), 90000L) }
                     await("seek callback") { media.track?.transport?.position == 90000L }
-                    assertEquals("One completed scrub", 1, seeks.get())
+                    assertEquals("One seek per completed action", if (ui) 2 else 1, seeks.get())
+                    if (ui && !PortableLenses) plainSeek(requireNotNull(scenario), media, seeks)
                     val earlier = requireNotNull(media.track)
                     val sameTitle = MediaMetadata.Builder(requireNotNull(session.controller.metadata))
                         .putString(MediaMetadata.METADATA_KEY_MEDIA_ID, "next-edition").build()
                     session.setMetadata(sameTitle)
                     await("changed media ID") { media.track?.mediaId == "next-edition" }
-                    device.runOnMainSync { media.seek(earlier, 27000L) }
-                    device.runOnMainSync { }
-                    assertEquals("A stale drag reached a new track", 1, seeks.get())
+                    // A main-loop idle marker cannot drain Android's media service.
+                    // Follow the stale command with a valid seek on the same controller.
+                    val beforeStale = seeks.get()
+                    device.runOnMainSync {
+                        media.seek(earlier, 27000L)
+                        media.seek(requireNotNull(media.track), 72000L)
+                    }
+                    await("new edition seek") { media.track?.transport?.position == 72000L }
+                    assertEquals("A stale drag reached a new track", beforeStale + 1, seeks.get())
                     if (ui) {
                         click("Expand player")
                         click("Collapse player")
@@ -720,6 +791,7 @@ class SessionTest {
                     await("new live item without artwork") {
                         media.track?.transport?.loading == true && media.track?.cover == null
                     }
+                    assertEquals("Delayed stale seek", beforeStale + 1, seeks.get())
                     assertFalse(requireNotNull(media.track).transport.canSeek)
                     session.release()
                     await("session release") { media.track == null }

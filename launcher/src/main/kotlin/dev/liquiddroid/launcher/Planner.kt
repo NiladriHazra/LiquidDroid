@@ -6,6 +6,14 @@ internal data class Target(val label: String, val installation: String, val foll
 
 internal data class Proposal(val style: Preferences, val targets: List<Target>?, val changes: List<String>)
 
+/** Presets run through the same validation and review as a typed request. */
+internal enum class HomePreset(val title: String, val detail: String, val request: String) {
+    Minimal("Minimal", "A text list, Midnight and a digital clock", "Minimal, midnight, digital clock"),
+    Vivid("Vivid", "Color icons, Pearl and a layered clock", "Vivid, pearl, depth clock"),
+    Classic("Classic", "Clear icons, a clock and Now Playing", "Classic, crystal, show player"),
+    Controls("Control Center only", "Compact controls. Clears app choices.", "Controls only, compact controls")
+}
+
 // The Blood host program generates these profile fields in a stable order.
 // Never let a layout recipe change permissions, app access, pinning or Android settings.
 private fun Preferences.profile(index: Int, color: GlassTheme): Preferences {
@@ -43,9 +51,13 @@ internal fun plan(text: String, base: Preferences, apps: List<Target>): Proposal
                 once("wallpaper")
                 next.copy(sky = if (action == "pearl") Sky.Pearl else Sky.Midnight)
             }
-            action == "depth clock" || action == "digital clock" || action == "no clock" -> {
+            action == "no clock" -> {
                 once("clock")
-                next.copy(widgets = action != "no clock",
+                next.copy(widgets = false)
+            }
+            action == "depth clock" || action == "digital clock" -> {
+                once("clock")
+                next.copy(widgets = true,
                     face = if (action == "digital clock") ClockFace.Digital else ClockFace.Depth)
             }
             action == "page dots" || action == "search pill" -> {

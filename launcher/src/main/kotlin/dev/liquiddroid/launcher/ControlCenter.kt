@@ -116,20 +116,21 @@ internal fun ControlCenter(home: Home) {
                     Text("Panel layout", color = Color.White, fontWeight = FontWeight.Medium, fontSize = 19.sp,
                         modifier = Modifier.fillMaxWidth().padding(top = 20.dp, bottom = 8.dp))
                     Choices("Panel layout", ControlLayout.entries, style.controls, { it.label }) {
-                        home.store.customize(style.copy(controls = it))
+                        home.store.customize(home.style.copy(controls = it))
                     }
                     Toggle("Show Now Playing", style.showPlayer) {
-                        home.store.customize(style.copy(showPlayer = it))
+                        home.store.customize(home.style.copy(showPlayer = it))
                     }
                     Text("Add a control", color = Color.White, fontWeight = FontWeight.Medium, fontSize = 19.sp,
                         modifier = Modifier.fillMaxWidth().padding(top = 20.dp, bottom = 8.dp))
                     Tool.entries.filter { it !in style.tools }.forEach { tool ->
                         MenuItem(tool.title, Glyph.valueOf(tool.name)) {
-                            home.store.customize(style.copy(tools = style.tools + tool))
+                            val current = home.style
+                            if (tool !in current.tools) home.store.customize(current.copy(tools = current.tools + tool))
                         }
                     }
                     Pill("Reset controls") {
-                        home.store.customize(style.copy(tools = defaultTools, controls = ControlLayout.Tiles, showPlayer = true))
+                        home.store.customize(home.style.copy(tools = defaultTools, controls = ControlLayout.Tiles, showPlayer = true))
                     }
                 } else {
                     Text("Shortcuts open Android panels and apps.", color = Mist, fontSize = 13.sp,
@@ -176,7 +177,10 @@ private fun ToolGrid(home: Home, notifications: () -> Unit) {
     var grab by remember(tools, editing) { mutableStateOf<Offset?>(null) }
     var target by remember(tools, editing) { mutableStateOf<Tool?>(null) }
     fun move(from: Int, to: Int) {
-        home.store.customize(style.copy(tools = tools.reorder(from, to)))
+        // Pointer input survives a change to layout or player visibility. Only
+        // reorder the same shortcut list, applying it to the latest preferences.
+        val current = home.style
+        if (current.tools == tools) home.store.customize(current.copy(tools = tools.reorder(from, to)))
         picked = null
         target = null
     }
@@ -275,7 +279,7 @@ private fun ToolGrid(home: Home, notifications: () -> Unit) {
                                         modifier = Modifier.padding(top = 4.dp))
                                 }
                                 GlassButton("Remove ${tool.title}", Glyph.Minus) {
-                                    home.store.customize(style.copy(tools = tools - tool))
+                                    home.store.customize(home.style.copy(tools = home.style.tools - tool))
                                 }
                             }
                         }

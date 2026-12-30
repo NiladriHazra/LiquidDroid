@@ -4,6 +4,31 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class PlannerTest {
+    @Test fun presetPreviewsDeclareScopeAndKeepAccessibility() {
+        val source = base.copy(styling = Styling(StyleScope.Selected, setOf("test.files/2")))
+        for (preset in HomePreset.entries) {
+            val proposal = plan(preset.request, source, apps)
+            val result = proposal.style
+            assertTrue(result.quiet && result.solid)
+            assertEquals(source.iconPack, result.iconPack)
+            if (preset == HomePreset.Controls) {
+                assertTrue(result.styling.selected.isEmpty())
+                assertEquals(setOf(HomeSurface.Controls), result.surfaces)
+                assertTrue(proposal.changes.any { "clear app choices" in it })
+            } else assertEquals(source.styling, result.styling)
+            assertEquals(preset == HomePreset.Minimal, result.minimal)
+        }
+    }
+
+    @Test fun hidingTheClockPreservesItsFace() {
+        for (face in ClockFace.entries) {
+            val current = Preferences(widgets = true, face = face)
+            val hidden = plan("no clock", current, emptyList()).style
+            assertEquals(current.copy(widgets = false), hidden)
+            assertTrue(runCatching { plan("no clock, digital clock", current, emptyList()) }.isFailure)
+        }
+    }
+
     @Test fun pageControlCanChangeWithoutOverwritingOtherChoices() {
         val base = Preferences(minimal = true)
         val dots = plan("page dots", base, emptyList())

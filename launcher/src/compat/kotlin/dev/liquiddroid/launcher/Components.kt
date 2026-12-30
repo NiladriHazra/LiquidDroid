@@ -2,16 +2,12 @@ package dev.liquiddroid.launcher
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.selection.selectable
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
-import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 
@@ -57,17 +53,7 @@ internal fun HomeSwitch(value: Boolean, change: (Boolean) -> Unit) = Switch(valu
 @Composable
 internal fun <T> ChoiceStrip(
     items: List<Pair<T, String>>, current: T, select: (T) -> Unit, modifier: Modifier
-) {
-    Row(modifier) {
-        items.forEach { (item, label) ->
-            val active = item == current
-            Surface(Modifier.weight(1f).selectable(active, role = Role.RadioButton) { select(item) },
-                color = if (active) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surface) {
-                Box(Modifier.heightIn(min = 48.dp), contentAlignment = androidx.compose.ui.Alignment.Center) { Text(label) }
-            }
-        }
-    }
-}
+) = PlainChoiceStrip(items, current, select, modifier)
 
 @Composable
 internal fun HomeLevel(
@@ -88,8 +74,8 @@ internal fun TransportButton(label: String, enabled: Boolean, skip: Int = 0, pau
 }
 
 @Composable
-internal fun Playhead(value: Float, modifier: Modifier, seek: (Float) -> Unit, scrubbing: (Boolean) -> Unit) =
-    PlainPlayhead(value, modifier, seek, scrubbing)
+internal fun Playhead(value: Float, modifier: Modifier, seek: (Float) -> Unit, preview: (Float?) -> Unit) =
+    PlainPlayhead(value, modifier, seek, preview)
 
 @Composable
 internal fun PlaybackProgress(ratio: Float, quiet: Boolean) = PlainProgress(ratio)
@@ -112,15 +98,4 @@ internal fun CatalogProgress() = CircularProgressIndicator()
 @Composable
 internal fun <T> ChoiceMenu(
     title: String, items: List<Pair<T, String>>, current: T, select: (T) -> Unit
-) {
-    Column(Modifier.fillMaxWidth().semantics { contentDescription = title }) {
-        items.forEach { (value, name) ->
-            Row(Modifier.fillMaxWidth().heightIn(min = 48.dp)
-                .selectable(value == current, role = Role.RadioButton) { select(value) },
-                verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
-                RadioButton(value == current, null)
-                Text(name, Modifier.padding(start = 12.dp), color = Color.White)
-            }
-        }
-    }
-}
+) = PlainChoiceMenu(title, items, current, select)

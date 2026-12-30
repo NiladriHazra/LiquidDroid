@@ -57,3 +57,34 @@ internal fun timelineLabel(ms: Long?): String {
     val prefix = if (minutes < 60) minutes.toString() else "${minutes / 60}:${(minutes % 60).toString().padStart(2, '0')}"
     return "$prefix:${(seconds % 60).toString().padStart(2, '0')}"
 }
+
+/** A drag previews many positions. Only a released drag may send its last one.
+ * The slider also delivers tap, keyboard and accessibility changes without a drag. */
+internal class SeekGesture {
+    var dragging = false
+        private set
+    private var position: Float? = null
+    private var released = false
+
+    fun begin() {
+        dragging = true
+        position = null
+        released = false
+    }
+
+    fun preview(fraction: Float) {
+        if (dragging && fraction.isFinite()) position = fraction.coerceIn(0f, 1f)
+    }
+
+    fun pointerUp() {
+        if (dragging) released = true
+    }
+
+    fun finish(): Float? {
+        val target = if (released) position else null
+        dragging = false
+        position = null
+        released = false
+        return target
+    }
+}

@@ -5,6 +5,7 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.material3.LocalContentColor
 import androidx.compose.runtime.*
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.input.pointer.motionEventSpy
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.isSpecified
 import androidx.compose.ui.layout.boundsInRoot
@@ -120,6 +121,10 @@ internal fun Pill(title: String, primary: Boolean = false, action: () -> Unit) {
 
 @Composable
 internal fun HomeSwitch(value: Boolean, change: (Boolean) -> Unit) {
+    if (!usesGlass()) {
+        androidx.compose.material3.Switch(value, onCheckedChange = null)
+        return
+    }
     // Keep one accessibility/keyboard target on the labelled row. Direct touch and
     // thumb drag still reach the same switch and haptic path as the gallery.
     Box(Modifier.clearAndSetSemantics {}) {
@@ -131,7 +136,8 @@ internal fun HomeSwitch(value: Boolean, change: (Boolean) -> Unit) {
 internal fun <T> ChoiceStrip(
     items: List<Pair<T, String>>, current: T, select: (T) -> Unit, modifier: Modifier
 ) {
-    LiquidSegments(items, current, select, modifier = modifier, height = 44.dp)
+    if (usesGlass()) LiquidSegments(items, current, select, modifier = modifier, height = 44.dp)
+    else PlainChoiceStrip(items, current, select, modifier)
 }
 
 @Composable
@@ -195,14 +201,38 @@ internal fun TransportButton(label: String, enabled: Boolean, skip: Int = 0, pau
 }
 
 @Composable
-internal fun Playhead(value: Float, modifier: Modifier, seek: (Float) -> Unit, scrubbing: (Boolean) -> Unit) {
-    // LiquidSlider keeps its own thumb during a drag. A cancelled drag must never
-    // seek, and a completed drag should send exactly one MediaController command.
-    if (usesGlass()) {
-        LiquidSlider(value, seek, modifier, isContinuous = false, onDragStateChange = scrubbing)
-    } else {
-        PlainPlayhead(value, modifier, seek, scrubbing)
+internal fun Playhead(value: Float, modifier: Modifier, seek: (Float) -> Unit, preview: (Float?) -> Unit) {
+    if (!usesGlass()) {
+        PlainPlayhead(value, modifier, seek, preview)
+        return
     }
+    // Keep the gallery's thumb, tracking and haptics. Continuous mode reports
+    // the moving thumb but also calls onValueChangeFinished on cancellation.
+    // Observe release on this slider only, without consuming any touch input.
+    val drag = remember { SeekGesture() }
+    val release: (android.view.MotionEvent) -> Unit = remember(drag) {
+        { event: android.view.MotionEvent ->
+            if (event.actionMasked == android.view.MotionEvent.ACTION_UP &&
+                (android.os.Build.VERSION.SDK_INT < 33 || event.flags and android.view.MotionEvent.FLAG_CANCELED == 0)) {
+                drag.pointerUp()
+            }
+        }
+    }
+    LiquidSlider(value, { next ->
+        if (drag.dragging) {
+            drag.preview(next)
+            preview(next)
+        } else seek(next)
+    }, modifier.motionEventSpy(release), onDragStateChange = { active ->
+        if (active) {
+            drag.begin()
+            preview(value)
+        } else {
+            val target = drag.finish()
+            preview(null)
+            if (target != null && target != value) seek(target)
+        }
+    })
 }
 
 @Composable

@@ -113,6 +113,14 @@ internal fun GalleryToolbar(
 }
 
 @Composable
+internal fun PlanRow(
+    title: String, detail: String, icon: Glyph, separator: Boolean = true, action: (() -> Unit)? = null
+) {
+    GlasmioListRow(title = title, subtitle = detail, leading = { Symbol(icon, 22.dp, Accent) },
+        showTopSeparator = separator, onClick = action)
+}
+
+@Composable
 internal fun PlanField(request: String, change: (String) -> Unit, preview: () -> Unit) {
     GlasmioGroupedList {
         GlasmioTextField(
@@ -190,6 +198,10 @@ internal fun SymbolColor(style: Preferences, change: (Int?) -> Unit) {
 internal fun <T> ChoiceMenu(
     title: String, items: List<Pair<T, String>>, current: T, select: (T) -> Unit
 ) {
+    if (!usesGlass()) {
+        PlainChoiceMenu(title, items, current, select)
+        return
+    }
     var expanded by remember { mutableStateOf(false) }
     val selected = items.first { it.first == current }.second
     LiquidMenu(

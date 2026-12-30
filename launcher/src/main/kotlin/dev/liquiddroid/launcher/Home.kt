@@ -274,31 +274,32 @@ internal fun LiquidHome(host: HomeActivity) {
             }
         else null
     }
-    // Only icon artwork consumes gravity on the gallery renderer. A covering
-    // sheet, plain icons, hidden selected apps and reduced motion need no sensor.
-    val motionVisible by remember(home) {
+    // Keep the sensor stopped when the visible surface has no light-sensitive
+    // content. The gallery handles its own press feedback on Control Center.
+    val portablePanel = lens != null
+    val motionVisible by remember(home, portablePanel) {
         derivedStateOf {
-            if (home.settings || home.controlsVisible || home.menu != null || host.apps.isNullOrEmpty()) {
-                false
-            } else {
-                val current = home.style
-                val page = pager.currentPage
-                when {
-                    PortableLenses && current.styling.full -> true
-                    current.styling.full -> current.finish != Finish.Original
-                    current.styling.selected.isEmpty() -> false
-                    page == home.library -> true
-                    else -> {
-                        val slots = home.layout.cells
-                        val selected = current.styling.selected
-                        val visible = buildSet<String> {
-                            dockSlots.forEach { slots[it]?.let { id -> add(id) } }
-                            if (!current.minimal) {
-                                for (pos in pageStart(page) until pageStart(page + 1)) slots[pos]?.let { id -> add(id) }
-                            }
+            if (home.settings || home.menu != null || host.apps.isNullOrEmpty()) return@derivedStateOf false
+            val page = pager.currentPage
+            val surface = when {
+                home.controlsVisible -> HomeSurface.Controls
+                page == home.library -> HomeSurface.Library
+                else -> HomeSurface.Dock
+            }
+            home.style.motionTarget(surface, portablePanel) { selected, includeGrid ->
+                val apps = host.apps.orEmpty()
+                if (surface == HomeSurface.Library) {
+                    val query = home.query.trim()
+                    apps.any { (selected == null || it.installation in selected) && it.matchesQuery(query) }
+                } else {
+                    val slots = home.layout.cells
+                    val visible = buildSet {
+                        dockSlots.forEach { slots[it]?.let { id -> add(id) } }
+                        if (includeGrid || home.editing) {
+                            for (pos in pageStart(page) until pageStart(page + 1)) slots[pos]?.let { id -> add(id) }
                         }
-                        host.apps.orEmpty().any { it.id in visible && it.installation in selected }
                     }
+                    apps.any { it.id in visible && (selected == null || it.installation in selected) }
                 }
             }
         }
@@ -383,14 +384,9 @@ internal fun LiquidHome(host: HomeActivity) {
                 ) {
                     if (apps.isNullOrEmpty()) {
                         Column(Modifier.align(Alignment.Center), horizontalAlignment = Alignment.CenterHorizontally) {
-                            if (apps == null && !host.error) {
-                                if (style.quiet) Text("Loading apps…", color = Color.White) else CatalogProgress()
-                            }
-                            else {
-                                Text("No launchable apps available", color = Color.White)
-                                Pill("Try again") { host.refresh() }
-                                Pill("Home app settings") { host.open(Tool.Home) }
-                            }
+                            Text("No launchable apps available", color = Color.White)
+                            Pill("Try again") { host.refresh() }
+                            Pill("Home app settings") { host.open(Tool.Home) }
                         }
                     } else {
                         key(scene) { Pages(scene, appMap) }

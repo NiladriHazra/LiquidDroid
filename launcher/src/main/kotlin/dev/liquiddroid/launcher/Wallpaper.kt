@@ -49,17 +49,21 @@ import kotlin.math.roundToInt
 internal fun rememberPhoto(file: String, miniature: Boolean = false): Bitmap? {
     val context = LocalContext.current
     val assets = context.assets
-    val lowRam = remember(context) {
-        context.getSystemService(android.app.ActivityManager::class.java)?.isLowRamDevice == true
+    val compact = remember(context) {
+        val display = context.resources.displayMetrics
+        // The half-resolution Pearl export is 585×1266. Avoid uploading a
+        // three-megapixel texture to a small display or low-memory device.
+        context.getSystemService(android.app.ActivityManager::class.java)?.isLowRamDevice == true ||
+            maxOf(display.widthPixels, display.heightPixels) <= 1392
     }
-    return key(file, miniature) {
+    return key(file, miniature, compact) {
         produceState<Bitmap?>(null, assets) {
             value = withContext(Dispatchers.IO) {
                 val options = BitmapFactory.Options().apply {
                     inSampleSize = when {
                         miniature -> 8
                         file == "lagoon.jpg" -> 1
-                        PortableLenses || lowRam -> 2
+                        PortableLenses || compact -> 2
                         else -> 1
                     }
                 }

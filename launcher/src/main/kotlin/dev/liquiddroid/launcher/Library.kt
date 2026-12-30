@@ -29,6 +29,9 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 
+internal fun App.matchesQuery(query: String) =
+    name.contains(query, true) || packageName.contains(query, true)
+
 @Composable
 internal fun Library(home: Home) {
     val host = home.host
@@ -36,9 +39,7 @@ internal fun Library(home: Home) {
     val state = rememberLazyListState()
     val query = home.query.trim()
     val items = remember(host.apps, query) {
-        host.apps.orEmpty().filter {
-            it.name.contains(query, true) || it.info.componentName.packageName.contains(query, true)
-        }.sortedBy { !it.name.startsWith(query, true) }
+        host.apps.orEmpty().filter { it.matchesQuery(query) }.sortedBy { !it.name.startsWith(query, true) }
     }
     LaunchedEffect(query) { state.scrollToItem(0) }
     val covered = home.settings || home.controlsVisible || home.menu != null

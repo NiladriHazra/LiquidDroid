@@ -201,7 +201,9 @@ private fun Timeline(track: Track, quiet: Boolean, seek: (Long) -> Unit) {
     val state = track.transport
     var now by remember { mutableLongStateOf(SystemClock.elapsedRealtime()) }
     val duration = state.duration
-    var scrubbing by remember(track.identity, duration, state.canSeek) { mutableStateOf(false) }
+    var preview by remember(track.identity, duration, state.canSeek) { mutableStateOf<String?>(null) }
+    val scrubbing = preview != null
+    fun position(fraction: Float) = (duration * fraction.coerceIn(0f, 1f).toDouble()).roundToLong()
     val lifecycle = LocalLifecycleOwner.current.lifecycle
     LaunchedEffect(lifecycle, track.identity, state, scrubbing, quiet) {
         if (scrubbing) return@LaunchedEffect
@@ -214,6 +216,7 @@ private fun Timeline(track: Track, quiet: Boolean, seek: (Long) -> Unit) {
         }
     }
     val elapsed = state.at(now)
+    val label = preview ?: timelineLabel(elapsed)
     val ratio = if (duration > 0) ((elapsed ?: 0L).toFloat() / duration).coerceIn(0f, 1f) else 0f
     Column(Modifier.fillMaxWidth().padding(vertical = 6.dp)) {
         if (state.canSeek) {
@@ -221,17 +224,17 @@ private fun Timeline(track: Track, quiet: Boolean, seek: (Long) -> Unit) {
                 Playhead(ratio,
                     Modifier.fillMaxWidth().heightIn(min = 48.dp).semantics {
                         contentDescription = "Playback position"
-                        stateDescription = timelineLabel(elapsed)
+                        stateDescription = label
                     },
-                    { seek((duration * it.coerceIn(0f, 1f).toDouble()).roundToLong()) },
-                    { scrubbing = it })
+                    { seek(position(it)) },
+                    { value -> preview = value?.let { timelineLabel(position(it)) } })
             }
         } else if (duration > 0) {
             PlaybackProgress(ratio, quiet)
             Spacer(Modifier.height(6.dp))
         }
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-            Text(timelineLabel(elapsed), color = LocalContentColor.current.copy(alpha = .82f), fontSize = 12.sp)
+            Text(label, color = LocalContentColor.current.copy(alpha = .82f), fontSize = 12.sp)
             Text(if (duration > 0) timelineLabel(duration) else "Duration unknown", color = LocalContentColor.current.copy(alpha = .82f), fontSize = 12.sp)
         }
     }

@@ -2,7 +2,12 @@ package dev.liquiddroid.launcher
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.interaction.DragInteraction
+import androidx.compose.foundation.interaction.Interaction
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.ui.focus.FocusRequester
@@ -114,14 +119,39 @@ internal fun PlainHeader(
     }
 }
 
+// Material's draggable sends DragInteraction.Cancel before invoking the same
+// finish callback as a release. Clear the draft synchronously on that signal.
+private class SliderInteractions(
+    private val discard: () -> Unit,
+    private val delegate: MutableInteractionSource = MutableInteractionSource()
+) : MutableInteractionSource by delegate {
+    override suspend fun emit(interaction: Interaction) {
+        if (interaction is DragInteraction.Cancel) discard()
+        delegate.emit(interaction)
+    }
+
+    override fun tryEmit(interaction: Interaction): Boolean {
+        if (interaction is DragInteraction.Cancel) discard()
+        return delegate.tryEmit(interaction)
+    }
+}
+
 @Composable
-internal fun PlainPlayhead(value: Float, modifier: Modifier, seek: (Float) -> Unit, scrubbing: (Boolean) -> Unit) {
+internal fun PlainPlayhead(value: Float, modifier: Modifier, seek: (Float) -> Unit, preview: (Float?) -> Unit) {
     var drag by remember { mutableStateOf<Float?>(null) }
-    Slider(drag ?: value, { scrubbing(true); drag = it }, modifier, onValueChangeFinished = {
-        drag?.let(seek)
-        drag = null
-        scrubbing(false)
-    })
+    val currentPreview by rememberUpdatedState(preview)
+    val source = remember {
+        SliderInteractions(discard = {
+            drag = null
+            currentPreview(null)
+        })
+    }
+    Slider(drag ?: value, { preview(it); drag = it }, modifier, interactionSource = source,
+        onValueChangeFinished = {
+            drag?.let(seek)
+            drag = null
+            preview(null)
+        })
 }
 
 @Composable
@@ -145,5 +175,36 @@ internal fun PlainPageIndex(home: Home, modifier: Modifier) {
         onLongClick = { home.go((page + count - 1) % count) }),
         contentAlignment = Alignment.Center) {
         Text("${page + 1} / $count", color = Color.White)
+    }
+}
+
+@Composable
+internal fun <T> PlainChoiceStrip(
+    items: List<Pair<T, String>>, current: T, select: (T) -> Unit, modifier: Modifier
+) {
+    Row(modifier.selectableGroup()) {
+        items.forEach { (item, label) ->
+            val active = item == current
+            Surface(Modifier.weight(1f).selectable(active, role = Role.RadioButton) { select(item) },
+                color = if (active) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surface) {
+                Box(Modifier.heightIn(min = 48.dp), contentAlignment = Alignment.Center) { Text(label) }
+            }
+        }
+    }
+}
+
+@Composable
+internal fun <T> PlainChoiceMenu(
+    title: String, items: List<Pair<T, String>>, current: T, select: (T) -> Unit
+) {
+    Column(Modifier.fillMaxWidth().selectableGroup().semantics { contentDescription = title }) {
+        items.forEach { (value, name) ->
+            Row(Modifier.fillMaxWidth().heightIn(min = 48.dp)
+                .selectable(value == current, role = Role.RadioButton) { select(value) },
+                verticalAlignment = Alignment.CenterVertically) {
+                RadioButton(value == current, null)
+                Text(name, Modifier.padding(start = 12.dp), color = Color.White)
+            }
+        }
     }
 }
