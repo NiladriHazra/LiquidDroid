@@ -500,11 +500,12 @@
 +        }
 --- a/crates/compose/src/lib.rs
 +++ b/crates/compose/src/lib.rs
-@@ -5,0 +6,3 @@
+@@ -5,0 +6,4 @@
 +pub mod liquid;
 +pub mod material;
 +pub mod lens;
-@@ -9,0 +13 @@
++pub mod switch;
+@@ -9,0 +14 @@
 +pub mod transition;
 --- a/crates/compose/src/painter.rs
 +++ b/crates/compose/src/painter.rs
@@ -998,11 +999,14 @@
 -        (target + c1 * e1 + c2 * e2, c1 * r1 * e1 + c2 * r2 * e2)
 +        // Rune evaluates interrupted springs at the original position and velocity.
 +        rune_motion::Spring::from_omega_zeta(self.omega, self.zeta).sample(x0, v0, target, t)
-@@ -181,0 +163,3 @@
+@@ -181,0 +163,6 @@
 +    /// Glasmio control response, frequency = sqrt(stiffness) for unit mass.
 +    pub fn level(&self) -> Option<Spring> { self.spring(15.707963,1.) }
 +    pub fn release(&self) -> Option<Spring> { self.spring(12.566371,0.70) }
-@@ -184,0 +169,7 @@
++    /// LiquidDroid springs use seconds. Rune takes angular frequency.
++    pub fn lift(&self) -> Option<Spring> { self.spring(std::f32::consts::TAU/0.27,0.625) }
++    pub fn travel(&self) -> Option<Spring> { self.spring(std::f32::consts::TAU/0.30,0.75) }
+@@ -184,0 +172,7 @@
 +    }
 +    /// Keep the source readable as the glass starts moving, then hand
 +    /// off both opacities on a single curve. The midpoint is the first
@@ -1010,7 +1014,7 @@
 +    pub fn panel_content(&self,growing:bool)->(Duration,Duration) {
 +        if growing {(self.time(48.),self.time(148.))}
 +        else {(self.time(12.),self.time(104.))}
-@@ -244,0 +236,14 @@
+@@ -244,0 +239,14 @@
 +
 +    #[test]
 +    fn panel_handoff_has_one_owner_and_reduced_motion_has_no_delay() {
@@ -1752,6 +1756,58 @@
 @@ -252 +259 @@
 -        let r = ShellExecuteW(None, if admin { w!("runas") } else { w!("open") }, &HSTRING::from(target), &HSTRING::from(args), &HSTRING::from(dir), SW_SHOWNORMAL);
 +        let r = ShellExecuteW(None, w!("open"), &HSTRING::from(target), &HSTRING::from(args), &HSTRING::from(dir), SW_SHOWNORMAL);
+--- a/crates/platform/src/wins.rs
++++ b/crates/platform/src/wins.rs
+@@ -116,4 +116,3 @@
+-fn owner_of(h: HWND) -> Owner {
+-    unsafe {
+-        let mut pid = 0;
+-        GetWindowThreadProcessId(h, Some(&mut pid));
++fn window_pid(h:HWND)->u32{
++    unsafe {
++        let mut pid=pid(h);
+@@ -126,2 +125,7 @@
+-        Owner { aumid: window_aumid(h).or_else(|| process_aumid(pid)).unwrap_or_default(), exe: process_path(pid).unwrap_or_default(), pid }
+-    }
++        pid
++    }
++}
++/// Compare the current owner with the one that supplied the visible
++/// entry immediately before dispatching an activate or close command.
++pub fn current(h:isize,expected:u32)->bool{
++    expected!=0 && window_pid(hwnd(h))==expected
+@@ -150 +154,11 @@
+-                let o = owners.entry(id(h)).or_insert_with(|| owner_of(h)).clone();
++                let pid=window_pid(h);
++                if pid==0 {return None;}
++                // A replacement may reuse the same numeric HWND between
++                // adjacent enumerations, especially after Explorer restarts.
++                if owners.get(&id(h)).is_some_and(|o|o.pid!=pid) {
++                    owners.remove(&id(h));
++                }
++                let o=owners.entry(id(h)).or_insert_with(||Owner {
++                    aumid:window_aumid(h).or_else(||process_aumid(pid)).unwrap_or_default(),
++                    exe:process_path(pid).unwrap_or_default(),pid
++                }).clone();
+@@ -662,0 +677,18 @@
++    fn liquid_rejects_a_stale_or_differently_owned_window(){
++        // No enumeration, input, activation or close request on another app.
++        for _ in 0..120 {
++            unsafe {
++                let h=CreateWindowExW(WS_EX_TOOLWINDOW|WS_EX_NOACTIVATE,w!("STATIC"),w!("Owner fixture"),
++                    WS_POPUP,0,0,16,16,None,None,None,None).unwrap();
++                let key=id(h);
++                let pid=std::process::id();
++                assert!(current(key,pid));
++                assert!(!current(key,0));
++                assert!(!current(key,pid.wrapping_add(1)));
++                DestroyWindow(h).unwrap();
++                assert!(!current(key,pid));
++            }
++        }
++    }
++
++    #[test]
 --- a/crates/shapes/src/color.rs
 +++ b/crates/shapes/src/color.rs
 @@ -154,2 +154,3 @@
@@ -1814,7 +1870,10 @@
 @@ -68 +68 @@
 -            Act::Admin(id) => self.launch(id, true),
 +            Act::Admin(_) => {},
-@@ -113,14 +113 @@
+@@ -110,17 +110,4 @@
+-                    wins::close(h);
+-                }
+-            }
 -            Act::EndTask(id) => {
 -                let mut pids: Vec<u32> = self.st.wins.iter().filter(|w| self.st.owner.get(&w.hwnd) == Some(&id)).map(|w| w.pid).collect();
 -                pids.sort_unstable();
@@ -1829,8 +1888,16 @@
 -                    self.say(tr("Windows did not allow it"), "");
 -                }
 -            }
++                    if self.current_window(h) {wins::close(h);}
++                }
++            }
 +            Act::EndTask(_) | Act::EndProcess(_) => {}
-@@ -380,29 +367,2 @@
+@@ -127,0 +115 @@
++                if !self.current_window(h) {self.windows();return;}
+@@ -133 +121 @@
+-                wins::close(h);
++                if self.current_window(h) {wins::close(h);}
+@@ -380,29 +368,2 @@
 -            Act::Autostart(on) => {
 -                if let Err(e) = crate::install::set_autostart(on) {
 -                    self.say(tr("That did not work"), &e.message());
@@ -1862,9 +1929,9 @@
 -            }
 +            Act::Autostart(_) | Act::LookForUpdate | Act::Update => {}
 +            Act::Claude(to) => self.set(|c| c.ai.claude = to == Claude::App),
-@@ -412,0 +373 @@
+@@ -412,0 +374 @@
 +            Act::ToggleTaskbar => self.toggle_taskbar(),
-@@ -414,12 +375 @@
+@@ -414,12 +376 @@
 -            Act::RestartExplorer => util::thread("explorer", || {
 -                let mut pids: Vec<u32> = taskbar::explorer_bars().into_iter().map(wins::pid).collect();
 -                pids.dedup();
@@ -1884,33 +1951,37 @@
 -    walls: HashMap<isize, Rc<Bitmap>>,
 +    walls: HashMap<isize, (Rc<Bitmap>, Option<Rc<Bitmap>>)>,
 +    wall_epoch: std::sync::Arc<std::sync::atomic::AtomicU64>,
-@@ -253,0 +255,5 @@
+@@ -216,0 +218 @@
++    pub page_wheel:i32,
+@@ -253,0 +256,5 @@
 +        if !run.trial {
 +            use windows::Win32::UI::Input::KeyboardAndMouse::*;
 +            // A session-only escape route even if the bar stops drawing.
 +            unsafe { RegisterHotKey(Some(util::hwnd(host)),421,MOD_CONTROL | MOD_ALT | MOD_NOREPEAT,VK_Q.0 as u32)?; }
 +        }
-@@ -292,0 +299 @@
+@@ -292,0 +300 @@
 +            wall_epoch: Default::default(),
-@@ -358 +365 @@
+@@ -321,0 +330 @@
++            page_wheel:0,
+@@ -358 +367 @@
 -        if !a.st.cfg.general.welcomed && !run.hands_off {
 +        if !a.st.cfg.general.welcomed && !run.hands_off && !run.trial {
-@@ -529 +536 @@
+@@ -529 +538 @@
 -        let dance = self.visible && !self.game && playing && !self.motion.reduced && self.screens.iter().any(|s| s.has_wave());
 +        let dance = self.st.cfg.look.audio_levels && self.visible && !self.game && playing && !self.motion.reduced && self.screens.iter().any(|s| s.has_wave());
-@@ -611 +618,3 @@
+@@ -611 +620,3 @@
 -                self.after(Tick::Look, 2000);
 +                // WinEvents bring foreground and movement changes immediately.
 +                // This is only a slow fallback for missed events.
 +                self.after(Tick::Look, if !self.visible || self.game { 15000 } else { 5000 });
-@@ -676 +685,3 @@
+@@ -676 +687,3 @@
 -                jobs::limits(&self.link, &self.st.cfg.ai);
 +                let ai = &self.st.cfg.ai;
 +                if !ai.t3 && !ai.claude && !ai.codex && ai.sources.is_empty() { return; }
 +                jobs::limits(&self.link, ai);
-@@ -704,0 +716 @@
+@@ -704,0 +718 @@
 +                    for s in &mut self.screens {s.trim();}
-@@ -788,0 +801,8 @@
+@@ -788,0 +803,8 @@
 +                let look=util::system_look();
 +                if look!=self.st.look {
 +                    self.st.look=look;
@@ -1919,7 +1990,7 @@
 +                    self.wallpaper();
 +                    self.dirty |= topic::ALL;
 +                }
-@@ -814,0 +835,7 @@
+@@ -814,0 +837,7 @@
 +            Ev::Call(Call::Preview) => {
 +                if self.run.trial {
 +                    self.open(What::Settings(Page::General), None, None);
@@ -1927,19 +1998,19 @@
 +                    self.enter_preview();
 +                }
 +            }
-@@ -1150 +1177,2 @@
+@@ -1150 +1179,2 @@
 -            Msg::Wallpaper(small, accent, blurred) => {
 +            Msg::Wallpaper(id, small, accent, blurred) => {
 +                if id != self.wall_epoch.load(Relaxed) {return;}
-@@ -1152 +1180,3 @@
+@@ -1152 +1182,3 @@
 -                self.walls = blurred.into_iter().map(|(id, p)| (id, Bitmap::new(p.w, p.h, p.bgra))).collect();
 +                self.walls = blurred.into_iter().map(|(id, p, thin)| {
 +                    (id, (Bitmap::new(p.w,p.h,p.bgra),thin.map(|t|Bitmap::new(t.w,t.h,t.bgra))))
 +                }).collect();
-@@ -1207 +1237 @@
+@@ -1207 +1239 @@
 -        self.st.cfg.look.glass == Glass::Wallpaper || (self.st.cfg.look.glass == Glass::Live && !util::win11())
 +        matches!(self.st.cfg.look.glass, Glass::Wallpaper | Glass::Clear) || (self.st.cfg.look.glass == Glass::Live && !util::win11())
-@@ -1213,2 +1243,8 @@
+@@ -1213,2 +1245,8 @@
 -            let wall = self.walls.get(&s.m.id).filter(|_| use_wall);
 -            let _ = s.restyle(&self.st, self.motion, solid, wall);
 +            let plates = self.walls.get(&s.m.id);
@@ -1950,22 +2021,22 @@
 +            // being decoded, including at startup and during a theme switch.
 +            let pending = use_wall && wall.is_none();
 +            let _ = s.restyle(&self.st, self.motion, solid || pending, wall, edge, thin);
-@@ -1219 +1255 @@
+@@ -1219 +1257 @@
 -        let v = if self.wallpaper_glass() { self.screens.iter().map(|s| (s.m.id, s.m.x, s.m.y, s.m.w, s.m.h)).collect() } else { vec![] };
 +        let v = if !self.solid() { self.screens.iter().map(|s| (s.m.id, s.m.x, s.m.y, s.m.w, s.m.h, s.scale)).collect() } else { vec![] };
-@@ -1221 +1257,3 @@
+@@ -1221 +1259,3 @@
 -        jobs::wallpaper(&self.link, main, v);
 +        use smooth_compose::material::Finish;
 +        let finish=if self.st.cfg.look.glass==Glass::Clear {Finish::Clear} else if self.wallpaper_glass() {Finish::Regular} else {Finish::Live};
 +        jobs::wallpaper(&self.link, main, v, finish, self.st.pal.dark, self.wall_epoch.clone());
-@@ -1258,0 +1297 @@
+@@ -1258,0 +1299 @@
 +            self.work_bounds();
-@@ -1312,0 +1352 @@
+@@ -1312,0 +1354 @@
 +        keys::TRAY.store(on && self.st.replacing, Relaxed);
-@@ -1315 +1355 @@
+@@ -1315 +1357 @@
 -        let alt_tab = !self.run.trial && g.alt_tab;
 +        let alt_tab = on && g.alt_tab;
-@@ -1327,0 +1368,22 @@
+@@ -1327,0 +1370,22 @@
 +    // Explorer owns the real notification area. Reveal it without capturing
 +    // other programs' icon messages, and without persisting any preference.
 +    pub fn toggle_taskbar(&mut self) {
@@ -1988,9 +2059,9 @@
 +        self.work_bounds();
 +        self.after(Tick::Display, 500);
 +    }
-@@ -1330 +1391,0 @@
+@@ -1330 +1393,0 @@
 -        self.take_keys();
-@@ -1333,2 +1394,9 @@
+@@ -1333,2 +1396,9 @@
 -        if on && g.replace_taskbar {
 -            taskbar::hide();
 +        self.st.replacing = on && g.replace_taskbar;
@@ -2002,13 +2073,13 @@
 +                    "Windows could not hand over the taskbar. LiquidDroid is running in preview."));
 +                return;
 +            }
-@@ -1336,3 +1403,0 @@
+@@ -1336,3 +1405,0 @@
 -            // Better before there is a tray host of ours in between, but not at any price.
 -            taskbar::finish(Duration::from_millis(300));
 -            tray::start(self.link.post(Msg::Tray));
-@@ -1343,0 +1409 @@
+@@ -1343,0 +1411 @@
 +        self.take_keys();
-@@ -1344,0 +1411,13 @@
+@@ -1344,0 +1413,13 @@
 +    }
 +    // Preview occupies only the usable work area on each display. Its
 +    // invisible hit region must end before the native taskbar as well.
@@ -2022,17 +2093,35 @@
 +                self.dirty |= topic::ALL;
 +            }
 +        }
-@@ -1347,0 +1427 @@
+@@ -1347,0 +1429 @@
 +        self.work_bounds();
-@@ -1350 +1430 @@
+@@ -1350 +1432 @@
 -        let on = c.bar.reserve_space && c.bar.hide == Hide::Never && c.general.replace_taskbar && !self.run.trial;
 +        let on = c.bar.reserve_space && c.bar.hide == Hide::Never && self.st.replacing && !self.st.reveal_tray;
-@@ -1559 +1639 @@
+@@ -1391,0 +1474,3 @@
++    pub fn current_window(&self,h:isize)->bool{
++        self.st.wins.iter().find(|w|w.hwnd==h).is_some_and(|w|wins::current(h,w.pid))
++    }
+@@ -1432,0 +1518,13 @@
++        if !self.switch_all.is_empty() && list!=st.wins {
++            // Retain order and the user's selected owner when another
++            // window closes. Do not adopt a different app's recycled HWND.
++            let before=st.switch.get(st.selected).copied();
++            let old:HashMap<_,_>=st.wins.iter().map(|w|(w.hwnd,w.pid)).collect();
++            let keep:std::collections::HashSet<_>=list.iter().filter_map(|w|
++                (old.get(&w.hwnd)==Some(&w.pid)).then_some(w.hwnd)).collect();
++            self.switch_all.retain(|h|keep.contains(h));
++            st.switch.retain(|h|keep.contains(h));
++            st.selected=before.and_then(|h|st.switch.iter().position(|q|*q==h))
++                .unwrap_or_else(||st.selected.min(st.switch.len().saturating_sub(1)));
++            self.dirty|=topic::VIEW;
++        }
+@@ -1559 +1657 @@
 -        (util::monitor_at(x, y) == s.m.id).then_some(if self.st.cfg.bar.edge == Edge::Bottom { s.m.y + s.m.h - y } else { y - s.m.y })
 +        (util::monitor_at(x, y) == s.m.id).then_some(if self.st.cfg.bar.edge == Edge::Bottom { s.m.y + (s.ctx.h * s.scale).round() as i32 - y } else { y - s.m.y })
-@@ -1587,0 +1668 @@
+@@ -1587,0 +1686 @@
 +        if !self.st.cfg.bar.order.contains(&Island::ScreenTime) { return; }
-@@ -2122 +2203,2 @@
+@@ -2122 +2221,2 @@
 -            if was.look.glass != now.look.glass {
 +            if was.look.glass != now.look.glass || was.look.theme != now.look.theme {
 +                self.walls.clear();
@@ -2138,25 +2227,40 @@
 +    HSTRING::from(format!("Local\\LiquidDroidShell-{id:016x}"))
 --- a/crates/shell/src/input.rs
 +++ b/crates/shell/src/input.rs
-@@ -37 +37 @@
+@@ -9 +9 @@
+-use crate::views::topic;
++use crate::views::{self,topic};
+@@ -34,0 +35 @@
++        dial:Option<smooth_compose::switch::Drag>,
+@@ -37 +38 @@
 -    Slide(Slide, Rect, bool),
 +    Slide(Slide, Rect, bool, isize, Slot, Place),
-@@ -166,3 +166,3 @@
+@@ -112,0 +114,9 @@
++        if let Grab::Press{win,slot,place,x:start,dial:Some(drag),..}=&mut self.grab {
++            if h!=*win {return;}
++            if let Some(value)=drag.preview(x-*start){
++                let place=*place;
++                let _=self.screens[n].with(&self.st,self.motion,*slot,|_,surface|
++                    surface.page.preview_switch(place,value));
++            }
++            return;
++        }
+@@ -166,3 +176,3 @@
 -            Grab::Slide(s, r, thick) => {
 -                let (s, r, thick) = (s.clone(), *r, *thick);
 -                self.slide(&s, r, thick, x);
 +            Grab::Slide(s,r,thick,win,slot,place) => {
 +                let (s,r,thick,win,slot,place)=(s.clone(),*r,*thick,*win,*slot,*place);
 +                if h==win {self.slide(&s,r,thick,x,n,slot,place);}
-@@ -228,0 +229,4 @@
+@@ -228,0 +239,4 @@
 +        if let (Some((_,slot,_)),Some((x,y)))=(hit,at) {
 +            let _=self.screens[n].with(&self.st,self.motion,slot,|cx,s|
 +                s.glass.light(Some(((x-s.rect.x)*cx.scale,(y-s.rect.y)*cx.scale)),cx.motion.follow()));
 +        }
-@@ -240 +244 @@
+@@ -240 +254 @@
 -                let _ = self.screens[k].with(&self.st, self.motion, slot, |cx, s| s.page.hover(cx, None));
 +                let _ = self.screens[k].with(&self.st, self.motion, slot, |cx, s| { s.glass.light(None,cx.motion.follow())?; s.page.hover(cx,None) });
-@@ -382,3 +386,6 @@
+@@ -382,3 +396,6 @@
 -                let thick = spot.r.h > 26.0;
 -                self.slide(s, r, thick, x);
 -                Grab::Slide(s.clone(), r, thick)
@@ -2166,12 +2270,41 @@
 +                let thick = spot.r.h > 26.0 && !matches!(s,Slide::Volume|Slide::Brightness(_));
 +                self.slide(s,r,thick,x,n,slot,place);
 +                Grab::Slide(s.clone(),r,thick,h,slot,place)
-@@ -403 +410,2 @@
+@@ -396 +413,6 @@
+-                Grab::Press { win: h, slot, place, label: spot.label.clone(), button, x, y, drag: spot.drag.clone(), take: spot.take }
++                let dial=match spot.role {
++                    Role::Toggle(on) if spot.is_switch && button==Button::Left=>
++                        Some(smooth_compose::switch::Drag::new(on,r.w/spot.r.w.max(1.))),
++                    _=>None,
++                };
++                Grab::Press { win: h, slot, place, label: spot.label.clone(), button, x, y, drag: spot.drag.clone(), take: spot.take, dial }
+@@ -403 +425,2 @@
 -            s.page.press(cx, place, at.map(|(x, y)| (x - s.rect.x, y - s.rect.y)))?;
 +            let point=at.map(|(x,y)|s.projection(cx.scale,Instant::now()).local(x,y));
 +            s.page.press(cx,place,point)?;
-@@ -476 +484,7 @@
+@@ -434 +457 @@
+-            Grab::Press { win, slot, place, label, button: b, .. } if win == h && b == button => {
++            Grab::Press { win, slot, place, label, button: b, x:start,dial,.. } if win == h && b == button => {
+@@ -441,0 +465,7 @@
++                }
++                if let Some(drag)=dial {
++                    // Read the release position even if WM_MOUSEMOVE was
++                    // coalesced. Never toggle twice or undo another writer.
++                    if !spot.is_switch || !matches!(spot.role,Role::Toggle(on) if drag.change(x-start,on)) {
++                        return;
++                    }
+@@ -472,5 +502,13 @@
+-            Grab::Press { slot, place, .. } => {
+-                self.squeeze(n, slot, false);
+-                self.feel(n, slot, place, None);
+-            }
 -            Grab::Slide(s, ..) => self.slide_end(&s),
++            Grab::Press { win,slot, place, .. } => {
++                if let Some(original)=self.index(win){
++                    self.squeeze(original, slot, false);
++                    self.feel(original, slot, place, None);
++                }
++            }
 +            Grab::Slide(s,r,thick,win,slot,place) => {
 +                // WM_LBUTTONUP can arrive before the last WM_MOUSEMOVE.
 +                if h==win && button==Button::Left && matches!(s,Slide::Volume|Slide::Brightness(_)) {
@@ -2179,10 +2312,10 @@
 +                }
 +                self.meter_end(&s,win,slot,place);
 +            }
-@@ -500 +514 @@
+@@ -500 +538 @@
 -            Grab::Slide(s, ..) => self.slide_end(&s),
 +            Grab::Slide(s,_,_,win,slot,place) => self.meter_end(&s,win,slot,place),
-@@ -518,3 +532,22 @@
+@@ -518,3 +556,22 @@
 -    fn slide(&mut self, s: &Slide, r: Rect, thick: bool, x: f32) {
 -        let v = if thick { (x - r.x - r.h / 2.0) / (r.w - r.h) } else { (x - r.x) / r.w };
 -        self.slide_to(s, v.clamp(0.0, 1.0));
@@ -2208,11 +2341,11 @@
 +            // Keep changes already queued by keyboard, audio or other apps.
 +            self.dirty=(self.dirty & !topic::SOUND) | pending;
 +        }
-@@ -528 +561,2 @@
+@@ -528 +585,2 @@
 -                (self.st.sound.volume, self.st.sound.muted) = (v, false);
 +                self.st.sound.volume=v;
 +                if v>0. {self.st.sound.muted=false;}
-@@ -556 +590,13 @@
+@@ -556 +614,13 @@
 -    fn slide_end(&mut self, s: &Slide) {
 +    fn meter_end(&mut self,s:&Slide,win:isize,slot:Slot,place:Place) {
 +        if matches!(s,Slide::Volume|Slide::Brightness(_)) {
@@ -2227,22 +2360,80 @@
 +        self.slide_end(s);
 +    }
 +    fn slide_end(&mut self,s:&Slide) {
-@@ -684 +730,4 @@
+@@ -609,0 +680,9 @@
++        if matches!(self.screens[n].surface(slot).map(|s| &s.what),Some(What::Switcher)) {
++            self.page_wheel+=delta;
++            let ticks=self.page_wheel/120;
++            self.page_wheel%=120;
++            for _ in 0..ticks.unsigned_abs().min(8){
++                self.go_switcher(ticks<0,true);
++            }
++            return;
++        }
+@@ -684 +763,4 @@
 -        let Some((left, size)) = self.screens[n].surface(slot).and_then(|s| s.page.edit(f).map(|(r, q)| (r.x + s.rect.x, q))) else { return };
 +        let Some(surface)=self.screens[n].surface(slot) else{return;};
 +        let Some((bounds,size))=surface.page.edit(f) else{return;};
 +        let (x,_)=surface.projection(self.screens[n].scale,Instant::now()).local(x,0.);
 +        let left=bounds.x;
-@@ -1016 +1065 @@
+@@ -790,0 +873,6 @@
++        if k==VK_ESCAPE && matches!(self.grab,Grab::Press {dial:Some(_),..}) {
++            self.let_go();
++            win::capture(None);
++            self.key_used=true;
++            return;
++        }
+@@ -1016 +1104 @@
 -                if let Some(r) = s.surface(slot).and_then(|f| Some(f.page.caret()?.offset(f.rect.x, f.rect.y))) {
 +                if let Some(r) = s.surface(slot).and_then(|f| Some(f.projection(s.scale,Instant::now()).screen(f.page.caret()?))) {
-@@ -1059,5 +1108 @@
+@@ -1059,5 +1147 @@
 -            Key::Tray => {
 -                self.open(What::Quick(Quick::Main), Some(self.here()), None);
 -                // The icons only have places once Quick settings has been painted.
 -                self.focus_tray = true;
 -            }
 +            Key::Tray => self.toggle_taskbar(),
+@@ -1093 +1177 @@
+-                let to = self.st.switch.get(self.st.selected).copied();
++                let to=self.st.switch.get(self.st.selected).copied().filter(|h|self.current_window(*h));
+@@ -1148,0 +1233 @@
++        self.page_wheel=0;
+@@ -1156 +1241,2 @@
+-            VK_UP | VK_DOWN => return self.go_switcher(if k == VK_UP { -1.0 } else { 1.0 }),
++            VK_UP | VK_DOWN => return self.go_switcher(k==VK_DOWN,false),
++            VK_PRIOR | VK_NEXT => return self.go_switcher(k==VK_NEXT,true),
+@@ -1159 +1245 @@
+-                    wins::close(h);
++                    if self.current_window(h) {wins::close(h);}
+@@ -1170,2 +1256,5 @@
+-                let i = (k.0 - VK_1.0) as usize;
+-                if i < self.st.switch.len() {
++                let key=(k.0-VK_1.0) as usize;
++                let target=if let Some((n,_))=self.front().filter(|_|self.panel()==Some(&What::Switcher)) {
++                    views::switcher::pages(&self.st,self.screens[n].ctx).number(key)
++                } else {(key<self.st.switch.len()).then_some(key)};
++                if let Some(i)=target {
+@@ -1186,12 +1275,8 @@
+-    /// One row up or down.
+-    fn go_switcher(&mut self, dy: f32) {
+-        let Some((n, slot)) = self.front() else { return };
+-        let Some(s) = self.screens[n].surface(slot) else { return };
+-        let Some(here) = s.page.out.spots.get(self.st.selected).map(|s| s.r) else { return };
+-        let best = s.page.out.spots.iter().enumerate().filter(|(_, s)| (s.r.y - here.y) * dy > 1.0).min_by(|a, b| {
+-            let d = |r: &Rect| (r.y - here.y).abs() * 10.0 + (r.cx() - here.cx()).abs();
+-            d(&a.1.r).total_cmp(&d(&b.1.r))
+-        });
+-        if let Some((i, _)) = best {
+-            self.st.selected = i;
+-            self.dirty |= topic::VIEW;
++    fn go_switcher(&mut self,down:bool,page:bool){
++        let Some((n,_))=self.front() else {return;};
++        let layout=views::switcher::pages(&self.st,self.screens[n].ctx);
++        let at=self.st.selected;
++        let to=if page {layout.page(at,down)}else{layout.row(at,down)};
++        if to!=at {
++            self.st.selected=to;
++            self.dirty|=topic::VIEW;
 --- a/crates/shell/src/jobs.rs
 +++ b/crates/shell/src/jobs.rs
 @@ -67 +67 @@
@@ -2294,9 +2485,10 @@
 +        if serial.load(Relaxed) == id {link.send(Msg::Wallpaper(id,small,accent,plates));}
 --- a/crates/shell/src/main.rs
 +++ b/crates/shell/src/main.rs
-@@ -4,0 +5 @@
+@@ -4,0 +5,2 @@
 +mod controls;
-@@ -30,8 +31 @@
++mod switch;
+@@ -30,8 +32 @@
 -const HELP: &str = "smooth [option]
 -  (nothing)     start, or open the settings of the running copy
 -  --try         start beside the Windows taskbar: nothing is hidden, no keys are taken
@@ -2306,7 +2498,7 @@
 -  --uninstall   remove that copy
 -  --version";
 +const HELP: &str = "LiquidDroid Shell [--try | --replace | --quit | --restore | --version]";
-@@ -40,0 +35,8 @@
+@@ -40,0 +36,8 @@
 +
 +fn report_restore_failure(show:bool) -> ! {
 +    if show {
@@ -2315,14 +2507,14 @@
 +    }
 +    std::process::exit(4)
 +}
-@@ -50,6 +51,0 @@
+@@ -50,6 +52,0 @@
 -    let end = |r: windows::core::Result<()>| {
 -        if let Err(e) = r {
 -            install::failed(&e);
 -            std::process::exit(1);
 -        }
 -    };
-@@ -59 +55,18 @@
+@@ -59 +56,18 @@
 -        "" | "--try" => run(first == "--try"),
 +        "" | "--try" => run(true),
 +        "--replace" | "--guard-preview" => {
@@ -2342,7 +2534,7 @@
 +            }
 +            run(false);
 +        }
-@@ -66,6 +79 @@
+@@ -66,6 +80 @@
 -        "--guard" => guard::detach(arg(1).parse().unwrap_or(0)),
 -        "--watch" => guard::watch(arg(1).parse().unwrap_or(0)),
 -        "--handover" => update::hand_over(arg(1).parse().unwrap_or(0), arg(2), &args[3.min(args.len())..]),
@@ -2350,7 +2542,7 @@
 -        "--quit" => {
 -            // Come back only when it is gone, so that whatever follows can start a new one.
 +        "--restore" | "--quit" => {
-@@ -73 +81,8 @@
+@@ -73 +82,8 @@
 -                guard::ended(pid, Duration::from_secs(10));
 +                if !guard::ended(pid, Duration::from_secs(6)) {report_restore_failure(first!="--quit");}
 +            }
@@ -2360,14 +2552,14 @@
 +                if taskbar::hidden() {report_restore_failure(first!="--quit");}
 +            } else {
 +                report_restore_failure(first!="--quit");
-@@ -76,3 +90,0 @@
+@@ -76,3 +91,0 @@
 -        "--install" => end(install::install()),
 -        "--uninstall" => end(install::uninstall()),
 -        "--claude-statusline" => install::claude_line(),
-@@ -92 +104 @@
+@@ -92 +105 @@
 -        match win::call(win::Call::Show) {
 +        match win::call(if trial {win::Call::Preview} else {win::Call::Show}) {
-@@ -99,7 +111,5 @@
+@@ -99,7 +112,5 @@
 -    let screens = var("SMOOTH_SCREEN").map_or(0, |s| s.split(',').filter_map(|n| n.trim().parse::<u32>().ok()).filter(|n| *n < 32).fold(0, |bits, n| bits | 1 << n));
 -    let how = app::Run { trial, hands_off: var("SMOOTH_TEST").is_some(), screens };
 -    if !trial {
@@ -2380,10 +2572,10 @@
 +    // We own the instance mutex. Even a preview must retire a stale
 +    // replacement receipt if it starts before the prior guard wakes.
 +    if taskbar::hidden() { taskbar::give_back(PATIENCE); }
-@@ -115 +125 @@
+@@ -115 +126 @@
 -            taskbar::give_back(PATIENCE);
 +            if !trial { taskbar::give_back(PATIENCE); }
-@@ -120 +130 @@
+@@ -120 +131 @@
 -            taskbar::give_back(PATIENCE);
 +            if !trial { taskbar::give_back(PATIENCE); }
 --- a/crates/shell/src/overlay.rs
@@ -2498,18 +2690,32 @@
 +                glass.light(None,None)?;
 +            }
 +        }
-@@ -62,0 +115,4 @@
+@@ -62,0 +115,18 @@
 +        if let Some(path)=val("visual") {visual_proof::run(&gfx,&st,path);}
 +        if let Some(path)=val("exercise") { interaction::exercise(&gfx,&mut st,path)?; }
 +        if let Some(path)=val("motion") { motion_frames(&gfx,&st,path)?; }
 +        if name=="bar" || name=="scene" { st.code=None; }
-@@ -71 +127 @@
++        if name=="switcher" && has("many"){
++            // Fixture only. Reuse app icons rather than registering any
++            // third-party thumbnail or synthesising screen content.
++            let count=st.wins.len();
++            for i in count..113 {
++                let mut w=st.wins[i%count].clone();
++                let app=st.owner.get(&w.hwnd).cloned().unwrap_or_default();
++                w.hwnd=-(i as isize+1);
++                st.owner.insert(w.hwnd,app);
++                st.switch.push(w.hwnd);
++                st.wins.push(w);
++            }
++            st.selected=53;
++        }
+@@ -71 +141 @@
 -            let (w, h, px) = paint(&gfx, &st, &list, scale)?;
 +            let (w,h,px)=if name=="scene" {specimen::scene(&gfx,&st,scale)?} else {paint(&gfx,&st,&list,scale,viewport)?};
-@@ -90 +146 @@
+@@ -90 +160 @@
 -        "bar" => return Some(vec![]),
 +        "bar" | "scene" => return Some(vec![]),
-@@ -397,7 +453,2 @@
+@@ -397,7 +467,2 @@
 -fn glass(p: &mut Painter, st: &State, r: Rect, radius: f32) {
 -    for i in (1..=14).rev() {
 -        let g = i as f32 * 1.6;
@@ -2519,24 +2725,30 @@
 -    p.stroke(r, radius, 1.0, st.pal.rim);
 +fn glass(p:&mut Painter,st:&State,r:Rect,radius:f32,frost:Option<&specimen::Films>) {
 +    specimen::surface(p,st,r,radius,frost,specimen::finish(st),false);
-@@ -452 +503 @@
+@@ -431,3 +496,2 @@
+-        for (_, r) in &out.thumbs {
+-            p.fill_gradient(*r, 9.0, &[(0.0, rgb(0x2b3350)), (1.0, rgb(0x10131f))], false);
+-        }
++        // Leave the actual unavailable-thumbnail fallback visible.
++        // The offscreen fixture has no desktop or DWM sources.
+@@ -452 +516 @@
 -fn paint(gfx: &Rc<Gfx>, st: &State, list: &[What], scale: f32) -> Result<(u32, u32, Vec<u8>)> {
 +fn paint(gfx: &Rc<Gfx>, st: &State, list: &[What], scale: f32,viewport:(f32,f32)) -> Result<(u32, u32, Vec<u8>)> {
-@@ -454 +505 @@
+@@ -454 +518 @@
 -    let mut ctx = Ctx { apps: 10, monitor: 1, w: 1920.0, h: 1080.0 };
 +    let mut ctx = Ctx { apps: 10, monitor: 1, w:viewport.0,h:viewport.1 };
-@@ -462,0 +514 @@
+@@ -462,0 +527 @@
 +    let frost=st.wallpaper.as_ref().map(|wall|specimen::frost(wall,specimen::finish(st),st.pal.dark,w,h));
-@@ -474 +526 @@
+@@ -474 +539 @@
 -                    glass(p, st, r, views::radius(&what, r.h));
 +                    glass(p, st, r, views::radius(&what, r.h),frost.as_ref());
-@@ -480 +532 @@
+@@ -480 +545 @@
 -                glass(p, st, r, views::radius(x, r.h));
 +                glass(p, st, r, views::radius(x, r.h),frost.as_ref());
-@@ -492 +544 @@
+@@ -492 +557 @@
 -    cfg.bar.order = vec![Island::Wallpaper, Island::Github, Island::Cpu, Island::Memory, Island::Status, Island::Pill, Island::Apps, Island::Ai, Island::Disk, Island::ShowDesktop];
 +    cfg.bar.order = vec![Island::Status, Island::Pill, Island::Apps];
-@@ -561,10 +612,0 @@
+@@ -561,10 +625,0 @@
 -    let mut cover = vec![];
 -    for y in 0..96u32 {
 -        for x in 0..96u32 {
@@ -2547,16 +2759,16 @@
 -    let cover = Arc::new(Pixels { w: 96, h: 96, bgra: cover });
 -    let tint = smooth_core::color::accent(&cover.rgba());
 -    st.cover = Some((cover.clone(), Bitmap::new(96, 96, cover.bgra.clone()), tint));
-@@ -573 +615 @@
+@@ -573 +628 @@
 -        title: "Northern Lights".into(),
 +        title: "Blue Hour".into(),
-@@ -575 +617 @@
+@@ -575 +630 @@
 -        cover: Some(cover),
 +        cover: None,
-@@ -676 +718 @@
+@@ -676 +731 @@
 -    st.wallpapers = os::wallpaper::choices(12);
 +    // Isolated rendering never opens personal wallpaper choices.
-@@ -679,0 +722,75 @@
+@@ -679,0 +735,75 @@
 +
 +// App-only motion evidence. Sample the actual compositor geometry track, then
 +// paint the panel's own Direct2D content at those coordinates. No screen DC.
@@ -2724,7 +2936,13 @@
 +                    glass.source(p).map(|l|l.offset(offset.x,offset.y))
 +                } else {None};
 +                b.paint(cx,w,true)?;
-@@ -585,0 +619,15 @@
+@@ -585,0 +619,21 @@
++    pub fn preview_switch(&mut self,p:Place,v:f32)->Result<bool>{
++        match p {
++            Place::Chrome(i)=>self.pieces.toggle(i,v),
++            Place::Body(i)=>if let Some(b)=&mut self.body{b.parts.toggle(i,v)}else{Ok(false)},
++        }
++    }
 +    pub fn meter(&mut self,cx:&Cx,p:Place,kind:&crate::state::Slide,value:f32,overflow:Option<f32>)->Result<bool> {
 +        let (spots,pieces,i)=match p {
 +            Place::Chrome(i)=>(&mut self.out.spots,&mut self.pieces,i),
@@ -2740,12 +2958,12 @@
 +        }
 +        Ok(false)
 +    }
-@@ -588,0 +637,4 @@
+@@ -588,0 +643,4 @@
 +        match p {
-+            Place::Chrome(i) => self.pieces.press(cx.motion,i,at.is_some())?,
-+            Place::Body(i) => if let Some(b)=&mut self.body {b.parts.press(cx.motion,i,at.is_some())?;},
++            Place::Chrome(i) => self.pieces.press(cx,i,at.is_some())?,
++            Place::Body(i) => if let Some(b)=&mut self.body {b.parts.press(cx,i,at.is_some())?;},
 +        }
-@@ -759,0 +812,9 @@
+@@ -759,0 +818,9 @@
 +    fn project(&mut self,glass:&Glass) -> Result<()> {
 +        glass.project(&self.root)?;
 +        glass.project(&self.above)?;
@@ -2755,26 +2973,26 @@
 +    pub fn resolving(&self)->bool {
 +        self.detail_until.is_some() && self.root.cast::<LayerVisual>().and_then(|layer|layer.Effect()).is_ok()
 +    }
-@@ -776 +837,5 @@
+@@ -776 +843,5 @@
 -        self.gone.iter().map(|g| g.2).min()
 +        if self.detail_until.is_some_and(|end|now>=end) {
 +            remove_detail(&self.root);
 +            self.detail_until=None;
 +        }
 +        self.gone.iter().map(|g| g.2).chain(self.detail_until).min()
-@@ -787 +852,5 @@
+@@ -787 +858,5 @@
 -    old: Vec<(Page, Instant)>,
 +    old: Vec<(Page, Instant, bool)>,
 +    // Keep at most one group of detached Quick Settings control layers
 +    // during rapid reversals. Never retain a page or a text-entry field.
 +    spare: crate::controls::Parts,
 +    ready: Option<Instant>,
-@@ -801 +870 @@
+@@ -801 +876 @@
 -        let mut s = Surface { what: what.clone(), key: views::key(cx.st, what), swapped: false, page: Page::new(cx, &glass)?, glass, old: vec![], rect: r };
 +        let mut s = Surface { what: what.clone(), key: views::key(cx.st, what), swapped: false, page: Page::new(cx, &glass, false)?, glass, old: vec![], spare: Default::default(), ready: None, rect: r };
-@@ -816,0 +886 @@
+@@ -816,0 +892 @@
 +        let save = matches!(self.what, What::Quick(crate::state::Quick::Main));
-@@ -827 +897,14 @@
+@@ -827 +903,14 @@
 -            let mut next = Page::new(cx, &self.glass)?;
 +            let morph = r.h.max(self.rect.h)>r.h.min(self.rect.h)*1.75 && !cx.motion.reduced && spring.is_some();
 +            let soften = morph && cx.st.look.transparency && cx.st.cfg.look.glass!=smooth_core::config::Glass::Solid
@@ -2790,7 +3008,7 @@
 +                    next=Page::new(cx,&self.glass,soften)?;
 +                }
 +            }
-@@ -839,13 +922,29 @@
+@@ -839,13 +928,29 @@
 -            let (out, into) = (cx.motion.content_out(), cx.motion.content_in());
 -            if !into.is_zero() {
 -                let (ax, ay) = self.glass.anchor();
@@ -2833,17 +3051,17 @@
 +            };
 +            let was=std::mem::replace(&mut self.page,next);
 +            self.old.push((was,Instant::now()+out,save));
-@@ -859,0 +959 @@
+@@ -859,0 +965 @@
 +        self.ready = None;
-@@ -861 +961,3 @@
+@@ -861 +967,3 @@
 -        for (p, _) in self.old.drain(..) {
 +        if cx.motion.reduced { self.glass.move_to(self.shape(cx,self.rect),None)?; }
 +        self.spare=Default::default();
 +        for (p, _, _) in self.old.drain(..) {
-@@ -864 +966 @@
+@@ -864 +972 @@
 -        let mut next = Page::new(cx, &self.glass)?;
 +        let mut next = Page::new(cx, &self.glass,false)?;
-@@ -872,3 +974,16 @@
+@@ -872,3 +980,16 @@
 -    /// A point of the overlay as a point of the page, if it is on this glass.
 -    pub fn local(&self, x: f32, y: f32) -> Option<(f32, f32)> {
 -        self.rect.contains(x, y).then_some((x - self.rect.x, y - self.rect.y))
@@ -2863,11 +3081,11 @@
 +    pub fn trim(&mut self) {
 +        self.spare=Default::default();
 +        self.glass.trim();
-@@ -878 +993,2 @@
+@@ -878 +999,2 @@
 -        self.old.retain(|(p, t)| {
 +        let spare=&mut self.spare;
 +        self.old.retain_mut(|(p, t, save)| {
-@@ -880,0 +997,3 @@
+@@ -880,0 +1003,3 @@
 +                if *save && p.pieces.detach(&p.root).is_ok() {
 +                    *spare=std::mem::take(&mut p.pieces);
 +                }
@@ -2875,11 +3093,13 @@
 +++ b/crates/shell/src/ui.rs
 @@ -3,0 +4 @@
 +use crate::controls::{Piece,Part,Tile};
-@@ -160,0 +162 @@
+@@ -112,0 +114 @@
++    pub is_switch:bool,
+@@ -160,0 +163 @@
 +    pub parts: Vec<Part>,
-@@ -180,0 +183 @@
+@@ -180,0 +184 @@
 +    pub retained: bool,
-@@ -202 +205,35 @@
+@@ -202 +206,35 @@
 -        Ui { p, st, c: st.pal, out: Out::default(), ctx }
 +        Ui { p, st, c: st.pal, out: Out::default(), ctx, retained:false }
 +    }
@@ -2916,14 +3136,16 @@
 +        } else {
 +            self.p.fill(r,q,color);
 +        }
-@@ -223 +260,2 @@
+@@ -223 +261,2 @@
 -        self.p.fill(r, 16.0, self.c.card);
 +        self.p.fill(r, 18.0, self.c.card);
 +        if self.glass() {self.p.relief(r,18.,smooth_compose::lens::Kind::Bed);}
-@@ -244 +282 @@
+@@ -233,0 +273 @@
++            is_switch:false,
+@@ -244 +284 @@
 -        self.p.icon(glyph, r, 15.0, self.c.dim);
 +        self.p.icon(glyph, r, 16.0, self.c.dim);
-@@ -253,2 +291,7 @@
+@@ -253,2 +293,7 @@
 -        let q = (r.h / 2.0).min(14.0);
 -        self.p.fill(r, q, bg);
 +        let q = r.h / 2.0;
@@ -2933,16 +3155,18 @@
 +        // Match the optical size of large controls while leaving room
 +        // for localized text on small timer and confirmation chips.
 +        let (size,weight)=if r.h>=48. {(17.,500)}else if r.h>=38. {(15.,500)}else{(13.,600)};
-@@ -258 +301 @@
+@@ -258 +303 @@
 -                let w = self.p.measure(label, 13.0, 600) + 22.0;
 +                let w = self.p.measure(label, size, weight) + 22.0;
-@@ -262 +305 @@
+@@ -262 +307 @@
 -                self.text(label, row, 13.0, 600, fg);
 +                self.text(label, row, size, weight, fg);
-@@ -264 +307 @@
+@@ -264 +309 @@
 -            None => self.center(label, r.inset(8.0, 0.0), 13.0, 600, fg),
 +            None => self.center(label, r.inset(8.0, 0.0), size, weight, fg),
-@@ -273,7 +316,50 @@
+@@ -271,9 +316,57 @@
+-        self.spot(r, label, radius, act).role = Role::Toggle(on);
+-    }
 -    fn draw_toggle(&self, r: Rect, pad: f32, on: bool) {
 -        let t = rect(r.right() - pad - 42.0, r.cy() - 12.0, 42.0, 24.0);
 -        self.p.fill(t, 12.0, if on { self.c.accent } else { self.c.track });
@@ -2950,6 +3174,10 @@
 -        self.p.circle(x, t.cy(), 8.5, if on { self.c.on_accent } else { self.c.dim });
 -    }
 -    /// A thick slider with an icon inside.
++        let spot=self.spot(r,label,radius,act);
++        spot.role=Role::Toggle(on);
++        spot.is_switch=true;
++    }
 +    // A capsule with its own luminous face and a short contact shadow.
 +    pub fn thumb(&self,r:Rect) {
 +        let q=r.h*0.5;
@@ -2963,13 +3191,16 @@
 +        }
 +    }
 +    fn draw_toggle(&mut self, r: Rect, pad: f32, on: bool) {
-+        let t = rect(r.right() - pad - 46., r.cy()-13., 46., 26.);
-+        if on { self.lens(t,13.,self.c.accent); } else {self.well(t,13.,self.c.track);}
-+        let x=if on { t.right()-28. } else { t.x+3. };
-+        let area=rect(x,t.y+3.,25.,20.);
++        use smooth_compose::switch::*;
++        let area=rect(r.right()-pad-WIDTH,r.cy()-HEIGHT*0.5,WIDTH,HEIGHT);
++        let value=on as u8 as f32;
 +        if self.retained {
-+            self.out.parts.push(Part{piece:Piece::Switch,area,index:self.out.spots.len(),value:on as u8 as f32});
-+        } else {self.thumb(area);}
++            self.out.parts.push(Part{piece:Piece::Switch,area,index:self.out.spots.len(),value});
++        } else {
++            self.p.fill(area,area.h*0.5,tint(self.c.dark,on));
++            let thumb=area.center(AT_REST.0*K,AT_REST.1*K).offset((value-0.5)*TRAVEL,0.);
++            self.p.fill(thumb,thumb.h*0.5,Color::WHITE);
++        }
 +    }
 +    // Adapted from GlasmioVolumeSlider.kt. Intersect BOTH the liquid fill
 +    // and the second glyph pass with the value. Zero really means empty.
@@ -3000,7 +3231,7 @@
 +            self.p.unclip();
 +        }
 +    }
-@@ -281,12 +367,26 @@
+@@ -281,12 +374,26 @@
 -        let v = value.clamp(0.0, 1.0);
 -        let q = r.h / 2.0;
 -        self.p.fill(r, q, self.c.track);
@@ -3039,7 +3270,7 @@
 +    }
 +    pub fn tab_caption(&self,cell:Rect,label:&str,on:bool) {
 +        self.center(label,cell.inset(3.,0.),13.,if on {600}else{500},if on {self.c.text}else{self.c.dim});
-@@ -295,5 +395,12 @@
+@@ -295,5 +402,12 @@
 -        self.p.fill(r, 12.0, self.c.well);
 -        let cells = r.inset(3.0, 3.0).columns(items.len(), 3.0);
 -        for ((label, on, act), cell) in items.iter().zip(cells) {
@@ -3057,18 +3288,18 @@
 +            if !self.retained {
 +                if *on {self.selection(cell);}
 +                self.tab_caption(cell,label,*on);
-@@ -301,2 +408 @@
+@@ -301,2 +415 @@
 -            self.center(label, cell.inset(4.0, 0.0), 12.5, if *on { 600 } else { 400 }, if *on { self.c.text } else { self.c.dim });
 -            let s = self.spot(cell, label, 9.5, act.clone());
 +            let s = self.spot(hit, label, cell.h*0.5, act.clone());
-@@ -308 +414,2 @@
+@@ -308 +421,2 @@
 -        self.p.fill(r, (r.h / 2.0).min(14.0), if on { self.c.raised } else { self.c.well });
 +        self.well(r, r.h*0.5, self.c.well);
 +        if on { self.p.stroke(r,r.h*0.5,1.5,self.c.accent); }
-@@ -314 +421 @@
+@@ -314 +428 @@
 -        let s = self.spot(r, placeholder, 14.0, Act::Field(f));
 +        let s = self.spot(r, placeholder, r.h*0.5, Act::Field(f));
-@@ -397,0 +505,14 @@
+@@ -397,0 +512,14 @@
 +    // Keep the actual application icon whenever Windows supplies one.
 +    // Known app roles get distinct system glyphs on minimal installs.
 +    let fallback=match name {
@@ -3370,7 +3601,9 @@
 +            vec![i(glyph, label, super::quick::toggle_pin(key.clone()))]
 --- a/crates/shell/src/views/mod.rs
 +++ b/crates/shell/src/views/mod.rs
-@@ -156,0 +157,9 @@
+@@ -9,0 +10 @@
++pub mod switch_layout;
+@@ -156,0 +158,9 @@
 +/// Available space after reserving the actual bar when panels float.
 +/// Keep this in sync with layout::popover so both paint paths agree.
 +pub(super) fn room(st:&State,ctx:Ctx)->(f32,f32) {
@@ -3380,10 +3613,12 @@
 +    ((ctx.w-24.).max(1.),(ctx.h-inset).max(1.))
 +}
 +
-@@ -173 +182 @@
+@@ -173,2 +183,2 @@
 -        What::Settings(_) => (settings::W.min(ctx.w - 24.0), settings::H.min(ctx.h - 90.0)),
+-        What::Welcome(_) => welcome::SIZE,
 +        What::Settings(_) => (settings::W.min(ctx.w - 24.0), settings::H.min(ctx.h - if ctx.h<560. {32.}else{90.})),
-@@ -195 +204 @@
++        What::Welcome(_) => (welcome::SIZE.0.min(ctx.w-24.),welcome::SIZE.1.min(ctx.h-24.)),
+@@ -195 +205 @@
 -        _ => 28.0,
 +        _ => 32.0,
 --- a/crates/shell/src/views/quick.rs
@@ -3398,6 +3633,9 @@
 -    (W, h.min(ctx.h - 24.0))
 +    let (w,max_height)=super::room(st,ctx);
 +    (W.min(w),h.min(max_height))
+@@ -100 +101 @@
+-        ui.toggle(h.cut_right(46.0), 0.0, 12.0, on, title, act);
++        ui.toggle(h.cut_right(smooth_compose::switch::WIDTH), 0.0, 12.0, on, title, act);
 @@ -108,3 +109,3 @@
 -    let c = ui.c;
 -    ui.p.fill(r, 17.0, if on { c.accent.alpha(0.24) } else { c.card });
@@ -3581,6 +3819,9 @@
 +            choice(ui,row,&p.name,p.active,Act::Plan(p.id));
 +        }
 +    }
+@@ -380 +435 @@
+-                row.cut_right(54.0);
++                row.cut_right(62.0);
 @@ -434,0 +490,2 @@
 +        Quick::Power => power_options(ui,a),
 +        Quick::Main if scroll_levels(st,ui.ctx) => main_controls(ui,a,true),
@@ -3679,6 +3920,9 @@
 @@ -117 +134 @@
 -        Some(r)
 +        Some(if narrow {rect(r.x,r.bottom()-46.,r.w,42.)} else {r})
+@@ -123 +140 @@
+-        if let Some(r) = self.card(title, sub, 44.0) {
++        if let Some(r) = self.card(title, sub, smooth_compose::switch::WIDTH) {
 @@ -132 +149,2 @@
 -        let w = (w * items.len() as f32).min((self.a.w - 2.0 * ROW_PAD) * 0.62);
 +        let limit=(self.a.w - 2.0 * ROW_PAD).max(1.);
@@ -3876,11 +4120,235 @@
 -}
 +
 +}
+--- a/crates/shell/src/views/switcher.rs
++++ b/crates/shell/src/views/switcher.rs
+@@ -7,2 +7 @@
+-const PAD: f32 = 16.0;
+-const HEAD: f32 = 32.0;
++use super::switch_layout::{Pages,PAD,FOOT};
+@@ -10,14 +9,2 @@
+-/// Columns and tile size for `n` windows on this screen.
+-fn grid(n: usize, ctx: Ctx) -> (usize, f32, f32) {
+-    let n = n.max(1);
+-    let room = (ctx.w * 0.86 - 2.0 * PAD, ctx.h * 0.74 - 2.0 * PAD);
+-    let tile = |cols: usize| (room.0 / cols as f32).min(330.0).min((room.1 / n.div_ceil(cols) as f32 - HEAD) * 1.6);
+-    // As big as possible while everything fits. Several ways to do that: rather wide than tall, and full rows.
+-    let most = (1..=n.min(9)).map(tile).fold(0.0, f32::max);
+-    let shape = |cols: usize| {
+-        let rows = n.div_ceil(cols);
+-        let wide = cols as f32 * most / (rows as f32 * (most / 1.6 + HEAD));
+-        (wide / 2.2).ln().abs() + 0.3 * (cols * rows - n) as f32
+-    };
+-    let cols = (1..=n.min(9)).filter(|c| tile(*c) > most - 0.5).min_by(|a, b| shape(*a).total_cmp(&shape(*b))).unwrap_or(1);
+-    (cols, most, most / 1.6 + HEAD)
++pub fn pages(st:&State,ctx:Ctx)->Pages {
++    Pages::new(st.switch.len(),st.selected,!st.draft(Field::Filter).is_empty(),ctx.w,ctx.h)
+@@ -25,16 +12,2 @@
+-
+-/// Column and row of the `i`th of `n` windows. A last row that is not full stands in the middle.
+-fn cell(i: usize, n: usize, cols: usize) -> (f32, f32) {
+-    let row = i / cols;
+-    let free = cols - (n - row * cols).min(cols);
+-    ((i % cols) as f32 + free as f32 / 2.0, row as f32)
+-}
+-
+-pub fn size(st: &State, ctx: Ctx) -> (f32, f32) {
+-    let n = st.switch.len();
+-    let filter = if st.draft(Field::Filter).is_empty() { 0.0 } else { 40.0 };
+-    if n == 0 {
+-        return (380.0, 130.0 + filter);
+-    }
+-    let (cols, w, h) = grid(n, ctx);
+-    ((cols as f32 * w + 2.0 * PAD).max(260.0), n.div_ceil(cols) as f32 * h + 2.0 * PAD + filter)
++pub fn size(st:&State,ctx:Ctx)->(f32,f32) {
++    pages(st,ctx).panel
+@@ -55,3 +28,18 @@
+-    let (cols, w, h) = grid(st.switch.len(), ui.ctx);
+-    let left = a.cx() - cols as f32 * w / 2.0;
+-    for (i, hwnd) in st.switch.iter().enumerate() {
++    let pages=pages(st,ui.ctx);
++    let (w,h)=pages.tile;
++    if pages.n>pages.capacity {
++        let band=a.cut_bottom(FOOT);
++        let n=pages.n.div_ceil(pages.capacity);
++        let active=pages.first/pages.capacity;
++        let label=format!("{} – {}   /   {}",pages.first+1,pages.first+pages.count,pages.n);
++        ui.center(&label,band,12.,500,c.dim);
++        let width=band.w*0.26;
++        let dx=width/n as f32;
++        let mark=rect(band.x+5.,band.cy()-1.5,width,3.);
++        ui.p.fill(mark,1.5,c.track);
++        ui.p.fill(rect(mark.x+active as f32*dx,mark.y,dx.max(3.).min(width),3.),1.5,c.accent);
++        ui.right("PgUp   PgDn",band.inset(5.,0.),11.5,500,c.dim);
++    }
++    let left = a.cx() - pages.cols as f32 * w / 2.0;
++    for (local,hwnd) in st.switch[pages.first..pages.first+pages.count].iter().enumerate() {
++        let i=pages.first+local;
+@@ -60 +48 @@
+-        let (x, y) = cell(i, st.switch.len(), cols);
++        let (x,y)=pages.cell(local);
+@@ -72,2 +60,2 @@
+-        if i < 9 {
+-            ui.center(&(i + 1).to_string(), t.cut_right(18.0), 11.0, 600, c.faint);
++        if local < 9 && st.draft(Field::Filter).is_empty() {
++            ui.center(&(local + 1).to_string(), t.cut_right(18.0), 11.0, 600, c.faint);
+@@ -77,4 +65,8 @@
+-        ui.p.fill(shot, 11.0, c.card);
+-        if win.minimized {
+-            // The window manager keeps the last picture of it, which covers this. One that was never open has none.
+-            ui.picture(&IconRef::App(id), shot.center(48.0, 48.0));
++        // A minimized or protected window may have no preview. DWM
++        // places the live image over its app mark when it is ready.
++        ui.well(shot,14.,c.card);
++        let side=(shot.h*0.46).min(54.);
++        if !id.is_empty(){
++            ui.picture(&IconRef::App(id),shot.center(side,side));
++        } else {
++            ui.p.icon(g::WINDOW,shot,side*0.67,c.dim);
+@@ -117,12 +108,0 @@
+-    fn any_number_of_windows_fits_the_screen() {
+-        for (w, h) in [(1920.0, 1080.0), (1366.0, 768.0), (1080.0, 1920.0), (2560.0, 1440.0)] {
+-            let ctx = Ctx { apps: 0, monitor: 0, w, h };
+-            for n in 1..60 {
+-                let (cols, tw, th) = grid(n, ctx);
+-                assert!(cols as f32 * tw + 2.0 * PAD <= w && n.div_ceil(cols) as f32 * th + 2.0 * PAD <= h * 0.8, "{n} on {w}x{h}");
+-                assert!(tw > 40.0, "{n} on {w}x{h}: {tw}");
+-            }
+-        }
+-    }
+-
+-    #[test]
+@@ -130,12 +110,2 @@
+-        let cells = |n, cols| (0..n).map(|i| cell(i, n, cols)).collect::<Vec<_>>();
+-        assert_eq!(cells(5, 3), [(0.0, 0.0), (1.0, 0.0), (2.0, 0.0), (0.5, 1.0), (1.5, 1.0)]);
+-        assert_eq!(cells(4, 2), [(0.0, 0.0), (1.0, 0.0), (0.0, 1.0), (1.0, 1.0)]);
+-        assert_eq!(cells(1, 1), [(0.0, 0.0)]);
+-    }
+-
+-    #[test]
+-    fn wide_rather_than_tall() {
+-        let ctx = Ctx { apps: 10, monitor: 1, w: 1920.0, h: 1080.0 };
+-        let cols = |n| grid(n, ctx).0;
+-        assert_eq!((cols(1), cols(2), cols(3), cols(4)), (1, 2, 3, 2));
+-        assert_eq!((cols(5), cols(6), cols(7), cols(8), cols(9)), (3, 3, 4, 4, 3));
++        let p=Pages::new(5,0,false,1920.,1080.);
++        assert_eq!([p.cell(3),p.cell(4)],[(0.5,1.),(1.5,1.)]);
 --- a/crates/shell/src/views/welcome.rs
 +++ b/crates/shell/src/views/welcome.rs
-@@ -67 +67 @@
+@@ -4 +4 @@
+-use smooth_core::config::{Edge, Theme};
++use smooth_core::config::{Edge, Glass, Theme};
+@@ -13,2 +13,6 @@
+-    let mut a = ui.p.area().inset(34.0, 30.0);
+-    let mut foot = a.cut_bottom(40.0);
++    let bounds=ui.p.area();
++    let small=bounds.h<392.;
++    let tight=bounds.h<336.;
++    let mut a=bounds.inset(if bounds.w<492. {18.}else{32.},if tight {12.}else if small {18.}else{26.});
++    let mut foot=a.cut_bottom(if tight {34.}else{40.});
++    a.cut_bottom(if tight {6.}else{12.});
+@@ -19 +23 @@
+-    let next = foot.cut_right(140.0);
++    let next = foot.cut_right((0.36*foot.w).min(140.));
+@@ -22,10 +26,10 @@
+-            mark(ui, rect(a.x, a.y, 44.0, 44.0));
+-            a.cut_top(62.0);
+-            ui.text(&tr("This is {}").replace("{}", smooth_core::APP), a.cut_top(36.0), 26.0, 600, c.text);
+-            a.cut_top(6.0);
+-            let h = ui.para(tr("A floating bar instead of the taskbar, and one pill in the middle that turns into whatever you need: music, search, notes, a timer."), a, 14.0, c.dim);
+-            a.cut_top(h + 20.0);
+-            for (gl, t) in [
+-                (g::KEYBOARD, tr("The Windows key opens Start and search")),
+-                (g::SHIELD, tr("No account, no tracking, everything stays on this PC")),
+-                (g::RESTART, tr("Quit at any time and your taskbar comes back")),
++            let mut top=a.cut_top(if tight {41.}else{60.});
++            mark(ui,top.cut_left(36.).center(34.,34.));
++            top.cut_left(12.);
++            ui.text(smooth_core::APP,top,if tight {20.}else{24.},600,c.text);
++            a.cut_top(if tight {4.}else{12.});
++            let step=(a.h/3.).min(64.);
++            for (gl,title,sub) in [
++                (g::APPS,tr("Start and search"),"Open the app grid to launch an app or search."),
++                (g::HOME,tr("Home panel"),"Click the center of the bar for music and timers."),
++                (g::RESTART,"Restore Windows","Use Ctrl+Alt+Q or choose Quit from the bar menu."),
+@@ -33,4 +37,7 @@
+-                let mut r = a.cut_top(30.0);
+-                ui.p.icon(gl, r.cut_left(20.0), 15.0, c.accent);
+-                r.cut_left(12.0);
+-                ui.text(t, r, 13.5, 400, c.text);
++                let mut row=a.cut_top(step);
++                let icon=row.cut_left(36.).center(32.,32.);
++                ui.lens(icon,16.,c.card);
++                ui.p.icon(gl,icon,15.,c.text);
++                row.cut_left(12.);
++                ui.text(title,rect(row.x,row.cy()-19.,row.w,20.),14.,600,c.text);
++                ui.text(sub,rect(row.x,row.cy()+1.,row.w,18.),12.5,400,c.dim);
+@@ -41,2 +48,25 @@
+-            head(ui, &mut a, tr("How should it look?"), tr("You can change all of this later in settings."));
+-            ui.text(tr("Theme"), a.cut_top(26.0), 12.5, 600, c.dim);
++            head(ui, &mut a, tr("Appearance"), if !st.look.transparency {"Windows has turned transparency off."}
++                else {match st.cfg.look.glass {
++                    Glass::Wallpaper=>"Regular softens your wallpaper behind the glass.",
++                    Glass::Clear=>"Clear keeps more of your wallpaper in focus.",
++                    Glass::Live=>"Live lets Windows blur the apps behind the bar.",
++                    Glass::Solid=>"Solid keeps panels opaque.",
++                }});
++            let row=(a.h/3.).min(70.);
++            let slot=|a:&mut Rect| {
++                let mut r=a.cut_top(row);
++                let label=r.cut_top((row-34.).clamp(17.,24.));
++                (label,r.cut_top(40.))
++            };
++            let (label,choices)=slot(&mut a);
++            ui.text(tr("Glass"),label,12.5,600,c.dim);
++            let g=st.cfg.look.glass;
++            let glass=|x:Glass|Act::Set(Rc::new(move|c|c.look.glass=x));
++            ui.segments(choices,&[
++                ("Regular".into(),g==Glass::Wallpaper,glass(Glass::Wallpaper)),
++                ("Clear".into(),g==Glass::Clear,glass(Glass::Clear)),
++                (tr("Live").into(),g==Glass::Live,glass(Glass::Live)),
++                (tr("Solid").into(),g==Glass::Solid,glass(Glass::Solid)),
++            ]);
++            let (label,choices)=slot(&mut a);
++            ui.text(tr("Theme"),label,12.5,600,c.dim);
+@@ -46 +76 @@
+-                a.cut_top(42.0),
++                choices,
+@@ -49,2 +79,2 @@
+-            a.cut_top(14.0);
+-            ui.text(tr("Place on the screen"), a.cut_top(26.0), 12.5, 600, c.dim);
++            let (label,choices)=slot(&mut a);
++            ui.text(tr("Place on the screen"),label,12.5,600,c.dim);
+@@ -53 +83 @@
+-            ui.segments(a.cut_top(42.0), &[(tr("Bottom").into(), e == Edge::Bottom, set(Edge::Bottom)), (tr("Top").into(), e == Edge::Top, set(Edge::Top))]);
++            ui.segments(choices, &[(tr("Bottom").into(), e == Edge::Bottom, set(Edge::Bottom)), (tr("Top").into(), e == Edge::Top, set(Edge::Top))]);
+@@ -58 +88 @@
+-            head(ui, &mut a, tr("How deep should it go?"), tr("Everything here can be undone with one click."));
++            head(ui,&mut a,tr("Shortcuts"),"Choose what LiquidDroid handles while it runs.");
+@@ -67 +97 @@
 -                (tr("Start with Windows"), tr("Be there right after signing in"), st.autostart, Act::Autostart(!st.autostart)),
 +                ("Media keys", "Show sound changes in the bar", g.media_keys, Act::Set(Rc::new(|c| c.general.media_keys ^= true))),
+@@ -68,0 +99 @@
++            let row=(a.h/3.).min(68.);
+@@ -70 +101 @@
+-                let r = a.cut_top(60.0).inset(0.0, 4.0);
++                let r=a.cut_top(row).inset(0.,if tight {2.}else{4.});
+@@ -72 +103 @@
+-                let pad = 16.0;
++                let pad=if tight {10.}else{16.};
+@@ -74,2 +105,2 @@
+-                ui.text(t, rect(q.x, q.y + 7.0, q.w - 60.0, 20.0), 13.5, 600, c.text);
+-                ui.text(s, rect(q.x, q.y + 27.0, q.w - 60.0, 18.0), 12.0, 400, c.dim);
++                ui.text(t, rect(q.x,q.cy()-19.,q.w-62.,20.),13.5,600,c.text);
++                ui.text(s, rect(q.x,q.cy()+1.,q.w-62.,18.),12.,400,c.dim);
+@@ -84,3 +115,4 @@
+-    ui.text(title, a.cut_top(36.0), 24.0, 600, ui.c.text);
+-    ui.text(sub, a.cut_top(24.0), 13.5, 400, ui.c.dim);
+-    a.cut_top(18.0);
++    let tight=a.h<244.;
++    ui.text(title,a.cut_top(if tight {26.}else{36.}),if tight {19.}else{24.},600,ui.c.text);
++    ui.text(sub,a.cut_top(if tight {18.}else{24.}),13.,400,ui.c.dim);
++    a.cut_top(if tight {4.}else{10.});
 --- a/crates/shell/src/win.rs
 +++ b/crates/shell/src/win.rs
 @@ -75,0 +76 @@

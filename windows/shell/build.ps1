@@ -8,6 +8,8 @@ New-Item -ItemType Directory -Path $shell -Force | Out-Null
 New-Item -ItemType Directory -Path $proof -Force | Out-Null
 rustc --edition 2024 --test crates/shell/src/views/home_layout.rs -o HomeLayout.exe
 ./HomeLayout.exe
+rustc --edition 2024 --test crates/shell/src/views/switch_layout.rs -o SwitchLayout.exe
+./SwitchLayout.exe
 cargo test --locked --release -p smooth-motion -p smooth-shapes
 $env:LIQUID_FILTER_REPORT = Join-Path (Resolve-Path $proof) 'diffusion.csv'
 try {
@@ -53,6 +55,14 @@ if ($Night -and $Lagoon -and $Reference) {
         python film.py visual.bgra "$proof/visual-motion.png" observed
         Remove-Item visual.bgra
     }
+    if (Test-Path controls.bgra) {
+        python film.py controls.bgra "$proof/controls-motion.png" observed
+        Remove-Item controls.bgra
+    }
+    Invoke-ShellFrame welcome0 welcome dark $Night 1.5 @('regular')
+    Invoke-ShellFrame welcome1 material light $Lagoon 1.5 @('clear','viewport=640x400')
+    Invoke-ShellFrame welcome2 shortcuts dark $Night 2 @('regular','viewport=640x400')
+    Invoke-ShellFrame switcher pages dark $Night 1.5 @('regular','viewport=640x400','many')
     Invoke-ShellFrame home today dark $Night 2 @('regular')
     Invoke-ShellFrame quick coast light $Lagoon 2 @('clear')
     Invoke-ShellFrame month compact dark $Night 1.25 @('regular','viewport=1092x614')

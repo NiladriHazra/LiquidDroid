@@ -149,7 +149,9 @@ impl Part {
                     ui.tab_track(r);
                 }
             }
-            Piece::Switch => ui.thumb(r),
+            Piece::Switch => {
+                ui.p.fill(r, r.h * 0.5, smooth_compose::switch::tint(ui.c.dark, false))
+            }
         }
     }
 }
@@ -196,6 +198,7 @@ struct VisualPart {
     back: Layer,
     fill: Option<(Layer, InsetClip)>,
     tabs: Option<Tabs>,
+    toggle: Option<crate::switch::Toggle>,
     palette: Palette,
     target: Rect,
     origin: Option<(f32, f32, bool)>,
@@ -230,7 +233,13 @@ impl VisualPart {
         } else {
             None
         };
+        let toggle = if matches!(part.piece, Piece::Switch) {
+            Some(crate::switch::Toggle::new(cx, &frame)?)
+        } else {
+            None
+        };
         let mut v = Self {
+            toggle,
             tabs,
             part: part.clone(),
             frame,
@@ -296,14 +305,22 @@ impl VisualPart {
                 }
                 draw(&tabs.labels, true)?;
             }
+            if let Some(t) = &mut self.toggle {
+                t.layout(cx, r, next.value)?;
+                self.down = false;
+            }
             self.origin = origin;
             self.map = map;
             self.scale = cx.scale;
             self.palette = cx.st.pal;
             self.opacity = opaque;
+        } else if next.value != self.part.value {
+            if let Some(t) = &mut self.toggle {
+                t.commit(cx.motion, next.value)?;
+            }
         }
         if first || r.x != self.target.x || r.y != self.target.y {
-            let spring = if !first && matches!(next.piece, Piece::Segment | Piece::Switch) {
+            let spring = if !first && matches!(next.piece, Piece::Segment) {
                 cx.motion.follow()
             } else {
                 None
@@ -331,7 +348,12 @@ impl VisualPart {
         Ok(())
     }
 
-    fn press(&mut self, motion: Motion, down: bool) -> Result<()> {
+    fn press(&mut self, cx: &Cx, down: bool) -> Result<()> {
+        let motion = cx.motion;
+        if let Some(toggle) = &mut self.toggle {
+            self.down = down;
+            return toggle.press(cx, down, self.opacity, self.part.value);
+        }
         if self.down == down || motion.reduced {
             return Ok(());
         }
@@ -346,11 +368,7 @@ impl VisualPart {
                 .indicator
                 .squeeze(if down { -1.5 * self.scale } else { 0. }, spring);
         }
-        let lift = if matches!(self.part.piece, Piece::Switch) {
-            1.36
-        } else {
-            1. + (4. / self.part.area.w.max(1.)).min(0.055)
-        };
+        let lift = 1. + (4. / self.part.area.w.max(1.)).min(0.055);
         scale(
             &self.frame,
             None,
@@ -501,13 +519,25 @@ impl Parts {
         }
         Ok(())
     }
-    pub fn press(&mut self, motion: Motion, index: usize, down: bool) -> Result<()> {
+    pub fn toggle(&mut self, index: usize, value: f32) -> Result<bool> {
+        if let Some(toggle) = self
+            .0
+            .iter_mut()
+            .find(|v| v.part.index == index && v.down && v.toggle.is_some())
+            .and_then(|v| v.toggle.as_mut())
+        {
+            toggle.preview(value)?;
+            return Ok(true);
+        }
+        Ok(false)
+    }
+    pub fn press(&mut self, cx: &Cx, index: usize, down: bool) -> Result<()> {
         if let Some(v) = self.0.iter_mut().find(|v| match &v.part.piece {
             Piece::Tabs(labels) => (v.part.index..v.part.index + labels.len()).contains(&index),
             Piece::Tile(_) | Piece::Switch => v.part.index == index,
             _ => false,
         }) {
-            v.press(motion, down)?;
+            v.press(cx, down)?;
         }
         Ok(())
     }

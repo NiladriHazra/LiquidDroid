@@ -251,6 +251,19 @@ fn navigation(gfx: &Rc<Gfx>, st: &mut State, dest: std::path::PathBuf) -> Result
         let input = format!("[look]\nglass = {saved:?}\n");
         assert_eq!(Config::parse(&input).look.glass, expected);
     }
+    // The off-screen test never registers these IDs with DWM. They
+    // exist only as keys for the real view and keyboard geometry.
+    let selected = st.selected;
+    let initial_count = st.wins.len();
+    let original = st.switch.clone();
+    let mut extra = original.clone();
+    for i in initial_count..113 {
+        let mut w = st.wins[i % initial_count].clone();
+        w.hwnd = -(i as isize + 1);
+        w.title = format!("Window {}", i + 1);
+        extra.push(w.hwnd);
+        st.wins.push(w);
+    }
     st.cfg.look.glass = Glass::Solid;
     st.look.transparency = false;
     let motion = Motion {
@@ -284,7 +297,36 @@ fn navigation(gfx: &Rc<Gfx>, st: &mut State, dest: std::path::PathBuf) -> Result
                 ("power", What::Quick(Quick::Power)),
                 ("look", What::Settings(Page::Look)),
                 ("general", What::Settings(Page::General)),
+                ("wifi", What::Quick(Quick::Wifi)),
+                ("bluetooth", What::Quick(Quick::Bluetooth)),
+                ("tray", What::Quick(Quick::Tray)),
+                ("bar", What::Settings(Page::Bar)),
+                ("home_options", What::Settings(Page::Home)),
+                ("search", What::Settings(Page::Search)),
+                ("alerts", What::Settings(Page::Alerts)),
+                ("shortcuts", What::Settings(Page::Keys)),
+                ("usage", What::Settings(Page::Ai)),
+                ("feeds", What::Settings(Page::Feeds)),
+                ("privacy", What::Settings(Page::Privacy)),
+                ("about", What::Settings(Page::About)),
+                ("welcome", What::Welcome(0)),
+                ("material", What::Welcome(1)),
+                ("setup", What::Welcome(2)),
+                ("switcher", What::Switcher),
+                ("switcher_middle", What::Switcher),
+                ("switcher_end", What::Switcher),
             ] {
+                if matches!(name, "switcher_middle" | "switcher_end") {
+                    st.switch.clone_from(&extra);
+                    st.selected = if name == "switcher_end" {
+                        extra.len() - 1
+                    } else {
+                        53
+                    };
+                } else {
+                    st.switch.clone_from(&original);
+                    st.selected = selected;
+                }
                 st.month = matches!(name, "month" | "six_weeks");
                 st.tab = if st.month { Tab::Todo } else { Tab::Stash };
                 st.day = if name == "six_weeks" {
@@ -312,6 +354,18 @@ fn navigation(gfx: &Rc<Gfx>, st: &mut State, dest: std::path::PathBuf) -> Result
                     (0.5, 1.),
                 )?;
                 let order = s.page.order();
+                if what == What::Switcher {
+                    let pages = views::switcher::pages(st, ctx);
+                    assert_eq!(order.len(), pages.count);
+                    assert!(s.page.out.ring.is_some());
+                    for (index, &place) in order.iter().enumerate() {
+                        let expected = st.switch[pages.first + index];
+                        assert!(
+                            matches!(s.page.spot(place).unwrap().act,Act::Window(actual) if actual==expected)
+                        );
+                        assert_eq!(s.page.out.thumbs[index].0, expected);
+                    }
+                }
                 let mut centers = 0;
                 let mut edited = 0;
                 for &p in &order {
@@ -337,7 +391,11 @@ fn navigation(gfx: &Rc<Gfx>, st: &mut State, dest: std::path::PathBuf) -> Result
                     if field {
                         edited += 1;
                     }
-                    if field || day || energy {
+                    if field
+                        || day
+                        || energy
+                        || matches!(what, What::Welcome(_) | What::Switcher | What::Quick(_))
+                    {
                         assert_eq!(
                             hit,
                             Some(p),
@@ -363,6 +421,9 @@ fn navigation(gfx: &Rc<Gfx>, st: &mut State, dest: std::path::PathBuf) -> Result
         st.cfg.look.glass,
         st.day,
     ) = (floating, month, tab, trans, material, day);
+    st.wins.truncate(initial_count);
+    st.switch = original;
+    st.selected = selected;
     std::fs::write(dest, log).expect("navigation report");
     Ok(())
 }
