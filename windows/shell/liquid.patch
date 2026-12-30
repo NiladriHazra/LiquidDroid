@@ -3039,8 +3039,8 @@
 +    }
 +    nav.cut_top(6.);
 +    let columns=if stacked {2usize} else {1};
-+    let rows=Page::ALL.len().div_ceil(columns);
-+    let stride=(nav.h/rows as f32).min(40.);
++    let nav_rows=Page::ALL.len().div_ceil(columns);
++    let stride=(nav.h/nav_rows as f32).min(40.);
 +    for (i,x) in Page::ALL.into_iter().enumerate() {
 +        let row=rect(nav.x,nav.y+(i/columns) as f32*stride,nav.w,stride);
 +        let r=row.columns(columns,3.)[i%columns].inset(0.,1.5);

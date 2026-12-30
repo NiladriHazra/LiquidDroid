@@ -23,11 +23,14 @@ function Invoke-ShellFrame {
     $arguments = @('--render',$View,"`"$file`"",$Theme,"scale=$Scale","`"wall=$Wall`"",'accent=#146de6')
     if ($Lagoon) { $arguments += "`"cover=$Lagoon`"" }
     $arguments += $Options
-    $p = Start-Process -PassThru -FilePath $exe -ArgumentList $arguments
+    $trace = Join-Path ([IO.Path]::GetTempPath()) ([IO.Path]::GetRandomFileName())
+    $p = Start-Process -PassThru -FilePath $exe -ArgumentList $arguments -RedirectStandardError $trace
     if (!$p.WaitForExit(60000)) { $p.Kill(); throw "Shell view timeout $Name" }
     if ($p.ExitCode -ne 0 -or !(Test-Path $file) -or (Get-Item $file).Length -lt 2048) {
+        if (Test-Path $trace) { Get-Content $trace -Tail 12 }
         throw "Cannot render $Name with exit code $($p.ExitCode)"
     }
+    Remove-Item -LiteralPath $trace -ErrorAction SilentlyContinue
 }
 foreach ($view in @('bar','home','quick','start','switcher')) {
     $theme = if ($view -in @('start','quick')) { 'light' } else { 'dark' }
