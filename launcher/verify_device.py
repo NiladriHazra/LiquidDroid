@@ -185,7 +185,10 @@ class Device:
         if method != "controllerCallbacks":
             self.focus()
         result = self.shell("am", "instrument", "-w", "-e", "capture", str(capture).lower(),
-                            "-e", "class", PACKAGE + "." + suite + "#" + method, RUNNER, timeout=240)
+                            "-e", "class", PACKAGE + "." + suite + "#" + method, RUNNER,
+                            # This method covers several drags and the whole reorder flow.
+                            # Preserve the per-action deadlines on slower software GPUs.
+                            timeout=320 if method == "gestures" else 240)
         print(method, result, sep="\n", flush=True)
         check_result(result)
 

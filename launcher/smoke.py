@@ -2,9 +2,44 @@
 """Exercise an already installed debug build on a named, disposable Android emulator."""
 import argparse
 import re
+import subprocess
 import time
 import xml.etree.ElementTree as xml
 from verify_device import Blocked, Device, PACKAGE
+
+
+def read_tree(device):
+    # Obtaining the accessibility tree is read-only. If UiAutomator stalls,
+    # recheck ownership before retrying this read. Never repeat an input.
+    for attempt in range(2):
+        device.focus()
+        try:
+            raw = device.run("exec-out", "uiautomator", "dump", "/dev/tty")
+        except subprocess.TimeoutExpired:
+            if attempt:
+                raise
+            continue
+        start = raw.find("<hierarchy")
+        end = raw.find("</hierarchy>")
+        if start >= 0 and end > start:
+            return xml.fromstring(raw[start:end + len("</hierarchy>")])
+        return None
+
+
+def lookup(tree, label, prefix=False, alongside=None):
+    nodes = [n for n in tree.iter("node") if n.get("package") == PACKAGE]
+    if alongside and not any(alongside in (n.get("text"), n.get("content-desc")) for n in nodes):
+        return None
+    parents = {child: parent for parent in nodes for child in parent}
+    for node in nodes:
+        for key in ("content-desc", "text"):
+            value = node.get(key, "")
+            if value == label or (prefix and value.startswith(label)):
+                parent = parents.get(node)
+                if parent is not None and parent.get("checkable") == "true":
+                    return parent
+                return node
+    return None
 
 
 def main():
@@ -15,30 +50,18 @@ def main():
     device = Device(args.serial, args.avd)
     device.ready()
     default_home, focus, start = device.default_home, device.focus, device.start
-    shell, run = device.shell, device.run
+    shell = device.shell
     previous = default_home()
 
-    def find(label, prefix=False, scroll=False):
+    def find(label, prefix=False, scroll=False, alongside=None):
         for _ in range(10 if scroll else 5):
             time.sleep(.45)
-            focus()
-            raw = run("exec-out", "uiautomator", "dump", "/dev/tty")
-            start_index = raw.find("<hierarchy")
-            end = raw.find("</hierarchy>")
-            if start_index < 0 or end < 0:
+            tree = read_tree(device)
+            if tree is None:
                 continue
-            tree = xml.fromstring(raw[start_index:end + len("</hierarchy>")])
-            parents = {child: parent for parent in tree.iter() for child in parent}
-            for node in tree.iter("node"):
-                if node.get("package") != PACKAGE:
-                    continue
-                for key in ("content-desc", "text"):
-                    value = node.get(key, "")
-                    if value == label or (prefix and value.startswith(label)):
-                        parent = parents.get(node)
-                        if parent is not None and parent.get("checkable") == "true":
-                            return parent
-                        return node
+            node = lookup(tree, label, prefix, alongside)
+            if node is not None:
+                return node
             if scroll:
                 # Compose LazyColumn is a RecyclerView, not a ScrollView. Restrict
                 # input to the largest launcher-owned vertical viewport.
@@ -55,8 +78,8 @@ def main():
                 shell("input", "swipe", x, y2 - (y2-y1)//4, x, y1 + (y2-y1)//4, 450)
         raise AssertionError(f"Missing accessible element: {label}")
 
-    def tap(label, prefix=False, scroll=False):
-        node = find(label, prefix, scroll)
+    def tap(label, prefix=False, scroll=False, alongside=None):
+        node = find(label, prefix, scroll, alongside)
         x1, y1, x2, y2 = map(int, re.findall(r"\d+", node.get("bounds")))
         focus()
         shell("input", "tap", (x1 + x2) // 2, (y1 + y2) // 2)
@@ -109,8 +132,8 @@ def main():
     print("Checking Home editing and unchanged default")
     tap("Back to Home settings")
     tap("Edit Home Screen", scroll=True)
-    find("Add an app")
-    tap("Done")
+    # Validate both edit actions in the same frame before leaving edit mode.
+    tap("Done", alongside="Add an app")
     find("Search App Library", prefix=True)
     if previous != default_home():
         raise AssertionError("The default Home resolver changed during preview")

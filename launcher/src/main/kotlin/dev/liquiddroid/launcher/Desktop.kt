@@ -11,6 +11,9 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
 import androidx.compose.material3.LocalContentColor
 import androidx.compose.runtime.*
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.repeatOnLifecycle
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -148,6 +151,63 @@ internal fun Dock(home: Home, apps: Map<String, App>, m: HomeMetrics) {
     }
 }
 
+// Phase offsets keep nearby icons from moving in unison. All visible slots
+// share a single clock, with no frame requests once the last edit settles.
+internal class EditMotion {
+    private val time = Animatable(0f)
+    private var start = 0f
+    private var initial = 0f
+
+    private fun envelope(now: Float): Float {
+        val elapsed = now - start
+        val attack = (elapsed / 95f).coerceIn(0f, 1f)
+        val release = ((DURATION - elapsed) / 430f).coerceIn(0f, 1f)
+        return (initial + (1f - initial) * attack) * release * release * (3f - 2f * release)
+    }
+
+    fun degrees(slot: Int): Float {
+        val now = time.value
+        val amplitude = envelope(now)
+        if (amplitude == 0f) return 0f
+        val halfCycle = 128 + (slot and 3) * 8
+        val phase = now / halfCycle + .25f * ((slot * 5) and 7)
+        return 1.45f * amplitude * kotlin.math.sin(Math.PI * phase).toFloat()
+    }
+
+    suspend fun play() {
+        // If another edit arrives mid-swing, continue from its phase and
+        // amplitude. A new edit at rest always starts perfectly level.
+        initial = envelope(time.value)
+        if (initial == 0f) time.snapTo(0f)
+        start = time.value
+        time.animateTo(start + DURATION, tween(DURATION, easing = LinearEasing))
+    }
+
+    private companion object { const val DURATION = 1920 }
+}
+
+internal val LocalEditMotion = compositionLocalOf<EditMotion?> { null }
+
+@Composable
+internal fun rememberEditMotion(home: Home): EditMotion? {
+    if (!home.editing || home.settings || home.controlsVisible || home.menu != null ||
+        home.pager.currentPage == home.library) return null
+    val style = home.style
+    if (style.quiet || !style.styling.hasGlass) return null
+    if (!style.styling.full) {
+        val visible = home.layout.pageIcons(home.pager.currentPage, includeGrid = true)
+        if (home.host.apps.orEmpty().none { it.id in visible && it.installation in style.styling.selected }) {
+            return null
+        }
+    }
+    val lifecycle = LocalLifecycleOwner.current.lifecycle
+    val motion = remember(lifecycle) { EditMotion() }
+    LaunchedEffect(motion, home.pager.settledPage, home.layout, home.moving) {
+        lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) { motion.play() }
+    }
+    return motion
+}
+
 @Composable
 private fun Modifier.iconMotion(home: Home, app: App?, interaction: MutableInteractionSource, slot: Int): Modifier {
     if (home.style.quiet || app == null || home.style.styling.icon(app.installation, home.style.finish) == IconTreatment.Android) return this
@@ -158,19 +218,13 @@ private fun Modifier.iconMotion(home: Home, app: App?, interaction: MutableInter
         pressed -> .924f
         else -> 1f
     }, spring(dampingRatio = .72f, stiffness = 710f), label = "Icon lift")
-    val jiggle = if (home.editing && !hover && !home.settings && !home.controlsVisible &&
-        home.menu == null && (slot < 0 || pageOf(slot) == home.pager.currentPage)) {
-        val cycle = rememberInfiniteTransition(label = "Editing")
-        cycle.animateFloat(-1.45f, 1.45f, infiniteRepeatable(
-            animation = tween(128 + (slot and 3) * 8, easing = FastOutSlowInEasing),
-            repeatMode = RepeatMode.Reverse,
-            initialStartOffset = StartOffset(22 * (slot and 7), StartOffsetType.FastForward)
-        ), label = "Jiggle")
-    } else null
+    val motion = LocalEditMotion.current?.takeIf {
+        !hover && (slot < 0 || pageOf(slot) == home.pager.currentPage)
+    }
     return graphicsLayer {
         scaleX = scale.value
         scaleY = scaleX
-        rotationZ = jiggle?.value ?: 0f
+        rotationZ = motion?.degrees(slot) ?: 0f
     }
 }
 

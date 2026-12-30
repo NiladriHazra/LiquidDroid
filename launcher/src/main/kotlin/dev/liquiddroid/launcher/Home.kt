@@ -390,7 +390,11 @@ internal fun LiquidHome(host: HomeActivity) {
                     } else if (scene.inspecting) {
                         key(scene) { Pages(scene, appMap) }
                     } else {
-                        pageState.SaveableStateProvider("desktop") { Pages(scene, appMap) }
+                        pageState.SaveableStateProvider("desktop") {
+                            CompositionLocalProvider(LocalEditMotion provides rememberEditMotion(scene)) {
+                                Pages(scene, appMap)
+                            }
+                        }
                     }
                 }
                 if (scene.inspecting && scene.controlsVisible) {

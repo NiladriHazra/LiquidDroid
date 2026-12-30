@@ -8,6 +8,7 @@ import kotlin.math.abs
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.suspendCancellableCoroutine
 import org.junit.Assert.*
 import org.junit.Test
@@ -172,6 +173,41 @@ class MotionTest {
             val next = callback
             callback = null
             next?.invoke(ms * 1_000_000L)
+        }
+    }
+
+    @Test fun editMovementResumesInPhaseThenStopsRequestingFrames() {
+        for (hz in listOf(60, 120)) {
+            val frames = Frames()
+            val scope = CoroutineScope(Dispatchers.Unconfined + frames)
+            try {
+                val motion = EditMotion()
+                val first = scope.launch { motion.play() }
+                assertTrue(frames.pending)
+                for (i in 0..hz / 4) frames.frame(i * 1000L / hz)
+                val angles = (-4..23).map(motion::degrees)
+                assertTrue(angles.max() > .5f && angles.min() < -.5f)
+                assertTrue(angles.all { abs(it) <= 1.451f })
+                first.cancel()
+                assertFalse(frames.pending)
+                val next = scope.launch { motion.play() }
+                assertEquals("Another edit must not jump", angles, (-4..23).map(motion::degrees))
+                for (i in 0..hz * 2) frames.frame(300L + i * 1000L / hz)
+                assertTrue(next.isCompleted && !next.isCancelled)
+                assertFalse(frames.pending)
+                assertTrue((-4..23).all { motion.degrees(it) == 0f })
+                val count = frames.count
+                frames.frame(30_000)
+                assertEquals(count, frames.count)
+                val last = scope.launch { motion.play() }
+                assertTrue(frames.pending)
+                frames.frame(30_010)
+                assertEquals(0f, motion.degrees(3), 0f)
+                last.cancel()
+                assertFalse(frames.pending)
+            } finally {
+                scope.cancel()
+            }
         }
     }
 

@@ -1,7 +1,10 @@
 """Host-only checks. All device calls are replaced with local fixtures."""
+import subprocess
 import unittest
+import xml.etree.ElementTree as xml
 from unittest.mock import Mock, patch
 
+from smoke import lookup, read_tree
 from verify_device import Blocked, Device, PACKAGE, check_result, exercise_windows, focused_component, launcher_failures
 
 
@@ -102,6 +105,31 @@ class DeviceTests(unittest.TestCase):
         with self.assertRaises(Blocked):
             exercise_windows(device, False)
         self.assertEqual(device.test.call_count, 1)
+
+    def test_edit_confirmation_needs_both_labels_in_the_same_owned_tree(self):
+        root = xml.Element("hierarchy")
+        xml.SubElement(root, "node", package="outside", text="Add an app")
+        done = xml.SubElement(root, "node", package=PACKAGE, text="Done")
+        self.assertIsNone(lookup(root, "Done", alongside="Add an app"))
+        xml.SubElement(root, "node", {"package": PACKAGE, "content-desc": "Add an app"})
+        self.assertIs(done, lookup(root, "Done", alongside="Add an app"))
+
+    def test_stalled_tree_rechecks_focus_and_never_retries_input(self):
+        device = Mock()
+        timeout = subprocess.TimeoutExpired(["uiautomator"], 45)
+        device.run.side_effect = [timeout, "<hierarchy></hierarchy>"]
+        self.assertEqual("hierarchy", read_tree(device).tag)
+        self.assertEqual(2, device.focus.call_count)
+        self.assertEqual(2, device.run.call_count)
+        for command in device.run.call_args_list:
+            self.assertEqual(("exec-out", "uiautomator", "dump", "/dev/tty"), command.args)
+        device.run.reset_mock()
+        device.run.side_effect = [timeout]
+        device.focus.side_effect = [None, Blocked("Lost focus")]
+        with self.assertRaises(Blocked):
+            read_tree(device)
+        self.assertEqual(1, device.run.call_count)
+        device.shell.assert_not_called()
 
     def test_instrumentation_success_is_explicit(self):
         check_result("dev.liquiddroid.launcher.SessionTest:.\nTime: 1.03\n\nOK (1 test)")
