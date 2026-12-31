@@ -54,7 +54,8 @@ function probe() {
   const url = image.toDataURL()
   const lens = mountGlassSurface(host, {
     backdrop: url, backdropRoot: '#grid', backdropFit: 'fill',
-    radius: 40, refraction: 0, dispersion: 0, depth: 20, frost: 0, onError: report,
+    // The coordinate probe reads transmitted pixels without the adaptive tint.
+    radius: 40, refraction: 0, dispersion: 0, depth: 20, frost: 0, tintOpacity: 0, shine: 0, onError: report,
   })
   function read(x: number, y: number) {
     return Array.from(host.querySelector('canvas')!.getContext('2d')!.getImageData(x, y, 1, 1).data)

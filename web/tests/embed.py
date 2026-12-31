@@ -1,6 +1,7 @@
 """Test the public API in a clean page without the studio's own UI or event handling."""
 from argparse import ArgumentParser
 from playwright.sync_api import sync_playwright
+from render_checks import BROWSERS, launch
 
 
 def exercise(page, url):
@@ -57,6 +58,9 @@ def exercise(page, url):
       const replay=await c.measure({frames:24,workload:'control'})
       expectTrue(replay.workload==='control' && replay.changes===4 &&
         replay.draws>0 && replay.intervals.length===24,'Missing dock replay data')
+      const pan=await c.measure({frames:16})
+      expectTrue(pan.browserBackdrop ? (pan.backdropUpdates>0 && pan.backdropDraws>0) :
+        (pan.draws>0 && !pan.backdropUpdates && !pan.backdropDraws),'Missing dock backdrop updates')
       const frame=()=>new Promise(resolve=>requestAnimationFrame(resolve))
       await frame()
       await frame()
@@ -71,7 +75,7 @@ def exercise(page, url):
     # The host must only see its own value, including when a run is interrupted.
     for component, initial in [
         ("segments", 1), ("tab-host", 2), ("scaffold", 3), ("switch", True),
-        ("slider", .5), ("volume-slider", .25), ("adaptive-slider", .5),
+        ("slider", .5), ("volume-slider", .25), ("adaptive-slider", .5), ("color", "#808080"),
     ]:
         page.evaluate("([id,value])=>control.show(id,{value})", [component, initial])
         wait_value(initial, component)
@@ -88,6 +92,38 @@ def exercise(page, url):
       el.dispatchEvent(new KeyboardEvent('keydown',{key:'Escape'}))
       await shouldFail(()=>run,'AbortError')
     }""")
+    # The app player stays available. The two duration pickers use the
+    # same seconds unit, independent columns and different minute intervals.
+    for key, initial, value, expected, count in [
+        ("timer", 4530, 88600, 86399, 3), ("countdown", 5400, 5640, 5400, 2),
+    ]:
+        page.evaluate("id=>control.show(id,{durationStyle:'wheels'})", key)
+        wait_value(initial, key)
+        page.wait_for_function("n=>document.querySelectorAll('[role=spinbutton]').length===n",arg=count)
+        page.evaluate("n=>control.setValue(n)", value)
+        wait_value(expected, key)
+        page.evaluate("control.setValue(0)")
+        wait_value(0, key)
+        page.evaluate("control.configure({durationStyle:'clock'})")
+        wait_value(0 if key == 'timer' else 60, key)
+    # All displayed picker state round-trips through the public control.
+    for key, initial in [
+        ("date", "2028-02-29"), ("month-year", "2031-08"), ("time", "00:14"),
+        ("date-time", "2028-02-29T23:45"), ("countdown", 7500),
+        ("calendar", "2028-02-29"),
+    ]:
+        page.evaluate("([key,value])=>control.show(key, {value})", [key, initial])
+        wait_value(initial, key)
+    for kind, initial, expected in [
+        ("multiple", "2028-02-29,2028-02-01,2028-02-01", "2028-02-01,2028-02-29"),
+        ("range", "2028-02-28/2028-02-13", "2028-02-13/2028-02-28"),
+        ("range", "2028-02-20", "2028-02-20"),
+        ("single", "2030-12-15", "2030-12-15"),
+    ]:
+        page.evaluate("([calendarSelection,value])=>control.configure({calendarSelection,value})", [kind, initial])
+        wait_value(expected, "calendar")
+        page.evaluate("control.setValue('')")
+        wait_value("", "calendar")
     page.evaluate("control.show('search', {value:'Alpine'})")
     wait_value("Alpine", "search")
     page.evaluate("""async () => {
@@ -124,16 +160,11 @@ def exercise(page, url):
 
 if __name__ == "__main__":
     parser = ArgumentParser(description=__doc__)
-    parser.add_argument("--browser", choices=["chrome", "chromium", "webkit"], default="chromium")
+    parser.add_argument("--browser", choices=BROWSERS, default="chromium")
     parser.add_argument("--url", default="http://127.0.0.1:4521/")
     args = parser.parse_args()
     with sync_playwright() as pw:
-        if args.browser == "webkit":
-            browser = pw.webkit.launch()
-        elif args.browser == "chrome":
-            browser = pw.chromium.launch(channel="chrome")
-        else:
-            browser = pw.chromium.launch()
+        browser = launch(pw, args.browser)
         try:
             exercise(browser.new_page(viewport={"width": 420, "height": 720}), args.url)
         finally:

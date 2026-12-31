@@ -1,10 +1,15 @@
 // Values stay in the same units as the library. The range input gives mouse,
 // touch, screen reader and keyboard users one shared interaction.
 export const glassDefaults=Object.freeze({
-  tint:'#1a1a1b',tintOpacity:.36,frost:5,refraction:1,depth:20,zoom:1,
-  dispersion:.12,shine:1,lightAngle:0,shadow:.5,saturation:1.35,brightness:1,
+  tint:'auto',tintOpacity:.7,frost:10,refraction:1,depth:20,zoom:1,
+  dispersion:0,shine:1,lightAngle:0,shadow:.5,saturation:1.45,brightness:1,
   elasticity:1,merge:3,followPointer:false
 })
+// Always clear styles that belonged to the previous component.
+export function pickerStyle(id){
+  return {colorStyle:id==='color'?'sheet':undefined,
+    durationStyle:['timer','countdown'].includes(id)?'wheels':undefined}
+}
 const ranges=[
   ['tintOpacity','Tint opacity',0,1,.01],
   ['frost','Frost',0,24,.2,'px'],
@@ -18,7 +23,7 @@ const ranges=[
   ['saturation','Saturation',0,2,.01],
   ['brightness','Brightness',.5,1.5,.01],
   ['elasticity','Elasticity',0,2,.02],
-  ['merge','Merge',0,13,.5,'px'],
+  ['merge','Merge',0,36,.5,'px'],
   ['pan','Backdrop position',0,100,1,'%']
 ]
 function dial([name,label,min,max,step,unit=''],value,change){
@@ -77,7 +82,16 @@ export function inspector(settings,change,displayRate) {
   const follow=document.querySelector('#follow')
   const fps=document.querySelector('#show-fps')
   const controls=ranges.map(row=>dial(row,row[0]==='pan'?50:glassDefaults[row[0]],change))
-  tint.oninput=()=>{tintLabel.textContent=tint.value;change('tint',tint.value)}
+  const auto=document.querySelector('#auto-tint')
+  const showTint=value=>{
+    const active=value==='auto'
+    tint.value=active?'#1a1a1b':value
+    tintLabel.textContent=active?'Auto':value
+    auto.hidden=active
+    tint.closest('.dial').classList.toggle('automatic',active)
+  }
+  tint.oninput=()=>{showTint(tint.value);change('tint',tint.value)}
+  auto.onclick=()=>{showTint('auto');change('tint','auto');tint.focus()}
   follow.onchange=()=>change('followPointer',follow.checked)
   fps.onchange=()=>displayRate(fps.checked)
   list.querySelector('.toggles').before(...controls.map(c=>c.root))
@@ -89,7 +103,7 @@ export function inspector(settings,change,displayRate) {
     follow.checked=!follow.disabled&&settings.followPointer
     for(const c of controls){
       const {name}=c
-      c.root.hidden=name==='merge'&&id!=='dock'
+      c.root.hidden=name==='merge'&&id!=='dock'&&id!=='glass-tabs'
       const motion=name==='elasticity'
       const flat=settings.opaque || (settings.quality==='frosted' &&
         ['refraction','depth','zoom','dispersion','shadow','brightness','saturation'].includes(name))
@@ -99,7 +113,7 @@ export function inspector(settings,change,displayRate) {
   }
   return {
     refresh,
-    home(){controls.find(c=>c.name==='pan').set(50);fps.checked=true;displayRate(true)}
+    home(){controls.find(c=>c.name==='pan').set(50);fps.checked=false;displayRate(false)}
   }
 }
 

@@ -230,6 +230,19 @@ fn sheet_pan<S: 'static>(
 }
 
 impl Glass {
+    fn overlay_shadow(self, base: El, offset: f32, blur: f32, alpha: f32) -> El {
+        // Only omit the built-in shadow when a Web tile supplies it.
+        #[cfg(target_arch = "wasm32")]
+        if !self.reduced_transparency
+            && self
+                .web
+                .is_some_and(|w| w.software && w.composite_panels && w.depth.is_none())
+        {
+            return base;
+        }
+        base.shadow(offset, blur, Color::BLACK.alpha(alpha))
+    }
+
     /// Call from a root whose size matches the Rune window. Supply the same `SheetState`
     /// to the view and the mutable accessor. See `SheetState::tick` for the poll hook.
     pub fn bottom_sheet<S: 'static>(

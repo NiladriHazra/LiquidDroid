@@ -37,9 +37,9 @@ test('friendly values match controls',()=>{
   assert.equal(caption('','search'),'All recordings')
   assert.equal(caption(true,'switch'),'On')
 })
-test('control replays only target live, reversible numeric or Boolean bindings',()=>{
+test('control replays only target live controls with reversible state',()=>{
   const actual=catalog.filter(({id})=>controlReplay(id)).map(({id})=>id)
-  assert.deepEqual(actual.sort(),['adaptive-slider','dock','scaffold','segments','slider','switch','tab-host','volume-slider'])
+  assert.deepEqual(actual.sort(),['adaptive-slider','color','dock','scaffold','segments','slider','switch','tab-host','volume-slider'])
   assert.equal(controlReplay('toString'),null)
 })
 test('timing reports nearest-rank percentiles and rates from the raw intervals',()=>{

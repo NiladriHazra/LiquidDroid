@@ -56,7 +56,7 @@ impl Glass {
             // Full-quality glass adds an optical child. Add the label last so the
             // lens never captures, obscures or refracts the button's own text.
             let row = if index.is_none() {
-                self.pressable(self.panel(row.shadow(4., 15., Color::BLACK.alpha(0.11)), RADIUS))
+                self.pressable(self.panel(self.overlay_shadow(row, 4., 15., 0.11), RADIUS))
             } else {
                 row
             };
@@ -120,7 +120,7 @@ impl Glass {
         let pin_cancel = h >= row_height * 2. + GAP
             && !cancel.contains('\n')
             && cancel.chars().count() as f32 * point * 1.1 <= inner;
-        let group = col().w(w).shadow(6., 22., Color::BLACK.alpha(0.13));
+        let group = self.overlay_shadow(col().w(w), 6., 22., 0.13);
         let list = col().key("action-sheet-list").w(w).child(choices);
         let mut frame = col().key("action-sheet").w(w).max_h(h).gap(GAP).dir(dir);
         if pin_cancel {

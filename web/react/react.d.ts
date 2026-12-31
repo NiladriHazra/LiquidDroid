@@ -18,7 +18,7 @@ export type ControlledComponent =
   | 'icon' | 'icon-button' | 'badge' | 'switch' | 'slider' | 'adaptive-slider'
   | 'volume-slider' | 'stepper' | 'segments' | 'select' | 'wheel' | 'color-well'
   | 'color' | 'dock' | 'tab-host' | 'scaffold' | 'menu' | 'editor' | 'page-control'
-  | 'search' | 'unavailable'
+  | 'search' | 'unavailable' | 'calendar' | 'month-year' | 'date' | 'time' | 'date-time'
 
 export interface LiquidControlHandle {
   readonly canvas: HTMLCanvasElement | null
@@ -31,11 +31,15 @@ type HostProps = Omit<HTMLAttributes<HTMLDivElement>,
 
 type ValueProps<C extends Component> = C extends ControlledComponent
   ? { value: LiquidValue<C>, defaultValue?: never } | { value?: never, defaultValue?: LiquidValue<C> }
+  : C extends 'timer' | 'countdown'
+    ? { durationStyle: 'wheels', value: number, defaultValue?: never }
+      | { durationStyle: 'wheels', value?: never, defaultValue?: number }
+      | { durationStyle?: 'clock', value?: never, defaultValue?: C extends 'countdown' ? number : never }
   : { value?: never, defaultValue?: never }
 
 /** Styles and DOM attributes apply to the wrapper around the canvas and Rune's accessibility tree. */
 export type LiquidControlProps<C extends Component = Component> =
-  HostProps & Omit<Settings, 'value'> & Pick<Options, 'renderer' | 'backdrop'> & ValueProps<C> & {
+  HostProps & Omit<Settings, 'value'> & Pick<Options, 'renderer' | 'backdrop' | 'onDimChange'> & ValueProps<C> & {
     /** User edits only. The initial snapshot and prop updates are silent. */
     onChange?: (value: LiquidValue<C>, component: C) => void
     /** Called once per renderer. Backdrop images load independently. */

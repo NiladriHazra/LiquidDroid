@@ -21,3 +21,6 @@ opt-level = "s"
 debug = 0
 incremental = false
 panic = "abort"
+
+[profile.release.package.rune-cpu-boot]
+opt-level = 3

@@ -43,10 +43,9 @@ def build_client(work):
     """], cwd=WEB)
     emitted = json.loads(emitted)
     cases, scenes = dict(emitted["cases"]), emitted["scenes"]
-    assert len(cases) == 52 and len(scenes) == 5
+    assert len(cases) == 64 and len(scenes) == 13
     for example in scenes:
-        if example["scene"] != "tabs":
-            cases["glass-surface-" + example["scene"]] = example["jsx"]
+        cases[example["id"]] = example["jsx"]
     for name, jsx in cases.items():
         (work / f"{name}.tsx").write_text(jsx)
     # Use the actual text in both parsers. TypeScript alone can accept type
@@ -104,8 +103,8 @@ def exercise(page, address, names):
     def verify_demo(scene, dom=False):
         if dom:
             page.goto(address + scene + ".html")
-        elif scene != "tabs":
-            js("id => show(id)", "glass-surface-" + scene)
+        elif scene != "plain":
+            js("id => show(id)", demos[scene])
         if scene == "tabs":
             profile = page.get_by_role("button", name="Profile", exact=True)
             profile.wait_for()
@@ -125,6 +124,25 @@ def exercise(page, address, names):
             search.click()
             field.press("Escape")
             assert search.get_attribute("aria-expanded") == "false"
+        elif scene == "plain":
+            field = page.get_by_role("textbox", name="Glass text")
+            field.fill("Fresh text")
+            assert field.input_value() == "Fresh text"
+        elif scene in ("heart", "follow", "bookmark", "shuffle", "transport", "prev", "next"):
+            # React can keep the previous example mounted until the next commit.
+            action = page.locator(f".glass-action button.{scene}")
+            action.wait_for()
+            assert page.locator(".glass-action button").count() == 1
+            wait("() => !!document.querySelector('[data-liquid-surface=refracted]')")
+            host = page.locator("section").first
+            old = host.evaluate("node => node.style.backgroundImage")
+            action.click()
+            if scene in ("prev", "next", "transport"):
+                wait("old => document.querySelector('section').style.backgroundImage !== old", arg=old)
+            if scene not in ("prev", "next"):
+                assert action.get_attribute("aria-pressed") == "true"
+                action.press("Enter")
+                assert action.get_attribute("aria-pressed") == "false"
         elif scene == "slider":
             slider = page.get_by_role("slider", name="Volume")
             slider.wait_for()
@@ -155,7 +173,11 @@ def exercise(page, address, names):
             assert "ink.png" in js("document.querySelector('#glass').parentElement.style.backgroundImage")
         assert not failures, (scene, dom, failures)
 
-    demos = ["tabs", "slider", "switch", "shape", "wallpaper"]
+    demos = {"plain": "glass-surface", "tabs": "glass-tabs", "slider": "glass-volume",
+             "switch": "glass-switch", "follow": "glass-follow", "heart": "glass-like",
+             "bookmark": "glass-bookmark", "shuffle": "glass-shuffle", "transport": "glass-play",
+             "next": "glass-next", "prev": "glass-previous", "shape": "glass-logo",
+             "wallpaper": "glass-wallpaper"}
     for scene in demos:
         verify_demo(scene)
     surface("Lagoon")
@@ -252,7 +274,7 @@ def exercise(page, address, names):
     assert "busy" in logs and "complete" in logs, logs[-6:]
     seen = {"glass-surface", "switch", "color", "dock", "button", *tabs}
     for name in names:
-        if name not in seen and not name.startswith("glass-surface-"):
+        if name not in seen and not name.startswith("glass-"):
             show(name)
     js("finish()")
     wait("() => !document.querySelector('[data-rune-a11y],canvas,[data-liquid-surface]')")
@@ -260,7 +282,7 @@ def exercise(page, address, names):
         verify_demo(scene, dom=True)
     assert len([url for url in requests if url.endswith(".wasm")]) == 1
     assert not failures, failures
-    print("Passed 56 unedited React snippets and 5 DOM examples, strict TSX, production bundle, "
+    print(f"Passed {len(names)} unedited React snippets and {len(demos)} DOM examples, strict TSX, production bundle, "
           "wallpaper navigation, switch, dock, accessible tab selection, color picker, "
           "button callback and one Wasm request.")
 

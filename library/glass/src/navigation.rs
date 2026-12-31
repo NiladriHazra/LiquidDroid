@@ -166,29 +166,81 @@ impl Glass {
         };
         let left = 6. + cell * coordinate.clamp(-0.08, (n - 1) as f32 + 0.08);
         let (width, height) = LensProfile::Tab.extent(cell, 50., pose.lift);
+        // A scale transform isolates a moving WebGPU effect on a transient
+        // transparent texture. Fit the actual ellipse to the spring instead.
+        let (width, height) = if web {
+            (width * pose.scale_x, height * pose.scale_y)
+        } else {
+            (width, height)
+        };
         let face = el()
             .absolute(left + (cell - width) * 0.5, (58. - height) * 0.5)
             .size(width, height)
-            .radius(height * 0.5)
-            .scale_xy(pose.scale_x, pose.scale_y);
+            .radius(height * 0.5);
+        let face = if web {
+            face
+        } else {
+            face.scale_xy(pose.scale_x, pose.scale_y)
+        };
         let face = if pose.lift > 0.01 {
             // Keep the moving rail out of its own source capture.
             self.moving_lens(face, height * 0.5, LensProfile::Tab, pose.lift, self.body())
         } else if web {
-            let color = Color::srgb(if self.dark { 0x09254c } else { 0xffffff });
-            face.fill(color.alpha(if self.reduced_transparency { 1. } else { 0.63 }))
-                .border(0.7, Color::WHITE.alpha(if self.dark { 0.18 } else { 0.64 }))
+            if self.reduced_transparency {
+                face.fill(Color::srgb(if self.dark { 0x09254c } else { 0xffffff }))
+            } else {
+                let tone = if self.dark { 0x8fbaff } else { 0xffffff };
+                let tint = Color::srgb(tone);
+                let amount = if self.dark { 0.22 } else { 0.66 };
+                face.linear_gradient(
+                    std::f32::consts::PI,
+                    [
+                        (0., tint.alpha(amount + 0.09)),
+                        (0.55, tint.alpha(amount * 0.68)),
+                        (1., tint.alpha(amount)),
+                    ],
+                )
+                .border_linear_gradient(
+                    0.65,
+                    2.64,
+                    [
+                        (0., Color::WHITE.alpha(0.32)),
+                        (0.53, Color::WHITE.alpha(0.025)),
+                        (1., Color::WHITE.alpha(0.19)),
+                    ],
+                )
+            }
         } else {
             face.fill(self.ink().alpha(if self.dark { 0.15 } else { 0.10 }))
         };
-        let mut bar = self
-            .material(el().key(key).size(w, 58.), 29., Material::RegularSmall)
-            .role("tablist")
-            .child(face);
+        // Backdrop blur opens a bounded render pass on the web. Mount the
+        // rail beside the thumb so it can protrude and sample the rail, but
+        // never the foreground labels or its previous frame.
+        let bar = el().key(key).size(w, 58.);
+        let bar = if web {
+            bar.child(self.material(
+                el().absolute(0., 0.).size(w, 58.).a11y_hidden(),
+                29.,
+                Material::RegularSmall,
+            ))
+        } else {
+            self.material(bar, 29., Material::RegularSmall)
+        };
+        let mut bar = bar.role("tablist").child(face);
         for (i, item) in items.iter().enumerate() {
             let selected = i == state.selected;
-            let c = if web && i == state.preview {
-                Color::srgb(if self.dark { 0x81e6ff } else { 0x004ba6 })
+            let coverage = if web && !self.reduced_motion {
+                let t = (1. - (logical - i as f32).abs()).clamp(0., 1.);
+                t * t * (3. - 2. * t)
+            } else {
+                f32::from(i == state.preview)
+            };
+            let magnification = 1. + 0.095 * pose.lift.clamp(0., 1.) * coverage;
+            let c = if web {
+                self.ink().mix(
+                    Color::srgb(if self.dark { 0x46d4ff } else { 0x004ba6 }),
+                    coverage,
+                )
             } else if i == state.preview {
                 self.accent()
             } else {
@@ -220,7 +272,7 @@ impl Glass {
                     cb(s, i);
                 })
                 .child(
-                    icon(item.icon, if web { 25. } else { 23. })
+                    icon(item.icon, if web { 25. * magnification } else { 23. })
                         .color(c)
                         .a11y_hidden(),
                 )
@@ -228,13 +280,13 @@ impl Glass {
                     self.chrome_label(
                         item.label,
                         if web && cell >= 64. {
-                            12.
+                            12. * magnification
                         } else if cell < 74. {
                             10.
                         } else {
                             11.
                         },
-                        if web { 620. } else { 500. },
+                        if web { 550. } else { 500. },
                         c,
                     )
                     .max_w((cell - 3.).max(1.))

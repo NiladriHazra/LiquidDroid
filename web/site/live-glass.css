@@ -1,0 +1,45 @@
+#playground{container-type:inline-size;--surface-ink:white;--live-light:#003571}
+#live{position:absolute;inset:0;display:flex;justify-content:center;align-items:center;pointer-events:none}
+#live>*{pointer-events:auto}
+#quick-search svg{width:18px;height:18px;fill:currentColor}
+#playground #quick-search{
+ position:absolute;z-index:4;background:#121720b8;backdrop-filter:blur(24px) saturate(155%);
+ -webkit-backdrop-filter:blur(24px) saturate(155%);color:white;box-shadow:0 5px 18px #08091b1c,inset 0 1px 0 #ffffff40;
+ font-size:14px;letter-spacing:-.01em;font-weight:500}
+#quick-search{left:50%;translate:-50% 0;bottom:calc(50% + 46px);max-height:calc(50% - 52px);overflow:auto;
+ width:min(360px,100% - 40px);padding:8px;border-radius:22px;transform-origin:center bottom}
+#quick-search input{padding:0 13px;font-size:16px;background:#fff2;min-height:42px;border-radius:15px;width:100%}
+#quick-search input::placeholder{color:#fffb}
+#quick-search div{margin-top:4px;display:grid;grid-template-columns:1fr 1fr;gap:3px}
+#quick-search button{
+ display:flex;align-items:center;justify-content:flex-start;gap:10px;height:40px;width:100%;
+ font:inherit;color:inherit;padding:0 12px;border-radius:14px}
+#quick-search button:hover{background:#ffffff24}
+#playground :is(button,input):focus-visible{outline:2px solid white;outline-offset:-2px}
+#glass-bar{position:relative;z-index:1}
+.live-shape{height:min(222px,75cqw);aspect-ratio:1}
+.live-slider,.live-switch{cursor:pointer;touch-action:pan-y}
+.live-slider{width:min(256px,80cqw);height:44px;cursor:ew-resize}
+.live-switch{width:92px;height:54px}
+.live-track{position:absolute;inset:1px;border-radius:inherit;pointer-events:none;z-index:-1}
+.live-slider .live-track{inset:0;background:linear-gradient(to right,#ffffffa3 var(--glass-fill),transparent var(--glass-fill))}
+.live-switch[aria-checked=true] .live-track{background:#2ad275dd}
+.live-switch[aria-checked=false] .live-track{background:#12162350}
+@media(prefers-reduced-motion:no-preference){.live-switch .live-track{transition:background-color .18s ease-out}}
+#fps{z-index:2;left:14px;top:14px;min-width:46px;text-align:center}
+.readout #fps{position:static;flex:none;color:var(--sub);background:var(--panel);padding:2px 6px;font-size:11px}
+.readout #engine{flex:none}
+@media(max-width:380px){.readout{gap:5px;flex-wrap:wrap}}
+#auto-tint{padding:0 9px;color:var(--blue);font-size:14px}
+.color-dial.automatic #tint{position:relative}
+.color-dial.automatic #tint:after{position:absolute;content:'';inset:2px;background:conic-gradient(#ff522e,#ffdd2d,#22c785,#60cffe,#0a62ee,#ff3592,#ff522e);pointer-events:none;border-radius:50%}
+@media(prefers-reduced-motion:no-preference){
+ #quick-search{animation:pop-in .21s var(--ease)}
+ #live>*{animation:land .31s var(--ease)}
+ @keyframes pop-in{from{opacity:0;scale:.92}}
+ /* Keep the sampled wallpaper registered while the controls fade in. */
+ @keyframes land{from{opacity:0}}
+}
+@media(prefers-reduced-transparency:reduce),(forced-colors:active){
+ #playground #quick-search{background:#191a1d}
+}

@@ -17,7 +17,7 @@ export function packSite(out) {
     if(records.length!==1 || !Array.isArray(pack?.files) || typeof pack.filename!=='string' ||
         basename(pack.filename)!==pack.filename || !pack.filename.endsWith('.tgz'))throw Error('Unexpected npm pack result')
     for (const path of ['react.js','react.d.ts','index.js','soft.js','surface.js','surface.d.ts',
-      'surface-core.js','surface-core.d.ts','surface-light.js','surface-lens.js','pearl.png','ink.png','lagoon.svg','mark.svg','rune_bg.wasm','LICENSE','rune.js']){
+      'surface-core.js','surface-core.d.ts','surface-light.js','surface-lens.js','pearl.png','ink.png','Inter-Regular.ttf','Inter-Medium.ttf','Inter-SemiBold.ttf','lagoon.svg','mark.svg','rune_bg.wasm','LICENSE','rune.js']){
       if(!pack.files.some(file=>file.path===path))throw Error('Packaging missed '+path)
     }
     if(pack.files.some(file=>/\.(?:br|gz)$/.test(file.path)))throw Error('Unexpected compressed duplicate')

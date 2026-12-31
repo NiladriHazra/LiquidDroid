@@ -8,7 +8,7 @@ import { mount } from './index.js'
 
 const useCommit = typeof document === 'undefined' ? useEffect : useLayoutEffect
 const settings = [
-  'appearance', 'quality', 'strength', 'frost', 'reducedMotion', 'opaque', 'label',
+  'appearance', 'quality', 'strength', 'frost', 'reducedMotion', 'opaque', 'label', 'dateStyle', 'calendarSelection', 'colorStyle', 'durationStyle',
   'tint', 'tintOpacity', 'refraction', 'depth', 'zoom', 'dispersion', 'shine',
   'lightAngle', 'shadow', 'saturation', 'brightness', 'elasticity', 'merge', 'followPointer',
 ]
@@ -27,11 +27,23 @@ function report(session, error) {
   else console.error(error)
 }
 
-// The Rust controls store levels as f32 and report hex colors in lowercase.
+// Rune reports canonical values. A parent may provide an unsorted set, a
+// reversed range, or a fully opaque eight-digit color.
+function calendarValue(text) {
+  if (text.includes('/')) return text.split('/').sort().join('/')
+  return [...new Set(text.split(','))].sort().join(',')
+}
+
+function hexValue(text) {
+  const hex = text.toLowerCase()
+  return hex.length === 9 && hex.endsWith('ff') ? hex.slice(0, 7) : hex
+}
+
 function equal(id, a, b) {
   if (a === b) return true
   if (a === undefined || b === undefined) return false
-  if (id === 'color' || id === 'color-well') return a.toLowerCase() === b.toLowerCase()
+  if (id === 'color' || id === 'color-well') return hexValue(a) === hexValue(b)
+  if (id === 'calendar') return calendarValue(a) === calendarValue(b)
   if (id.endsWith('slider') || id === 'wallpaper-layer') return Math.fround(a) === Math.fround(b)
   return false
 }
@@ -68,6 +80,15 @@ function changed(session, value, id) {
   if (controlled !== undefined && !session.closed) session.refresh()
 }
 
+// Rune reports the selected detent in seconds. A programmatic duration
+// between detents should never look like a new edit to a controlled parent.
+function normalizeValue(props, value) {
+  if (props.durationStyle !== 'wheels' || !Number.isFinite(value) ||
+      (props.component !== 'timer' && props.component !== 'countdown')) return value
+  const step = props.component === 'timer' ? 1 : 300
+  return Math.floor(Math.max(0, Math.min(86399, value)) / step) * step
+}
+
 function reconcile(session) {
   const { props, applied, surface } = session
   const next = presentation(props)
@@ -79,16 +100,29 @@ function reconcile(session) {
   if (applied.component !== props.component) {
     session.first = true
     session.pendingWrites.clear()
-    const value = props.value ?? props.defaultValue
+    const value = normalizeValue(props, props.value ?? props.defaultValue)
     surface.show(props.component, { ...next, value })
     written(session, value)
   } else {
     if (settings.some(key => next[key] !== before[key])) {
-      surface.configure(next)
+      if (props.component === 'calendar' && next.calendarSelection !== before.calendarSelection) {
+        // Changing selection mode clears the old selection. Reapply even
+        // an unchanged value, since it now describes a different mode.
+        const value = props.value ?? ''
+        surface.configure({ ...next, value })
+        written(session, value)
+      } else if ((props.component === 'timer' || props.component === 'countdown') &&
+                 next.durationStyle !== before.durationStyle) {
+        const value = normalizeValue(props, props.value ?? props.defaultValue)
+        session.first = true
+        surface.configure({ ...next, value })
+        written(session, value)
+      } else surface.configure(next)
     }
-    if (props.value !== undefined && !equal(props.component, props.value, session.actual)) {
-      surface.setValue(props.value)
-      written(session, props.value)
+    const value = normalizeValue(props, props.value)
+    if (value !== undefined && !equal(props.component, value, session.actual)) {
+      surface.setValue(value)
+      written(session, value)
     }
   }
   session.applied = props
@@ -105,10 +139,11 @@ async function start(session) {
   if (session.closed) return
   const props = session.props
   session.applied = props
-  session.actual = props.value ?? props.defaultValue
+  session.actual = normalizeValue(props, props.value ?? props.defaultValue)
   const surface = await mount(session.canvas, {
     ...presentation(props), component: props.component, renderer: props.renderer,
     value: session.actual, onChange: (value, id) => changed(session, value, id),
+    onDimChange: amount => { if (!session.closed) session.props.onDimChange?.(amount) },
     // Decode independently so a slow image cannot hold a renderer open on unmount.
     backdrop: null,
   })
@@ -124,7 +159,7 @@ async function start(session) {
 export const LiquidControl = forwardRef(function LiquidControl(props, ref) {
   const {
     component, renderer = 'auto', backdrop, value, defaultValue, onChange, onReady,
-    onError, style, children, dangerouslySetInnerHTML, ...host
+    onDimChange, onError, style, children, dangerouslySetInnerHTML, ...host
   } = props
   for (const key of settings) delete host[key]
   const canvas = useRef(null)

@@ -26,7 +26,7 @@ def package(destination):
         if not path.is_file() or any(part.startswith(".") for part in relative.parts):
             continue
         if path.suffix not in {".js", ".ts", ".svg", ".wasm", ".br", ".gz", ".html", ".css",
-                               ".md", ".tsv", ".txt", ".json", ".ttf", ".webp", ".png", ".tgz"} and \
+                               ".md", ".tsv", ".txt", ".json", ".ttf", ".webp", ".mp4", ".png", ".tgz"} and \
                 not path.name.upper().startswith(("COPYING", "NOTICE", "LICENSE")):
             raise ValueError(f"Unexpected asset in build directory: {relative}")
         files["site/" + relative.as_posix()] = path
@@ -39,7 +39,7 @@ def package(destination):
                 item = ZipInfo(name)
                 item.create_system = 3
                 item.external_attr = (0o100755 if name.endswith(".command") else 0o100644) << 16
-                method = ZIP_STORED if path.suffix in {".gz", ".br", ".webp"} else ZIP_DEFLATED
+                method = ZIP_STORED if path.suffix in {".gz", ".br", ".webp", ".mp4"} else ZIP_DEFLATED
                 out.writestr(item, path.read_bytes(), compress_type=method)
         with ZipFile(temp) as archive:
             corrupt = archive.testzip()

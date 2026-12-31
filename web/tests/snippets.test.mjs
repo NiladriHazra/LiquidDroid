@@ -4,19 +4,27 @@ import { aiExample, artworkFiles, reactExample, surfaceItem } from '../site/snip
 import { adjusted, examples, scenes } from './snippets-fixture.mjs'
 
 test('the generated React and AI snippets use only packaged controls and photos', () => {
-  assert.equal(new Set(examples.map(x => x.item.id)).size, 52)
+  assert.equal(new Set(examples.map(x => x.item.id)).size, 64)
   for (const { item, settings, art, pan, jsx } of examples) {
-    const path = item === surfaceItem ? 'surface' : 'react'
+    const path = item.scene ? 'surface' : 'react'
     assert.ok(jsx.includes('import { ' + item.react) && jsx.includes("from 'liquiddroid-web/" + path + "'"), item.id)
     assert.ok(jsx.includes("from 'liquiddroid-web/" + artworkFiles[art] + "'"), item.id)
     assert.ok(jsx.includes('tint=' + JSON.stringify(settings.tint)), item.id)
     assert.ok(jsx.includes('frost={' + settings.frost + '}'), item.id)
-    assert.equal(jsx.includes('merge={'), item.id === 'dock' || item === surfaceItem, item.id)
+    assert.equal(jsx.includes('merge={'), item.id === 'dock' || item.scene === 'tabs', item.id)
     assert.doesNotMatch(jsx, /blob:|file:\/\/|\/Users\/|127\.0\.0\.1|undefined|NaN/)
-    if (item !== surfaceItem) {
-      assert.equal(jsx.includes('value={value}'), item.initial !== undefined, item.id)
-      assert.equal(jsx.includes('onChange={setValue}'), item.initial !== undefined, item.id)
+    if (!item.scene) {
+      const duration = ['timer', 'countdown'].includes(item.id)
+      const controlled = duration || item.initial !== undefined
+      assert.equal(jsx.includes('value={value}'), controlled, item.id)
+      assert.equal(jsx.includes('onChange={setValue}'), controlled, item.id)
+      assert.equal(jsx.includes('durationStyle="wheels"'), duration, item.id)
+      assert.equal(jsx.includes('colorStyle="sheet"'), item.id === 'color', item.id)
       assert.equal(jsx.includes('surface.pan(' + pan + ')'), pan !== .5, item.id)
+      if(['calendar','date','date-time','month-year'].includes(item.id)){
+        assert.match(jsx,/now\.getFullYear\(\)/)
+        assert.doesNotMatch(jsx,/YYYY|toISOString/)
+      }
     }
     const instructions = aiExample(item, settings, art, pan, 'https://example.org/web', 'https://example.org/package.tgz')
     assert.ok(instructions.endsWith(jsx), item.id)

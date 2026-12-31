@@ -51,9 +51,9 @@ export const GlassSurface = wrapper('GlassSurface',mountGlassSurface)
 export const GlassGroup = wrapper('GlassGroup',mountGlassGroup)
 
 export function GlassLens({ children, control = 'tabs', value, onChange, width, height, inset = 0,
-  tint = 'auto', vibrant = false, className, style }) {
+  tint = 'auto', vibrant = false, reducedMotion = false, className, style }) {
   const copy = useRef(null)
-  const options = { control,value,onChange,width,height,inset,tint,vibrant }
+  const options = { control,value,onChange,width,height,inset,tint,vibrant,reducedMotion }
   useController(null,copy,(element,props) => {
     element.inert = true
     return mountGlassLens(element.parentElement, { ...props, copy:element })

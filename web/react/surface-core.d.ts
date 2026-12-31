@@ -48,7 +48,7 @@ export interface GlassSurfaceSettings {
 }
 
 export interface GlassSurfaceController {
-  /** Merge changed settings. An empty call refreshes alignment after a layout transform. */
+  /** Merge settings. Call without arguments to track custom motion, or with {} to refresh the full image. */
   update(settings?: GlassSurfaceSettings): void
   /** Release image data, listeners and generated DOM. Safe to call repeatedly. */
   destroy(): void
@@ -68,6 +68,8 @@ export interface GlassLensSettings {
   inset?: number
   tint?: string
   vibrant?: boolean
+  /** Disable lens stretch and spring motion, including on unwrapped DOM controls. */
+  reducedMotion?: boolean
 }
 export interface GlassLensController {
   update(settings?: GlassLensSettings): void

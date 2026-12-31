@@ -196,6 +196,29 @@ def exercise(page, server):
     js("demo.scene('calendar', './node_modules/liquiddroid-web/lagoon.svg')")
     page.get_by_role("button", name="Next month").wait_for(state="attached")
     wait("() => demo.ref.current.canvas.style.backgroundImage.includes('lagoon.svg')")
+    # Sorting and removing duplicates are normalization, not user edits. The
+    # range and multiple modes must not emit a transient empty selection.
+    start = js("demo.events.length")
+    for kind, value, selected in [
+        ('multiple', '2028-02-20,2028-02-07,2028-02-20', 2),
+        ('range', '2028-02-11/2028-02-07', 5),
+        ('single', '2028-02-07', 1),
+    ]:
+        js("([mode,value])=>demo.calendar(mode,value)", [kind, value])
+        wait("""n => document.querySelectorAll('[id^=calendar-day-][aria-selected=true]').length===n &&
+          document.querySelector('#calendar-day-2028-02-07')?.getAttribute('aria-selected')==='true'""", arg=selected)
+        assert js("demo.events.length") == start, js("demo.events")
+    for kind, columns in [('timer', 3), ('countdown', 2)]:
+        js("id=>demo.duration(id,4530)", kind)
+        wait("n=>document.querySelectorAll('[role=spinbutton]').length===n", arg=columns)
+        js("id=>demo.duration(id,8492)", kind)
+        page.wait_for_function("""()=>document.querySelector('[role=spinbutton]').getAttribute('aria-valuetext')==='2'""")
+        assert js("demo.events.length") == start, js("demo.events")
+    js("demo.color('#29A9FFFF')")
+    page.get_by_role('button', name='Close color picker').wait_for(state="attached")
+    js("demo.color('#144200FF')")
+    wait("""()=>document.querySelector('[data-rune-a11y]').innerText.includes('#144200')""")
+    assert js("demo.events.length") == start, js("demo.events")
     js("demo.scene('switch')")
     switch("Spatial audio", True)
     wait("() => demo.ref.current.canvas.style.backgroundImage.includes('pearl.png')")

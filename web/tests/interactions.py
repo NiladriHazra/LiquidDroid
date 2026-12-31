@@ -1,16 +1,19 @@
 """Send actual pointer and keyboard input, using Rune's semantics for geometry."""
 from argparse import ArgumentParser
+from base64 import b64encode
+from render_checks import BROWSERS, launch, watch_renderer
 from playwright.sync_api import sync_playwright, expect
 from re import compile, I
 from calendar import month_name
 
 
 def controls(page, url):
-    errors = []
-    page.on("pageerror", lambda e: errors.append(str(e)[:240]))
+    errors = watch_renderer(page)
     page.set_default_timeout(12000)
-    page.goto(url, wait_until="domcontentloaded")
-    stage = page.locator("#stage")
+    page.goto(url.split("#")[0], wait_until="domcontentloaded")
+    page.locator('.home-actions a[href="#/components"]').click()
+    page.locator('.web-card[data-id=dock]').click()
+    stage = page.locator('#stage [data-rune-a11y][data-rune-canvas-id="scene"]')
     page.wait_for_selector("#scene.ready", timeout=65000)
     value = page.locator(".value")
 
@@ -35,11 +38,36 @@ def controls(page, url):
     def tap(role, name, x=.5, y=.5):
         page.mouse.click(*point(role, name, x, y))
 
+    def settled_plane():
+        plane.wait_for(state="attached")
+        return plane.evaluate("""async el => {
+          let previous, identical = 0
+          for (let i = 0; i < 120; ++i) {
+            await new Promise(requestAnimationFrame)
+            const {x, y, width, height} = el.getBoundingClientRect()
+            const key = [x, y, width, height].join()
+            identical = key === previous ? identical + 1 : 0
+            if (identical >= 4 && height > 0) return {x, y, width, height}
+            previous = key
+          }
+          throw Error('Spectrum did not settle')
+        }""")
+
     try:
         tap("tab", "Listen")
         check("Listen")
         tap("tab", "Saved")
         check("Saved")
+        # Changing the photo while the canvas is hidden must change the
+        # sampled wallpaper too, even if the next preview shares that preset.
+        page.evaluate("location.hash='/glass-follow'")
+        expect(page.locator('[data-art="pearl"]')).to_have_attribute("aria-pressed", "true")
+        select("slider")
+        page.wait_for_function("""() => {
+            const layer = document.querySelector('[data-liquiddroid-optics]')
+            return !layer || layer.style.backgroundImage.includes('pearl.png')
+        }""")
+        print("OK inactive canvas follows the scene backdrop", flush=True)
         select("switch")
         tap("switch", "Spatial audio")
         check("Off")
@@ -49,8 +77,8 @@ def controls(page, url):
         tap("button", "Increase")
         check("4 copies")
         select("slider")
-        start = point("slider", "Intensity", .62)
-        end = point("slider", "Intensity", .22)
+        start = point("slider", "Brightness", .62)
+        end = point("slider", "Brightness", .22)
         page.mouse.move(*start)
         page.mouse.down()
         page.mouse.move(*end, steps=9)
@@ -58,20 +86,188 @@ def controls(page, url):
         page.wait_for_function("()=>parseInt(document.querySelector('.value').textContent)<40")
         print("OK slider", value.text_content(), flush=True)
         select("color")
+        # Sample the actual painted pixels before moving the selection ring.
+        # A correct reported hex value alone misses a reversed gradient.
+        label = "Hue and lightness"
+        # WebKit delivers the canvas resize after the first accessibility
+        # update. Wait for a stable rectangle before cropping the screenshot.
+        plane = stage.get_by_role("slider", name=label)
+        region = settled_plane()
+        png = page.screenshot(clip=region)
+        probes = [(.5, 1 / 3, (0, 255, 0)), (.5, 2 / 3, (0, 0, 255)),
+                  (.25, .5, (153, 255, 255)), (.75, .5, (0, 153, 153))]
+        pixels = page.evaluate("""async ([data, probes]) => {
+          const img = new Image()
+          img.src = "data:image/png;base64," + data
+          await img.decode()
+          const c = document.createElement("canvas")
+          c.width = img.width
+          c.height = img.height
+          const ctx = c.getContext("2d", {willReadFrequently:true})
+          ctx.drawImage(img, 0, 0)
+          return probes.map(([u,v]) =>
+            [...ctx.getImageData(u*c.width,v*c.height,1,1).data].slice(0,3))
+        }""", [b64encode(png).decode(), probes])
+        for (u, v, expected), pixel in zip(probes, pixels):
+            assert max(abs(a - b) for a, b in zip(pixel, expected)) < 18, (u, v, pixel, expected)
+            previous = value.text_content()
+            tap("slider", label, u, v)
+            page.wait_for_function("v=>document.querySelector('.value').textContent!==v", arg=previous)
+            actual = bytes.fromhex(value.text_content()[1:7])
+            assert max(abs(a - b) for a, b in zip(actual, expected)) < 10, (u, v, actual, expected)
         before = value.text_content()
-        tap("slider", "Saturation", .45, .65)
+        tap("slider", "Hue and lightness", .68, .46)
         page.wait_for_function("v=>document.querySelector('.value').textContent!==v", arg=before)
+        first = value.text_content()
+        tap("slider", "Saturation", .45, .65)
+        page.wait_for_function("v=>document.querySelector('.value').textContent!==v", arg=first)
+        assert value.text_content() != first
         print("OK color", value.text_content(), flush=True)
+        tap("slider", "Opacity", .5)
+        page.wait_for_function("()=>/^#[a-f0-9]{8}$/i.test(document.querySelector('.value').textContent)")
+        saved = value.text_content()
+        alpha = saved[-2:]
+        tap("button", "^Save current color$")
+        tap("button", "^Preset #007AFF$")
+        check("#007aff" + alpha)
+        tap("button", "^Saved " + saved[:7])
+        check(saved)
+        tap("tab", "^Grid$")
+        expect(stage.get_by_role("button", name=compile("^#[A-F0-9]{6}$"))).to_have_count(120)
+        tap("button", "^#FE6250$")
+        check("#fe6250" + alpha)
+        tap("button", "^#FFFFFF$")
+        check("#ffffff" + alpha)
+        tap("tab", "^Sliders$")
+        tap("slider", "^Red", .3)
+        page.wait_for_function("()=>!document.querySelector('.value').textContent.startsWith('#ff')")
+        assert value.text_content().endswith(alpha)
+        tap("tab", "^Spectrum$")
+        point("slider", "Hue")
+        edited = value.text_content()
+        tap("button", "^Close color picker$")
+        plane.wait_for(state="detached")
+        tap("button", "^Show colors$")
+        plane.wait_for(state="attached")
+        check(edited)
+        # The spring should finish with the sheet in place and the same
+        # saved swatches. Escape closes it from a focused control too.
+        page.wait_for_function("""(bottom)=>{
+          const el = document.querySelector('[aria-label="Hue and lightness"]')
+          return el && Math.abs(el.getBoundingClientRect().bottom-bottom)<1
+        }""", arg=region['y'] + region['height'])
+        tap("button", "^Saved " + saved[:7])
+        check(saved)
+        page.keyboard.press("Escape")
+        plane.wait_for(state="detached")
+        select("color-well")
+        check("#29a9ff")
+        well = "^Change accent color"
+        tap("button", well)
+        settled_plane()
+        tap("slider", label, .5, 1 / 3)
+        page.wait_for_function("()=>document.querySelector('.value').textContent!=='#29a9ff'")
+        chosen = value.text_content()
+        assert int(chosen[3:5], 16) > 220 and int(chosen[1:3], 16) < 30, chosen
+        page.keyboard.press("Escape")
+        plane.wait_for(state="detached")
+        check(chosen)
+        tap("button", well)
+        settled_plane()
+        check(chosen)
+        tap("button", well)
+        plane.wait_for(state="detached")
+        select("swipe")
+        check("Alpine lake · Evening tide · Daybreak")
+        # The row has the same keyboard order as its visual actions.
+        # A reveal can be dismissed without changing the list.
+        page.locator("#scene").focus()
+        page.keyboard.press("Tab")
+        page.keyboard.press("ArrowRight")
+        expect(stage.get_by_role("button", name="Save", exact=True).last).to_be_attached()
+        page.keyboard.press("Escape")
+        page.keyboard.press("ArrowLeft")
+        page.wait_for_function("""() => Array.from(document.querySelectorAll('#stage button, #stage [role=button]'))
+          .some(b => (b.ariaLabel || b.textContent) === 'Remove' && b.getBoundingClientRect().width > 40)""")
+        page.keyboard.press("Tab")
+        page.keyboard.press("Enter")
+        check("Evening tide · Daybreak")
+        tap("button", "^Restore all$")
+        check("Alpine lake · Evening tide · Daybreak")
+        # The kit's default swipe is touch-only. Exercise the full mouse
+        # path, including the separate action button and full-swipe commit.
+        start = point("button", "^Alpine lake$", .8)
+        right = point("button", "^Alpine lake$", 1)
+        page.mouse.move(*start)
+        page.mouse.down()
+        page.mouse.move(start[0] - 115, start[1], steps=12)
+        page.mouse.up()
+        page.wait_for_function("""() => Array.from(document.querySelectorAll('#stage button, #stage [role=button]'))
+            .some(b => (b.ariaLabel || b.textContent) === 'Remove' && b.getBoundingClientRect().width > 40)""")
+        page.mouse.click(right[0] - 38, right[1])
+        check("Evening tide · Daybreak")
+        tap("button", "^Restore all$")
+        check("Alpine lake · Evening tide · Daybreak")
+        page.mouse.move(*start)
+        page.mouse.down()
+        page.mouse.move(*point("button", "^Alpine lake$", .05), steps=14)
+        page.mouse.up()
+        check("Evening tide · Daybreak")
+        select("alert")
+        tap("button", "^Delete photo$")
+        page.wait_for_timeout(450)
+        tap("button", "^Cancel$")
+        check("In album")
+        page.wait_for_timeout(450)
+        tap("button", "^Delete photo$")
+        page.wait_for_timeout(450)
+        tap("button", "^Delete$")
+        check("Deleted")
         select("badge")
-        tap("button", "Read messages")
+        tap("button", "Read notifications")
+        check("On")
+        tap("button", "Mark as unread")
+        check("Off")
+        select("icon-button")
+        tap("button", "^Save$")
+        check("On")
+        tap("button", "^Unsave$")
+        check("Off")
+        select("app")
+        tap("switch", "Dark mode")
+        check("Off")
+        select("theme")
+        tap("switch", "Reduce transparency")
         check("On")
         select("button")
         tap("button", "Save changes")
         check("Complete")
+        select("message")
+        tap("button", "^React$")
+        tap("button", "^Like$")
+        check("Like")
+        select("editor")
+        tap("button", "^Clear$")
+        tap("textbox", "Recording name")
+        page.keyboard.type("Blue hour", delay=45)
+        check("Blue hour")
         select("search")
+        # Rune hands editing to a native text control outside the canvas
+        # mirror. Both expose the same name and text baseline.
+        field = page.get_by_role("textbox", name="Search recordings", exact=True).first
+        start = field.bounding_box()["y"]
         tap("textbox", "Search recordings")
         page.keyboard.type("lake", delay=75)
         check("lake")
+        expect(stage.get_by_role("button", name=compile("^Evening tide$"))).to_have_count(0)
+        assert abs(field.bounding_box()["y"] - start) <= 1
+        page.keyboard.type("s")
+        check("lakes")
+        expect(stage.get_by_role("button", name="Clear search", exact=True)).to_be_attached()
+        assert abs(field.bounding_box()["y"] - start) <= 1
+        tap("button", "^Clear search$")
+        expect(stage.get_by_role("button", name=compile("^Evening tide$"))).to_be_attached()
+        assert abs(field.bounding_box()["y"] - start) <= 1
         select("sheet")
         tap("button", "Recording details")
         check("On")
@@ -127,6 +323,7 @@ def controls(page, url):
             }
           }
         }""")
+        page.locator("#tune").click()
         page.locator('[data-art="pearl"]').click()
         page.wait_for_function("() => typeof window.resumePearl === 'function'")
         page.locator('[data-art="ink"]').click()
@@ -148,16 +345,11 @@ def controls(page, url):
 
 if __name__ == "__main__":
     parser = ArgumentParser(description=__doc__)
-    parser.add_argument("--browser", choices=["webkit", "chrome", "chromium"], default="chromium")
+    parser.add_argument("--browser", choices=BROWSERS, default="chromium")
     parser.add_argument("--url", default="http://127.0.0.1:4521/")
     args = parser.parse_args()
     with sync_playwright() as pw:
-        if args.browser == "webkit":
-            browser = pw.webkit.launch()
-        elif args.browser == "chrome":
-            browser = pw.chromium.launch(channel="chrome")
-        else:
-            browser = pw.chromium.launch()
+        browser = launch(pw, args.browser)
         try:
             controls(browser.new_page(viewport={"width": 1330, "height": 955}), args.url)
         finally:
