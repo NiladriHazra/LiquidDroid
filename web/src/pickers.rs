@@ -73,7 +73,14 @@ impl Spectrum {
         Hsv::new(self.hue, s, v)
     }
 
-    fn plane(self, g: Glass, w: f32, h: f32, active: bool) -> El {
+    fn plane(
+        self,
+        g: Glass,
+        w: f32,
+        h: f32,
+        active: bool,
+        layer: Option<&mut panes::Palette>,
+    ) -> El {
         use ld::rune_kit::headless::ColorPicker;
         let (x, y) = self.cursor();
         let h = (h - 34.).max(64.);
@@ -92,15 +99,19 @@ impl Spectrum {
                 })
                 .a11y_hidden()
         };
-        let background =
-            palette::PLANE.with(|pixels| el().size(w, h).radius(14.).pixels(pixels).a11y_hidden());
         let r = if drag { 16. } else { 10.5 };
-        let square = el()
-            .key("hue-lightness")
-            .size(w, h)
-            .radius(14.)
-            .child(background)
-            .child(ring((x * w).clamp(r, w - r), (y * h).clamp(r, h - r), r));
+        let square = el().key("hue-lightness").size(w, h).radius(14.);
+        let square = if let Some(plate) = layer.as_ref() {
+            square.drawn_rect_into(&plate.field)
+        } else {
+            let background = palette::PLANE
+                .with(|pixels| el().size(w, h).radius(14.).pixels(pixels).a11y_hidden());
+            square.child(background).child(ring(
+                (x * w).clamp(r, w - r),
+                (y * h).clamp(r, h - r),
+                r,
+            ))
+        };
         let kit = g.kit();
         // The Rune headless plane handles pointer capture, keyboard steps,
         // accessibility and cancellation. Its two normalized coordinates
@@ -130,25 +141,37 @@ impl Spectrum {
             saturation: 0.,
             ..self
         }
-        .color()
-        .to_color();
+        .color();
         let last = Self {
             saturation: 1.,
             ..self
         }
-        .color()
-        .to_color();
-        let strip = el()
-            .key("saturation")
-            .size(w, 34.)
-            .child(
-                el().absolute(0., 12.)
-                    .size(w, 10.)
-                    .radius(5.)
-                    .linear_gradient(std::f32::consts::FRAC_PI_2, [(0., first), (1., last)])
-                    .a11y_hidden(),
-            )
-            .child(ring((self.saturation * w).clamp(10., w - 10.), 17., 10.));
+        .color();
+        let strip = el().key("saturation").size(w, 34.);
+        let strip = if let Some(plate) = layer {
+            plate.spectrum = Some([
+                x,
+                y,
+                r,
+                self.saturation,
+                rgb_bits(first) as f32,
+                rgb_bits(last) as f32,
+            ]);
+            strip
+        } else {
+            strip
+                .child(
+                    el().absolute(0., 12.)
+                        .size(w, 10.)
+                        .radius(5.)
+                        .linear_gradient(
+                            std::f32::consts::FRAC_PI_2,
+                            [(0., first.to_color()), (1., last.to_color())],
+                        )
+                        .a11y_hidden(),
+                )
+                .child(ring((self.saturation * w).clamp(10., w - 10.), 17., 10.))
+        };
         let saturation = ColorPicker::new(self.color())
             .alpha(self.saturation)
             .on_alpha_change(move |s: &mut Studio, value, tx| {
@@ -181,21 +204,24 @@ impl Studio {
         let columns = (((w - side - 8.) / 36.) as usize).clamp(3, 5);
         let cell_w = (w - side - 8.) / columns as f32;
         let count = columns * rows;
-        let sample = el()
-            .size(side, side)
-            .clip_rounded(side * 0.25)
-            .fill(Color::WHITE)
-            .child(
-                el().absolute(0., 0.)
-                    .size(side * 0.5, side)
-                    .fill(Color::BLACK),
-            )
-            .child(
-                el().absolute(0., 0.)
-                    .size(side, side)
-                    .fill(selected.to_color().alpha(d.alpha)),
-            )
-            .a11y_hidden();
+        let sample = el().size(side, side).a11y_hidden();
+        let sample = if let Some(plate) = self.stats.panes.palette.borrow().as_ref() {
+            sample.drawn_rect_into(&plate.sample)
+        } else {
+            sample
+                .clip_rounded(side * 0.25)
+                .fill(Color::WHITE)
+                .child(
+                    el().absolute(0., 0.)
+                        .size(side * 0.5, side)
+                        .fill(Color::BLACK),
+                )
+                .child(
+                    el().absolute(0., 0.)
+                        .size(side, side)
+                        .fill(selected.to_color().alpha(d.alpha)),
+                )
+        };
         let mut colors = col().key("favorite-colors");
         for i in 0..rows {
             let mut line = row().center_y();
@@ -347,6 +373,23 @@ impl Studio {
             d.selected,
             |s: &mut Studio, i| s.demo.selected = i,
         );
+        let mut layer = g
+            .web
+            .filter(|optics| {
+                !g.reduced_transparency
+                    && optics.software
+                    && optics.composite_panels
+                    && optics.depth.is_none()
+            })
+            .map(|_| panes::Palette {
+                field: rune::Live::new([0.; 4]),
+                opacity: rune::Live::new([0.; 4]),
+                thumb: rune::Live::new([0.; 4]),
+                sample: rune::Live::new([0.; 4]),
+                alpha: d.alpha,
+                rgb,
+                spectrum: None,
+            });
         let body = match d.selected {
             0 => {
                 let mut grid = col().size(inner, body_h).clip_rounded(12.);
@@ -419,7 +462,13 @@ impl Studio {
                 }
                 sliders
             }
-            _ => Spectrum::from_color(active).plane(g, inner, body_h, d.picking.is_some()),
+            _ => Spectrum::from_color(active).plane(
+                g,
+                inner,
+                body_h,
+                d.picking.is_some(),
+                layer.as_mut(),
+            ),
         };
         // Tab selection moves the liquid thumb. On the CPU path, replace the
         // palette as one unit instead of fading 120 independent swatches
@@ -432,15 +481,31 @@ impl Studio {
         } else {
             body
         };
-        let opacity = controls.color_channel(
-            "alpha",
-            "Opacity",
-            (inner - 70.).max(48.),
-            d.alpha,
-            [Color::srgb(rgb).alpha(0.), Color::srgb(rgb)],
-            true,
-            |s: &mut Studio, level, _| s.demo.alpha = level,
-        );
+        let width = (inner - 70.).max(48.);
+        let ends = [Color::srgb(rgb).alpha(0.), Color::srgb(rgb)];
+        let change = |s: &mut Studio, level, _| s.demo.alpha = level;
+        let opacity = if let Some(plate) = layer {
+            let track = el()
+                .absolute(0., 12.)
+                .size(width, 24.)
+                .drawn_rect_into(&plate.opacity)
+                .a11y_hidden();
+            let opacity = controls.color_channel_with_track(
+                "alpha",
+                "Opacity",
+                width,
+                d.alpha,
+                ends,
+                true,
+                track,
+                Some(&plate.thumb),
+                change,
+            );
+            self.stats.panes.palette.replace(Some(plate));
+            opacity
+        } else {
+            controls.color_channel("alpha", "Opacity", width, d.alpha, ends, true, change)
+        };
         let sample = if sheet {
             let fill = if g.dark {
                 Color::BLACK.alpha(0.26)
@@ -527,6 +592,7 @@ impl Studio {
 
     fn accent_color(&self, g: Glass, w: f32, height: f32) -> El {
         let d = &self.demo;
+        let w = if d.mobile { w.min(288.) } else { w };
         let inner = w - 28.;
         let well = g
             .color_well(
@@ -544,7 +610,7 @@ impl Studio {
             .center_y()
             .gap(8.)
             .child(caption(g, "Accent color").grow(1.));
-        if inner >= 250. {
+        if inner >= 250. && !d.mobile {
             header = header.child(
                 label(format!("#{:06X}", rgb_bits(d.color)), 14., 510., g.muted()).a11y_hidden(),
             );
@@ -554,11 +620,10 @@ impl Studio {
             let tray = height >= 310.;
             let footer = if tray { 48. } else { 0. };
             let h = (height - 124. - footer).clamp(100., 240.);
-            let mut controls = col()
-                .absolute(0., 12.)
-                .w(inner)
-                .gap(8.)
-                .child(Spectrum::from_color(d.color).plane(g, inner, h, d.picking.is_some()));
+            let mut controls =
+                col().absolute(0., 12.).w(inner).gap(8.).child(
+                    Spectrum::from_color(d.color).plane(g, inner, h, d.picking.is_some(), None),
+                );
             if tray {
                 controls = controls.child(self.swatches(g, inner, 1, d.color));
             }
@@ -618,6 +683,7 @@ impl Studio {
                 .label("Time")
                 .hour_12(true)
                 .show_separator(false)
+                .minute_step(if d.mobile { 5 } else { 1 })
                 .item_height(wheel.pitch)
                 .visible_count(wheel.rows)
                 .indicator(wheel.clear_band())

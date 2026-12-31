@@ -62,7 +62,7 @@ export function previews(root, preference){
     else video.addEventListener('playing',reveal,{once:true})
     video.onended=finish
     video.onerror=error
-    video.src=(shot.hasAttribute('data-tour')?'./tour-clips/':'./clips/')+shot.dataset.sample+'.mp4?v=5'
+    video.src=(shot.hasAttribute('data-tour')?'./tour-clips/':'./clips/')+shot.dataset.sample+'.mp4?v=__MEDIA_VERSION__'
     shot.append(video)
     video.play().catch(error)
   }

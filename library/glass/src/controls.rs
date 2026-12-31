@@ -3,7 +3,7 @@
 use crate::{Glass, Material, dynamics::LensProfile, interaction::Driver};
 use rune::{Color, El, Haptic, Icon, Phase, Tx, col, el, icon, row, text, tok::motion};
 use rune_kit::{
-    Progress, ProgressCircle, Spinner,
+    Progress, ProgressCircle,
     headless::{Slider, SliderChangePhase},
 };
 use std::{cell::Cell, rc::Rc};
@@ -379,13 +379,7 @@ impl<S: 'static> crate::Controls<'_, S> {
         alpha: bool,
         change: impl Fn(&mut S, f32, bool) + 'static,
     ) -> El {
-        let g = self.glass;
-        let (motion, pose) = self.driver(key, LensProfile::Slider);
-        let lift = pose.map_or(0., |p| p.lift);
-        let (tw, th) = LensProfile::Slider.extent(28., 28., lift);
         let w = width.max(48.);
-        let travel = w - 28.;
-        let x = 14. + travel * value;
         let mut track = el()
             .absolute(0., 12.)
             .size(w, 24.)
@@ -404,6 +398,41 @@ impl<S: 'static> crate::Controls<'_, S> {
         let ramp = el()
             .size(w, 24.)
             .linear_gradient(std::f32::consts::FRAC_PI_2, [(0., ends[0]), (1., ends[1])]);
+        self.color_channel_with_track(
+            key,
+            name,
+            w,
+            value,
+            ends,
+            alpha,
+            track.child(ramp),
+            None,
+            change,
+        )
+    }
+
+    /// Share the native slider, lens and all input semantics with hosts
+    /// that already rasterize the track (including the software Web picker).
+    #[cfg(target_arch = "wasm32")]
+    pub fn color_channel_with_track(
+        &self,
+        key: &str,
+        name: &str,
+        width: f32,
+        value: f32,
+        ends: [Color; 2],
+        alpha: bool,
+        track: El,
+        resting: Option<&rune::Live<[f32; 4]>>,
+        change: impl Fn(&mut S, f32, bool) + 'static,
+    ) -> El {
+        let g = self.glass;
+        let (motion, pose) = self.driver(key, LensProfile::Slider);
+        let lift = pose.map_or(0., |p| p.lift);
+        let (tw, th) = LensProfile::Slider.extent(28., 28., lift);
+        let w = width.max(48.);
+        let travel = w - 28.;
+        let x = 14. + travel * value;
         let lens = el()
             .key(format!("{key}-thumb"))
             .absolute(x - tw / 2., 24. - th / 2.);
@@ -415,10 +444,13 @@ impl<S: 'static> crate::Controls<'_, S> {
         } else {
             ends[0].mix(ends[1], value)
         };
-        let knob = g
-            .thumb(lens, tw, th, lift, color, LensProfile::Slider)
-            .border(2.6 - lift.clamp(0., 1.) * 1.4, Color::WHITE);
-        let visual = el().size(w, 48.).child(track.child(ramp)).child(knob);
+        let knob = if let Some(rect) = resting.filter(|_| lift <= 0.005) {
+            lens.size(tw, th).drawn_rect_into(rect).a11y_hidden()
+        } else {
+            g.thumb(lens, tw, th, lift, color, LensProfile::Slider)
+                .border(2.6 - lift.clamp(0., 1.) * 1.4, Color::WHITE)
+        };
+        let visual = el().size(w, 48.).child(track).child(knob);
         let text = if alpha {
             format!("{:.0}%", value * 100.)
         } else {
@@ -869,7 +901,11 @@ impl Glass {
         }
     }
     pub fn activity(self) -> El {
-        Spinner::new()
+        #[cfg(target_arch = "wasm32")]
+        let indicator = rune_kit::Loader::new().paused(self.reduced_motion);
+        #[cfg(not(target_arch = "wasm32"))]
+        let indicator = rune_kit::Spinner::new();
+        indicator
             .size(24.)
             .color(self.muted())
             .essential(false)

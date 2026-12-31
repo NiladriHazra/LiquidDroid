@@ -33,6 +33,12 @@
 .custom .segments button{font-size:13px}
 [data-art=ink]{background-image:linear-gradient(36deg,#141832,#414575 58%,#808fb0 61%,#21283a 66%)}
 [data-art=lagoon]{background-image:url(./liquiddroid/lagoon.svg)}
+[data-art=glacier]{background-image:url(./liquiddroid/glacier.webp)}
+[data-art=grouped]{background-image:url(./liquiddroid/grouped.svg)}
+.custom .backdrops{gap:clamp(6px,1cqw,9px);max-width:100%;height:auto;min-height:40px;flex-wrap:wrap}
+@container (max-width:360px){
+  .custom .pref:has(.backdrops){align-items:flex-start;flex-direction:column}
+}
 #optical{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:7px}
 .toggles{display:contents}
 .dial,.toggles label{min-width:0;background:var(--panel);border-radius:10px;position:relative;isolation:isolate;

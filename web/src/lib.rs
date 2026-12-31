@@ -43,6 +43,8 @@ struct Stats {
 }
 
 struct Demo {
+    mobile: bool,
+    backdrop: scenes::BackdropMotion,
     label: String,
     id: String,
     motion: ControlMotion,
@@ -73,7 +75,7 @@ struct Demo {
     edit: TextEdit,
     sort: SortableState,
     swipe: SwipeState<usize>,
-    starred: [bool; 3],
+    starred: [bool; 4],
     rows: Vec<usize>,
     /// Elapsed time only while a running example is visible.
     active: bool,
@@ -85,6 +87,10 @@ struct Demo {
 }
 
 impl Demo {
+    fn export_duration(&self) -> f64 {
+        if self.mobile { 1.9 } else { 3. }
+    }
+
     fn countdown_length(&self) -> u32 {
         let time = self.time.value();
         u32::from(time.hour()) * 3600 + u32::from(time.minute()) * 60
@@ -92,6 +98,8 @@ impl Demo {
 
     fn new(id: &str, today: DateValue) -> Self {
         let mut scene = Self {
+            mobile: false,
+            backdrop: Default::default(),
             id: id.to_owned(),
             label: String::new(),
             motion: Default::default(),
@@ -136,7 +144,7 @@ impl Demo {
             edit: TextEdit::new("Evening walk"),
             sort: SortableState::new(),
             swipe: SwipeState::new(),
-            starred: [false; 3],
+            starred: [false; 4],
             rows: vec![0, 1, 2],
             active: false,
             started: None,
@@ -199,6 +207,7 @@ impl Studio {
         let mut changed = d.motion.tick(dt, reduced)
             | d.tabs.tick(dt, reduced)
             | d.modal.tick(dt, reduced)
+            | d.backdrop.tick(dt, reduced)
             | d.sheet.tick(dt, reduced);
         if let Some(home) = &mut self.home {
             changed |= home.tick(dt, reduced);
@@ -208,6 +217,7 @@ impl Studio {
                 "timer" | "countdown" => 1.,
                 "refresh" => 0.75,
                 "button" => 0.55,
+                "progress" => d.export_duration(),
                 _ => 3.,
             };
             // Timers count real wall time, including a suspended tab.
@@ -266,6 +276,10 @@ impl Studio {
             composite_panels: self.stats.css_backdrop.get()
                 && self.home.is_none()
                 && optics.composite_panels,
+            composite_rails: matches!(
+                self.demo.id.as_str(),
+                "dock" | "segments" | "tab-host" | "scaffold"
+            ),
             ..optics
         });
         g.quality = self.quality.unwrap_or(self.stats.quality.get());
@@ -279,8 +293,13 @@ impl Studio {
             base = base.fill(Color::srgb(0x1d364c));
         }
         if let Some(pixels) = self.photo.as_ref() {
-            let offset = (w * 0.15).round();
-            let slide = if matches!(self.demo.id.as_str(), "wallpaper-layer" | "host") {
+            let shift = self.demo.host_shift();
+            let offset = (w * if shift.is_some() { 0.4 } else { 0.15 }).round();
+            let slide = if let Some(delta) = shift {
+                (self.position + delta).clamp(0., 1.)
+            } else if !self.demo.mobile
+                && matches!(self.demo.id.as_str(), "wallpaper-layer" | "host")
+            {
                 (self.position + self.demo.value) / 2.
             } else if self.demo.id == "page-control" {
                 (self.position + self.demo.selected as f32 / 3.) / 2.
@@ -294,7 +313,7 @@ impl Studio {
                     .a11y_hidden(),
             );
         }
-        if self.demo.id == "wallpaper" && self.demo.selected > 0 {
+        if !self.demo.mobile && self.demo.id == "wallpaper" && self.demo.selected > 0 {
             base = base.child(
                 el().absolute(0., 0.)
                     .size(w, h)
@@ -302,7 +321,7 @@ impl Studio {
                     .a11y_hidden(),
             );
         }
-        self.stats.panes.begin();
+        self.stats.panes.begin(self.demo.host_shift().unwrap_or(0.));
         let tree = match &self.home {
             Some(home) => self.launcher(home, g, cx, base, w, h),
             None => self.scene(g, cx, base, w, h),

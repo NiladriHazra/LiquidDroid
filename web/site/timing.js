@@ -38,7 +38,7 @@ export function bench(getEngine,describe) {
   function workload(){return replay?chosen:'backdrop'}
   function select(id) {
     reset()
-    replay=controlReplay(id)
+    replay=controlReplay(id,describe().galleryStyle)
     options.hidden=!replay
     for(const tab of options.children) tab.setAttribute('aria-pressed',tab.dataset.replay===workload())
     explain.textContent=workload()==='control'

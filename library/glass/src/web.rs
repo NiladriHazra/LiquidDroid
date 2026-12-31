@@ -62,6 +62,9 @@ pub struct WebOptics {
     /// The Web host has a readable backdrop and can composite panel colors
     /// and shadows into its cached tiles. Keep the Rune coat until then.
     pub composite_panels: bool,
+    /// Only an exposed rail can be flattened into the wallpaper layer.
+    /// A rail inside a dialog or picker must remain above its parent.
+    pub composite_rails: bool,
     /// Override the adaptive recipe for the launcher's icons and widgets.
     pub depth: Option<f32>,
     /// User-selectable transmission and optics, independent of the material preset.
@@ -87,6 +90,7 @@ impl Default for WebOptics {
             frost: 2.4,
             software: false,
             composite_panels: false,
+            composite_rails: false,
             depth: None,
             tint: [0., 0., 0., 0.],
             bevel: 20.,
@@ -117,7 +121,9 @@ impl WebOptics {
         // A negative depth marks panels whose whole background is drawn
         // in the Web host. Small controls still need their own foreground
         // when they overlap the panel or its children.
-        let composite = self.composite_panels && self.depth.is_none() && depth >= 0.75;
+        let composite = self.composite_panels
+            && self.depth.is_none()
+            && (depth >= 0.75 || self.composite_rails && depth >= 0.68);
         let tag = if composite { -depth } else { depth };
         let geometry = Live::new([radius, tag, sigma, WebPane::UNLAID]);
         let base = base.drawn_rect_into(&geometry);
@@ -138,6 +144,11 @@ impl WebOptics {
             } else {
                 base
             };
+            // An exposed software rail already contains the coat. The
+            // lens sees it through the displaced sample, including its rim.
+            if self.software && self.composite_panels && self.composite_rails {
+                return base;
+            }
             // The software tile sits beneath Rune's translucent rail coat.
             // Return a little of the lost contrast on the front face.
             let sky = accent.alpha(if glass.dark { 0.17 } else { 0.45 });

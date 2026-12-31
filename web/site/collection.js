@@ -43,7 +43,18 @@ const art={
   lagoon:'glass-surface glass-next glass-logo glass-shuffle message menu swipe select tab-host badge month-year unavailable theme',
 }
 const defaults=new Map(Object.entries(art).flatMap(([name,ids])=>ids.split(' ').map(id=>[id,name])))
-export function preset(id){
+// These are the grouped list, ribbon and photo surfaces used by the
+// Android FilmNative screens. Plain groups keep list text on a solid field.
+const scenes={
+  message:'grouped',swipe:'grouped',refresh:'grouped',search:'grouped',
+  editor:'glacier',progress:'glacier',reorder:'glacier',
+  native:'lagoon',actions:'lagoon','page-control':'lagoon',unavailable:'pearl',popover:'pearl',
+  dock:'pearl',segments:'pearl','tab-host':'pearl',scaffold:'grouped',switch:'glacier',
+  'icon-button':'glacier','adaptive-slider':'glacier',icon:'pearl',badge:'lagoon',list:'pearl',
+  menu:'glacier','menu-separator':'pearl',sheet:'pearl','date-time':'pearl',
+}
+export function preset(id,mobile=false){
+  if(mobile&&Object.hasOwn(scenes,id))return {art:scenes[id],appearance:'light'}
   const art=defaults.get(id) || 'ink'
   return {art,appearance:art==='pearl'?'light':'dark'}
 }

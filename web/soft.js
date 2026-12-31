@@ -1,5 +1,7 @@
+import {createPalette} from './spectrum.js'
+
 // Browser fallback for transparent Rune canvases. Only the decoded wallpaper
-// is sampled. The renderer keeps all foreground pixels, hit testing and IME.
+// is sampled. Rune owns geometry, hit testing and IME.
 const clamp = (x, lo, hi) => Math.min(hi, Math.max(lo, x))
 const stride = 8 // x, y, width, height, radius, depth, diffusion, opacity
 
@@ -101,11 +103,11 @@ function wideBlur(levels, radius) {
   return pixels
 }
 
-// Use the same 15% overscan and centered cover crop as Studio::view. Keep
+// Match Studio::view's centered crop and overscan for each scene. Keep
 // blur levels in wallpaper coordinates, so changing the pan doesn't decode,
 // blur, read back, or resample the source again.
-function backdrop(photo, width, height, scale) {
-  const w = Math.ceil((width + Math.round(width * .15)) * scale)
+function backdrop(photo, width, height, scale, overscan) {
+  const w = Math.ceil((width + Math.round(width * overscan)) * scale)
   const h = Math.ceil(height * scale)
   const texture = backing(w, h)
   const ctx = texture.getContext('2d', {willReadFrequently: true})
@@ -173,6 +175,7 @@ function throughRail(rail, x, y, channel, background) {
 function shade(tile, src, image, x0, y0, w, h, radius, depth, scale, optics, dark, point, relight, control, rail, lift, dim = 0) {
   const [power, frost, red, green, blue, amount, bevel, zoom, split, shine, angle, shadow, sat, gain] = optics
   const panel = depth < 0
+  const raised = rail?.coated && lift > 0
   depth = Math.abs(depth)
   const {width: pitch, data: dst} = tile
   const {w: sw, h: sh} = image
@@ -221,12 +224,15 @@ function shade(tile, src, image, x0, y0, w, h, radius, depth, scale, optics, dar
     const foot = Math.min(falloff/.13, (.79-falloff)/.66)
     const coat = panel ? veil + .07*sky - .06*Math.max(0,foot) : 0
     const reflect = coat * sky * .56
-    const rr = cr*coat + ((dark ? 89 : 255)-cr)*reflect
-    const gg = cg*coat + ((dark ? 120 : 255)-cg)*reflect
-    const bb = cb*coat + ((dark ? 153 : 255)-cb)*reflect
+    // When the entire rail is already in the sample the lens needs
+    // only its front reflection. Leave the two folded edges transparent.
+    const face = raised ? (dark ? .16 : .40) * clamp((Math.min(falloff, 1 - falloff) - .055) / .115, 0, 1) : 0
+    const rr = cr*coat + ((dark ? 89 : 255)-cr)*reflect + face*(dark ? 129 : 255)
+    const gg = cg*coat + ((dark ? 120 : 255)-cg)*reflect + face*(dark ? 186 : 255)
+    const bb = cb*coat + ((dark ? 153 : 255)-cb)*reflect + face*255
     // The photo is behind the dimmer. The reflected light, surface
     // color and text are in front of it.
-    const through = (1-coat) * (1-dim)
+    const through = (1-coat-face) * (1-dim)
     const skip = (ring || scan) && y >= cap && y < h - cap
     if (skip && !ring) {
       const mul = (1-mist)*gain*(1-film)*through
@@ -305,7 +311,7 @@ function shade(tile, src, image, x0, y0, w, h, radius, depth, scale, optics, dar
             bend = clamp((inward - fold) * power, -16 * scale, 16 * scale)
             dispersion = lip * (2.15 * lift + 4.5 * split) * power * scale
             const band = clamp((slope - .32 - .06 * vertical) * 8, 0, 1) * clamp((1 - slope) * 4, 0, 1)
-            shade = Math.min(.82, band * lift * vertical * shadow * 1.52)
+            shade = Math.min(.82, band * lift * vertical * shadow * (raised ? dark ? 1.22 : .56 : 1.52))
             const glint = (.04 + .32 * spec) * Math.max(0, 1 - Math.abs(d - .9) * 1.4)
             const caustic = .085 * vertical * Math.max(0, 1 - Math.abs(slope - .43) * 21)
             reflection = Math.min(.85, shine * (glint + caustic))
@@ -378,18 +384,18 @@ export function createLayer(canvas, onSampleable) {
   host.style.left = host.style.top = '0px'
   const ctx = pixels.getContext('2d')
   const tiles = []
-  let width = canvas.clientWidth, height = canvas.clientHeight, pan = .5
+  let width = canvas.clientWidth, height = canvas.clientHeight, pan = .5, overscan = .15, travel = 0
   let photo, image, frame = 0, closed = false, unavailable = false
   let panes = [], lens, follow = false, pointer = null, dark, opaque, scene
   let version = 0, active = false, draws = 0, updates = 0
-  let movement, hostWidth, hostHeight
+  let movement, hostWidth, hostHeight, palette, paletteError = false
 
   // The transparent Rune canvas sits above the optical backing. Let the
   // browser composite the dimmer below the text and above both kinds of
   // wallpaper without rasterizing a full-screen rectangle in Wasm.
   let dim = 0, sampleable = false, behind = false
   function sampling(ok) {
-    if (ok === sampleable) return
+    if (paletteError || ok === sampleable) return
     sampleable = ok
     onSampleable?.(ok)
   }
@@ -407,9 +413,9 @@ export function createLayer(canvas, onSampleable) {
   }
   function wallpaper() {
     if (!photo) return
-    const extra = Math.round(width * .15)
+    const extra = Math.round(width * overscan)
     const size = Math.max(width + extra, height * photo.ratio) + 'px auto'
-    const x = 'calc(50% + ' + extra * (.5 - pan) + 'px) center'
+    const x = 'calc(50% + ' + extra * (.5 - clamp(pan + travel, 0, 1)) + 'px) center'
     style.backgroundPosition = host.style.backgroundPosition = x
     host.style.backgroundSize = size
     style.backgroundSize = active ? '0 0' : size
@@ -507,8 +513,8 @@ export function createLayer(canvas, onSampleable) {
       ctx.clearRect(0, 0, w, h)
     }
     try {
-      image ??= backdrop(photo, width, height, scale)
-      const shift = Math.round((image.w - w) * pan)
+      image ??= backdrop(photo, width, height, scale, overscan)
+      const shift = Math.round((image.w - w) * clamp(pan + travel, 0, 1))
       const shadow = lens[11]
       let drawn = false, panel
       tiles.length = panes.length / stride
@@ -557,11 +563,12 @@ export function createLayer(canvas, onSampleable) {
           tile.y = y
           tile.w = tw
           tile.h = th
+          tile.coated = depth < 0
           tile.key = key
         }
         // A small child such as the picker's segmented control already
         // sits over a coated pane. Transmit part of its parent's color.
-        const nested = panel && depth >= 0 && x >= panel.x && y >= panel.y &&
+        const nested = panel && !lift && depth >= 0 && x >= panel.x && y >= panel.y &&
           x + tw <= panel.right && y + th <= panel.bottom
         ctx.globalAlpha = nested ? alpha*.46 : alpha
         if (depth < 0) panel = {x,y,right:x+tw,bottom:y+th}
@@ -639,12 +646,25 @@ export function createLayer(canvas, onSampleable) {
       wallpaper()
       request()
     },
-    configure(values, config, track, id) {
+    configure(values, config, track, id, moving = false) {
+      const extent = moving ? .4 : .15
+      if (overscan !== extent) {
+        overscan = extent
+        travel = 0
+        image = null
+        version++
+        wallpaper()
+        request()
+      }
       const next = parameters(values)
       const changed = !lens || dark !== config[0] || opaque !== config[1] || track !== follow ||
         scene !== id || next.some((n, i) => n !== lens[i])
       if (!changed) return
-      if (scene && scene !== id) panes = []
+      if (scene && scene !== id) {
+        panes = []
+        palette?.remove()
+        palette = null
+      }
       scene = id
       lens = next
       dark = config[0]
@@ -654,12 +674,17 @@ export function createLayer(canvas, onSampleable) {
       version++
       request()
     },
-    layout(next, amount = 0) {
+    layout(next, amount = 0, shift = 0) {
       if (closed || next.length % stride) return
-      if (next.length === panes.length &&
+      if (travel === shift && next.length === panes.length &&
           next.every((n, i) => Math.abs(n - panes[i]) < .01)) {
         dimmer(amount)
         return
+      }
+      if (travel !== shift) {
+        travel = shift
+        wallpaper()
+        updates++
       }
       panes = Float32Array.from(next)
       dimmer(amount)
@@ -667,6 +692,25 @@ export function createLayer(canvas, onSampleable) {
       // defer that update to a second frame or create an independent loop.
       cancelAnimationFrame(frame)
       paint()
+    },
+    palette(data, pixels) {
+      if (closed || paletteError) return
+      if (!data.length || !active) {
+        palette?.remove()
+        palette = null
+        return
+      }
+      try {
+        palette ??= createPalette(host.shadowRoot, pixels)
+        palette.update(data)
+      } catch {
+        // If a browser denies Canvas access, restore the full Rune controls
+        // on the next commit. Never leave a transparent slider or field.
+        palette?.remove()
+        palette = null
+        sampling(false)
+        paletteError = true
+      }
     },
     get draws() { return draws },
     get updates() { return updates },

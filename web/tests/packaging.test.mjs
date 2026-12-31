@@ -15,9 +15,9 @@ test('validate the npm download before switching the served site', {skip:process
     mkdirSync(dirname(path),{recursive:true})
     writeFileSync(path,data,{mode})
   }
-  for(const name of ['static/Inter-Regular.ttf','static/Inter-Medium.ttf','static/Inter-SemiBold.ttf','site/index.html','site/mark.svg','static/lagoon.svg','../gallery/art/rune_pearl_light.png',
+  for(const name of ['static/Inter-Regular.ttf','static/Inter-Medium.ttf','static/Inter-SemiBold.ttf','site/index.html','site/mark.svg','static/lagoon.svg','static/glacier.webp','static/grouped.svg','../gallery/art/rune_pearl_light.png',
     '../gallery/art/rune_pearl_dark.png','../docs/licenses/LICENSE','../LICENSE','NOTICES.md',
-    'soft.js','index.js','index.d.ts','src/lib.rs','src/lists.rs','src/pickers.rs','src/overlays.rs',
+    'soft.js','spectrum.js','index.js','index.d.ts','src/lib.rs','src/lists.rs','src/pickers.rs','src/overlays.rs',
     'src/binding.rs','react/react.js','react/react.d.ts','react/surface.js','react/surface.d.ts',
     'react/surface-core.js','react/surface-core.d.ts','react/surface-light.js','react/surface-lens.js'])put(name)
   put('site/collection.js','export const collection=[],category=()=>{},preset=()=>{},searchTerms=()=>{}')

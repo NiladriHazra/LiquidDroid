@@ -1,11 +1,11 @@
 import {download as saveFile} from './download.js'
 import {inspector,glassDefaults,drawMeter,pickerStyle} from './controls.js'
 import {liveGlass} from './live-glass.js'
-import {artworkFiles,reactExample,domExample,aiExample} from './snippets.js'
+import {artworkFiles,artworkNames,reactExample,domExample,aiExample} from './snippets.js'
 import {collection as tools,category,preset,searchTerms} from './collection.js'
 import {createGallery,isPage} from './gallery.js'
 import {iconFor,glyph} from './glyphs.js'
-import {caption,highlight,htmlExample,instructions,rustFile,rustLine} from './examples.js'
+import {caption,highlight,htmlExample,instructions,mobileInstructions,rustFile,rustLine} from './examples.js'
 import {opticalBench} from './optical-bench.js'
 import {bench} from './timing.js'
 
@@ -74,7 +74,7 @@ const form=inspector(settings,adjust,visible=>{
 })
 
 function artworkName(){
-  return {pearl:'Pearl',ink:'Pearl Dark',lagoon:'Lagoon',file:'Your photo'}[artwork]
+  return artworkNames[artwork]
 }
 function paintSurface(){
   optics.reset()
@@ -309,15 +309,17 @@ function select(item){
   const recording=$('#recording-link')
   recording.hidden=!embedded||measuring
   if(embedded)recording.href='#/'+item.id+'/recording'
-  const defaults=preset(item.id)
+  const mobile=!measuring&&!isGlass(item)&&(embedded||params.get('example')==='mobile')
+  const defaults=preset(item.id,mobile)
   Object.assign(settings,pickerStyle(item.id))
+  settings.galleryStyle=mobile?'mobile':undefined
   if(!manualAppearance){
     settings.appearance=defaults.appearance
     pressed($('[data-appearance='+settings.appearance+']'))
   }
   defaultArt(defaults.art)
-  jobs.select(item.id)
   current=item
+  jobs.select(item.id)
   for(const {item,link} of entries){
     if(item===current) link.setAttribute('aria-current','page')
     else link.removeAttribute('aria-current')
@@ -328,7 +330,8 @@ function select(item){
   $('.component-heading').hidden=measuring
   $('#number').textContent=(tools.indexOf(item)+1)+' of '+tools.length
   $('h1').textContent=measuring?'Benchmarks':item.name
-  $('#description').textContent=isGlass(item)?current.description:instructions[item.id]
+  $('#description').textContent=isGlass(item)?current.description:
+    (settings.galleryStyle==='mobile'&&mobileInstructions[item.id])||instructions[item.id]
   $('.value').textContent=''
   canvas.setAttribute('aria-label','Live '+item.name)
   document.title=(measuring?'Benchmarks':item.name)+' · LiquidDroid for Web'
@@ -574,9 +577,9 @@ async function start(renderer='auto') {
     const {mount}=await import('./liquiddroid/index.js')
     engine=await mount(canvas,{
       renderer,component:initial,backdrop:initialImage,...settings,
-      onChange(value,id) {if(id===current.id) $('.value').textContent=caption(value,id)},
+      onChange(value,id) {if(id===current.id) $('.value').textContent=caption(value,id,settings.galleryStyle)},
     })
-    if(!isGlass(current)&&current.id!==initial)engine.show(current.id)
+    if(!isGlass(current)&&current.id!==initial)engine.show(current.id,settings)
     if(pendingArt!==initialImage)await engine.setBackdrop(pendingArt)
     engine.pan(pan)
     preferences()

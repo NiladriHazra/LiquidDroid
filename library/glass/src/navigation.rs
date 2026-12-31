@@ -66,6 +66,9 @@ impl TabState {
 
 #[derive(Clone, Copy, Debug, Default)]
 pub struct PageState {
+    /// Embedded Web handsets may have a larger status inset than the browser.
+    #[cfg(target_arch = "wasm32")]
+    pub top_inset: f32,
     pub collapse: f32,
     pub pull: f32,
     armed: bool,
@@ -458,6 +461,8 @@ impl Glass {
         let enabled = matches!(action, Some((_, false)));
         let (w, h) = cx.window_size();
         let [top, right, bottom, left] = cx.safe_area();
+        #[cfg(target_arch = "wasm32")]
+        let top = top.max(state.top_inset);
         let usable = (w - left - right - 36.).clamp(1., 550.);
         let x = left + (w - left - right - usable) * 0.5;
         let bottom = bottom.max(cx.keyboard_inset());

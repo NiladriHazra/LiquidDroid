@@ -214,6 +214,16 @@ def exercise(page, server):
         js("id=>demo.duration(id,8492)", kind)
         page.wait_for_function("""()=>document.querySelector('[role=spinbutton]').getAttribute('aria-valuetext')==='2'""")
         assert js("demo.events.length") == start, js("demo.events")
+    # The Mobile examples have different stop counts from compact embeds.
+    # A rounded prop should never loop back through the owner's event handler.
+    for value, caption in [(.52, 'Auto'), (.89, 'Strong'), (.1, 'Soft')]:
+        js("v=>demo.mobileBrightness(v)", value)
+        wait("s=>document.querySelector('[role=slider]')?.getAttribute('aria-valuetext')===s", arg=caption)
+        assert js("demo.events.length") == start, js("demo.events")
+    for value, minute in [('08:28', '25'), ('12:57', '55')]:
+        js("v=>demo.mobileTime(v)", value)
+        wait("s=>[...document.querySelectorAll('[role=spinbutton]')].some(e=>e.getAttribute('aria-valuetext')===s)", arg=minute)
+        assert js("demo.events.length") == start, js("demo.events")
     js("demo.color('#29A9FFFF')")
     page.get_by_role('button', name='Close color picker').wait_for(state="attached")
     js("demo.color('#144200FF')")

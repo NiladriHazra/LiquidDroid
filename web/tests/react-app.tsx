@@ -69,6 +69,14 @@ const demo = {
     show(<LiquidControl {...common} component={component} durationStyle="wheels" value={value}
       onChange={(value, id) => events.push([value, id])}/>)
   },
+  mobileTime(value: string) {
+    show(<LiquidControl {...common} component="time" value={value} galleryStyle="mobile"
+      onChange={(value, id) => events.push([value, id])}/>)
+  },
+  mobileBrightness(value: number) {
+    show(<LiquidControl {...common} component="adaptive-slider" value={value} galleryStyle="mobile"
+      onChange={(value, id) => events.push([value, id])}/>)
+  },
   color(value: string) {
     show(<LiquidControl {...common} component="color" value={value} colorStyle="sheet"
       onChange={(value, id) => events.push([value, id])}/>)

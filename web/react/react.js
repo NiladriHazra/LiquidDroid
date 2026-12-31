@@ -8,7 +8,7 @@ import { mount } from './index.js'
 
 const useCommit = typeof document === 'undefined' ? useEffect : useLayoutEffect
 const settings = [
-  'appearance', 'quality', 'strength', 'frost', 'reducedMotion', 'opaque', 'label', 'dateStyle', 'calendarSelection', 'colorStyle', 'durationStyle',
+  'appearance', 'quality', 'strength', 'frost', 'reducedMotion', 'opaque', 'label', 'galleryStyle', 'dateStyle', 'calendarSelection', 'colorStyle', 'durationStyle',
   'tint', 'tintOpacity', 'refraction', 'depth', 'zoom', 'dispersion', 'shine',
   'lightAngle', 'shadow', 'saturation', 'brightness', 'elasticity', 'merge', 'followPointer',
 ]
@@ -80,9 +80,20 @@ function changed(session, value, id) {
   if (controlled !== undefined && !session.closed) session.refresh()
 }
 
-// Rune reports the selected detent in seconds. A programmatic duration
-// between detents should never look like a new edit to a controlled parent.
+// The renderer reports selectable stops. Normalize controlled writes before
+// comparing the observer echo, so rounding never looks like a user edit.
 function normalizeValue(props, value) {
+  if (props.galleryStyle === 'mobile') {
+    if (typeof value === 'string' && (props.component === 'time' || props.component === 'date-time')) {
+      return value.replace(/:([0-5][0-9])$/, (_, minute) =>
+        ':' + String(Math.floor(Number(minute) / 5) * 5).padStart(2, '0'))
+    }
+    if (Number.isFinite(value)) {
+      if (props.component === 'adaptive-slider') return Math.max(0, Math.min(2, Math.round(Math.fround(value) * 2))) / 2
+      if (props.component === 'tab-host') return Math.min(1, Math.max(0, Math.trunc(value)))
+      if (props.component === 'scaffold') return value < 0 ? -1 : Math.min(17, Math.trunc(value))
+    }
+  }
   if (props.durationStyle !== 'wheels' || !Number.isFinite(value) ||
       (props.component !== 'timer' && props.component !== 'countdown')) return value
   const step = props.component === 'timer' ? 1 : 300
@@ -105,7 +116,13 @@ function reconcile(session) {
     written(session, value)
   } else {
     if (settings.some(key => next[key] !== before[key])) {
-      if (props.component === 'calendar' && next.calendarSelection !== before.calendarSelection) {
+      if (next.galleryStyle !== before.galleryStyle) {
+        session.first = true
+        session.pendingWrites.clear()
+        const value = normalizeValue(props, props.value ?? props.defaultValue)
+        surface.configure({ ...next, value })
+        written(session, value)
+      } else if (props.component === 'calendar' && next.calendarSelection !== before.calendarSelection) {
         // Changing selection mode clears the old selection. Reapply even
         // an unchanged value, since it now describes a different mode.
         const value = props.value ?? ''

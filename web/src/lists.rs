@@ -1,4 +1,4 @@
-use super::scenes::{caption, card, stack};
+use super::scenes::{PAUSE, PLAY, STOPS, caption, card, heading, stack};
 use super::*;
 const TRACKS: [&str; 8] = [
     "Alpine lake",
@@ -121,7 +121,24 @@ impl Studio {
             }
         };
         let starred = self.demo.starred[id];
-        let mark = if starred { "Unsave" } else { "Save" };
+        let mobile = self.demo.mobile;
+        let title = if mobile { STOPS[id] } else { TRACKS[id] };
+        let mark = match (mobile, starred) {
+            (true, true) => "Unpin",
+            (true, false) => "Pin",
+            (false, true) => "Unsave",
+            (false, false) => "Save",
+        };
+        let status = match (mobile, starred) {
+            (true, true) => "Pinned",
+            (true, false) => "Pacific Coast",
+            (false, true) => "Saved",
+            (false, false) => "",
+        };
+        let mut text = col().grow(1.).child(label(title, 17., 460., g.ink()));
+        if mobile {
+            text = text.child(label(status, 14., 440., g.muted()));
+        }
         let slide = if swipe.is_dragging(&id) {
             rune::Spring::NONE
         } else {
@@ -146,8 +163,8 @@ impl Studio {
             .focus_ring(2., -4., g.ink())
             .focus_ring_radius(16.)
             .role("button")
-            .label(TRACKS[id])
-            .a11y_value(if starred { "Saved" } else { "" })
+            .label(title)
+            .a11y_value(status)
             .a11y_action("save", mark, move |s: &mut Studio, tx| {
                 commit(s, SwipeSide::Leading, tx)
             })
@@ -158,6 +175,8 @@ impl Studio {
             .on_press(move |s: &mut Studio| {
                 if s.demo.swipe.open_row().is_some() {
                     drop(s.demo.swipe.close());
+                } else if mobile {
+                    s.demo.starred[id] = !s.demo.starred[id];
                 } else {
                     reveal(s, SwipeSide::Trailing);
                 }
@@ -210,9 +229,7 @@ impl Studio {
             })
             .press_fill(g.ink().alpha(0.07))
             .child(
-                label(TRACKS[id], 17., 460., g.ink())
-                    .grow(1.)
-                    .offset(text_shift, 0.)
+                text.offset(text_shift, 0.)
                     .offset_motion(slide)
                     .a11y_hidden(),
             )
@@ -277,12 +294,55 @@ impl Studio {
     pub(super) fn lists(&self, g: Glass, w: f32) -> El {
         let d = &self.demo;
         let inner = w - 32.;
-        match d.id.as_str() {
+        let body = match d.id.as_str() {
+            "search" | "unavailable" if d.mobile => self.mobile_places(g, w),
+            "message" if d.mobile => {
+                let mut thread = stack(w)
+                    .child(g.message(
+                        "question",
+                        w,
+                        "Meet at the beach?",
+                        false,
+                        true,
+                        |s: &mut Studio| {
+                            s.demo.selected = 0;
+                            s.demo.picked = true;
+                        },
+                    ))
+                    .child(g.message(
+                        "answer",
+                        w,
+                        "Just before sunset",
+                        true,
+                        true,
+                        |s: &mut Studio| {
+                            s.demo.selected = 1;
+                            s.demo.picked = true;
+                        },
+                    ));
+                if d.picked {
+                    let mut reply = g.message(
+                        "reply",
+                        w,
+                        "See you there!",
+                        false,
+                        true,
+                        |s: &mut Studio| s.demo.picked = false,
+                    );
+                    if !g.reduced_motion && self.optics.elasticity > 0. {
+                        reply = reply
+                            .motion(rune::Spring::new(0.3, 0.05))
+                            .transition(rune::Transition::opacity());
+                    }
+                    thread = thread.child(reply);
+                }
+                thread
+            }
             "editor" => {
                 let content = stack(inner)
                     .child(g.field(
                         "title",
-                        "Recording name",
+                        if d.mobile { "Name" } else { "Recording name" },
                         inner,
                         Field::Text,
                         &d.edit,
@@ -313,18 +373,26 @@ impl Studio {
                     Material::RegularLarge,
                 );
                 if d.rows.is_empty() {
-                    area = area.child(caption(g, "No recordings"));
+                    area = area.child(caption(
+                        g,
+                        if d.mobile {
+                            "No saved places"
+                        } else {
+                            "No recordings"
+                        },
+                    ));
                 } else {
                     area = area.child(inset_group(g, "swipe", inner, rows).clip_rounded(21.));
                 }
-                if d.rows.len() != 3 {
+                if d.rows.len() != if d.mobile { STOPS.len() } else { 3 } {
                     let restore = g.button(
                         "restore",
                         "Restore all",
                         inner.min(160.),
                         Emphasis::Regular,
                         |s: &mut Studio| {
-                            s.demo.rows = vec![0, 1, 2];
+                            s.demo.rows =
+                                (0..if s.demo.mobile { STOPS.len() } else { 3 }).collect();
                             s.demo.swipe = SwipeState::new();
                         },
                     );
@@ -339,15 +407,16 @@ impl Studio {
                 area
             }
             "reorder" => {
+                let tracks: &[&str] = if d.mobile { &STOPS } else { &TRACKS };
                 let items = d.rows.iter().map(|&i| {
                     SortableItem::new(
-                        TRACKS[i],
-                        TRACKS[i],
+                        tracks[i],
+                        tracks[i],
                         row()
                             .w_full()
                             .h(54.)
                             .center_y()
-                            .child(caption(g, TRACKS[i]).grow(1.))
+                            .child(caption(g, tracks[i]).grow(1.))
                             .child(icon(&ic::GRIP, 20.).color(g.muted()).a11y_hidden()),
                     )
                 });
@@ -356,7 +425,7 @@ impl Studio {
                     w,
                     g.reorderable(
                         "mix",
-                        "Track order",
+                        if d.mobile { "Stops" } else { "Track order" },
                         items,
                         &d.sort,
                         |s: &mut Studio| &mut s.demo.sort,
@@ -420,19 +489,49 @@ impl Studio {
             }
             "progress" => {
                 let (v, text) = if d.active {
-                    ((d.seconds / 3.) as f32, "Cancel")
+                    ((d.seconds / d.export_duration()) as f32, "Cancel")
                 } else if d.picked {
                     (1., "Replay")
                 } else {
                     (0., "Start")
                 };
-                let state = if d.active && d.reduced.get() {
+                let state = if d.mobile {
+                    let amount = if d.picked { 1. } else { 0.08 + v * 0.92 };
+                    let text = if d.picked {
+                        "Saved to Photos"
+                    } else if d.active {
+                        "Saving video"
+                    } else {
+                        "Ready to save"
+                    };
+                    // Keep the cancel and replay target at the same point
+                    // while the spinner appears and the filename updates.
+                    let mut status = row()
+                        .w(inner)
+                        .h(26.)
+                        .center_y()
+                        .child(caption(g, text).grow(1.));
+                    if d.active && !d.reduced.get() {
+                        status = status.child(g.activity());
+                    }
+                    col()
+                        .w(inner)
+                        .gap(8.)
+                        .child(label(
+                            format!("Coastline.mov  ·  {:.0}%", amount * 100.),
+                            15.,
+                            480.,
+                            g.ink(),
+                        ))
+                        .child(g.progress("Export", amount, false))
+                        .child(status)
+                } else if d.active && d.reduced.get() {
                     caption(g, "Working…")
                 } else {
                     g.progress("Preparing recording", v, false)
                 };
                 let mut group = stack(inner).child(state);
-                if d.active && !d.reduced.get() {
+                if !d.mobile && d.active && !d.reduced.get() {
                     group = group.child(g.activity());
                 }
                 card(
@@ -470,8 +569,168 @@ impl Studio {
                 }
             }
             _ => unreachable!("list route"),
+        };
+        if !d.mobile {
+            return body;
+        }
+        let title = match d.id.as_str() {
+            "editor" => "Album name",
+            "search" => "Places",
+            "swipe" => "Saved places",
+            "reorder" => "Road trip",
+            "progress" => "Export",
+            "message" => "Messages",
+            _ => "Favorites",
+        };
+        let mut page = col().w(w).gap(14.).child(heading(g, w, title));
+        if d.id == "reorder" {
+            page = page.child(g.section_title("Stops"));
+        }
+        if d.id == "swipe" {
+            page = page.child(g.section_title("California"));
+        }
+        page.child(body)
+    }
+    fn mobile_places(&self, g: Glass, w: f32) -> El {
+        let d = &self.demo;
+        let searching = d.id == "search";
+        if !searching && !d.on {
+            return card(
+                g,
+                w,
+                g.unavailable(
+                    "No favorites yet",
+                    "Save a place to find it here.",
+                    "Browse places",
+                    |s: &mut Studio| s.demo.on = true,
+                )
+                .w(w - 32.),
+            );
+        }
+        let mut page = col().w(w).gap(12.);
+        if searching {
+            let field = g.field(
+                "filter",
+                "Search places",
+                w - 22.,
+                Field::Search,
+                &d.search,
+                |s: &mut Studio| &mut s.demo.search,
+            );
+            page = page.child(
+                g.material(
+                    col().w(w).py(8.).items_center(),
+                    28.,
+                    Material::RegularLarge,
+                )
+                .child(field),
+            );
+            if d.on {
+                page =
+                    page.child(g.search_token("favorites", "Favorites", |s: &mut Studio| {
+                        s.demo.on = false
+                    }));
+            }
+        }
+        let query = d.search.text.trim().to_lowercase();
+        let rows: Vec<_> = STOPS
+            .iter()
+            .enumerate()
+            .filter(|(i, name)| {
+                (!searching || !d.on || *i == 2 || d.starred[*i])
+                    && name.to_lowercase().contains(&query)
+            })
+            .map(|(i, name)| {
+                g.list_row(
+                    &format!("place-{i}"),
+                    w,
+                    name,
+                    if d.starred[i] { "Saved" } else { "" },
+                    move |s: &mut Studio| {
+                        s.demo.starred[i] = !s.demo.starred[i];
+                    },
+                )
+            })
+            .collect();
+        if rows.is_empty() {
+            page.child(card(
+                g,
+                w,
+                g.unavailable(
+                    "No matches",
+                    "Try another place.",
+                    "Clear search",
+                    |s: &mut Studio| s.demo.search = TextEdit::new(""),
+                )
+                .w(w - 32.),
+            ))
+        } else {
+            page.child(g.section_title("California"))
+                .child(g.group("places", w, rows))
         }
     }
+
+    pub(super) fn mobile_tracks(&self, g: Glass, w: f32, height: Option<f32>) -> El {
+        const NAMES: [&str; 18] = [
+            "Coastline",
+            "Sea breeze",
+            "Pacific light",
+            "Headlands",
+            "Driftwood",
+            "Blue hour",
+            "Low tide",
+            "Montara",
+            "Cloud cover",
+            "Waterline",
+            "Harbor lights",
+            "Sundown",
+            "Afterglow",
+            "Offshore",
+            "Moonrise",
+            "First light",
+            "Cove",
+            "Fog on the bridge",
+        ];
+        let mut tracks = col().w(w);
+        if let Some(h) = height {
+            tracks = tracks
+                .key("tracks")
+                .h(h - 24.)
+                .scroll(rune::ScrollSpec::default())
+                .always_bounce_y(true);
+            tracks = g.scroll_edges(tracks, 12., 12.);
+        }
+        for (i, name) in NAMES.iter().enumerate() {
+            let active = self.demo.picked && self.demo.selected == i;
+            let action = if active { "Pause" } else { "Play" };
+            let line = row()
+                .key(format!("track-{i}"))
+                .size(w, 58.)
+                .center_y()
+                .gap(16.)
+                .px(18.)
+                .focusable(true)
+                .label(format!("{action} {name}"))
+                .role("button")
+                .press_fill(g.ink().alpha(0.08))
+                .on_press(move |s: &mut Studio, _: &mut Tx| activate(s, i))
+                .child(
+                    icon(if active { &PAUSE } else { &PLAY }, 16.)
+                        .color(g.ink())
+                        .a11y_hidden(),
+                )
+                .child(label(*name, 18., 510., g.ink()).grow(1.).a11y_hidden())
+                .child(label(format!("{:02}", i + 1), 15., 420., g.muted()).a11y_hidden());
+            tracks = tracks.child(line);
+        }
+        if let Some(h) = height {
+            g.material(col().size(w, h).py(12.), 28., Material::RegularLarge)
+                .child(tracks)
+        } else {
+            tracks
+        }
+    }
+
     pub(super) fn scaffold(&self, g: Glass, cx: &Cx<Self>, w: f32) -> El {
         let d = &self.demo;
         let refresh = |s: &mut Studio| {
@@ -483,6 +742,78 @@ impl Studio {
         };
         let reload = d.id == "refresh";
         let navigation = d.id == "scaffold";
+        if d.mobile {
+            if navigation {
+                // The Mobile scaffold keeps its two-line toolbar fixed. Only
+                // the list scrolls, so its title never overlaps a second copy.
+                let (width, height) = cx.window_size();
+                let [top, right, bottom, left] = cx.safe_area();
+                let top = top.max(if height >= 610. { 92. } else { 8. });
+                let bar = g
+                    .panel(
+                        col().w(width).h(top + 56.).pt(top).items_center().gap(2.),
+                        0.,
+                    )
+                    .child(caption(g, "Library"))
+                    .child(label("Field recordings", 13., 460., g.muted()));
+                let viewport = col()
+                    .key("library")
+                    .size(w, (height - top - 56. - bottom).max(1.))
+                    .scroll(rune::ScrollSpec::default())
+                    .always_bounce_y(true)
+                    .child(self.mobile_tracks(g, w, None));
+                let x = left + (width - right - left - w) * 0.5;
+                return el()
+                    .size(width, height)
+                    .child(g.scroll_edges(viewport, 22., 20.).absolute(x, top + 56.))
+                    .child(bar.absolute(0., 0.));
+            }
+            let content = {
+                let mut rows = Vec::new();
+                for (i, title, time, quantity) in [
+                    (0, "Sunset at Big Sur", "Just now", "4 photos"),
+                    (1, "Point Lobos", "Yesterday", "12 photos"),
+                    (2, "Carmel Beach", "Friday", "8 photos"),
+                ] {
+                    if i == 0 && !d.picked {
+                        continue;
+                    }
+                    rows.push(g.list_row(
+                        &format!("album-{i}"),
+                        w,
+                        title,
+                        if d.starred[i] { quantity } else { time },
+                        move |s: &mut Studio| s.demo.starred[i] = !s.demo.starred[i],
+                    ));
+                }
+                stack(w)
+                    .child(g.section_title("Pacific Coast"))
+                    .child(g.group("album", w, rows))
+                    .child(g.button(
+                        "load",
+                        if d.active { "Refreshing…" } else { "Refresh" },
+                        146.,
+                        Emphasis::Regular,
+                        refresh,
+                    ))
+            };
+            let mut layout = d.page;
+            let (_, height) = cx.window_size();
+            if height >= 610. {
+                layout.top_inset = (height * 0.08).min(74.);
+            }
+            return g.scaffold_with_refresh(
+                cx,
+                "mobile-screen",
+                "Shared album",
+                &layout,
+                |s: &mut Studio| &mut s.demo.page,
+                Some(("Refresh", d.active)),
+                refresh,
+                content,
+                None,
+            );
+        }
         let n = if reload { d.count.min(8) as usize } else { 8 };
         let start = if navigation { d.tabs.selected() } else { 0 };
         let rows = (0..n).map(|j| self.item(g, w, (start + j) % 8));

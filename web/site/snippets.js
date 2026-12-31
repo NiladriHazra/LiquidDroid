@@ -2,17 +2,19 @@
 // search queries, editor contents or other user-entered data in shared text.
 import {actionSpec,bindAction,buttons,photoIcons,singleMarkup,photoCSS,plainCSS} from './photo-buttons.js'
 
-export const artworkFiles={pearl:'pearl.png',ink:'ink.png',lagoon:'lagoon.svg'}
+export const artworkFiles={pearl:'pearl.png',ink:'ink.png',lagoon:'lagoon.svg',glacier:'glacier.webp',grouped:'grouped.svg'}
+export const artworkNames={pearl:'Pearl',ink:'Pearl Dark',lagoon:'Lagoon',glacier:'Glacier',grouped:'Grouped',file:'Your photo'}
 import {surfaceItem} from './surface-items.js'
 export {surfaceItem}
 function optionsFor(item,settings,scene){
   const {merge,quality,...other}=settings
   if(!!item.scene){
+    delete other.galleryStyle
     if(scene==='tabs')other.merge=merge
     if(scene==='wallpaper')other.radius=37
     return other
   }
-  if(item.id==='dock')other.merge=merge
+  if(item.id==='dock'&&other.galleryStyle!=='mobile')other.merge=merge
   if(quality!=='auto')other.quality=quality
   return other
 }
@@ -29,10 +31,15 @@ function initialState(value){
     return now.getFullYear() + '-' + month${day}${time}
   }`
 }
+const mobileInitial={
+  calendar:'2027-06-16', date:'2027-06-16', 'date-time':'2027-06-16T09:30','month-year':'2027-06',time:'09:30',
+  color:'#fe6250','color-well':'#5e30eb',wheel:4,
+  app:false,'wallpaper-layer':0,scaffold:-1,slider:.3,'adaptive-slider':.5,'volume-slider':.3,stepper:2,select:1,editor:'Morning on the coast'}
 export function reactExample(item,settings,art,pan=.5,scene=item.scene){
   const isSurface=!!item.scene
   const options=optionsFor(item,settings,scene)
-  const initial=options.durationStyle==='wheels'?(item.id==='timer'?4530:5400):item.initial
+  const initial=options.durationStyle==='wheels'?(item.id==='timer'?4530:5400):
+    options.galleryStyle==='mobile'?(mobileInitial[item.id]??item.initial):item.initial
   const controlled=initial!==undefined
   const props=Object.entries(options).map(([name,value])=>{
     if(value==null||typeof value==='function'||(!value&&typeof value==='boolean'&&!['interactive','adaptive','intro'].includes(name)))return ''
@@ -64,13 +71,14 @@ ${state}  return (
   // Keep the initial image and carousel order consistent with the gallery.
   const names=Object.keys(artworkFiles)
   const start=names.indexOf(art)
-  const images=start<0?"const images = [['My photo', '/my-photo.jpg'], ['Pearl', pearl]]":"const images = [['Pearl', pearl], ['Pearl Dark', ink], ['Lagoon', lagoon]]"
+  const images=start<0?"const images = [['My photo', '/my-photo.jpg'], ['Pearl', pearl]]":
+    'const images = ['+names.map(name=>"['"+artworkNames[name]+"', "+name+"]").join(', ')+']'
   return `'use client'
 
 import { useState } from 'react'
 import { GlassSurface } from 'liquiddroid-web/surface'
 import pearl from 'liquiddroid-web/pearl.png'
-${start<0?'':"import ink from 'liquiddroid-web/ink.png'\nimport lagoon from 'liquiddroid-web/lagoon.svg'\n"}
+${start<0?'':names.slice(1).map(name=>`import ${name} from 'liquiddroid-web/${artworkFiles[name]}'`).join('\n')+'\n'}
 ${images}
 
 export default function Example() {

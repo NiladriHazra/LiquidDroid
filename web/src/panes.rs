@@ -5,14 +5,53 @@ use std::cell::RefCell;
 
 #[wasm_bindgen]
 extern "C" {
-    #[wasm_bindgen(typescript_type = "(panes: Float32Array, dim: number) => void")]
+    #[wasm_bindgen(
+        typescript_type = "(panes: Float32Array, dim: number, shift: number, palette: Float32Array) => void"
+    )]
     pub type PaneChange;
     #[wasm_bindgen(typescript_type = "(dim: number) => void")]
     pub type DimChange;
     #[wasm_bindgen(method, js_name = call)]
     fn report_dim(this: &DimChange, ctx: &JsValue, dim: f32);
     #[wasm_bindgen(method, js_name = call)]
-    fn report_panes(this: &PaneChange, ctx: &JsValue, panes: &[f32], dim: f32);
+    fn report_panes(
+        this: &PaneChange,
+        ctx: &JsValue,
+        panes: &[f32],
+        dim: f32,
+        shift: f32,
+        palette: &[f32],
+    );
+}
+
+// The picker is a sibling of the optical layer. Changing its color must
+// neither invalidate glass tiles nor initiate a new backdrop readback.
+pub(super) struct Palette {
+    pub field: rune::Live<[f32; 4]>,
+    pub opacity: rune::Live<[f32; 4]>,
+    pub thumb: rune::Live<[f32; 4]>,
+    pub sample: rune::Live<[f32; 4]>,
+    pub alpha: f32,
+    pub rgb: u32,
+    pub spectrum: Option<[f32; 6]>,
+}
+
+impl Palette {
+    fn append(&self, data: &mut Vec<f32>) {
+        let track = self.opacity.get();
+        if track[2] <= 0. || track[3] <= 0. {
+            return;
+        }
+        data.extend(track);
+        data.push(self.rgb as f32);
+        data.extend(self.thumb.get());
+        data.extend(self.sample.get());
+        data.push(self.alpha);
+        if let Some(values) = self.spectrum {
+            data.extend(self.field.get());
+            data.extend(values);
+        }
+    }
 }
 
 #[derive(Default)]
@@ -22,14 +61,19 @@ pub(super) struct Binding {
     shade: Cell<f32>,
     reported: Cell<f32>,
     nodes: RefCell<Vec<ld::WebPane>>,
+    pub(super) palette: RefCell<Option<Palette>>,
     dim: Cell<f32>,
     last_dim: Cell<f32>,
+    shift: Cell<f32>,
+    last_shift: Cell<f32>,
     last: RefCell<Vec<f32>>,
     scratch: RefCell<Vec<f32>>,
 }
 
 impl Binding {
-    pub(super) fn begin(&self) {
+    pub(super) fn begin(&self, shift: f32) {
+        self.shift.set(shift);
+        self.palette.take();
         self.dim.set(0.);
         self.shade.set(0.);
     }
@@ -63,6 +107,7 @@ impl Binding {
         self.callback.take();
         self.dim_callback.take();
         self.nodes.borrow_mut().clear();
+        self.palette.take();
         self.reset();
     }
 
@@ -82,11 +127,17 @@ impl Binding {
         for node in self.nodes.borrow().iter() {
             node.append(&mut next);
         }
+        let end = next.len();
+        if let Some(palette) = self.palette.borrow().as_ref() {
+            palette.append(&mut next);
+        }
         let mut previous = self.last.borrow_mut();
         let dim = self.dim.get();
-        if *previous != *next || dim != self.last_dim.get() {
+        let shift = self.shift.get();
+        if *previous != *next || dim != self.last_dim.get() || shift != self.last_shift.get() {
             self.last_dim.set(dim);
-            callback.report_panes(&JsValue::NULL, &next, dim);
+            self.last_shift.set(shift);
+            callback.report_panes(&JsValue::NULL, &next[..end], dim, shift, &next[end..]);
             std::mem::swap(&mut *previous, &mut *next);
         }
     }

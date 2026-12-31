@@ -9,6 +9,7 @@ import argparse
 from datetime import datetime, timedelta, timezone
 import json
 import math
+import re
 from pathlib import Path
 import subprocess
 from tempfile import TemporaryDirectory
@@ -116,10 +117,10 @@ def prepare(page, args, html):
      const url=art=>'./liquiddroid/'+artworkFiles[art]
      window.ctrl=await mount(document.querySelector('canvas'),{component:'app',renderer,backdrop:url('ink'),onChange:(_,id)=>{window.id=id;changes++}})
      window.pick=async key=>{
-      const {art,appearance}=preset(key)
+      const {art,appearance}=preset(key,true)
       window.id=null
       await ctrl.setBackdrop(url(art))
-      ctrl.show(key,{...glassDefaults,appearance,...pickerStyle(key)})
+      ctrl.show(key,{...glassDefaults,appearance,galleryStyle:"mobile",...pickerStyle(key)})
       ctrl.pan(.5)
      }
      return featured.map(x=>x.id)
@@ -127,17 +128,21 @@ def prepare(page, args, html):
 
 
 def events(p, key):
-    # Center the gestures in the 6:13 phone. Bottom bars follow the inset.
-    # The lists start at the top and the spectrum expands on taller screens.
+    # Use Rune's live geometry for pages and full-screen controls. The
+    # surrounding 6:13 viewport has the same dimensions as the gallery.
     offset = (VIEW["height"] - 400) / 2
-    if key in ("list", "refresh", "color", "glass-tabs", "glass-wallpaper"):
+    if key in ("list", "scaffold", "refresh", "color", "glass-tabs", "glass-wallpaper",
+               "search", "editor", "message", "swipe", "reorder", "progress", "native",
+               "unavailable", "page-control"):
         offset = 0
-    if key == "dock":
-        offset = VIEW["height"]/2 - 331
-    if key == "tab-host":
-        offset = VIEW["height"] - 56 - 31 - 331
-    if key == "scaffold":
-        offset = VIEW["height"] - 400
+
+    def point(name, dx=.5, dy=.5, role='button'):
+        # Buttons may expose their name as text, an aria-label or labelledby.
+        # Use the accessibility tree to locate a real pointer target.
+        r = p.locator('[data-rune-a11y]').get_by_role(
+            role, name=re.compile('^'+re.escape(name))).first.bounding_box(timeout=2000)
+        assert r and r["width"] and r["height"], (key, name, r)
+        return r["x"] + r["width"]*dx, r["y"] + r["height"]*dy - offset
 
     def click(x=210, y=200, at=8, hold=9):
         y += offset
@@ -195,9 +200,16 @@ def events(p, key):
             yield from click(158, 211)
             yield from click(328, 56, 33, 6)
             yield from click(92, 56, 56, 5)
-        elif k in ('dock', 'tab-host', 'scaffold'):
-            yield from drag(60 if k != 'scaffold' else 71, 331 if k != 'scaffold' else 351, 230 if k != 'scaffold' else 281, 0, n=30)
-            yield from click(137 if k != 'scaffold' else 164, 331 if k != 'scaffold' else 351, 53, 6)
+        elif k == 'dock':
+            x, y = point('Home', role='tab')
+            yield from drag(x, y, point('Settings', role='tab')[0]-x, 0, n=30)
+            yield from click(*point('Saved', role='tab'), 50, 9)
+        elif k == 'tab-host':
+            yield from click(*point('Play'), 4, 6)
+            x,y = point('Library', role='tab')
+            yield from drag(x, y, point('Saved', role='tab')[0]-x, 0, at=16, n=22)
+            yield from click(*point('Play'), 46, 6)
+            yield from click(x, y, 61, 6)
         elif k == 'time':
             yield from drag(215, 222, 0, -81)
         elif k == 'date':
@@ -210,38 +222,39 @@ def events(p, key):
             yield from drag(121, 207, 0, -89, at=5, n=21)
             yield from drag(293, 212, 0, -73, at=33, n=17)
             yield from click(361, 232, 61, 5)
-        elif k in ['volume-slider', 'slider', 'adaptive-slider', 'wallpaper-layer']:
+        elif k in ('volume-slider', 'slider', 'adaptive-slider'):
             row = 200 if k == 'volume-slider' else 218
-            yield from drag(241, row, -120, 0, n=21)
-            yield from drag(121, row, 191, 0, at=34, n=25)
+            yield from drag(210 if k == 'adaptive-slider' else 150, row, -85, 0, n=21)
+            yield from drag(80, row, 254, 0, at=34, n=25)
         elif k == 'segments':
             yield from drag(82, 200, 256, 0)
         elif k in ('switch', 'app', 'theme'):
             yield from click(360, 200, 7, 12)
             yield from click(360, 200, 43, 12)
         elif k in ('menu', 'menu-item', 'menu-separator', 'actions', 'popover', 'sheet', 'select', 'alert'):
-            yield from click()
+            trigger = {'select':'Medium','actions':'Move track','popover':'Golden hour'}
+            yield from click(*(point(trigger[k]) if k in trigger else (210, 200)))
             # Portrait menus have room below the anchor. Action sheets
             # attach to the bottom edge rather than the center of the phone.
             target = {'menu': (152, 315), 'menu-item': (142, 267), 'menu-separator': (132, 315),
-                      'select': (152, 315), 'alert': (286, 246), 'actions': (210, 495),
+                      'select': (253, 359), 'alert': (286, 246), 'actions': (210, 532),
                       'sheet': (210, 310)}
             (x, y) = target.get(k, (28, 26))
             yield from click(x, y, 45, 12)
         elif k == 'color-well':
-            yield from click(364, 200)
+            yield from click(*point('Change accent color'))
             yield from drag(155, 185, 125, 36, at=28, n=24)
         elif k == 'editor':
-            yield from click(312, 185, 6, 5)
-            yield from click(150, 185, 17, 4)
-            for (j, letter) in enumerate('Blue hour'):
-                yield (27 + j * 4, lambda l=letter: p.keyboard.type(l))
+            yield from click(*point('Name', role='textbox'), 4, 5)
+            yield (12, lambda: p.keyboard.press('ControlOrMeta+a'))
+            for i,letter in enumerate('Evening on the coast'):
+                yield (14+i*2, lambda l=letter:p.keyboard.type(l))
         elif k == 'search':
-            yield from click(160, 110)
-            for (j, letter) in enumerate('day'):
-                yield (20 + j * 5, lambda l=letter: p.keyboard.type(l))
-            yield (45, lambda: p.keyboard.type('s'))
-            yield from click(210, 210, 60, 6)
+            yield from click(*point('Remove Favorites'), 4, 6)
+            yield from click(*point('Search places', role='textbox'), 18, 4)
+            for i,letter in enumerate('car'):
+                yield (27+i*5, lambda l=letter:p.keyboard.type(l))
+            yield from click(210, 362, 54, 6)
         elif k == 'countdown':
             yield from drag(275, 220, 0, -64, at=6, n=24)
             yield from drag(275, 178, 0, 96, at=40, n=23)
@@ -249,46 +262,51 @@ def events(p, key):
             yield from drag(210, 220, 0, -96, at=5, n=24)
             yield from drag(312, 188, 0, 64, at=40, n=21)
         elif k == 'swipe':
-            yield from drag(324, 146, -126, 0, 6, 14)
-            yield from click(350, 146, 32, 5)
-            yield from click(210, 264, 57, 5)
+            x,y=point('Monterey')
+            yield from click(x, y, 4, 5)
+            yield from drag(324, y+56, -126, 0, 18, 15)
+            yield from click(350, y+56, 44, 6)
         elif k == 'reorder':
-            yield from drag(380, 141, -2, 113)
-        elif k == 'list':
-            yield from click(212, 210)
-            yield (34, lambda: p.mouse.move(210, 290))
-            for i in range(16):
-                yield (35 + i, lambda: p.mouse.wheel(0, 10))
+            yield from drag(374, 267, -2, 146)
+        elif k in ('list', 'scaffold'):
+            x,y=point('Play Sea breeze')
+            yield from click(x,y,5,6)
+            yield (21, lambda: p.mouse.move(x,y))
+            for i in range(28):
+                yield (22+i,lambda:p.mouse.wheel(0,10))
         elif k == 'refresh':
-            yield from click(210, 332)
+            yield from click(*point('Refresh'),5,6)
+            yield from click(*point('Point Lobos'),45,6)
         elif k == 'stepper':
             yield from click(355, 200)
             yield from click(355, 200, 30)
             yield from click(292, 200, 51)
         elif k == 'page-control':
-            yield from click(186, 218)
-            yield from click(234, 218, 28)
-            yield from click(282, 218, 48)
-        elif k == 'toolbar':
-            yield from click(132, 200)
-            yield from click(184, 200, 38)
-        elif k == 'icon':
-            yield from click(210, 200)
-            yield from click(210, 200, 38)
+            yield from click(*point('Monterey'),5,7)
+            yield from click(*point('Page 3 of 4', role='tab'),28,7)
+            yield from click(*point('Page 4 of 4', role='tab'),49,7)
+        elif k in ('toolbar','icon'):
+            x,y=point('Favorite')
+            yield from click(x,y)
+            yield from click(x,y,43)
         elif k == 'message':
-            yield from click(210, 258)
-            yield from click(210, 257, 44, 8)
+            yield from click(*point('Meet at the beach?'),6,7)
+            yield from click(90,335,49,7)
         elif k == 'progress':
-            yield from click(210, 222)
+            yield from click(*point('Start'),4,6)
         elif k == 'unavailable':
-            yield from click(210, 236)
-        elif k == 'host':
-            yield from click(210, 218)
-            yield from click(210, 218, 45)
-        elif k in ['native', 'material', 'wallpaper', 'portable']:
-            y = 186 if k == 'native' else 218
-            yield from click(210, y)
-            yield from click(327, y, 40)
+            yield from click(*point('Browse places'))
+            yield from click(210,321,46,6)
+        elif k == 'native':
+            yield from click(*point('Ocean waves'))
+            yield from click(*point('Play sounds', role='switch'),28,6)
+            yield from drag(141,436,168,0,at=40,n=21)
+        elif k == 'material':
+            yield from click(*point('Notifications',.9,role='switch'))
+            yield from click(210,231,42,7)
+        elif k in ('host','wallpaper','wallpaper-layer','portable'):
+            yield from click(210,200,5,6)
+            yield from click(210,200,43,6)
         elif k in ['button', 'pane', 'icon-button', 'badge']:
             yield from click(210, 200, 9, 14)
         else:
@@ -360,6 +378,9 @@ def record(page, key, output):
             page.clock.run_for(32)
         else:
             raise RuntimeError(f"No refracted pixels for {key}")
+    # Components may notify their initial value on mount. Require a
+    # subsequent callback from this gesture before accepting the take.
+    page.evaluate("window.changes = 0")
     commands = list(events(page, key))
     # Keep empty menus out of the gallery by choosing the open pose.
     encode(page, key, output, commands, 35 if key in MODALS else 0)

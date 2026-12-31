@@ -116,15 +116,22 @@ impl Demo {
     }
 
     fn set_time(&mut self, value: TimeValue) {
+        let step = if self.mobile { 5 } else { 1 };
+        let value = TimeValue::hm(value.hour(), value.minute() / step * step).unwrap();
         if self.time.value() != value {
             self.time
-                .set_value(value, ld::rune_kit::HourCycle::H12, 1, false);
+                .set_value(value, ld::rune_kit::HourCycle::H12, step, false);
         }
     }
 
     fn current(&self) -> Value {
         use Value::*;
         match self.id.as_str() {
+            "scaffold" if self.mobile => Number(if self.picked {
+                self.selected as f64
+            } else {
+                -1.
+            }),
             "dock" | "tab-host" | "scaffold" => Number(self.tabs.selected() as f64),
             "switch" | "app" | "theme" | "pane" | "icon-button" | "badge" | "unavailable"
             | "host" => Flag(self.on),
@@ -282,6 +289,26 @@ impl Surface {
             true
         });
     }
+    /// Swap the example as one transaction. No in-flight tab, sheet or drag
+    /// from the previous layout should change the new example.
+    pub fn mobile_gallery(&self, enabled: bool) {
+        self.app.update_if(move |s, tx| {
+            if s.demo.mobile == enabled || s.home.is_some() {
+                return false;
+            }
+            tx.instant();
+            s.stats.events.reset();
+            s.stats.panes.reset();
+            let mut next = Demo::new(&s.demo.id, s.today);
+            next.label = std::mem::take(&mut s.demo.label);
+            if enabled {
+                next.use_mobile_example();
+            }
+            s.demo = next;
+            true
+        });
+    }
+
     pub fn set_number(&self, n: f64) {
         if !n.is_finite() {
             return;
@@ -304,10 +331,37 @@ impl Surface {
             let d = &mut s.demo;
             let animate = d.control_width.get() > 0. && !d.reduced.get();
             match d.id.as_str() {
+                "wallpaper" | "wallpaper-layer" | "portable" | "host" if d.mobile => {
+                    let value = if d.id == "wallpaper-layer" {
+                        n.clamp(0., 1.) as f32
+                    } else {
+                        f32::from(n != 0.)
+                    };
+                    d.on = value >= 0.5;
+                    d.value = value;
+                    d.selected = usize::from(d.on);
+                    d.backdrop.move_to(value);
+                }
+                "scaffold" if d.mobile => {
+                    d.selected = (n as usize).min(17);
+                    d.picked = n >= 0.;
+                }
+                "icon" if d.mobile => d.selected = usize::from(n != 0.),
+                "menu-item" if d.mobile => d.selected = (n as usize).min(1),
                 "dock" | "tab-host" | "scaffold" => {
-                    let next = (n as usize).min(3);
+                    let last = if d.mobile && d.id == "tab-host" { 1 } else { 3 };
+                    let next = (n as usize).min(last);
                     if next == d.tabs.selected() {
                         return false;
+                    }
+                    if animate && d.mobile && d.id == "tab-host" {
+                        d.motion.segment_value(
+                            "library",
+                            d.control_width.get(),
+                            2,
+                            d.tabs.selected(),
+                            next,
+                        );
                     }
                     d.tabs.select(next);
                 }
@@ -332,11 +386,25 @@ impl Surface {
                     }
                     d.selected = next;
                 }
-                "stepper" => d.count = (n as i32).clamp(1, 9),
+                "stepper" => d.count = (n as i32).clamp(1, if d.mobile { 12 } else { 9 }),
                 "slider" | "adaptive-slider" | "volume-slider" | "wallpaper-layer" => {
-                    let next = n.clamp(0., 1.) as f32;
+                    let mut next = n.clamp(0., 1.) as f32;
+                    let discrete = d.mobile && d.id == "adaptive-slider";
+                    if discrete {
+                        next = (next * 2.).round() * 0.5;
+                    }
                     if next == d.value {
                         return false;
+                    }
+                    if animate && discrete {
+                        let travel = (d.control_width.get() - 48.).max(112.) - 6.;
+                        d.motion.segment_value(
+                            "level",
+                            travel,
+                            3,
+                            (d.value * 2.) as usize,
+                            (next * 2.) as usize,
+                        );
                     }
                     d.value = next;
                     tx.wake_after(Duration::ZERO);

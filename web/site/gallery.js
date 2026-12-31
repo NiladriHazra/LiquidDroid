@@ -14,7 +14,7 @@ const chapters=tour.map(([title,short,rows])=>({
 function shot(item){
   return `<span class="web-sample" data-sample="${item.id}"${item.control?' data-tour':''}>
     <img draggable="false" loading="lazy" width="672" height="1456"
-      alt="" src="./${item.control?'tour-':''}posters/${item.id}.webp?v=5"></span>`
+      alt="" src="./${item.control?'tour-':''}posters/${item.id}.webp?v=__MEDIA_VERSION__"></span>`
 }
 
 function card(item){

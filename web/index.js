@@ -1,4 +1,4 @@
-import init, {mount as run} from './rune.js'
+import init, {mount as run, spectrum_pixels} from './rune.js'
 import {createLayer} from './soft.js'
 
 let startup, serial=0
@@ -131,8 +131,21 @@ register(['slider','volume-slider'],'sweep the slider',
 register(['color'],'sweep hue, saturation and brightness',phase=>phase)
 register(['adaptive-slider'],'step through light levels',
   phase=>Math.round(5-5*Math.cos(phase*2*Math.PI))/10)
-export function controlReplay(id) {
-  return replays.get(id)?.description ?? null
+// The mobile examples have a two-page library, a queue of tracks and
+// three discrete brightness stops. Measure real state changes in each.
+const mobileReplays=new Map([
+  ['tab-host',{description:'switch between Library and Saved',
+    at:(phase,original)=>(original+1+Math.floor(phase*4))%2}],
+  ['scaffold',{description:'select tracks in the library',
+    at:(phase,original)=>(original+1+Math.floor(phase*6))%18}],
+  ['adaptive-slider',{description:'step through three light levels',
+    at:phase=>Math.round(1-Math.cos(phase*2*Math.PI))/2}],
+])
+function replayFor(id,style) {
+  return (style==='mobile' && mobileReplays.get(id)) || replays.get(id)
+}
+export function controlReplay(id,style) {
+  return replayFor(id,style)?.description ?? null
 }
 
 /** Idle time and the warm-up are not observations. */
@@ -169,7 +182,7 @@ export async function mount(canvas, options={}) {
   }
   active.add(canvas)
   let surface, layer, sceneShift=.62, closed=false, imageRequest=0, isMeasuring=false, replaying=false, cancelRun
-  let detach, lastConfig, lastLens, lastFollow, layout, resizeFrame, dateStyle, calendarSelection, colorStyle, durationStyle
+  let detach, lastConfig, lastLens, lastFollow, layout, resizeFrame, galleryStyle, dateStyle, calendarSelection, colorStyle, durationStyle
   let settings={appearance:'dark',opaque:false,reducedMotion:false,quality:'auto',...options}
   let last=Symbol(), current=component, panning=.5, pendingScene=false
   const media=['(prefers-reduced-motion: reduce)','(prefers-reduced-transparency: reduce)',
@@ -183,7 +196,7 @@ export async function mount(canvas, options={}) {
       Boolean(settings.reducedMotion||media[0].matches),Math.max(0,modes.indexOf(settings.quality))]
     const lens=optics(settings)
     const follow=!!settings.followPointer && !config[1] && !config[2]
-    layer?.configure(lens,config,follow,current)
+    layer?.configure(lens,config,follow,current,galleryStyle==='mobile'&&current==='host')
     if(lastFollow!==follow||!lastLens||lens.some((n,i)=>n!==lastLens[i])) {
       surface.optics(lens,follow)
       lastLens=lens
@@ -205,6 +218,11 @@ export async function mount(canvas, options={}) {
     ensureLive()
     cancelRun?.()
     settings={...settings,...next}
+    if(galleryStyle!==settings.galleryStyle){
+      galleryStyle=settings.galleryStyle
+      surface.mobile_gallery(galleryStyle==='mobile')
+      calendarSelection=dateStyle=colorStyle=durationStyle=undefined
+    }
     if (next.label!==undefined) surface.set_label(next.label)
     if(current==='color' && colorStyle!==settings.colorStyle){
       colorStyle=settings.colorStyle
@@ -227,7 +245,7 @@ export async function mount(canvas, options={}) {
   }
   function moveLayer() {
     if(!layer)return
-    const linked=['host','wallpaper-layer','page-control'].includes(current)
+    const linked=current==='page-control'||(galleryStyle!=='mobile'&&['host','wallpaper-layer'].includes(current))
     layer.pan(linked?(panning+sceneShift)*.5:panning)
   }
   function pan(v) {
@@ -278,7 +296,7 @@ export async function mount(canvas, options={}) {
     if(document.hidden || media[0].matches || settings.reducedMotion) throw new Error('Run with the tab visible and motion enabled')
     const position=panning, scene=current, intervals=[], original=last
     const {width,height}=canvas
-    const replay=workload==='control'?replays.get(scene):null
+    const replay=workload==='control'?replayFor(scene,galleryStyle):null
     if(!replay && workload!=='backdrop')throw new RangeError('Unsupported workload for '+scene)
     if(replay && typeof original==='symbol') throw new Error('Wait for the first value before measuring.')
     signal?.throwIfAborted()
@@ -381,13 +399,19 @@ export async function mount(canvas, options={}) {
       layer=createLayer(canvas, available=>queueMicrotask(()=>{
         if(!closed) surface.composite_panels(available)
       }))
-      sync()
-      surface.observe_panes((panes,dim)=>{ if (!closed) layer.layout(panes,dim) })
+      surface.observe_panes((panes,dim,shift,colors)=>{
+        if (closed) return
+        layer.layout(panes,dim,shift)
+        layer.palette(colors,spectrum_pixels)
+      })
     }
     if(options.onDimChange){
       const observer=options.onDimChange
       surface.observe_dim(amount=>queueMicrotask(()=>{if(!closed)observer(amount)}))
     }
+    // Commit geometry and accessibility before waiting for a slow image.
+    // The first visible frame must already use the chosen gallery style.
+    configure(options)
     if(backdrop)await setBackdrop(backdrop)
     surface.observe(value=>{
       const id=current
@@ -411,7 +435,6 @@ export async function mount(canvas, options={}) {
         onChange?.(value,id)
       })
     })
-    configure(options)
     for (const m of media)m.addEventListener('change',sync)
     return {
       show(id,values={}){
@@ -419,7 +442,7 @@ export async function mount(canvas, options={}) {
         cancelRun?.()
         surface.show(id)
         current=id
-        calendarSelection=dateStyle=colorStyle=durationStyle=undefined
+        galleryStyle=calendarSelection=dateStyle=colorStyle=durationStyle=undefined
         pendingScene=true
         sceneShift=.62
         moveLayer()

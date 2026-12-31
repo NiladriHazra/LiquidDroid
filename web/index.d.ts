@@ -25,6 +25,8 @@ export interface Settings {
   reducedMotion?:boolean
   opaque?:boolean
   label?:string
+  /** Match the interactive Mobile gallery examples. Changing style resets the sample state. */
+  galleryStyle?:'mobile'|'compact'
   /** Inline shows the calendar and time wheels together. Allow at least 510 CSS pixels of height. */
   dateStyle?:'inline'|'wheels'
   /** Pick a duration in seconds with wheels. Clock keeps the running stopwatch or countdown. */
@@ -77,7 +79,7 @@ export interface Surface {
   close():void
 }
 export function mount(canvas:HTMLCanvasElement,options?:Options):Promise<Surface>
-export function controlReplay(id:Component):string|null
+export function controlReplay(id:Component,style?:Settings['galleryStyle']):string|null
 export function optics(settings?:Settings):Float32Array
 export function preload():Promise<unknown>
 export function summarize(intervals:number[]):Samples

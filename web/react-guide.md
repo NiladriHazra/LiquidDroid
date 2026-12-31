@@ -34,6 +34,21 @@ export default function Sound() {
 
 The renderer loads on mount. Serve your production build over HTTP with the Wasm MIME type `application/wasm`. Your bundler must preserve asset URLs relative to the ES modules. For Vite, exclude `liquiddroid-web` from dependency prebundling if the development server rewrites the Wasm URL. You can also serve the unmodified folder as static files and map `liquiddroid-web/react` to its `react.js` in an import map alongside a shared `react` module. The package includes no CDN dependency.
 
+## Match the Mobile gallery
+
+Use `galleryStyle="mobile"` on any of the 51 Rune components. The default `"compact"` style preserves the shorter examples for existing embeds. Switching styles restores each layout's initial selection. Keep the same style when switching between the Library and Saved tabs to retain each player's state.
+
+```tsx
+import { LiquidControl } from 'liquiddroid-web/react'
+
+export function Library() {
+  return <LiquidControl component="tab-host" galleryStyle="mobile"
+    appearance="light" style={{ width: '100%', height: 360 }} />
+}
+```
+
+Allow a taller container for the full color sheet and lists. The picker uses the same 120 swatches, spectrum and opacity values across rendering paths. The Mobile time wheels snap to five-minute steps.
+
 ## Bind values
 
 For controlled inputs, pass `value` and update it from `onChange(next, component)`. React keeps the supplied value if your handler declines an edit. For an uncontrolled input, use `defaultValue` once or keep the built-in initial value. Changing `defaultValue` later leaves an active edit alone. Initial snapshots and React prop updates do not fire the change handler.

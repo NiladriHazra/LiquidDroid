@@ -63,6 +63,7 @@ The generated `liquiddroid/index.d.ts` lists valid IDs, options and methods. Giv
 | Method | What it does |
 | --- | --- |
 | `show('calendar')` | Resets example state while preserving the renderer and backdrop |
+| `show('dock', {galleryStyle:'mobile'})` | Uses the phone example with Home, Saved, Audio and Settings |
 | `configure({appearance:'light', reducedMotion:true})` | Updates settings on the next Rune frame |
 | `setValue(0.5)` | Updates the current example's supported value, such as a slider, text field or switch |
 | `setBackdrop(file)` | Accepts a Blob, local URL or CORS-enabled image |
@@ -72,7 +73,9 @@ The generated `liquiddroid/index.d.ts` lists valid IDs, options and methods. Giv
 | `measure({workload:'control'})` | Replays value changes without firing host change callbacks |
 | `close()` | Cancels measurement, detaches listeners and asks Rune to dispose of the instance |
 
-The named module export `controlReplay(id)` returns the available control test description or `null`. Import it alongside `mount`.
+Use `galleryStyle: 'mobile'` for the interactive examples in the Mobile gallery, or `'compact'` for the default embed. Switching styles resets the example state. A portrait host of 420 × 910 CSS pixels matches the recording layout. To preview this layout in the standalone gallery, open [the Mobile example](http://127.0.0.1:4521/?example=mobile#/dock).
+
+The named module export `controlReplay(id, galleryStyle)` returns the available control test description or `null`. The optional style selects the correct replay for that example. In the Mobile layout the tab host has two players, the Library toolbar stays fixed as you scroll through 18 tracks and the adaptive slider has three stops.
 
 The examples have opinionated data and layouts. Actions such as saving a favorite change in-memory state. Bind the change callback to your own app to persist data. The canvas samples its supplied image. It cannot read arbitrary browser windows or the page behind it. WebGPU runs the optical compositor in supported browsers. A software path uses solid controls and a browser-composited image when no adapter is available. To force it, pass `renderer:'cpu'` on mount. Reduced motion, reduced transparency and higher contrast settings take precedence over presentation preferences.
 
@@ -112,6 +115,9 @@ python3 tests/interactions.py --browser chrome
 python3 tests/touch.py --browser chrome
 python3 tests/touch.py --browser webkit
 python3 tests/embed.py --browser webkit
+python3 tests/mobile.py --url http://127.0.0.1:4521/ --browser chrome
+python3 tests/mobile.py --url http://127.0.0.1:4521/ --browser webkit
+python3 tests/mobile.py --url http://127.0.0.1:4521/ --browser firefox
 python3 tests/stress.py --url http://127.0.0.1:4521/
 python3 tests/stress.py --url http://127.0.0.1:4521/ --renderer cpu
 ```

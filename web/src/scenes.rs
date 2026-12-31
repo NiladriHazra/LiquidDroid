@@ -1,4 +1,6 @@
 use super::*;
+mod mobile;
+pub(super) use mobile::{BackdropMotion, PAUSE, PLAY, STOPS, heading};
 
 // Match the two states of the Android gallery's favorite button.
 static FAVORITE: rune::Icon = rune::Icon {
@@ -136,6 +138,40 @@ impl Studio {
         let ctrl = self.controls(g);
         let id = d.id.as_str();
         let centered = col().absolute(0., 0.).size(width, height).center();
+        if d.mobile {
+            // Native gallery pages begin at the same inset on each phone.
+            // Keep controls centered on compact hosts and avoid a moving
+            // search field or reply target as more rows become visible.
+            let panel = match id {
+                "editor" | "search" | "swipe" | "reorder" | "message" | "progress"
+                | "unavailable" => Some(self.lists(g, w)),
+                "list" => Some(self.mobile_tracks(g, w, Some((height - 20.).clamp(140., 364.)))),
+                _ => self.mobile_example(g, w, height),
+            };
+            if let Some(panel) = panel {
+                let page = matches!(
+                    id,
+                    "editor"
+                        | "search"
+                        | "swipe"
+                        | "reorder"
+                        | "message"
+                        | "progress"
+                        | "unavailable"
+                        | "native"
+                        | "page-control"
+                );
+                let frame = if page && height >= 610. {
+                    col()
+                        .absolute(0., (height * 0.156).min(148.))
+                        .w(width)
+                        .items_center()
+                } else {
+                    centered
+                };
+                return base.child(frame.child(panel));
+            }
+        }
         let body = match id {
             "dock" | "tab-host" => {
                 let dw = (width - 28.).clamp(180., 460.);
@@ -270,13 +306,21 @@ impl Studio {
             }
             "pane" => {
                 let tag = if d.on {
-                    "Pinned to notes"
+                    if d.mobile {
+                        "Pinned"
+                    } else {
+                        "Pinned to notes"
+                    }
                 } else {
                     "Pin this note"
                 };
                 g.pressable(
                     g.material(
-                        el().size(w.min(290.), 125.).center(),
+                        if d.mobile {
+                            el().size(w, 144.).center()
+                        } else {
+                            el().size(w.min(290.), 125.).center()
+                        },
                         30.,
                         Material::ClearLarge,
                     )
@@ -293,9 +337,13 @@ impl Studio {
                 } else if d.picked {
                     "Saved"
                 } else {
-                    d.description("Save changes")
+                    d.description(if d.mobile {
+                        "Save draft"
+                    } else {
+                        "Save changes"
+                    })
                 };
-                let width = inner.min(212.);
+                let width = inner.min(if d.mobile { 210. } else { 212. });
                 let button = g.button(
                     "save",
                     text,
@@ -317,7 +365,8 @@ impl Studio {
                     button
                 } else {
                     let mark = if d.active {
-                        ld::rune_kit::Spinner::new()
+                        ld::rune_kit::Loader::new()
+                            .paused(g.reduced_motion)
                             .size(18.)
                             .color(Color::WHITE)
                             .essential(false)
@@ -385,6 +434,7 @@ impl Studio {
                     "adaptive-slider" => ("Light", Track::Adaptive, 0.1),
                     _ => (d.description("Brightness"), Track::Standard, 0.),
                 };
+                let inner = if d.mobile { w - 48. } else { inner };
                 let slider = ctrl.slider("level", name, inner, d.value, track, step, set_value);
                 if id == "volume-slider" {
                     card(g, w, slider)
@@ -405,11 +455,13 @@ impl Studio {
                     .w(inner)
                     .center_y()
                     .child(caption(g, &format!("Copies  {}", d.count)).grow(1.))
-                    .child(
-                        g.stepper("copies", "Copies", d.count, 1..=9, |s: &mut Studio, n| {
-                            s.demo.count = n
-                        }),
-                    ),
+                    .child(g.stepper(
+                        "copies",
+                        "Copies",
+                        d.count,
+                        1..=if d.mobile { 12 } else { 9 },
+                        |s: &mut Studio, n| s.demo.count = n,
+                    )),
             ),
             "segments" => {
                 ctrl.glass_segments("mode", &["Day", "Week", "Month"], w, d.selected, select)

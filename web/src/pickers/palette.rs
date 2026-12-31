@@ -47,6 +47,13 @@ impl Spectrum {
     }
 }
 
+/// Copy once on first use in a software picker. Canvas uses the exact
+/// immutable texels that Rune samples on the GPU and fallback paths.
+#[super::wasm_bindgen]
+pub fn spectrum_pixels() -> Vec<u8> {
+    PLANE.with(|pixels| pixels.rgba())
+}
+
 fn texture() -> Pixels {
     // Sample both endpoints and every primary exactly. Solve the curves
     // per column/row only, then reuse the image through every drag and resize.

@@ -1,5 +1,6 @@
 // No bundler or CDN. The same standalone ESM distribution powers the gallery.
 import {execFileSync} from 'node:child_process'
+import {createHash} from 'node:crypto'
 import {brotliCompressSync, gzipSync, constants} from 'node:zlib'
 import {mkdirSync,cpSync,copyFileSync,writeFileSync,readFileSync,readdirSync,rmSync,renameSync,existsSync,constants as fsConstants} from 'node:fs'
 import {dirname,resolve,join,relative} from 'node:path'
@@ -97,11 +98,27 @@ if (distribution || !siteOnly || !['br','gz'].every(ext=>existsSync(join(pkg,'ru
   console.log('WebAssembly '+(bytes.length/1048576).toFixed(2)+' MiB, Brotli '+(compressed.length/1048576).toFixed(2)+' MiB')
 }
 cpSync('site',out,{recursive:true})
+// Version the stills and clips together, including the standalone
+// gallery in an extracted package or an embedded Web studio.
+const media=createHash('sha256')
+for(const folder of ['clips','posters','tour-clips','tour-posters']){
+  const dir=join(out,folder)
+  if(!existsSync(dir))continue
+  for(const path of readdirSync(dir).sort()){
+    if(/\.(mp4|webp)$/.test(path))media.update(folder+'/'+path).update(readFileSync(join(dir,path)))
+  }
+}
+const mediaVersion=media.digest('hex').slice(0,12)
+for(const file of ['gallery.js','preview-motion.js']){
+  const path=join(out,file)
+  if(existsSync(path))writeFileSync(path,src(path).replaceAll('__MEDIA_VERSION__',mediaVersion))
+}
 cpSync('static',pkg,{recursive:true})
 copyFileSync('site/mark.svg',join(pkg,'mark.svg'))
 copyFileSync('../gallery/art/rune_pearl_light.png',join(pkg,'pearl.png'))
 copyFileSync('../gallery/art/rune_pearl_dark.png',join(pkg,'ink.png'))
 copyFileSync('soft.js',join(pkg,'soft.js'))
+copyFileSync('spectrum.js',join(pkg,'spectrum.js'))
 copyFileSync('index.js',join(pkg,'index.js'))
 copyFileSync('index.d.ts',join(pkg,'index.d.ts'))
 copyFileSync('../LICENSE',join(pkg,'LICENSE'))
@@ -115,14 +132,14 @@ const {name,version,license,peerDependencies,peerDependenciesMeta}=JSON.parse(sr
 const entry=name=>({types:'./'+name+'.d.ts',default:'./'+name+'.js'})
 const exports={'.':entry('index'),'./react':entry('react'),'./surface':entry('surface'),
   './surface-core':entry('surface-core'),'./pearl.png':'./pearl.png','./ink.png':'./ink.png',
-  './lagoon.svg':'./lagoon.svg','./mark.svg':'./mark.svg'}
+  './lagoon.svg':'./lagoon.svg','./glacier.webp':'./glacier.webp','./grouped.svg':'./grouped.svg','./mark.svg':'./mark.svg'}
 writeFileSync(join(pkg,'package.json'), JSON.stringify({name,version,license,type:'module',exports,types:'./index.d.ts',private:true,peerDependencies,peerDependenciesMeta},null,2))
 writeFileSync(join(pkg,'.npmignore'),'*.br\n*.gz\n')
 const modules=['lib','scenes','pickers','lists','overlays','binding']
 const files=Object.fromEntries(modules.map(key=>[key,src('src/'+key+'.rs')]))
-// Keep nested controls with the picker when downloading one Rust module.
-files.pickers=files.pickers.replace(/^mod ([a-z_]+);$/gm,(_,name)=>{
-  const body=src(`src/pickers/${name}.rs`).trimEnd().replace(/^(.+)$/gm,'    $1')
+// Include nested controls in downloads and the source inspector.
+for(const key of ['pickers','scenes'])files[key]=files[key].replace(/^mod ([a-z_]+);$/gm,(_,name)=>{
+  const body=src(`src/${key}/${name}.rs`).trimEnd().replace(/^(.+)$/gm,'    $1')
   return `mod ${name} {\n${body}\n}`
 })
 const names=Array.from(files.scenes.split('const NAMES:')[1].split('];')[0].matchAll(/"([a-z-]+)"/g),m=>m[1])
@@ -181,10 +198,10 @@ writeFileSync(join(out,'source.js'),'export const source = '+JSON.stringify(file
 // The landing page needs titles and captions without loading the studio,
 // Android source examples, or Rune. Derive its index from the same controls.
 const {collection,category,searchTerms,preset}=await import('./build/site-next/collection.js')
-const {instructions}=await import('./build/site-next/examples.js')
+const {instructions,mobileInstructions}=await import('./build/site-next/examples.js')
 const recordings=collection.map(item=>({
   id:item.id,name:item.name,group:category(item.id),keywords:[searchTerms(item)],
-  hint:instructions[item.id]??item.description,light:preset(item.id).appearance==='light',
+  hint:mobileInstructions[item.id]??instructions[item.id]??item.description,light:preset(item.id,true).appearance==='light',
 }))
 writeFileSync(join(out,'recordings.js'),'export const recordings = '+JSON.stringify(recordings)+'\n')
 // Do not replace the working gallery until its download has also passed validation.

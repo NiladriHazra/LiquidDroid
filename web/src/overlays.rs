@@ -28,6 +28,8 @@ impl Studio {
         let d = &self.demo;
         let id = d.id.as_str();
         let options = match id {
+            "menu-item" if d.mobile => ["Pin to top", "Add to favorites", ""],
+            "menu" if d.mobile => ["Newest", "Oldest", "Title"],
             "menu-item" => ["Favorite", "Edit name", "Move to folder"],
             "menu-separator" => ["All tracks", "Favorites", "Clear filter"],
             "select" => ["Small", "Medium", "Large"],
@@ -42,6 +44,11 @@ impl Studio {
                     "Delete photo"
                 }
             }
+            "sheet" if d.mobile => "Details",
+            "popover" if d.mobile => "Golden hour",
+            "actions" if d.mobile => "Move track",
+            "menu-item" if d.mobile && !d.picked => "Options",
+            "menu-separator" if d.mobile => options[d.selected],
             "sheet" => "Recording details",
             "popover" => "Show details",
             "menu-item" if !d.picked => "Edit recording",
@@ -50,7 +57,43 @@ impl Studio {
             _ => options[d.selected],
         };
         let b = Bounds::from_window(cx);
-        let trigger = g.button("show", title, w.min(210.), Emphasis::Regular, present);
+        let button_width = if d.mobile && matches!(id, "menu" | "menu-item" | "menu-separator") {
+            176.
+        } else if d.mobile && id == "select" {
+            116.
+        } else {
+            210.
+        };
+        let trigger = g.button(
+            "show",
+            title,
+            w.min(button_width),
+            Emphasis::Regular,
+            present,
+        );
+        let trigger = if d.mobile {
+            match id {
+                "select" => super::scenes::card(
+                    g,
+                    w,
+                    row()
+                        .w(w - 32.)
+                        .center_y()
+                        .child(caption(g, "Size").grow(1.))
+                        .child(trigger),
+                ),
+                "actions" => stack(w)
+                    .child(super::scenes::heading(g, w, "Library"))
+                    .child(trigger)
+                    .child(caption(g, &format!("Folder · {}", options[d.selected]))),
+                "popover" => stack(w)
+                    .child(super::scenes::heading(g, w, "Photography"))
+                    .child(trigger),
+                _ => trigger,
+            }
+        } else {
+            trigger
+        };
         // The software backdrop is composited behind Rune. Fade the launch
         // button as sheets and alerts cross it, so the two labels never stack.
         let cover = match id {
@@ -62,18 +105,32 @@ impl Studio {
         if d.sheet.mounted() {
             let iw = (b.sheet_width() - 56.).max(150.).min(384.);
             let body = stack(iw)
-                .child(caption(g, "Alpine lake"))
-                .child(g.footnote("Stereo · 48 kHz · 02:17", iw))
+                .child(caption(
+                    g,
+                    if d.mobile { "Coastline" } else { "Alpine lake" },
+                ))
+                .child(g.footnote(
+                    if d.mobile {
+                        "Field recordings  ·  3 min"
+                    } else {
+                        "Stereo · 48 kHz · 02:17"
+                    },
+                    iw,
+                ))
                 .child(g.button(
                     "done",
                     "Done",
-                    iw.min(156.),
+                    if d.mobile { iw } else { iw.min(156.) },
                     Emphasis::Prominent,
                     |s: &mut Studio| s.demo.sheet.dismiss(),
                 ));
             let overlay = g.bottom_sheet(
                 "info",
-                "Recording details",
+                if d.mobile {
+                    "Track details"
+                } else {
+                    "Recording details"
+                },
                 b,
                 &d.sheet,
                 |s: &mut Studio| &mut s.demo.sheet,
@@ -100,6 +157,16 @@ impl Studio {
                     dismiss(s);
                 },
             ),
+            "actions" if d.mobile => g.action_sheet(
+                b,
+                t,
+                "Move track",
+                "Coastline",
+                &options[..2],
+                None,
+                "Cancel",
+                choose,
+            ),
             "actions" => g.action_sheet(
                 b,
                 t,
@@ -110,6 +177,24 @@ impl Studio {
                 "Cancel",
                 choose,
             ),
+            "popover" if d.mobile => {
+                let width = w.min(264.);
+                g.popover(
+                    b,
+                    a,
+                    [width, 154.],
+                    "Golden hour",
+                    stack(width - 32.)
+                        .child(caption(g, "Golden hour"))
+                        .child(
+                            label("Warm, soft light just before sunset.", 15., 410., g.ink())
+                                .w(width - 32.)
+                                .wrap(),
+                        )
+                        .child(g.button("done", "Done", width - 32., Emphasis::Regular, dismiss)),
+                    dismiss,
+                )
+            }
             "popover" => g.popover(
                 b,
                 a,
@@ -122,7 +207,11 @@ impl Studio {
             ),
             _ => {
                 let mut entries = options.map(MenuItem::new);
-                if id == "menu-item" {
+                if id == "menu-item" && d.mobile {
+                    if d.picked {
+                        entries[d.selected] = MenuItem::new(options[d.selected]).checked(true);
+                    }
+                } else if id == "menu-item" {
                     entries[0] = MenuItem::new(options[0]).icon(&ic::HEART);
                     entries[1] = MenuItem::new(options[1]).icon(&ic::EDIT);
                     entries[2] = MenuItem::new(options[2]).icon(&ic::LAYERS);
@@ -132,7 +221,8 @@ impl Studio {
                 } else {
                     entries[d.selected] = MenuItem::new(options[d.selected]).checked(true);
                 }
-                g.menu_items("options", b, a, t, &entries, choose)
+                let n = if id == "menu-item" && d.mobile { 2 } else { 3 };
+                g.menu_items("options", b, a, t, &entries[..n], choose)
             }
         };
         page.child(self.stats.panes.dimmer(overlay, g.reduced_transparency))

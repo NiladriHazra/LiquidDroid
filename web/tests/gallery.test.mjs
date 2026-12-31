@@ -7,6 +7,13 @@ import {recordings} from '../build/site/recordings.js'
 import {categories,category,collection,featured,preset} from '../build/site/collection.js'
 import {artworkFiles} from '../build/site/snippets.js'
 
+test('the gallery versions Web posters and clips with the same build digest',()=>{
+  const key=file=>readFileSync(new URL('../build/site/'+file,import.meta.url),'utf8')
+    .match(/\?v=([a-f0-9]{12})/)?.[1]
+  assert.ok(key('gallery.js'))
+  assert.equal(key('gallery.js'),key('preview-motion.js'))
+})
+
 test('the Web gallery lists the Rune catalog once and uses shipped artwork',()=>{
   const expected=catalog.map(({id})=>id).sort()
   assert.deepEqual(featured.map(item=>item.id).sort(),expected)
@@ -16,6 +23,8 @@ test('the Web gallery lists the Rune catalog once and uses shipped artwork',()=>
     assert.ok(hint&&name,id)
     assert.ok(categories.includes(category(id)),id)
     assert.ok(artworkFiles[preset(id).art],id)
+    assert.ok(artworkFiles[preset(id,true).art],id)
+    assert.equal(recordings.find(item=>item.id===id).light,preset(id,true).appearance==='light')
   }
 })
 

@@ -55,6 +55,42 @@ export const instructions = {
   unavailable: 'Switch from an empty collection to your recent places.',
 }
 
+export const mobileInstructions = {
+  host:'Tap the pane to move the backdrop beneath the glass.',
+  wallpaper:'Tap the pane to slide it across the wallpaper.',
+  'wallpaper-layer':'Tap the floating pane to move it along the backdrop.',
+  portable:'Tap the frosted pane to move it from side to side.',
+  icon:'Tap the heart to add or remove a favorite.',
+  badge:'Open Notifications to clear the dot. Tap again to mark it unread.',
+  stepper:'Change the number of copies from one to twelve.',
+  'adaptive-slider':'Drag between Soft, Auto and Strong or tap a position.',
+  material:'Turn on notifications, then tap Reset to turn them off.',
+  toolbar:'Favorite the track from Now playing.',
+  'tab-host':'Switch between Library and Saved. Each track remembers its play state.',
+  native:'Tap Ocean waves to pause the soundscape. Drag the volume slider or switch playback on again.',
+  'page-control':'Tap a postcard or use the dots to visit four stops along the coast.',
+  editor:'Rename the album in place.',
+  swipe:'Pin a stop with a tap or swipe right. Swipe left to remove it.',
+  reorder:'Drag a stop to change the order of your road trip.',
+  message:'Tap a message to reply. Tap the reply to dismiss it.',
+  progress:'Export the sample video. Cancel the export or replay it after it finishes.',
+  refresh:'Pull down on the album or tap Refresh to load another photo.',
+  search:'Remove the Favorites filter to search all four places. Tap a result to save it.',
+  unavailable:'Browse places, then tap a stop to mark it as a favorite.',
+  list:'Scroll the 18 recordings and tap a track to play or pause.',
+  scaffold:'Scroll the field recordings under the Library toolbar.',
+  'menu-item':'Open Options to pin a track or add it to favorites.',
+  actions:'Move the track to Favorites or Archive, or cancel.',
+  popover:'Tap Golden hour to see when to take the photo.',
+}
+const mobileLabels={
+  dock:['Home','Saved','Audio','Settings'], 'tab-host':['Library','Saved'],
+  toolbar:['Now playing','Favorite'],icon:['Off','Favorite'],
+  'menu-item':['Pin to top','Add to favorites'],menu:['Newest','Oldest','Title'],
+  message:['Meet at the beach?','Just before sunset'], 'page-control':['Monterey','Carmel','Big Sur','Morro Bay'],
+  list:['Coastline','Sea breeze','Pacific light','Headlands','Driftwood','Blue hour','Low tide','Montara','Cloud cover',
+    'Waterline','Harbor lights','Sundown','Afterglow','Offshore','Moonrise','First light','Cove','Fog on the bridge'],
+}
 const labels = {
   dock:['Explore','Listen','Saved','Library'],
   segments:['Day','Week','Month'],icon:['Sun','Moon','Glass'],
@@ -69,7 +105,20 @@ const labels = {
 }
 labels['tab-host']=labels.scaffold=labels.dock
 
-export function caption(value,id) {
+export function caption(value,id,style) {
+  if(style==='mobile'){
+    if(id==='swipe'||id==='reorder')return value?String(value).split(',').map(v=>mobileLabels['page-control'][v]).join(' · '):'Empty'
+    if(id==='native'||id==='material'){
+      const [,level,on]=String(value).split(':')
+      if(id==='material')return on==='true'?'Notifications on':'Notifications off'
+      return (on==='true'?'Ocean waves':'Paused')+' · '+Math.round(level*100)+'%'
+    }
+    if(id==='search')return value||'Places'
+    if(id==='wallpaper'||id==='wallpaper-layer'||id==='portable')return value?'Right':'Left'
+    if(id==='scaffold')return mobileLabels.list[value]??'Library'
+    if(id==='adaptive-slider')return ['Soft','Auto','Strong'][Math.round(value*2)]
+    if(mobileLabels[id]?.[value])return mobileLabels[id][value]
+  }
   if (id==='alert') return value?'Deleted':'In album'
   if (typeof value==='boolean') return value?'On':'Off'
   if (id==='stepper') return value===1?'1 copy':value+' copies'
