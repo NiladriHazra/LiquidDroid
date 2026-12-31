@@ -3,20 +3,26 @@ const clamp=(v,lo,hi)=>Math.max(lo,Math.min(v,hi))
 // Use a single scheduled paint for every member of the moving group. The
 // group samples its own backdrop, so the surrounding DOM stays selectable.
 function spacing(s,box,options){
-  const group=s.groupGlass(box,{...options,merge:25})
-  for(const button of box.querySelectorAll('button'))s.glass(button,{borderRadius:50})
   const range=s.q('#spacing')
+  // Reserve the open footprint once. Move only the outer buttons so the
+  // surface keeps one texture and the rest of the page never reflows.
+  const buttons=Array.from(box.querySelectorAll('button'))
+  box.style.gap=range.max+'px'
+  const group=s.groupGlass(box,{...options,merge:25})
+  for(const button of buttons)s.glass(button,{borderRadius:50})
   const output=s.q('#distance')
   let from=0,step=0
   function set(n){
-    box.style.gap=n+'px'
+    buttons.forEach((button,i)=>{
+      button.style.translate=(i-(buttons.length-1)/2)*(n-Number(range.max))+'px'
+    })
     range.value=String(n)
     range.style.setProperty('--fill',100*n/42+'%')
     output.textContent=n+' pt'
     const trigger=s.q('[data-click=separate]')
     const label=n<17?'Separate buttons':'Join buttons'
     if(trigger.textContent!==label)trigger.textContent=label
-    group.update({})
+    group.update()
   }
   s.on(range,'input',()=>{
     cancelAnimationFrame(step)
@@ -82,8 +88,7 @@ export function materials(s){
       const opts={backdrop:art(theme),backdropRoot:root,borderRadius:36,interactive:false}
       const layers=panels.map(el=>s.glass(el,{...opts,
         ...el.matches('.clear')?{frost:1,tintOpacity:.17,dispersion:.16}:{frost:17,tintOpacity:.89}}))
-      const update=()=>layers.forEach(m=>m.update({}))
-      on(q('.page'),'scroll',update)
+      const update=()=>layers.forEach(m=>m.update())
       action('Size',i=>{
         for(const el of panels){
           el.style.height=[101,133,160][i]+'px'
@@ -156,23 +161,27 @@ export function motionStudy(s){
       const controller=s.glass(el,{backdrop,backdropRoot:local?box:root,
         borderRadius:adaptive?36:200,adaptive:true,followPointer:true,interactive:false,
         zoom:local?1.53:1.15,tintOpacity:adaptive?.67:.14,depth:34,frost:adaptive?11:0,dispersion:.21})
-      let x=.5,y=.5,pointer,frame
+      let x=.5,y=.5,pointer,bounds,w,h,a,b
+      const measure=()=>{
+        bounds=box.getBoundingClientRect()
+        w=box.clientWidth;h=box.clientHeight;a=el.offsetWidth/2;b=el.offsetHeight/2
+      }
       const apply=()=>{
-        const w=box.clientWidth,h=box.clientHeight,a=el.offsetWidth/2,b=el.offsetHeight/2
-        el.style.left=clamp(x*w,a,w-a)+'px'
-        el.style.top=clamp(y*h,b,h-b)+'px'
-        controller.update({})
-        frame=0
+        const left=clamp(x*w,a,w-a),top=clamp(y*h,b,h-b)
+        if(w&&h){x=left/w;y=top/h}
+        el.style.transform='translate3d('+left+'px,'+top+'px,0)'
+        controller.update()
       }
       const move=e=>{
-        if(pointer!==e.pointerId)return
-        const r=box.getBoundingClientRect()
-        x=(e.clientX-r.left)/r.width;y=(e.clientY-r.top)/r.height
-        if(!frame)frame=requestAnimationFrame(apply)
+        if(pointer!==e.pointerId||!bounds.width||!bounds.height)return
+        x=(e.clientX-bounds.left)/bounds.width;y=(e.clientY-bounds.top)/bounds.height
+        apply()
       }
+      measure()
       apply()
       on(box,'pointerdown',e=>{
         if(!e.isPrimary||e.button!==0)return
+        measure()
         pointer=e.pointerId
         box.setPointerCapture(pointer)
         move(e)
@@ -186,8 +195,10 @@ export function motionStudy(s){
         y=clamp(y+.05*((e.key==='ArrowDown')-(e.key==='ArrowUp')),0,1)
         apply()
       })
-      on(window,'resize',apply)
-      s.register(()=>cancelAnimationFrame(frame))
+      const resize=new ResizeObserver(()=>{measure();apply()})
+      resize.observe(box)
+      resize.observe(el)
+      s.register(()=>resize.disconnect())
       action('Material',i=>controller.update({frost:i?0:15,tintOpacity:i?.14:.76}))
     },
   }

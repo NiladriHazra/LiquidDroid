@@ -101,6 +101,18 @@ impl Surface {
         self.stats.panes.reported.set(0.);
         self.app.update(|_, _| {});
     }
+    // The host signals after its first successful optical paint and again
+    // if readback becomes unavailable, for example on a cross-origin image.
+    pub fn composite_panels(&self, available: bool) {
+        self.app.update_if(move |s, _| {
+            if s.optics.composite_panels == available {
+                return false;
+            }
+            s.optics.composite_panels = available;
+            true
+        });
+    }
+
     pub fn observe_panes(&self, callback: PaneChange) {
         if self.stats.css_backdrop.get() {
             self.stats.panes.callback.replace(Some(callback));

@@ -376,7 +376,11 @@ export async function mount(canvas, options={}) {
     })
     layout.observe(canvas)
     if(software){
-      layer=createLayer(canvas)
+      // A successful optical paint allows Rune to delegate just the large
+      // panel backgrounds. Leave the current Wasm callback before updating.
+      layer=createLayer(canvas, available=>queueMicrotask(()=>{
+        if(!closed) surface.composite_panels(available)
+      }))
       sync()
       surface.observe_panes((panes,dim)=>{ if (!closed) layer.layout(panes,dim) })
     }

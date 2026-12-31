@@ -174,6 +174,7 @@ window.addEventListener('pagehide',event=>{if(!event.persisted)lifetime?.()})
 systemDark.addEventListener('change',()=>{if(prefs.mode==='system')show()})
 window.addEventListener('message',event=>{
   if(!embedded||event.origin!==location.origin||event.source!==parent)return
+  if(event.data?.type==='liquiddroid-reset'&&event.data.id===root.dataset.ready)show()
   if(event.data?.type==='liquiddroid-demo'&&screenFor(event.data.id)){
     const hash='#/'+event.data.id
     if(location.hash!==hash){

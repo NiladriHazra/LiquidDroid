@@ -295,10 +295,11 @@ impl Studio {
                 } else {
                     d.description("Save changes")
                 };
-                g.button(
+                let width = inner.min(212.);
+                let button = g.button(
                     "save",
                     text,
-                    inner.min(212.),
+                    width,
                     Emphasis::Prominent,
                     |s: &mut Studio| {
                         if !s.demo.active {
@@ -309,7 +310,25 @@ impl Studio {
                             }
                         }
                     },
-                )
+                );
+                // Keep the same focus target and the same label position
+                // while the progress indicator resolves to a checkmark.
+                if width < 164. || !(d.active || d.picked) {
+                    button
+                } else {
+                    let mark = if d.active {
+                        ld::rune_kit::Spinner::new()
+                            .size(18.)
+                            .color(Color::WHITE)
+                            .essential(false)
+                            .build(&g.kit())
+                    } else {
+                        icon(&ic::CHECK, 18.).color(Color::WHITE)
+                    };
+                    let offset = if d.active { 55. } else { 43. };
+                    let x = width * 0.5 + if g.rtl { offset } else { -offset };
+                    button.child(mark.absolute(x - 9., 16.).a11y_hidden())
+                }
             }
             "icon" => {
                 let (glyph, text) = [

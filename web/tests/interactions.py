@@ -252,9 +252,22 @@ def controls(page, url):
         page.keyboard.type("Blue hour", delay=45)
         check("Blue hour")
         select("search")
+        # Rune hands editing to a native text control outside the canvas
+        # mirror. Both expose the same name and text baseline.
+        field = page.get_by_role("textbox", name="Search recordings", exact=True).first
+        start = field.bounding_box()["y"]
         tap("textbox", "Search recordings")
         page.keyboard.type("lake", delay=75)
         check("lake")
+        expect(stage.get_by_role("button", name=compile("^Evening tide$"))).to_have_count(0)
+        assert abs(field.bounding_box()["y"] - start) <= 1
+        page.keyboard.type("s")
+        check("lakes")
+        expect(stage.get_by_role("button", name="Clear search", exact=True)).to_be_attached()
+        assert abs(field.bounding_box()["y"] - start) <= 1
+        tap("button", "^Clear search$")
+        expect(stage.get_by_role("button", name=compile("^Evening tide$"))).to_be_attached()
+        assert abs(field.bounding_box()["y"] - start) <= 1
         select("sheet")
         tap("button", "Recording details")
         check("On")

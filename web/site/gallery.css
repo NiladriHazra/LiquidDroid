@@ -216,3 +216,12 @@ body:not([data-page=benchmarks]) :is(#measure,#optical-measure){display:none}
 @media(forced-colors:active){
  :is(.web-card,.category-bar button,.component-heading button,.web-action){border:1px solid ButtonText}
 }
+
+/* In the gallery's device player the outer page supplies all navigation
+   and actions. The same live scene fills the entire recording aperture. */
+:root.handset,.handset body{overflow:hidden;margin:0;padding:0}
+.handset :is(.skip,.layout aside,.scrim),.handset #content>:not(#preview){display:none}
+.handset .layout,.handset #content,.handset #preview{
+  width:100%;max-width:none;min-height:0;margin:0;padding:0
+}
+.handset #content #preview .stage{height:100dvh;border-radius:0}

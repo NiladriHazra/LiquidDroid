@@ -268,6 +268,69 @@ def check(page, address, picture):
     js("Object.assign(window, probe()); void 0")
     wait("() => !!host.querySelector('[data-liquid-surface=refracted]')")
     assert js("read(32,30)") == [102, 150, 252, 255], js("read(32,30)")
+    # Scroll the image and lens together, then scroll the lens within the
+    # image. Only the second gesture changes the transmitted pixels.
+    scroll = js("""async () => {
+      const grid = host.parentElement
+      const wrap = document.createElement('div'), spacer = document.createElement('div')
+      const target = host.querySelector('canvas').getContext('2d')
+      const write = target.putImageData
+      const settle = async () => {
+        for (let n=0;n<4;n++) await new Promise(requestAnimationFrame)
+      }
+      let paints = 0
+      try {
+        wrap.style.cssText = 'height:260px;overflow:auto'
+        grid.before(wrap)
+        wrap.append(grid)
+        grid.style.overflow = 'auto'
+        spacer.style.height = '460px'
+        grid.append(spacer)
+        await settle()
+        target.putImageData = function (...args) { paints++; return write.apply(this,args) }
+        wrap.scrollTop = 36
+        await settle()
+        const movedTogether = paints
+        grid.scrollTop = 29
+        await settle()
+        return [wrap.scrollTop, movedTogether, grid.scrollTop, read(32,30)]
+      } finally {
+        target.putImageData = write
+        spacer.remove()
+        grid.style.overflow = ''
+        wrap.replaceWith(grid)
+        lens.update({})
+      }
+    }""")
+    assert scroll == [36, 0, 29, [102,121,223,255]], scroll
+    wait("() => read(32,30)[1] === 150")
+    # A moving lens over a still photo samples one bounded patch. Validate
+    # the coordinates at each step, including the first frame after settling.
+    sweep = js("""async () => {
+      const proto = CanvasRenderingContext2D.prototype
+      const original = proto.getImageData
+      const next = () => new Promise(requestAnimationFrame)
+      let reads = 0
+      proto.getImageData = function(...args) {
+        if (args[2] > 1) reads++
+        return original.apply(this, args)
+      }
+      const samples = []
+      try {
+        for (let n=1; n<=10; n++) {
+          host.style.transform = 'translate(' + n*3 + 'px,' + n*2 + 'px)'
+          lens.update()
+          await next()
+          samples.push(read(32,30))
+        }
+        return {samples,reads}
+      } finally { proto.getImageData = original }
+    }""")
+    assert sweep['reads'] <= 1, sweep
+    for n, pixel in enumerate(sweep['samples'], 1):
+        assert pixel == [102+3*n, 150+2*n, (252+5*n)%255, 255], (n, pixel)
+    js("host.style.transform = ''; lens.update()")
+    wait("() => read(32,30)[0] === 102")
     # A transparent outline keeps its hole and its outside pixels clear.
     js("""() => {
       const shape = document.createElement('canvas')
@@ -286,7 +349,7 @@ def check(page, address, picture):
       window.inside = document.createElement('div')
       inside.style.cssText = 'position:absolute;left:50px;top:10px;width:120px;height:60px'
       host.append(inside)
-      window.slice = mountGlassSurface(inside, {cutout:true,refraction:0,frost:0,backdropFit:'fill',intro:false})
+      window.slice = mountGlassSurface(inside, {cutout:true,refraction:0,frost:0,tintOpacity:0,backdropFit:'fill',intro:false})
       window.insidePixel = () => inside.querySelector('canvas').getContext('2d').getImageData(30,30,1,1).data[0]
     }""")
     wait("() => !!inside.querySelector('[data-liquid-surface=refracted]') && insidePixel() === 150")

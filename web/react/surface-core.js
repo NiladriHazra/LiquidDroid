@@ -1,8 +1,11 @@
 // All rendering is local. The React entry uses these same DOM controllers.
-import { affectedArea, geometry, illuminate, polarity, backdropMap } from './surface-light.js'
+import { affectedArea, geometry, illuminate, finishSurface, backdropMap } from './surface-light.js'
 import { createLens, hasLens, spring } from './surface-lens.js'
 
 const surfaces = new WeakMap()
+// Panes over the same moving backdrop share a pixel budget during the
+// gesture. Keep it local to that backdrop, even with multiple galleries.
+const movingOver = new WeakMap()
 const groupKey = Symbol()
 const active = new WeakSet()
 function ancestor(element, groupOnly = false) {
@@ -172,7 +175,7 @@ export function mountGlassSurface(element, initial = {}) {
   let closed = false, version = 0, image, watched, field, source, pixels, ctx, density
   let frame = 0, previous = 0, dirty = true, geometryKey = '', sampleKey = '', release
   let paintedX, paintedY, paintedPress, boundImage, shapeVersion = 0, poseChanged = false
-  let rootFrame, maskKey, currentInk, previousSource, shapeNumber = 0
+  let rootFrame, maskKey, currentInk, previousSource, shapeNumber = 0, settle = 0
   const baseline = win.getComputedStyle(element).color
   const usePose = { x: 0, y: 0, pressure: 0 }
   const changed = new Set()
@@ -271,13 +274,47 @@ export function mountGlassSurface(element, initial = {}) {
     parent?.refresh()
     schedule()
   }
+  // A transform can change the sampled part of the photo without changing
+  // any optical setting. Keep interactive updates coalesced. Reconstruct the
+  // resting face at display resolution once the last movement has stopped.
+  let cohort
+  function finishPreview() {
+    cohort?.delete(element)
+    cohort = null
+    win.clearTimeout(settle)
+    settle = 0
+    refresh()
+  }
+  function preview() {
+    win.clearTimeout(settle)
+    settle = win.setTimeout(finishPreview, 120)
+  }
+  function beginMovement() {
+    if (image?.tagName === 'IMG' && !shape && !opaque() && !settings.bare) {
+      const root = watched || element
+      if (!movingOver.has(root)) movingOver.set(root, new Set())
+      const next = movingOver.get(root)
+      if (cohort !== next) cohort?.delete(element)
+      cohort = next
+      cohort.add(element)
+      preview()
+    }
+  }
+  function reposition() {
+    if (parent) return parent.reposition()
+    beginMovement()
+    if (group) runtime.repose()
+    else refresh()
+  }
   function follow(event) {
     if (!(settings.followPointer || (targets[2] && !hasLens(element))) || staticGlass()) return
     const rect = element.getBoundingClientRect()
     if (!rect.width || !rect.height) return
     targets[0] = clamp((event.clientX - rect.left) / rect.width * 2 - 1, -1, 1)
     targets[1] = clamp((event.clientY - rect.top) / rect.height * 2 - 1, -1, 1)
-    schedule()
+    if (!parent && !group && !hasLens(element) && image?.tagName === 'IMG' &&
+        (settle || canvas.width * canvas.height > 32000)) reposition()
+    else schedule()
   }
   let pressPointer=null, pressKey=null, pulse=0
   function leave() {
@@ -293,7 +330,27 @@ export function mountGlassSurface(element, initial = {}) {
   }
   for (const query of media) listen(query, 'change', refresh)
   listen(win, 'resize', refresh)
-  listen(win, 'scroll', refresh, true)
+  // Scrolling the page often translates the pane and its image together.
+  // Check once per frame and leave the cached rays and pixels alone then.
+  let scrolled = false, internalScroll = false, placement
+  listen(win, 'scroll', event => {
+    if (parent || settings.bare) return
+    const target = event.target
+    if (group && target instanceof win.Node && element.contains(target)) internalScroll = true
+    else if (target !== win && target !== doc && !target?.contains?.(element) &&
+             !(watched && target?.contains?.(watched))) return
+    scrolled = true
+    schedule()
+  }, true)
+  function scrollMoved() {
+    if (internalScroll || !watched || !placement || image?.tagName === 'CANVAS') return true
+    const rect = (group ? layer : element).getBoundingClientRect()
+    const root = watched.getBoundingClientRect()
+    rootFrame = rect
+    return rect.left-root.left !== placement.x || rect.top-root.top !== placement.y ||
+      rect.width !== placement.w || rect.height !== placement.h ||
+      root.width !== placement.rw || root.height !== placement.rh
+  }
   function trackTransition() {
     // A translated member only changes the local outline of its parent.
     // Reuse the sampled backdrop and leave the rest of the group alone.
@@ -438,26 +495,12 @@ export function mountGlassSurface(element, initial = {}) {
     return { provided, target }
   }
 
-  function focusInk(dark, options) {
-    const explicit = options.tint && options.tint !== 'auto'
-    const color = explicit ? parseInt(options.tint.slice(1), 16) : dark ? 0x081120 : 0xfcfdff
-    const rgb = [color>>16, color>>8&255, color&255]
-    const amount = options.tintOpacity * (explicit ? .47 : dark ? .40 : .33)
-    return { color: rgb, alpha: amount }
-  }
   function chooseInk(photo, p, w, h, model) {
     const options = model.settings()
     const fallback = options.appearance === 'system' ? media[3].matches :
       options.appearance ? options.appearance === 'dark' : model.inheritedLight
-    const dark = options.adaptive === false ? fallback : polarity(photo, p, w, h, model.ink() ?? fallback, settings.brightness)
-    const tint = focusInk(dark, options)
-    p.color = tint.color
-    const auto = !options.tint || options.tint === 'auto'
-    const variation = photo && auto && options.adaptive !== false ? p.variation || 0 : 0
-    p.alpha = Math.min(1, tint.alpha + options.tintOpacity * .35 * variation)
-    const wide = clamp((p.w/p.h-1)/2,0,1)
-    p.sky = auto && dark && photo && group && p.level != null
-      ? clamp(1-p.level/150,0,1)*options.tintOpacity*(.47+.23*wide) : 0
+    const previous = options.adaptive === false ? fallback : model.ink() ?? fallback
+    const dark = finishSurface(photo, p, w, h, options, previous, settings)
     model.adapt(dark, !!photo || opaque())
   }
 
@@ -476,7 +519,7 @@ export function mountGlassSurface(element, initial = {}) {
       y: (rect.top-area.top - extra*.75 + pose.y*extra*.5)*dpr,
       w: (rect.width+extra*2)*dpr, h: (rect.height+extra*1.5)*dpr,
       r: (radius+extra)*dpr, shaped:group || !!shape,
-      thickness: Math.min(rect.width, rect.height),
+      thickness: Math.round(Math.min(rect.width, rect.height)*64)/64,
     }
   }
   function align(motionOnly) {
@@ -502,10 +545,17 @@ export function mountGlassSurface(element, initial = {}) {
     }
     const rect = (group ? layer : element).getBoundingClientRect()
     const root = target.getBoundingClientRect()
+    placement = {x:rect.left-root.left, y:rect.top-root.top,
+      w:rect.width, h:rect.height, rw:root.width, rh:root.height}
     if (!rect.width || !rect.height) return clear()
     rootFrame = rect
-    density = Math.min(2, win.devicePixelRatio || 1, Math.sqrt(260000 / (rect.width*rect.height)),
-      3800/Math.max(rect.width,rect.height))
+    const share = Math.max(9000, 32000 / (cohort?.size || 1))
+    const budget = settle ? (group ? Math.min(22000,share) : share) : 260000
+    // A fractional translation can change the last few bits of DOMRect
+    // dimensions. Stabilize the raster scale without snapping its position.
+    const rw = Math.round(rect.width*64)/64, rh = Math.round(rect.height*64)/64
+    density = Math.min(2, win.devicePixelRatio || 1, Math.sqrt(budget / (rw*rh)),
+      3800/Math.max(rw,rh))
     const w = Math.max(1, Math.round(rect.width*density))
     const h = Math.max(1, Math.round(rect.height*density))
     const list = group ? [...members].filter(m => !m.settings().bare) : [runtime]
@@ -534,15 +584,27 @@ export function mountGlassSurface(element, initial = {}) {
     const options = sourceElement
       ? crop(sourceElement, { ...settings, backdrop:sourceElement }) : settings
     const thickness = pieces.reduce((sum,p) => sum + p.thickness, 0) / pieces.length
-    const patch = [w,h,density,zoom,frost,tintOpacity,thickness,!!(depth && refraction),options.backdropFit,options.backdropPosition,
-      root.width,root.height,root.left-rect.left,root.top-rect.top].join()
+    // Moving a loupe across a still should not read the photograph back
+    // from the browser on every frame. Reuse a bounded patch of the root.
+    const track = settle && !group && image?.tagName === 'IMG' && zoom >= 1 &&
+      root.width*root.height*density*density <= 540000 && Math.max(root.width,root.height)*density <= 4096 &&
+      rect.left >= root.left && rect.top >= root.top && rect.right <= root.right && rect.bottom <= root.bottom
+    const area = track ? root : rect
+    const sw = track ? Math.round(root.width*density) : w
+    const sh = track ? Math.round(root.height*density) : h
+    const patch = [sw,sh,density,zoom,frost,tintOpacity,thickness,!!(depth && refraction),options.backdropFit,options.backdropPosition,
+      root.width,root.height,root.left-area.left,root.top-area.top].join()
     const reuse = incremental && patch === sampleKey && !opaque()
     if (!image || opaque() || !root.width || !root.height || (image.tagName === 'VIDEO' && image.readyState < 2)) {
       source = null
       sampleKey = ''
     } else if (patch !== sampleKey || image.tagName === 'VIDEO' || image.tagName === 'CANVAS') {
-      source = sample(doc,image,rect,root,density,w,h,thickness,options)
+      source = sample(doc,image,area,root,density,sw,sh,thickness,options)
       sampleKey = patch
+    }
+    if (source) {
+      source.offsetX = track ? (rect.left-root.left + (rect.width-root.width)/2)*density : 0
+      source.offsetY = track ? (rect.top-root.top + (rect.height-root.height)/2)*density : 0
     }
     field.pieces.forEach((p, i) => chooseInk(source, p, w, h, list[i]))
     paintedX = undefined
@@ -557,7 +619,7 @@ export function mountGlassSurface(element, initial = {}) {
     const mode = solid ? 'opaque' : photo ? 'refracted' : 'blur'
     if (layer.dataset.liquidSurface !== mode) layer.dataset.liquidSurface = mode
     const shadowCss = shadow > 0 ?
-      'drop-shadow(0 2px 3px rgba(12,14,28,'+shadow*.14+')) drop-shadow(0 8px 13px rgba(4,10,22,'+shadow*.33+'))' : ''
+      'drop-shadow(0 3px 5px rgba(4,10,22,'+shadow*.24+'))' : ''
     canvas.style.filter = 'saturate('+saturation+') brightness('+brightness+') '+shadowCss
     const native = !photo && !solid
     let displacement = ''
@@ -590,8 +652,8 @@ export function mountGlassSurface(element, initial = {}) {
       maskKey = null
     }
     if (!group && !shape && photo && field) {
-      const { color, alpha } = field.pieces[0]
-      veil.style.backgroundColor = 'rgba('+color.join(',')+','+alpha+')'
+      const { color, alpha, reflection } = field.pieces[0]
+      veil.style.backgroundColor = reflection ? '' : 'rgba('+color.join(',')+','+alpha+')'
       veil.style.backgroundImage = 'radial-gradient(ellipse 88% 120% at '+(42+x*25)+'% '+
         (-37+y*55)+'%, rgba(255,255,255,'+shine*(.13+.1*press)+'), transparent 83%)'
       veil.style.display = 'block'
@@ -606,6 +668,13 @@ export function mountGlassSurface(element, initial = {}) {
   function draw(now) {
     frame = 0
     if (closed) return
+    if (scrolled) {
+      if (!dirty && !parent && scrollMoved()) {
+        if (!group && !hasLens(element)) beginMovement()
+        dirty = true
+      }
+      scrolled = internalScroll = false
+    }
     const calm = staticGlass()
     if (calm) {
       pressPointer=pressKey=null
@@ -678,7 +747,10 @@ export function mountGlassSurface(element, initial = {}) {
     const video = image?.tagName === 'VIDEO' && !image.paused && !image.ended
     if (video && !doc.hidden) refresh()
     else if (transitions.size) trackTransition()
-    else if (moving) schedule()
+    else if (moving) {
+      if (settle) preview()
+      schedule()
+    }
   }
 
   function join(next) {
@@ -757,11 +829,11 @@ export function mountGlassSurface(element, initial = {}) {
     image: () => parent ? parent.image() : image,
     ink: () => currentInk,
     root: () => parent ? parent.root() : watched,
-    join, refresh, recordDraw,
+    join, refresh, reposition, recordDraw,
     repose() { poseChanged = true; schedule() },
     adapt(dark, usable) {
       currentInk = dark
-      if (usable && runtime.settings().adaptive !== false && !settings.bare) apply('color',dark?'#fff':'#101217')
+      if (usable && runtime.settings().adaptive !== false && !settings.bare) apply('color',dark?'#fff':'#000')
       else restore('color')
     },
     add(member) { members.add(member); resize.observe(member.element); refresh() },
@@ -794,10 +866,12 @@ export function mountGlassSurface(element, initial = {}) {
   return {
     update(patch = {}) {
       if (closed) throw new Error('Glass surface has been destroyed')
+      if (!arguments.length) return reposition()
       const next = { ...raw, ...patch }
       const before = settings
       settings = resolve(next)
       raw = next
+      if (settle) finishPreview()
       if (!settings.followPointer) targets[0] = targets[1] = 0
       if (before.shape !== settings.shape) shapeFrom(settings.shape)
       if (staticGlass() || settings.intro === false) stopIntro?.cancel()
@@ -810,6 +884,8 @@ export function mountGlassSurface(element, initial = {}) {
       version++
       stopIntro?.cancel()
       win.cancelAnimationFrame(frame)
+      win.clearTimeout(settle)
+      cohort?.delete(element)
       stopRate()
       resize.disconnect()
       for (const dispose of remove) dispose()

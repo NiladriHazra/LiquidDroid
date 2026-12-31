@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import {affectedArea,geometry,illuminate} from '../react/surface-light.js'
+import {affectedArea,finishSurface,geometry,illuminate} from '../react/surface-light.js'
 import {spring,constrainLens} from '../react/surface-lens.js'
 
 test('flicks and immediate reversals stop at the ends of short and long tracks',()=>{
@@ -112,4 +112,54 @@ test('the lifted tab only splits light at the rim and clears on release',()=>{
   assert.ok(raised.slice(30,-30).every(d=>d===0))
   assert.ok(draw(0,1).every(d=>d===0))
   assert.ok(draw(1,0).every(d=>d===0))
+})
+
+test('a sampled button scatters light like a group and keeps its label readable',()=>{
+  const w=64,h=42
+  const settings={tint:'auto',tintOpacity:.7,depth:16,zoom:1,merge:0,refraction:1,dispersion:0,
+    shine:1,shadow:.5,frost:10,lightAngle:0,followPointer:false}
+  const plane=()=>({width:w,height:h,data:new Uint8ClampedArray(w*h*4)})
+  const source=plane(),face=plane()
+  const component=x=>x<=10.31475?x/3294.6:((x/255+.055)/1.055)**2.4
+  const luminance=([r,g,b])=>.2126*component(r)+.7152*component(g)+.0722*component(b)
+  const render=(rgb,shaped,previous)=>{
+    const piece={x:0,y:0,w,h,r:h/2,shaped}
+    for(let k=0;k<source.data.length;k+=4)source.data.set([...rgb,255],k)
+    const dark=finishSurface(source,piece,w,h,settings,previous)
+    illuminate(geometry(w,h,1,[piece],settings),source,face,settings,0,0,0,false)
+    const center=(h/2*w+w/2)*4
+    const out=face.data.slice(center,center+3)
+    const ink=dark?1:0, back=luminance(out)
+    assert.ok((Math.max(ink,back)+.05)/(Math.min(ink,back)+.05)>4.5,rgb.join())
+    return {out,dark}
+  }
+  for(const rgb of [[33,139,184],[180,155,132],[35,39,65],[255,255,255],[0,0,0]]){
+    const single=render(rgb,false,true)
+    assert.deepEqual(single,render(rgb,true,true))
+    assert.equal(single.dark,rgb[1]<100)
+    if(rgb[1]<245)assert.ok(luminance(single.out)>luminance(rgb))
+  }
+})
+
+test('ink hysteresis and overrides clear stale light on a reused plate',()=>{
+  const p={x:0,y:0,w:1,h:1}
+  const update=(v,previous,settings={})=>finishSurface({width:1,height:1,data:[v,v,v,255]},p,1,1,
+    {tint:'auto',tintOpacity:.7,...settings},previous)
+  assert.equal(update(120,true),true)
+  assert.equal(update(120,false),false)
+  assert.equal(update(55,false),true)
+  assert.ok(p.sky>0)
+  assert.ok(p.reflection)
+  for(const mode of [{adaptive:false},{tintOpacity:0},{tint:'#884411'}]){
+    update(50,false,mode)
+    assert.equal(p.sky,0)
+    assert.equal(p.reflection,null)
+  }
+  assert.deepEqual(p.color,[136,68,17])
+  assert.equal(update(240,true,{adaptive:false}),true)
+  assert.equal(p.level,null)
+  update(32,false)
+  assert.equal(finishSurface(null,p,1,1,{tintOpacity:.7},false),false)
+  assert.equal(p.reflection,null)
+  assert.equal(p.sky,0)
 })

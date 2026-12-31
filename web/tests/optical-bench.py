@@ -61,7 +61,7 @@ def fixture(folder):
     (folder / "index.html").write_text(PAGE)
     (folder / "type").mkdir()
     for name in ["style.css", "optical-bench.css", "optical-bench.js", "download.js",
-                 "glyphs.js", "surface-items.js", "type/DM-Sans.ttf"]:
+                 "glyphs.js", "measurements.js", "surface-items.js", "type/DM-Sans.ttf"]:
         shutil.copyfile(WEB / "site" / name, folder / name)
     for name in ["surface-core.js", "surface-light.js", "surface-lens.js"]:
         shutil.copyfile(WEB / "react" / name, folder / name)
@@ -163,6 +163,13 @@ def check(page, url, picture):
     assert math.isclose(data["drawTimes"][-1], data["duration"])
     assert data["median"] == values[59] and data["p95"] == values[113]
     assert data["longFrames"] == sum(x > 33.34 for x in values)
+    page.get_by_role("button", name="Table", exact=True).click()
+    rows = page.locator(".frame-table tbody tr")
+    assert rows.count() == 120 and rows.last.evaluate("el=>el.classList.contains('marked')")
+    assert rows.last.locator("td").last.text_content() == f"{data['duration']:.2f}"
+    assert rows.first.locator("td").first.text_content() == f"{data['intervals'][0]:.2f}"
+    page.get_by_role("button", name="Charts", exact=True).click()
+    assert scrub.input_value() == "120" and not rows.first.is_visible()
     if picture:
         page.locator("#optical-measure").screenshot(path=picture)
     page.set_viewport_size({"width": 320, "height": 700})

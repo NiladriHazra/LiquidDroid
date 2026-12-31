@@ -59,6 +59,9 @@ pub struct WebOptics {
     pub frost: f32,
     /// Keep CPU mode independent of the system's transparency preference.
     pub software: bool,
+    /// The Web host has a readable backdrop and can composite panel colors
+    /// and shadows into its cached tiles. Keep the Rune coat until then.
+    pub composite_panels: bool,
     /// Override the adaptive recipe for the launcher's icons and widgets.
     pub depth: Option<f32>,
     /// User-selectable transmission and optics, independent of the material preset.
@@ -83,6 +86,7 @@ impl Default for WebOptics {
             strength: 0.78,
             frost: 2.4,
             software: false,
+            composite_panels: false,
             depth: None,
             tint: [0., 0., 0., 0.],
             bevel: 20.,
@@ -110,8 +114,18 @@ impl WebOptics {
         depth: f32,
         sigma: f32,
     ) -> El {
-        let geometry = Live::new([radius, depth, sigma, WebPane::UNLAID]);
-        self.coat(glass, base.drawn_rect_into(&geometry), depth)
+        // A negative depth marks panels whose whole background is drawn
+        // in the Web host. Small controls still need their own foreground
+        // when they overlap the panel or its children.
+        let composite = self.composite_panels && self.depth.is_none() && depth >= 0.75;
+        let tag = if composite { -depth } else { depth };
+        let geometry = Live::new([radius, tag, sigma, WebPane::UNLAID]);
+        let base = base.drawn_rect_into(&geometry);
+        if composite {
+            base
+        } else {
+            self.coat(glass, base, depth)
+        }
     }
     pub(crate) fn tab_lens(self, glass: Glass, base: El, radius: f32, lift: f32) -> El {
         let accent = Color::srgb(if glass.dark { 0x81baff } else { 0xffffff });

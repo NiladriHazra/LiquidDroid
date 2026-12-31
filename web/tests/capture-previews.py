@@ -239,7 +239,9 @@ def events(p, key):
         elif k == 'search':
             yield from click(160, 110)
             for (j, letter) in enumerate('day'):
-                yield (23 + j * 6, lambda l=letter: p.keyboard.type(l))
+                yield (20 + j * 5, lambda l=letter: p.keyboard.type(l))
+            yield (45, lambda: p.keyboard.type('s'))
+            yield from click(210, 210, 60, 6)
         elif k == 'countdown':
             yield from drag(275, 220, 0, -64, at=6, n=24)
             yield from drag(275, 178, 0, 96, at=40, n=23)

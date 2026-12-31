@@ -1,8 +1,9 @@
+import {chart,longGap} from './measurements.js'
 import {download} from './download.js'
 import {sceneItem} from './surface-items.js'
 import {glyph} from './glyphs.js'
 
-const samples=120, warmup=8, longGap=33.34
+const samples=120, warmup=8
 const title=scene=>sceneItem(scene).name.toLowerCase()
 const ms=value=>value.toFixed(1)+' ms'
 
@@ -204,66 +205,6 @@ export function opticalBench(anchor,describe){
     for(const q of queries)q.removeEventListener('change',reset)
     element.remove()
   }}
-}
-
-function chart(figure,{intervals,peak,median,p95}){
-  figure.innerHTML=`<figcaption>
-    <strong>${intervals.length} intervals</strong>
-    <span class="optical-readout"></span>
-  </figcaption>
-  <div class="optical-chart">
-    <div class="optical-axis" aria-hidden="true"></div>
-    <div class="optical-track">
-      <svg role="img" viewBox="0 0 1200 160" preserveAspectRatio="none"></svg>
-      <input type="range" min="1" step="1" aria-label="Inspect frame interval">
-    </div>
-    <div class="optical-key" aria-hidden="true"><span>Start</span><span>Over ${longGap} ms</span><span>End</span></div>
-  </div>`
-  const readout=figure.querySelector('.optical-readout'),axis=figure.querySelector('.optical-axis')
-  const input=figure.querySelector('input'),svg=figure.querySelector('svg')
-  const limit=Math.ceil(Math.max(35,peak*1.08)/20)*20
-  const height=value=>value/limit*160
-  svg.setAttribute('aria-label',`${intervals.length} consecutive browser frame intervals. Median ${ms(median)}, 95th percentile ${ms(p95)}, peak ${ms(peak)}.`)
-  function draw(tag,attrs){
-    const node=document.createElementNS('http://www.w3.org/2000/svg',tag)
-    for(const [key,value] of Object.entries(attrs))node.setAttribute(key,value)
-    svg.append(node)
-    return node
-  }
-  for(const value of [limit,limit/2,0]){
-    const label=document.createElement('span')
-    label.textContent=value+(value===limit?' ms':'')
-    axis.append(label)
-    const y=160-height(value)
-    draw('line',{x1:0,x2:1200,y1:y,y2:y})
-  }
-  const line=160-height(longGap)
-  draw('line',{x1:0,x2:1200,y1:line,y2:line,class:'optical-limit'})
-  const spacing=1200/intervals.length
-  const bars=intervals.map((dt,i)=>draw('rect',{
-    x:i*spacing+spacing*.13,y:160-height(dt),width:spacing*.74,height:height(dt),rx:1.3,
-    fill:dt>longGap?'var(--late)':'var(--blue)',
-  }))
-  let selected
-  function inspect(index){
-    if(index===selected)return
-    bars[selected]?.classList.remove('marked')
-    selected=index
-    bars[selected].classList.add('marked')
-    const value=intervals[index].toFixed(2)+' ms'
-    readout.textContent='Interval '+(index+1)+' · '+value
-    input.value=String(index+1)
-    input.setAttribute('aria-valuetext','Interval '+(index+1)+' of '+intervals.length+', '+value)
-  }
-  input.max=String(intervals.length)
-  input.oninput=()=>inspect(input.valueAsNumber-1)
-  input.onpointermove=event=>{
-    if(event.pointerType==='touch'||event.buttons)return
-    const box=input.getBoundingClientRect()
-    const x=Math.floor(intervals.length*(event.clientX-box.left)/box.width)
-    inspect(Math.max(0,Math.min(bars.length-1,x)))
-  }
-  inspect(intervals.indexOf(peak))
 }
 
 function show(results,record){

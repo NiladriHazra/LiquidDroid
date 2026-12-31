@@ -55,6 +55,7 @@ impl Studio {
         )
     }
     pub(super) fn search_panel(&self, g: Glass, w: f32) -> El {
+        const LIMIT: usize = 3;
         let needle = self.demo.search.text.trim().to_lowercase();
         let field = g.field(
             "filter",
@@ -68,7 +69,7 @@ impl Studio {
             .iter()
             .enumerate()
             .filter(|(_, t)| t.to_lowercase().contains(&needle))
-            .take(3)
+            .take(LIMIT)
             .map(|(i, _)| self.item(g, w, i))
             .collect();
         let matches = if items.is_empty() {
@@ -82,7 +83,16 @@ impl Studio {
         } else {
             inset_group(g, "results", w, items)
         };
-        card(g, w, stack(w).child(field).child(matches))
+        // Center the full search panel once. Reserve any unused rows outside
+        // the glass so the input stays under the pointer as results narrow.
+        // Field and gap, three ListRows with hairlines, group and card insets.
+        let rows = LIMIT as f32;
+        let group = rows * 54. + (rows - 1.) * 0.5 + 4.;
+        col().w(w).min_h(52. + 14. + group + 36.).child(card(
+            g,
+            w,
+            stack(w).child(field).child(matches),
+        ))
     }
     fn swipe_track(&self, g: Glass, w: f32, id: usize, spring: rune::Spring) -> El {
         use ld::rune_kit::{SwipeEffect, SwipeEvent, SwipeRowBounds, SwipeSide};

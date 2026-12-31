@@ -125,6 +125,30 @@ def check(page, args):
         expect(control('alert')).to_have_attribute('data-value', str(confirm).lower())
         assert not page.locator('.head[inert]').count()
 
+    # Moving the loupe samples the same still as the full-resolution view.
+    # Drag beyond the top of the board, then move inward with a single key.
+    visit('lens')
+    loupe = page.locator('.loupe')
+    board = page.locator('.art-board')
+    size = loupe.locator('canvas')
+    page.wait_for_function("""() => {
+        const el = document.querySelector('.loupe')
+        return el.querySelector('canvas')?.width >= el.offsetWidth - 1
+    }""")
+    rest = size.evaluate('c=>c.width')
+    bounds = board.bounding_box()
+    middle = bounds['x'] + bounds['width']/2
+    page.mouse.move(middle, bounds['y'] + bounds['height']/2)
+    page.mouse.down()
+    page.mouse.move(middle, max(1, bounds['y'] - 40), steps=7)
+    page.mouse.up()
+    top = loupe.bounding_box()['y']
+    assert abs(top-bounds['y']) < 2, (top, bounds)
+    loupe.press('ArrowDown')
+    assert loupe.bounding_box()['y'] > top+5
+    page.wait_for_function("width=>document.querySelector('.loupe canvas').width===width", arg=rest)
+    capture('lens')
+
     visit('appearance')
     button('System').click()
     page.emulate_media(color_scheme="dark")

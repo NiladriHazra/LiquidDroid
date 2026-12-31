@@ -19,6 +19,7 @@ const isGlass=item=>!!item?.scene
 const valid=id=>isPage(id)||tools.some(item=>item.id===id)
 let pageId='home',manualArt=false,manualAppearance=false
 const embedded=parent!==window && params.get('embed')==='1'
+const handset=embedded && params.get('phone')==='1'
 const publish=item=>{
   if(embedded)parent.postMessage({type:'liquiddroid-component',id:item.id,title:item.name},location.origin)
 }
@@ -30,10 +31,12 @@ function applyTheme(theme) {
 }
 if(embedded){
   document.documentElement.classList.add('embedded')
+  document.documentElement.classList.toggle('handset',handset)
   applyTheme(params.get('theme'))
   window.addEventListener('message',e=>{
     if(e.origin!==location.origin||e.source!==parent)return
     if(e.data?.type==='liquiddroid-theme')applyTheme(e.data.theme)
+    if(handset && e.data?.type==='liquiddroid-reset' && e.data.id===pageId)$('#reset').click()
     if(e.data?.type==='liquiddroid-show' && valid(e.data.id) && pageId!==e.data.id){
       history.replaceState(history.state,'','#/'+e.data.id)
       route()
@@ -451,7 +454,7 @@ window.addEventListener('keydown',e=>{
     else if(stage.classList.contains('big'))expand(false)
     else jobs.cancel()
   }
-  if(e.key==='/'&&!e.metaKey&&!e.altKey&&!e.ctrlKey&&!stage.classList.contains('big')&&
+  if(!handset&&e.key==='/'&&!e.metaKey&&!e.altKey&&!e.ctrlKey&&!stage.classList.contains('big')&&
     !e.target.closest('input,textarea,[contenteditable],canvas,#stage')){
     e.preventDefault()
     if(!$('#browse').hidden){

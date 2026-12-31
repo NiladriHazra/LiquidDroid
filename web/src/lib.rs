@@ -263,6 +263,9 @@ impl Studio {
         self.stats.optics.set(optics);
         g.web = Some(ld::WebOptics {
             software: self.stats.fallback.get(),
+            composite_panels: self.stats.css_backdrop.get()
+                && self.home.is_none()
+                && optics.composite_panels,
             ..optics
         });
         g.quality = self.quality.unwrap_or(self.stats.quality.get());

@@ -159,7 +159,8 @@ export function illuminate(field, source, frame, settings, x, y, pressure, opaqu
   // Preserve pixel centers when sampling a higher resolution backdrop.
   const originX = left - ((width-1)*sourceScale+1)/2
   const originY = top - ((height-1)*sourceScale+1)/2
-  const ox = w/2 + originX, oy = h/2 + originY
+  const ox = w/2 + originX + (source?.offsetX || 0)
+  const oy = h/2 + originY + (source?.offsetY || 0)
   const focus = Math.min(1, settings.shine)
   const base = plate?.data, bw = plate?.width, bh = plate?.height
   const bx = bw/2 + originX, by = bh/2 + originY
@@ -255,9 +256,14 @@ export function illuminate(field, source, frame, settings, x, y, pressure, opaqu
           g *= 1-.92*returned*green
           b *= 1-.92*returned*blue
         }
-        // Leave the flat face unmodified for single-surface content. A very
-        // cheap CSS coat applies its color after image reconstruction.
-        if (pieces.length > 1 || piece.shaped) {
+        // The reflected component and transmission are uniform over each
+        // face. Compute both once per sample, including for single buttons.
+        if (piece.reflection) {
+          const through = 1-tint
+          r = r*through + piece.reflection[0]
+          g = g*through + piece.reflection[1]
+          b = b*through + piece.reflection[2]
+        } else if (pieces.length > 1 || piece.shaped) {
           r += (color[0]-r)*tint
           g += (color[1]-g)*tint
           b += (color[2]-b)*tint
@@ -269,8 +275,8 @@ export function illuminate(field, source, frame, settings, x, y, pressure, opaqu
         const v = unit((row-piece.y)/piece.h)
         const veil = piece.sky * (.86+.14*sq(1-v))
         r += (154-r)*veil
-        g += (166-g)*veil
-        b += (205-b)*veil
+        g += (156-g)*veil
+        b += (199-b)*veil
         // A broad, slanted reflection describes the upper corner, even
         // where there is no high-contrast detail in a dark background.
         if (v < .53 && piece.w > piece.h * 1.2 && col < piece.x+piece.h*.82) {
@@ -288,18 +294,32 @@ export function illuminate(field, source, frame, settings, x, y, pressure, opaqu
   }
 }
 
-// One small central luminance probe per piece. Hysteresis prevents the text
-// from switching polarity repeatedly as it moves across fine photo detail.
-export function polarity(source, piece, w, h, previous, brightness = 1) {
+// Apply the canvas filters to a small grid of probes. Decode each channel
+// before mixing so saturated colors cast the same light as on the display.
+const linear = Float32Array.from({length:256}, (_,i) =>
+  i<11 ? i/3294.6 : ((i/255+.055)/1.055)**2.4)
+
+function channel(value, grey, saturation, brightness) {
+  const filtered = clamp(grey+(value-grey)*saturation,0,255)
+  return linear[Math.round(Math.min(255,filtered*brightness))]
+}
+
+function polarity(source, piece, w, h, previous, brightness, saturation) {
+  piece.level = null
   if (!source) return previous
   let sum = 0, squares = 0, weight = 0
-  const dx = (source.width-w)/2, dy = (source.height-h)/2
+  const dx = (source.width-w)/2 + (source.offsetX || 0)
+  const dy = (source.height-h)/2 + (source.offsetY || 0)
   for (let v=1; v<6; v++) for (let u=1; u<10; u++) {
     const x = clamp(Math.floor(dx+piece.x+piece.w*u/10), 0, source.width-1)
     const y = clamp(Math.floor(dy+piece.y+piece.h*v/6), 0, source.height-1)
     const i = (y*source.width+x)*4, p = source.data
     if (!p[i+3]) continue
-    const level = Math.min(255,(p[i]*.213 + p[i+1]*.715 + p[i+2]*.072)*brightness)
+    const grey = .213*p[i]+.715*p[i+1]+.072*p[i+2]
+    const value = .2126*channel(p[i],grey,saturation,brightness)
+                + .7152*channel(p[i+1],grey,saturation,brightness)
+                + .0722*channel(p[i+2],grey,saturation,brightness)
+    const level = value < .0031308 ? value*3294.6 : (1.055*value**(1/2.4)-.055)*255
     sum += level
     squares += level*level
     weight++
@@ -310,7 +330,36 @@ export function polarity(source, piece, w, h, previous, brightness = 1) {
   // Mixed backgrounds need a denser coat than a uniform sky of equal
   // brightness. Use the same probes for both contrast and ink polarity.
   piece.variation = unit(Math.sqrt(Math.max(0,squares/weight-mean*mean))/88)
-  return mean < (previous ? 149 : 131)
+  // Hysteresis keeps the ink stable near the crossover on a moving photo.
+  return mean < (previous ? 124 : 116)
+}
+
+// Sample a surface once, then reuse its optical properties while the light
+// moves. Keep explicit tints, transparency and the native blur fallback
+// independent of a previously sampled image.
+export function finishSurface(source, piece, w, h, options, previous, filters = options) {
+  const {brightness=1,saturation=1} = filters
+  const adaptive = options.adaptive !== false
+  const dark = polarity(adaptive ? source : null, piece, w, h, previous, brightness, saturation)
+  const explicit = options.tint && options.tint !== 'auto'
+  const rgb = explicit ? parseInt(options.tint.slice(1), 16) : dark ? 0x081120 : 0xfcfdff
+  const amount = options.tintOpacity
+  piece.color = [rgb>>16, rgb>>8&255, rgb&255]
+  piece.alpha = amount * (explicit ? .47 : dark ? .40 : .33)
+  piece.sky = 0
+  piece.reflection = null
+  if (!explicit && piece.level != null && amount) {
+    const variation = piece.variation
+    const absorption = dark ? .40 + Math.max(0,saturation-1.5)*.12 : .17
+    piece.alpha = amount * (absorption + .35*variation)
+    // Dark glass catches the cooler light above the scene. Bright glass
+    // scatters incident light without desaturating it to plain white.
+    const wide = unit((piece.w/piece.h - 1)/2)
+    piece.sky = dark ? unit(1-piece.level/150)*amount*(.47+.23*wide)/Math.max(1,brightness) : 0
+    const diffuse = dark ? 0 : amount*.56*Math.min(125,255-piece.level)*(1-.3*variation)
+    piece.reflection = piece.color.map(channel => channel*piece.alpha + diffuse)
+  }
+  return dark
 }
 
 // DOM pixels remain in the compositor. Feed it the same ray offsets used by
