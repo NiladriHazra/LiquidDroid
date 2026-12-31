@@ -10,8 +10,8 @@ use ld::{
         self, App, AppHandle, AppSpec, Color, Cx, El, Pixels, TextEdit, Tx, col, el, icon, row,
     },
     rune_kit::{
-        DatePickerState, DateValue, DateWheelState, Hsv, SortableItem, SortableState, SwipeAction,
-        SwipeActions, SwipeState, TimeValue, TimeWheelState, WheelOption, WheelPickerState,
+        DatePickerState, DateValue, DateWheelState, Hsv, SortableItem, SortableState, SwipeState,
+        TimeValue, TimeWheelState, WheelOption, WheelPickerState,
     },
     symbols as ic,
 };
@@ -56,18 +56,24 @@ struct Demo {
     on: bool,
     picked: bool,
     date: DatePickerState,
+    extra_dates: Vec<DateValue>,
     wheel_date: DateWheelState,
+    appointment_days: Rc<[WheelOption<DateValue>]>,
     time: TimeWheelState,
+    duration: Option<Box<pickers::DurationWheels>>,
     wheel: WheelPickerState,
     year: WheelPickerState,
     year_value: usize,
     alpha: f32,
     color: Hsv,
     preview_color: Option<Hsv>,
+    picking: Option<Hsv>,
+    saved_colors: Vec<(Hsv, f32)>,
     search: TextEdit,
     edit: TextEdit,
     sort: SortableState,
     swipe: SwipeState<usize>,
+    starred: [bool; 3],
     rows: Vec<usize>,
     /// Elapsed time only while a running example is visible.
     active: bool,
@@ -79,8 +85,13 @@ struct Demo {
 }
 
 impl Demo {
+    fn countdown_length(&self) -> u32 {
+        let time = self.time.value();
+        u32::from(time.hour()) * 3600 + u32::from(time.minute()) * 60
+    }
+
     fn new(id: &str, today: DateValue) -> Self {
-        Self {
+        let mut scene = Self {
             id: id.to_owned(),
             label: String::new(),
             motion: Default::default(),
@@ -97,11 +108,18 @@ impl Demo {
                 0
             },
             count: 3,
-            on: matches!(id, "switch" | "app" | "theme" | "material" | "portable"),
+            on: matches!(id, "switch" | "app" | "material" | "portable"),
             picked: false,
             date: DatePickerState::new(Some(today)),
+            extra_dates: Vec::new(),
             wheel_date: DateWheelState::new(today),
-            time: TimeWheelState::new(TimeValue::hm(8, 30).unwrap()),
+            appointment_days: Rc::from([]),
+            duration: None,
+            time: TimeWheelState::new(if id == "countdown" {
+                TimeValue::hm(0, 1).unwrap()
+            } else {
+                TimeValue::hm(8, 30).unwrap()
+            }),
             wheel: WheelPickerState::at(if id == "month-year" {
                 today.month() as usize - 1
             } else {
@@ -112,10 +130,13 @@ impl Demo {
             alpha: 1.,
             color: Hsv::from_srgb8([41, 169, 255]),
             preview_color: None,
+            picking: None,
+            saved_colors: Vec::new(),
             search: TextEdit::new(""),
             edit: TextEdit::new("Evening walk"),
             sort: SortableState::new(),
             swipe: SwipeState::new(),
+            starred: [false; 3],
             rows: vec![0, 1, 2],
             active: false,
             started: None,
@@ -123,7 +144,11 @@ impl Demo {
             last: None,
             reduced: Cell::new(false),
             control_width: Cell::new(0.),
+        };
+        if id == "date-time" {
+            scene.align_appointment(today);
         }
+        scene
     }
 }
 
@@ -192,9 +217,9 @@ impl Studio {
             d.seconds = elapsed;
             if matches!(d.id.as_str(), "timer" | "countdown") {
                 changed |= before.floor() != elapsed.floor();
-                if d.id == "countdown" && elapsed >= 60. {
+                if d.id == "countdown" && elapsed >= f64::from(d.countdown_length()) {
                     d.active = false;
-                    d.seconds = 60.;
+                    d.seconds = f64::from(d.countdown_length());
                 } else {
                     tx.wake_after(Duration::from_secs_f64((1. - elapsed.fract()).max(0.005)));
                 }
@@ -224,9 +249,13 @@ impl Studio {
         self.stats.events.notify(&self.demo, self.home.as_ref());
         let (w, h) = cx.window_size();
         let mut g = Glass::from_system(cx);
-        g.dark = self.dark;
+        g.dark = if self.demo.id == "app" {
+            self.demo.on
+        } else {
+            self.dark
+        };
         g.reduced_motion |= self.reduce_motion;
-        g.reduced_transparency |= self.opaque;
+        g.reduced_transparency |= self.opaque || self.demo.id == "theme" && self.demo.on;
         let mut optics = self.optics;
         if g.reduced_motion || g.reduced_transparency {
             optics.follow = false;
@@ -237,13 +266,12 @@ impl Studio {
             ..optics
         });
         g.quality = self.quality.unwrap_or(self.stats.quality.get());
-        if matches!(self.demo.id.as_str(), "app" | "theme") && !self.demo.on {
-            g.reduced_transparency = true;
-        }
         cx.reduced_motion(g.reduced_motion);
         cx.press_on_return();
         self.demo.reduced.set(g.reduced_motion);
-        let mut base = el().size(w, h).clip_rounded(0.);
+        // Reusing the canvas must not move the old editor's hit target into
+        // a different scene. Within one scene, keep Rune's normal animation.
+        let mut base = el().key(self.demo.id.clone()).size(w, h).clip_rounded(0.);
         if !self.stats.css_backdrop.get() {
             base = base.fill(Color::srgb(0x1d364c));
         }
@@ -271,6 +299,7 @@ impl Studio {
                     .a11y_hidden(),
             );
         }
+        self.stats.panes.begin();
         let tree = match &self.home {
             Some(home) => self.launcher(home, g, cx, base, w, h),
             None => self.scene(g, cx, base, w, h),
@@ -298,7 +327,8 @@ impl Surface {
         if !scenes::known(&id) {
             return Err(JsValue::from_str("Unknown LiquidDroid component"));
         }
-        self.app.update(move |s, _| {
+        self.app.update(move |s, tx| {
+            tx.instant();
             s.stats.events.reset();
             s.stats.panes.reset();
             s.demo = Demo::new(&id, s.today);
@@ -472,9 +502,7 @@ pub fn mount(
             frame.quality.set(budget.observe(f));
             if matches!(f.outcome(), rune::FrameOutcome::Drawn) {
                 frame.draws.set(frame.draws.get().wrapping_add(1));
-                if software {
-                    frame.panes.notify();
-                }
+                frame.panes.notify();
                 if let (Some(update), Some(encode)) = (f.update_ms(), f.encode_ms()) {
                     frame.samples.set(frame.samples.get().wrapping_add(1));
                     frame.cpu.set(frame.cpu.get() + (update + encode) as f64);

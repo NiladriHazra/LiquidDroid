@@ -15,11 +15,18 @@ test('validate the npm download before switching the served site', {skip:process
     mkdirSync(dirname(path),{recursive:true})
     writeFileSync(path,data,{mode})
   }
-  for(const name of ['site/index.html','site/mark.svg','static/lagoon.svg','../gallery/art/rune_pearl_light.png',
+  for(const name of ['static/Inter-Regular.ttf','static/Inter-Medium.ttf','static/Inter-SemiBold.ttf','site/index.html','site/mark.svg','static/lagoon.svg','../gallery/art/rune_pearl_light.png',
     '../gallery/art/rune_pearl_dark.png','../docs/licenses/LICENSE','../LICENSE','NOTICES.md',
     'soft.js','index.js','index.d.ts','src/lib.rs','src/lists.rs','src/pickers.rs','src/overlays.rs',
     'src/binding.rs','react/react.js','react/react.d.ts','react/surface.js','react/surface.d.ts',
     'react/surface-core.js','react/surface-core.d.ts','react/surface-light.js','react/surface-lens.js'])put(name)
+  put('site/collection.js','export const collection=[],category=()=>{},preset=()=>{},searchTerms=()=>{}')
+  put('site/examples.js','export const instructions={}')
+  put('src/pickers.rs','mod palette;\nmod wheel;\nmod calendar;\nmod duration;')
+  put('src/pickers/wheel.rs','const PITCH: u32 = 38;')
+  put('src/pickers/calendar.rs','const DAYS: u32 = 7;')
+  put('src/pickers/palette.rs','const WHEEL: u32 = 120;')
+  put('src/pickers/duration.rs','const STEP: u32 = 5;')
   for(const name of ['pack.mjs','build.mjs','package.json'])copyFileSync(new URL('../'+name,import.meta.url),join(cwd,name))
   put('src/scenes.rs','const NAMES: &[] = [];')
   put('../tools/components/catalog.mjs','export const components=[]')
@@ -33,6 +40,7 @@ cd "$2"
 mkdir -p snippets/rune-ab/src/platform/web
 echo "listen(a11y, 'focusin', flushA11y);" >snippets/rune-ab/src/platform/web/bridge.js
 echo "$REPORT" >rune_bg.wasm
+echo 'export function resolveUrl(url, base) { return new URL(url, base).href; }' >snippets/rune-ab/src/platform/web/platform.js
 echo fixture >rune.js
 `,0o755)
   put('../bin/npm',`#!/usr/bin/env node
@@ -53,6 +61,10 @@ console.log(JSON.stringify(mode==='array'?[record]:{'liquiddroid-web':record}))
   const read=name=>readFileSync(join(cwd,'build/site',name),'utf8')
   const first=run('--bind-only','array')
   assert.equal(first.status,0,first.stderr)
+  assert.match(read('source.js'),/mod calendar \{.*const DAYS: u32 = 7;/)
+  assert.match(read('source.js'),/mod wheel \{.*const PITCH: u32 = 38;/)
+  assert.match(read('source.js'),/mod palette \{.*const WHEEL: u32 = 120;/)
+  assert.match(read('source.js'),/mod duration \{.*const STEP: u32 = 5;/)
   put('site/index.html','changed')
   put('index.js','changed')
   for(const [flag,report] of [['--bind-only','fail'],['--site-only','missing']]){
@@ -71,5 +83,12 @@ console.log(JSON.stringify(mode==='array'?[record]:{'liquiddroid-web':record}))
   assert.equal(read('liquiddroid/rune_bg.wasm').trim(),'array')
   assert.equal(read('liquiddroid/surface-light.js'),'fixture')
   assert.equal(read('liquiddroid/surface-lens.js'),'fixture')
+  const resolver=read('liquiddroid/snippets/rune-ab/src/platform/web/platform.js')
+  for (const weight of ['Regular','Medium','SemiBold']){
+    const font='Inter-'+weight+'.ttf'
+    assert.equal(read('liquiddroid/'+font),'fixture')
+    assert.equal(resolver.split(font).length,3)
+    assert.ok(resolver.includes("new URL('../../../../../"+font+"', import.meta.url)"))
+  }
   assert.equal(read('liquiddroid-web.tgz'),'object')
 })

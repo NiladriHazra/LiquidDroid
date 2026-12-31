@@ -36,18 +36,24 @@ function outline(image, width, height, doc) {
   return dist
 }
 
-function shapeField(width, height, pieces, blend, buffers) {
-  const distances = (buffers?.distances ?? new Float32Array(width * height)).fill(-1e6)
+function shapeField(width, height, pieces, blend, buffers, region) {
+  const distances = buffers?.distances ?? new Float32Array(width * height)
+  if (region) {
+    for (let y = region.top; y < region.bottom; y++) {
+      distances.fill(-1e6, y*width + region.left, y*width + region.right)
+    }
+  } else distances.fill(-1e6)
   const owner = buffers?.owner ?? new Uint16Array(width * height)
   // The rounded union has a compact support. With k = 2 * merge the
   // midpoint of a straight gap reaches the surface at exactly merge pixels.
   const k = 2 * blend
   for (const [index, p] of pieces.entries()) {
     const r = Math.min(p.r, p.w / 2, p.h / 2)
-    const left = Math.max(0, Math.floor(p.x-k-2))
-    const right = Math.min(width, Math.ceil(p.x+p.w+k+2))
-    const top = Math.max(0, Math.floor(p.y-k-2))
-    const end = Math.min(height, Math.ceil(p.y+p.h+k+2))
+    const left = Math.max(region?.left ?? 0, Math.floor(p.x-k-2))
+    const right = Math.min(region?.right ?? width, Math.ceil(p.x+p.w+k+2))
+    const top = Math.max(region?.top ?? 0, Math.floor(p.y-k-2))
+    const end = Math.min(region?.bottom ?? height, Math.ceil(p.y+p.h+k+2))
+    if (right <= left || end <= top) continue
     for (let row = top; row < end; row++) {
       const b = Math.abs(row + .5 - p.y - p.h/2) - p.h/2 + r
       const by = sq(Math.max(0,b))
@@ -64,42 +70,71 @@ function shapeField(width, height, pieces, blend, buffers) {
   return { distances, owner }
 }
 
-export function geometry(w, h, scale, pieces, settings, shape, doc, previous) {
+// Include both poses, the full support of the smooth union and the one
+// pixel normal stencil. A retreating edge must erase its old silhouette.
+export function affectedArea(w, h, previous, next, blend) {
+  let left = w, top = h, right = 0, bottom = 0
+  const margin = Math.ceil(blend*2 + 3)
+  for (let index=0; index<next.length; index++) {
+    const a = previous[index], b = next[index]
+    if (a.x === b.x && a.y === b.y && a.w === b.w && a.h === b.h && a.r === b.r &&
+        a.contact?.x === b.contact?.x && a.contact?.y === b.contact?.y &&
+        a.contact?.pressure === b.contact?.pressure) continue
+    left = Math.min(left, Math.floor(Math.min(a.x,b.x)) - margin)
+    top = Math.min(top, Math.floor(Math.min(a.y,b.y)) - margin)
+    right = Math.max(right, Math.ceil(Math.max(a.x+a.w,b.x+b.w)) + margin)
+    bottom = Math.max(bottom, Math.ceil(Math.max(a.y+a.h,b.y+b.h)) + margin)
+  }
+  left = Math.max(0,left)
+  top = Math.max(0,top)
+  right = Math.min(w,right)
+  bottom = Math.min(h,bottom)
+  if (left < right && top < bottom) return {left, top, right, bottom}
+}
+
+export function geometry(w, h, scale, pieces, settings, shape, doc, previous, region) {
   // A pressed group changes its outline, but keeps the same backing store.
   // Reuse the large typed arrays across consecutive spring frames.
   const buffers = previous?.distances.length === w*h ? previous : null
   const { distances, owner } = shape
     ? { distances: outline(shape, w, h, doc), owner: new Uint16Array(w*h) }
-    : shapeField(w, h, pieces, settings.merge * scale, buffers)
+    : shapeField(w, h, pieces, settings.merge * scale, buffers, region)
   const rays = buffers?.rays ?? new Float32Array(w*h*7)
   // Alpha masks have rasterized stairs. Estimate their slope over a wider
   // footprint so their specular reflection has a continuous direction.
   const step = shape ? Math.max(2,Math.round(scale*2)) : 1
-  for (let i = 0, j = 0; i < distances.length; i++, j += 7) {
-    const edge = distances[i]
-    if (edge <= -.5) continue
-    const p = pieces[owner[i]], x = i % w, y = Math.floor(i/w)
-    const gx = (x>=step ? distances[i-step] : edge-step) - (x+step<w ? distances[i+step] : edge-step)
-    const gy = (y>=step ? distances[i-w*step] : edge-step) - (y+step<h ? distances[i+w*step] : edge-step)
-    const inv = 1 / Math.max(.001, Math.sqrt(gx*gx+gy*gy))
-    const nx = gx*inv, ny = gy*inv
-    const depth = Math.min(settings.depth * scale, .43 * Math.min(p.w, p.h))
-    const bevel = shape ? depth : Math.min(depth, Math.max(2*scale, p.r*1.05))
-    const t = unit(1 - edge / Math.max(.001, bevel))
-    // The normal of the rounded lip changes much faster at grazing incidence
-    // than near its center. Preserve a clear face between the opposing lips.
-    const curve = sq(t) / (1 + Math.sqrt(Math.max(0, 1 - sq(t))))
-    const bend = settings.refraction * depth * (.13*t*t + .85*curve)
-    const offsetX = x + .5 - (p.x + p.w/2)
-    const offsetY = y + .5 - (p.y + p.h/2)
-    rays[j]   = x + (1/settings.zoom - 1)*offsetX - nx*bend
-    rays[j+1] = y + (1/settings.zoom - 1)*offsetY - ny*bend
-    rays[j+2] = nx
-    rays[j+3] = ny
-    rays[j+4] = curve
-    const at = edge / scale
-    rays[j+5] = Math.max(0, 1 - Math.abs(at - .66) * 1.05)
-    rays[j+6] = Math.exp(-Math.max(0, at) / 3.1)
+  const left = region?.left ?? 0, right = region?.right ?? w
+  const bottom = region?.bottom ?? h
+  for (let y = region?.top ?? 0; y < bottom; y++) {
+    for (let x = left, i = y*w+left, j = i*7; x < right; x++, i++, j += 7) {
+      const edge = distances[i]
+      if (edge <= -.5) continue
+      const p = pieces[owner[i]]
+      const gx = (x>=step ? distances[i-step] : edge-step) - (x+step<w ? distances[i+step] : edge-step)
+      const gy = (y>=step ? distances[i-w*step] : edge-step) - (y+step<h ? distances[i+w*step] : edge-step)
+      const inv = 1 / Math.max(.001, Math.sqrt(gx*gx+gy*gy))
+      const nx = gx*inv, ny = gy*inv
+      const depth = Math.min(settings.depth * scale, .43 * Math.min(p.w, p.h))
+      const bevel = shape ? depth : Math.min(depth, Math.max(2*scale, p.r*1.05))
+      const t = unit(1 - edge / Math.max(.001, bevel))
+      // The normal of the rounded lip changes much faster at grazing incidence
+      // than near its center. Preserve a clear face between the opposing lips.
+      const curve = sq(t) / (1 + Math.sqrt(Math.max(0, 1 - sq(t))))
+      // A thicker wall displaces more of the image at the lip. Limit travel
+      // by the short side so small pills keep a clear center and a narrow fold.
+      const travel = Math.min(depth*1.56, .56*Math.min(p.w,p.h))
+      const bend = settings.refraction * travel * (.18*t*t + .82*curve)
+      const offsetX = x + .5 - (p.x + p.w/2)
+      const offsetY = y + .5 - (p.y + p.h/2)
+      rays[j]   = x + (1/settings.zoom - 1)*offsetX - nx*bend
+      rays[j+1] = y + (1/settings.zoom - 1)*offsetY - ny*bend
+      rays[j+2] = nx
+      rays[j+3] = ny
+      rays[j+4] = curve
+      const at = edge / scale
+      rays[j+5] = unit(.72*scale + .5 - edge)
+      rays[j+6] = Math.exp(-Math.max(0, at) / 2.25)
+    }
   }
   return { owner, distances, rays, scale, pieces }
 }
@@ -114,57 +149,142 @@ function sample(data, width, x, y, channel) {
 
 // Opaque photo and transparent CSS-backdrop paths share the exact same rim,
 // shape coverage and pointer response. The native fallback samples no DOM.
-export function illuminate(field, source, frame, settings, x, y, pressure, opaque, left = 0, top = 0) {
+export function illuminate(field, source, frame, settings, x, y, pressure, opaque, left = 0, top = 0, plate = null, region, sourceScale = 1) {
   const { scale, rays, distances, owner, pieces } = field
   const { width, height, data } = frame
-  const angle = settings.lightAngle * Math.PI/180 + x*.63 - y*.28
-  const lx = Math.sin(angle), ly = -Math.cos(angle)
+  const keyAngle = settings.lightAngle * Math.PI/180 - .47
   const shift = settings.refraction * Math.min(3.5, settings.depth*.14) * scale
-  const split = settings.dispersion * scale * 5.2 / (1 + .08*settings.frost)
-  const src = source?.data, w = source?.width, h = source?.height
-  const ox = (w - width)/2 + left, oy = (h - height)/2 + top
+  const split = settings.dispersion * scale * sourceScale * 5.2 / (1 + .08*settings.frost)
+  const src = source?.data, detail = source?.detail, w = source?.width, h = source?.height
+  // Preserve pixel centers when sampling a higher resolution backdrop.
+  const originX = left - ((width-1)*sourceScale+1)/2
+  const originY = top - ((height-1)*sourceScale+1)/2
+  const ox = w/2 + originX, oy = h/2 + originY
   const focus = Math.min(1, settings.shine)
-  const [px, py] = [(x+1)*.5*width, (y+1)*.5*height]
-  for (let i=0, j=0, k=0; i<distances.length; i++, j+=7, k+=4) {
-    const d = distances[i]
-    if (d <= -.5) { data[k+3] = 0; continue }
-    const piece = pieces[owner[i]]
-    const nx = rays[j+2], ny = rays[j+3], curve = rays[j+4]
-    const lip = rays[j+5], inner = rays[j+6]
-    let highlight = 0, shade = 0
-    if (inner > .001) {
-      const incidence = nx*lx + ny*ly
-      const gleam = sq(sq(incidence))
-      const glow = (settings.followPointer && (x || y)) || pressure
-        ? .42 / (1 + (sq(i%width-px) + sq(Math.floor(i/width)-py)) / sq(82*scale)) : 0
-      highlight = unit(lip * (.17 + .66*gleam + glow) * focus +
-        inner * (.038 + .125*gleam + .13*pressure + glow*.27)*settings.shine)
-      shade = (.095 + .08*(1-gleam)) * inner * (1 - lip) * settings.shadow
-    }
-    const color = piece.color, tint = opaque ? 1 : piece.alpha
-    let r = color[0], g = color[1], b = color[2], a = 1
-    if (src && !opaque) {
-      const offset = shift*(.15+.85*curve)
-      const sx = clamp(ox+rays[j] + offset*x + (px-rays[j])*.024*pressure, 0, w-1.001)
-      const sy = clamp(oy+rays[j+1] + offset*y + (py-rays[j+1])*.024*pressure, 0, h-1.001)
-      const rx = split*curve*nx, ry = split*curve*ny
-      r = sample(src,w,clamp(sx+rx,0,w-1.001),clamp(sy+ry,0,h-1.001),0)
-      g = sample(src,w,sx,sy,1)
-      b = sample(src,w,clamp(sx-rx,0,w-1.001),clamp(sy-ry,0,h-1.001),2)
-      a = src[(Math.round(sy)*w+Math.round(sx))*4+3]/255
-      // Leave the flat face unmodified for single-surface content. A very
-      // cheap CSS coat applies its color after image reconstruction.
-      if (pieces.length > 1 || piece.shaped) {
-        r += (color[0]-r)*tint
-        g += (color[1]-g)*tint
-        b += (color[2]-b)*tint
+  const base = plate?.data, bw = plate?.width, bh = plate?.height
+  const bx = bw/2 + originX, by = bh/2 + originY
+  // A raised selection lens also looks through the glass beneath it. Bend
+  // that boundary outwards to reveal a thin, inverted sliver of its rim.
+  const lift = base ? unit(pressure) * unit(settings.refraction) : 0
+  const flare = lift * Math.min(28*scale,height*.47) * settings.refraction
+  // Light follows the pressed member. Unrelated buttons must not pulse
+  // or move their wallpaper when their neighbor is tapped.
+  const lights = pieces.map(p => {
+    const local = p.contact
+    const dx = local?.x ?? x, dy = local?.y ?? y
+    const angle = keyAngle + dx*.63 - dy*.28
+    const px = local ? p.x+(dx+1)*.5*p.w : (dx+1)*.5*width
+    const py = local ? p.y+(dy+1)*.5*p.h : (dy+1)*.5*height
+    return {dx,dy,px,py,lx:Math.sin(angle),ly:-Math.cos(angle),force:local?.pressure ?? pressure}
+  })
+  const start = region?.left ?? 0, end = region?.right ?? width
+  const bottom = region?.bottom ?? height
+  for (let row=region?.top ?? 0; row<bottom; row++) {
+    for (let col=start, i=row*width+start, j=i*7, k=i*4; col<end; col++, i++, j+=7, k+=4) {
+      const d = distances[i]
+      if (d <= -.5) { data[k+3] = 0; continue }
+      const piece = pieces[owner[i]]
+      const {dx,dy,px,py,lx,ly,force} = lights[owner[i]]
+      const nx = rays[j+2], ny = rays[j+3], curve = rays[j+4]
+      const lip = rays[j+5], inner = rays[j+6]
+      let highlight = 0, shade = 0
+      if (inner > .001) {
+        const incidence = nx*lx + ny*ly
+        const gleam = sq(sq(incidence))
+        const glow = (settings.followPointer && (dx || dy)) || force
+          ? .42 / (1 + (sq(col-px) + sq(row-py)) / sq(82*scale)) : 0
+        // A finite light source leaves an asymmetric glint even along a
+        // perfectly straight side. Keep a dark seam at grazing angles.
+        const along = (col+.5-piece.x)/piece.w - .5
+        const key = unit(.63 - .76*along*incidence + .1*incidence)
+        const fleck = gleam*key
+        const bounce = Math.max(0, -incidence)*curve
+        const rim = lip*(.036 + .35*fleck + glow*.56)*focus
+        highlight = unit(rim + (inner*(.032 + .08*fleck + .04*force + glow*.21) + .082*bounce)*settings.shine)
+        shade = ((.07 + .22*(1-gleam))*inner + lip*(.12+.68*(1-gleam)) + lift*curve*.19)*settings.shadow
       }
-    } else if (!opaque) a = tint + highlight*(1-tint)
-    const strength = (1-highlight)*(1-shade)
-    data[k]   = r*strength + highlight*255
-    data[k+1] = g*strength + highlight*255
-    data[k+2] = b*strength + highlight*255
-    data[k+3] = a * 255 * unit(d+.5)
+      const color = piece.color, tint = opaque ? 1 : piece.alpha
+      let r = color[0], g = color[1], b = color[2], a = 1
+      if (src && !opaque) {
+        const offset = shift*(.15+.85*curve)
+        const sx = clamp(ox+(rays[j] + offset*dx + (px-rays[j])*.024*force)*sourceScale, 0, w-1.001)
+        const sy = clamp(oy+(rays[j+1] + offset*dy + (py-rays[j+1])*.024*force)*sourceScale, 0, h-1.001)
+        const rx = split*curve*nx, ry = split*curve*ny
+        const redX = clamp(sx+rx,0,w-1.001), redY = clamp(sy+ry,0,h-1.001)
+        const blueX = clamp(sx-rx,0,w-1.001), blueY = clamp(sy-ry,0,h-1.001)
+        r = sample(src,w,redX,redY,0)
+        g = sample(src,w,sx,sy,1)
+        b = sample(src,w,blueX,blueY,2)
+        if (detail && curve > .075) {
+          const edge = unit((curve - .075)*1.8) * Math.min(.78, settings.refraction)
+          r += (sample(detail,w,redX,redY,0)-r)*edge
+          g += (sample(detail,w,sx,sy,1)-g)*edge
+          b += (sample(detail,w,blueX,blueY,2)-b)*edge
+        }
+        a = src[(Math.round(sy)*w+Math.round(sx))*4+3]/255
+        if (base) {
+          // At grazing incidence the lower pane leaves the ray's field of
+          // view. The resulting crescent is widest around the rounded ends.
+          const slope = Math.sqrt(curve)
+          // The ends of a capsule return the rail obliquely. Keep the
+          // trough shallow on the long edge and widen it around each bend.
+          const fold = flare*slope*(.16+.84*ny*ny)
+          // The lift reveals a reflected line at the critical angle.
+          // Each color meets it at a slightly different distance.
+          const horizon = slope-.46+.11*nx*nx
+          const spread = lift * (.012+.033*settings.dispersion)
+          const weight = lift*unit(1-(slope-.71)*3.8)*ny*ny
+          const returned = weight*settings.shadow
+          const red = unit((horizon-spread)*32)
+          const green = unit(horizon*32)
+          const blue = unit((horizon+spread)*32)
+          highlight += lift*.1*settings.shine*ny*ny*unit(1-Math.abs(horizon)*37)
+          const u = bx + (rays[j] + nx*fold)*sourceScale
+          const v = by + (rays[j+1] + ny*fold)*sourceScale
+          if (u >= 0 && u < bw-1 && v >= 0 && v < bh-1) {
+            const coverage = sample(base,bw,u,v,3)/255
+            if (coverage > 0) {
+              const amount = coverage*(.91 + .09*lift)
+              const fringe = (split + lift*3.6*scale*sourceScale)*curve
+              r += (sample(base,bw,clamp(u+nx*fringe,0,bw-1.001),clamp(v+ny*fringe,0,bh-1.001),0)-r)*amount
+              g += (sample(base,bw,u,v,1)-g)*amount
+              b += (sample(base,bw,clamp(u-nx*fringe,0,bw-1.001),clamp(v-ny*fringe,0,bh-1.001),2)-b)*amount
+            }
+          }
+          r *= 1-.92*returned*red
+          g *= 1-.92*returned*green
+          b *= 1-.92*returned*blue
+        }
+        // Leave the flat face unmodified for single-surface content. A very
+        // cheap CSS coat applies its color after image reconstruction.
+        if (pieces.length > 1 || piece.shaped) {
+          r += (color[0]-r)*tint
+          g += (color[1]-g)*tint
+          b += (color[2]-b)*tint
+        }
+      } else if (!opaque) a = tint + highlight*(1-tint)
+      // On dark backdrops the sky reflected into a curved top edge
+      // remains visible even when the transmitted scene is nearly black.
+      if (piece.sky && src && !opaque) {
+        const v = unit((row-piece.y)/piece.h)
+        const veil = piece.sky * (.86+.14*sq(1-v))
+        r += (154-r)*veil
+        g += (166-g)*veil
+        b += (205-b)*veil
+        // A broad, slanted reflection describes the upper corner, even
+        // where there is no high-contrast detail in a dark background.
+        if (v < .53 && piece.w > piece.h * 1.2 && col < piece.x+piece.h*.82) {
+          const a = (col-piece.x)/piece.h-.365, b = v-.278
+          const q = sq((.82*a-.57*b)/.36)+sq((.57*a+.82*b)/.156)
+          highlight += unit((1-q)*6)*piece.sky*.17*settings.shine
+        }
+      }
+      const strength = (1-highlight)*(1-shade)
+      data[k]   = r*strength + highlight*255
+      data[k+1] = g*strength + highlight*255
+      data[k+2] = b*strength + highlight*255
+      data[k+3] = a * 255 * unit(d+.5)
+    }
   }
 }
 
@@ -186,6 +306,7 @@ export function polarity(source, piece, w, h, previous, brightness = 1) {
   }
   if (!weight) return previous
   const mean = sum/weight
+  piece.level = mean
   // Mixed backgrounds need a denser coat than a uniform sky of equal
   // brightness. Use the same probes for both contrast and ink polarity.
   piece.variation = unit(Math.sqrt(Math.max(0,squares/weight-mean*mean))/88)

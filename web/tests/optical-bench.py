@@ -61,7 +61,7 @@ def fixture(folder):
     (folder / "index.html").write_text(PAGE)
     (folder / "type").mkdir()
     for name in ["style.css", "optical-bench.css", "optical-bench.js", "download.js",
-                 "glyphs.js", "type/DM-Sans.ttf"]:
+                 "glyphs.js", "surface-items.js", "type/DM-Sans.ttf"]:
         shutil.copyfile(WEB / "site" / name, folder / name)
     for name in ["surface-core.js", "surface-light.js", "surface-lens.js"]:
         shutil.copyfile(WEB / "react" / name, folder / name)

@@ -1,5 +1,18 @@
 use super::*;
 
+// Match the two states of the Android gallery's favorite button.
+static FAVORITE: rune::Icon = rune::Icon {
+    name: "ld-favorite-filled",
+    view: 24.,
+    body: r#"<path fill="currentColor" d="M12 22C8 19 1 13.5 1 8.4A6.2 6.2 0 0 1 12 4.5A6.2 6.2 0 0 1 23 8.4C23 13.5 16 19 12 22Z"/>"#,
+};
+
+static NOTIFICATIONS: rune::Icon = rune::Icon {
+    name: "ld-notifications",
+    view: 24.,
+    body: r#"<path fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round" d="M5.5 9a6.5 6.5 0 1 1 13 0c0 5.5 2.5 5.3 2.5 7.4 0 1.3-2.6 1.6-9 1.6s-9-.3-9-1.6c0-2.1 2.5-1.9 2.5-7.4ZM10 20.5a2.6 2.6 0 0 0 4 0"/>"#,
+};
+
 pub(super) const NAMES: &[&str] = &[
     "app",
     "theme",
@@ -181,45 +194,20 @@ impl Studio {
                     );
                 }
                 let x = (width - dw) * 0.5;
-                let y = height - 62. - (height * 0.095).clamp(16., 56.);
+                let y = if id == "dock" && !d.on && height > 600. && height > width * 1.25 {
+                    (height - 62.) * 0.5
+                } else {
+                    height - 62. - (height * 0.095).clamp(16., 56.)
+                };
                 return area.child(line.absolute(x, y));
             }
             "app" | "theme" => {
                 let title = if id == "app" {
-                    "Glass appearance"
+                    "Dark mode"
                 } else {
-                    "Transparency"
+                    "Reduce transparency"
                 };
-                let mut content =
-                    stack(inner).child(ctrl.switch("appearance", title, inner, d.on, toggle));
-                if id == "app" {
-                    content = content
-                        .child(ctrl.glass_segments(
-                            "section",
-                            &["Focus", "Music", "Sleep"],
-                            inner,
-                            d.selected,
-                            select,
-                        ))
-                        .child(ctrl.slider(
-                            "sound",
-                            "Volume",
-                            inner,
-                            d.value,
-                            Track::Volume,
-                            0.,
-                            set_value,
-                        ));
-                } else {
-                    content = content.child(g.button(
-                        "sample",
-                        if d.picked { "Following" } else { "Follow" },
-                        inner,
-                        Emphasis::Prominent,
-                        |s: &mut Studio| s.demo.picked = !s.demo.picked,
-                    ));
-                }
-                card(g, w, content)
+                card(g, w, ctrl.switch("appearance", title, inner, d.on, toggle))
             }
             "host" | "wallpaper" | "wallpaper-layer" => {
                 let name = match id {
@@ -324,25 +312,25 @@ impl Studio {
                 )
             }
             "icon" => {
-                let glyph = [&ic::SUN, &ic::MOON, &ic::GLASS][d.selected];
-                card(
-                    g,
-                    w,
-                    stack(inner)
-                        .child(icon(glyph, 54.).color(g.ink()).a11y_hidden())
-                        .child(ctrl.glass_segments(
-                            "icons",
-                            &["Sun", "Moon", "Glass"],
-                            inner,
-                            d.selected,
-                            select,
-                        )),
+                let (glyph, text) = [
+                    (&ic::SUN, "Sun"),
+                    (&ic::MOON, "Moon"),
+                    (&ic::GLASS, "Glass"),
+                ][d.selected];
+                g.pressable(
+                    g.control_surface(row().w(inner.min(184.)).h(58.).center().gap(9.), 29., None)
+                        .key("labeled-icon")
+                        .role("button")
+                        .label(format!("{text}, next icon")),
                 )
+                .on_press(|s: &mut Studio, _: &mut Tx| s.demo.selected = (s.demo.selected + 1) % 3)
+                .child(icon(glyph, 23.).color(g.ink()).a11y_hidden())
+                .child(caption(g, text).a11y_hidden())
             }
             "icon-button" => g.icon_button(
                 "like",
                 if d.on { "Unsave" } else { "Save" },
-                if d.on { &ic::CHECK } else { &ic::HEART },
+                if d.on { &FAVORITE } else { &ic::HEART },
                 press,
             ),
             "badge" => {
@@ -351,9 +339,9 @@ impl Studio {
                     if d.on {
                         "Mark as unread"
                     } else {
-                        "Read messages"
+                        "Read notifications"
                     },
-                    &ic::BUBBLE,
+                    &NOTIFICATIONS,
                     press,
                 );
                 if !d.on {
@@ -376,14 +364,20 @@ impl Studio {
                 let (name, track, step) = match id {
                     "volume-slider" => ("Volume", Track::Volume, 0.),
                     "adaptive-slider" => ("Light", Track::Adaptive, 0.1),
-                    _ => (d.description("Intensity"), Track::Standard, 0.),
+                    _ => (d.description("Brightness"), Track::Standard, 0.),
                 };
-                titled(
-                    g,
-                    w,
-                    &format!("{name}  {:.0}%", d.value * 100.),
-                    ctrl.slider("level", name, inner, d.value, track, step, set_value),
-                )
+                let slider = ctrl.slider("level", name, inner, d.value, track, step, set_value);
+                if id == "volume-slider" {
+                    card(g, w, slider)
+                } else {
+                    card(
+                        g,
+                        w,
+                        stack(inner)
+                            .child(caption(g, &format!("{name}  {:.0}%", d.value * 100.)).w(inner))
+                            .child(slider),
+                    )
+                }
             }
             "stepper" => card(
                 g,
@@ -391,7 +385,7 @@ impl Studio {
                 row()
                     .w(inner)
                     .center_y()
-                    .child(caption(g, &format!("{} copies", d.count)).grow(1.))
+                    .child(caption(g, &format!("Copies  {}", d.count)).grow(1.))
                     .child(
                         g.stepper("copies", "Copies", d.count, 1..=9, |s: &mut Studio, n| {
                             s.demo.count = n
@@ -403,7 +397,7 @@ impl Studio {
             }
             "material" | "native" => {
                 let title = if id == "native" {
-                    "Listening room"
+                    "Soundscape"
                 } else {
                     "Sound settings"
                 };
@@ -467,6 +461,10 @@ impl Studio {
                     .child(caption(g, PLACES[d.selected]))
                     .child(g.page_control("slides", 4, d.selected, select));
                 card(g, w, content)
+            }
+            "date-time" if d.selected != 2 => {
+                let room = (width - 18.).clamp(w, 384.);
+                self.pickers(g, room, height)
             }
             "calendar" | "month-year" | "date" | "time" | "date-time" | "timer" | "countdown"
             | "wheel" | "color-well" | "color" => self.pickers(g, w, height),

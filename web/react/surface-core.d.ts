@@ -68,6 +68,8 @@ export interface GlassLensSettings {
   inset?: number
   tint?: string
   vibrant?: boolean
+  /** Disable lens stretch and spring motion, including on unwrapped DOM controls. */
+  reducedMotion?: boolean
 }
 export interface GlassLensController {
   update(settings?: GlassLensSettings): void

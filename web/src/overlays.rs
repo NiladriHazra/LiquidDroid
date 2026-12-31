@@ -3,7 +3,11 @@ use super::*;
 
 fn choose(s: &mut Studio, choice: Option<usize>) {
     if let Some(i) = choice {
-        s.demo.selected = i;
+        s.demo.selected = if s.demo.id == "menu-separator" && i == 2 {
+            0
+        } else {
+            i
+        };
         s.demo.picked = true;
     }
     s.demo.modal.set(false);
@@ -25,8 +29,8 @@ impl Studio {
         let id = d.id.as_str();
         let options = match id {
             "menu-item" => ["Favorite", "Edit name", "Move to folder"],
-            "menu-separator" => ["New note", "Duplicate", "Delete"],
-            "select" => ["Studio", "Hall", "Live"],
+            "menu-separator" => ["All tracks", "Favorites", "Clear filter"],
+            "select" => ["Small", "Medium", "Large"],
             "actions" => ["Favorites", "Archive", "Remove"],
             _ => ["Newest", "Oldest", "By name"],
         };
@@ -41,13 +45,20 @@ impl Studio {
             "sheet" => "Recording details",
             "popover" => "Show details",
             "menu-item" if !d.picked => "Edit recording",
-            "menu-separator" if !d.picked => "Note actions",
+            "menu-separator" if !d.picked => "Filter tracks",
             "actions" if !d.picked => "Move recording",
             _ => options[d.selected],
         };
         let b = Bounds::from_window(cx);
         let trigger = g.button("show", title, w.min(210.), Emphasis::Regular, present);
-        let page = base.child(center.child(trigger));
+        // The software backdrop is composited behind Rune. Fade the launch
+        // button as sheets and alerts cross it, so the two labels never stack.
+        let cover = match id {
+            "alert" | "actions" => d.modal.progress() * 2.5,
+            "sheet" => d.sheet.fraction() * 2.5,
+            _ => 0.,
+        };
+        let page = base.child(center.child(trigger.opacity(1. - cover.clamp(0., 1.))));
         if d.sheet.mounted() {
             let iw = (b.sheet_width() - 56.).max(150.).min(384.);
             let body = stack(iw)
@@ -60,14 +71,15 @@ impl Studio {
                     Emphasis::Prominent,
                     |s: &mut Studio| s.demo.sheet.dismiss(),
                 ));
-            return page.child(g.bottom_sheet(
+            let overlay = g.bottom_sheet(
                 "info",
                 "Recording details",
                 b,
                 &d.sheet,
                 |s: &mut Studio| &mut s.demo.sheet,
                 body,
-            ));
+            );
+            return page.child(self.stats.panes.dimmer(overlay, g.reduced_transparency));
         }
         if !d.modal.mounted() {
             return page;
@@ -115,13 +127,14 @@ impl Studio {
                     entries[1] = MenuItem::new(options[1]).icon(&ic::EDIT);
                     entries[2] = MenuItem::new(options[2]).icon(&ic::LAYERS);
                 } else if id == "menu-separator" {
-                    entries[2] = MenuItem::new(options[2]).separated().destructive();
+                    entries[d.selected] = MenuItem::new(options[d.selected]).checked(true);
+                    entries[2] = MenuItem::new(options[2]).separated();
                 } else {
                     entries[d.selected] = MenuItem::new(options[d.selected]).checked(true);
                 }
                 g.menu_items("options", b, a, t, &entries, choose)
             }
         };
-        page.child(overlay)
+        page.child(self.stats.panes.dimmer(overlay, g.reduced_transparency))
     }
 }

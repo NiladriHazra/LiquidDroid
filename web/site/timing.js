@@ -40,8 +40,10 @@ function show(result) {
   }))
   plot(intervals)
   const test=result.workload==='control'?result.changes+' control changes':'Backdrop pan'
-  const cpu=result.browserBackdrop && !draws?'The browser moved the wallpaper. The static Rune controls needed no redraw.':meanCpu==null?'No CPU samples.':'Update and encode averaged '+meanCpu.toFixed(2)+' ms per sampled draw.'
-  $('#details').textContent=`${name} · ${test} · ${fallback?'CPU':'WebGPU'} · ${result.width} × ${result.height} pixels. ${longFrames} of ${intervals.length} intervals exceeded 33.34 ms. ${cpu} Browser callback timing does not measure display presentation or GPU completion.`
+  const backing=result.browserBackdrop && result.workload==='backdrop'
+    ? `The browser updated the wallpaper ${result.backdropUpdates} times and drew ${result.backdropDraws} glass frames. `:''
+  const cpu=result.browserBackdrop && !draws?'The static Rune controls needed no redraw.':meanCpu==null?'No CPU samples.':'Update and encode averaged '+meanCpu.toFixed(2)+' ms per sampled draw.'
+  $('#details').textContent=`${name} · ${test} · ${fallback?'CPU':'WebGPU'} · ${result.width} × ${result.height} pixels. ${longFrames} of ${intervals.length} intervals exceeded 33.34 ms. ${backing}${cpu} Browser callback timing does not measure display presentation or GPU completion.`
   $('#results').hidden=false
   $('#download').onclick=()=>{
     const file=new Blob([JSON.stringify(result,null,2)+'\n'],{type:'application/json'})

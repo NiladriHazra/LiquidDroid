@@ -11,6 +11,7 @@ from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
 from playwright.sync_api import sync_playwright
+from render_checks import BROWSERS, launch
 from PIL import Image
 
 WEB = Path(__file__).resolve().parents[1]
@@ -109,6 +110,14 @@ def check(page, address, picture):
       return repaints
     }""") == 0
     assert js("bridgeAlpha()") > 180
+    # At rest the lens samples the actual rail. The active label is still
+    # the original button, so no duplicate focus targets or text nodes.
+    assert js("""() => {
+      const chip = document.querySelector('[data-glass-lens] canvas')
+      return chip.width>20 && chip.height>10 &&
+        chip.getContext('2d').getImageData(chip.width/2,chip.height/2,1,1).data[3] > 0 &&
+        getComputedStyle(document.querySelector('.tabs button')).getPropertyValue('--glass-coverage') === '100%'
+    }""")
     x0 = js("lensX()")
     page.mouse.move(box["x"] + 50, center)
     page.mouse.down()
@@ -133,6 +142,10 @@ def check(page, address, picture):
     page.mouse.move(box["x"] + 470, center, steps=5)
     wait("x=>window.pid!=null && lensX()>x+180", arg=x0)
     assert js("lensX()") < x0+280
+    assert js("""()=> {
+       const pill = document.querySelector('[data-glass-lens]')
+       return pill.getBoundingClientRect().width <= parseFloat(pill.style.width)*1.55
+    }""")
     js("pill.current.releasePointerCapture(pid)")
     page.mouse.move(box["x"] + 480, center)
     wait("x=>Math.abs(lensX()-x)<.25 && pill.current.style.getPropertyValue('--glass-press')==='0'",arg=x0)
@@ -177,6 +190,25 @@ def check(page, address, picture):
     assert .23 < float(slider.get_attribute("aria-valuenow")) < .35
     assert js("values.length > 3")
     wait("() => parseFloat(track.style.getPropertyValue('--glass-fill')) < 100")
+    # A fast full-width move and reversal must not send the thumb off
+    # its track even at the highest public elasticity. Measure the real
+    # center each frame including the release, not just the final value.
+    excursion = js("""async () => {
+      control.update({elasticity:2})
+      const chip = track.querySelector('[data-glass-lens]')
+      const samples = []
+      for(const [target,frames] of [[0,14],[1,5],[0,5],[1,48]]){
+        thumb.update({value:target})
+        for(let i=0;i<frames;i++){
+          await new Promise(requestAnimationFrame)
+          const rect = chip.getBoundingClientRect()
+          samples.push(rect.left+rect.width/2-track.getBoundingClientRect().left)
+        }
+      }
+      return [Math.min(...samples),Math.max(...samples),samples.at(-1)]
+    }""")
+    assert 16 <= excursion[0] < 60 and 220 < excursion[1] <= 244, excursion
+    wait("() => Math.abs(parseFloat(track.style.getPropertyValue('--glass-fill'))-235)<.1")
     js("""thumb.destroy()
           track.setAttribute('aria-label','Sound')
           window.toggle = mountGlassLens(track,{control:'switch',value:0,onChange:v=>values.push(v)})""")
@@ -220,13 +252,18 @@ def check(page, address, picture):
         frost:0,refraction:1,shadow:0,shine:0 })
     }""")
     stripe = page.locator('#grid > div').last
+    # Compare a band, since a single ray can move by a whole stripe period.
     def outline():
-        return Image.open(io.BytesIO(stripe.screenshot())).convert('RGB').getpixel((22,40))
-    if page.context.browser.browser_type.name == 'chromium':
-        assert outline()[2] > 200, outline()
+        line = Image.open(io.BytesIO(stripe.screenshot())).convert('RGB')
+        return [line.getpixel((x, 40))[2] for x in range(20, 120)]
+    curved = outline()
     js("nativeGlass.update({refraction:0})")
     wait("() => !stripes.querySelector('[data-liquid-surface]').style.backdropFilter.includes('url')")
-    assert outline()[0] > 200, outline()
+    flat = outline()
+    assert flat[2] < 55 and flat[9] > 200, flat[:16]
+    if page.context.browser.browser_type.name == 'chromium':
+        assert sum(abs(x-y) for x,y in zip(curved[:16],flat[:16])) > 450, curved[:16]
+        assert curved[28:] == flat[28:]
     js("nativeGlass.destroy(); stripes.remove()")
     js("Object.assign(window, probe()); void 0")
     wait("() => !!host.querySelector('[data-liquid-surface=refracted]')")
@@ -353,7 +390,7 @@ def check(page, address, picture):
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--source", action="store_true")
-    parser.add_argument("--browser", choices=("chrome", "webkit"), default="chrome")
+    parser.add_argument("--browser", choices=BROWSERS, default="chrome")
     parser.add_argument("--picture", type=Path)
     parser.add_argument("--deps", type=Path, default=WEB / "build/react-check")
     parser.add_argument("--library", type=Path, default=WEB / "build/site/liquiddroid")
@@ -363,7 +400,7 @@ def main():
         prepare(work, args.source, args.library.resolve())
         with ThreadingHTTPServer(("127.0.0.1", 0), partial(Quiet, directory=tmp)) as server:
             threading.Thread(target=server.serve_forever, daemon=True).start()
-            browser = pw.webkit.launch() if args.browser == "webkit" else pw.chromium.launch(channel="chrome")
+            browser = launch(pw, args.browser)
             page = browser.new_page(viewport={"width": 800, "height": 800}, device_scale_factor=1)
             try:
                 check(page, f"http://127.0.0.1:{server.server_port}/", args.picture)

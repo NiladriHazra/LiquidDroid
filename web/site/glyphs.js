@@ -1,5 +1,6 @@
 // Original 24-unit strokes. The gallery chrome uses one icon vocabulary.
 const strokes = {
+ pause:'M8 5v14M16 5v14',
  contact:'M16 7a4 4 0 1 1-8 0 4 4 0 1 1 8 0ZM4 21v-1q0-6 8-6t8 6v1Z',
  folder:'M2 6Q2 4 4 4h5l2 2h9q2 0 2 2v10q0 2-2 2H4q-2 0-2-2ZM2 10h20',
  place:'M19 10q0 5-7 12-7-7-7-12a7 7 0 1 1 14 0ZM14.5 10a2.5 2.5 0 1 1-5 0 2.5 2.5 0 1 1 5 0Z',

@@ -169,7 +169,7 @@ export async function mount(canvas, options={}) {
   }
   active.add(canvas)
   let surface, layer, sceneShift=.62, closed=false, imageRequest=0, isMeasuring=false, replaying=false, cancelRun
-  let detach, lastConfig, lastLens, lastFollow
+  let detach, lastConfig, lastLens, lastFollow, layout, resizeFrame, dateStyle, calendarSelection, colorStyle, durationStyle
   let settings={appearance:'dark',opaque:false,reducedMotion:false,quality:'auto',...options}
   let last=Symbol(), current=component, panning=.5, pendingScene=false
   const media=['(prefers-reduced-motion: reduce)','(prefers-reduced-transparency: reduce)',
@@ -177,7 +177,8 @@ export async function mount(canvas, options={}) {
   function ensureLive(){ if (closed) throw new Error('Surface has been disposed') }
   function sync() {
     cancelRun?.()
-    const dark=settings.appearance==='system'?media[3].matches:settings.appearance==='dark'
+    const dark=current==='app'&&typeof last==='boolean'?last:
+      settings.appearance==='system'?media[3].matches:settings.appearance==='dark'
     const config=[dark,Boolean(settings.opaque||media[1].matches||media[2].matches),
       Boolean(settings.reducedMotion||media[0].matches),Math.max(0,modes.indexOf(settings.quality))]
     const lens=optics(settings)
@@ -205,6 +206,22 @@ export async function mount(canvas, options={}) {
     cancelRun?.()
     settings={...settings,...next}
     if (next.label!==undefined) surface.set_label(next.label)
+    if(current==='color' && colorStyle!==settings.colorStyle){
+      colorStyle=settings.colorStyle
+      surface.set_number(colorStyle==='sheet'?1:0)
+    }
+    if(current==='calendar' && calendarSelection!==settings.calendarSelection){
+      calendarSelection=settings.calendarSelection
+      surface.set_number(calendarSelection==='range'?2:calendarSelection==='multiple'?1:0)
+    }
+    if((current==='timer'||current==='countdown') && durationStyle!==settings.durationStyle){
+      durationStyle=settings.durationStyle
+      surface.duration_wheels(durationStyle==='wheels')
+    }
+    if(current==='date-time' && dateStyle!==settings.dateStyle){
+      dateStyle=settings.dateStyle
+      surface.set_number(dateStyle==='inline'?2:0)
+    }
     if (next.value!==undefined) setValue(next.value)
     sync()
   }
@@ -234,6 +251,8 @@ export async function mount(canvas, options={}) {
     cancelRun?.()
     for (const m of media)m.removeEventListener('change',sync)
     detach?.()
+    layout?.disconnect()
+    cancelAnimationFrame(resizeFrame)
     if(surface) {surface.close();surface.free()}
     layer?.close()
     active.delete(canvas)
@@ -290,7 +309,7 @@ export async function mount(canvas, options={}) {
     canvas.addEventListener('keydown',interrupted,true)
     signal?.addEventListener('abort',interrupted,{once:true})
     try {
-      let previous,start
+      let previous,start,startDraws,startUpdates
       for(let i=-12;i<=frames;i++){
         const t=await new Promise((resolve,reject)=>{abort=reject;pending=requestAnimationFrame(resolve)})
         ensureLive()
@@ -298,7 +317,11 @@ export async function mount(canvas, options={}) {
         if(finished || scene!==current || !canvas.isConnected || canvas.width!==width ||
            canvas.height!==height || document.hidden || settings.reducedMotion || media[0].matches)
           throw new DOMException('Run interrupted','AbortError')
-        if(i===0)start=metrics()
+        if(i===0) {
+          start=metrics()
+          startDraws=layer?.draws
+          startUpdates=layer?.updates
+        }
         if(i>0)intervals.push(t-previous)
         previous=t
         if(replay) {
@@ -313,11 +336,17 @@ export async function mount(canvas, options={}) {
               changes++
             }
           }
-        } else moveTo(.5+.48*Math.sin(i*2*Math.PI/frames))
+        } else if(i<frames)moveTo(.5+.48*Math.sin(i*2*Math.PI/frames))
       }
       const end=metrics(), samples=end.samples-start.samples
       if((replay || !layer) && end.draws===start.draws) throw new Error('No Rune draws observed. Keep the preview visible and try again.')
-      return summarize(intervals,{workload,changes,browserBackdrop:!!layer,draws:end.draws-start.draws,meanCpu:samples?(end.cpu-start.cpu)/samples:null,fallback:end.fallback})
+      // A backdrop pan can leave Rune completely idle. Distinguish actual
+      // optical canvas draws from CSS-only wallpaper position changes.
+      const backdropDraws=layer?layer.draws-startDraws:0
+      const backdropUpdates=layer?layer.updates-startUpdates:0
+      if(!replay && layer && !backdropUpdates)throw new Error('No wallpaper movement observed. Check the backdrop and try again.')
+      return summarize(intervals,{workload,changes,browserBackdrop:!!layer,backdropDraws,backdropUpdates,
+        draws:end.draws-start.draws,meanCpu:samples?(end.cpu-start.cpu)/samples:null,fallback:end.fallback})
     } finally {
       restore()
       document.removeEventListener('visibilitychange',interrupted)
@@ -333,10 +362,27 @@ export async function mount(canvas, options={}) {
     const t=new Date()
     surface=run(canvas.id,component,t.getFullYear(),t.getMonth()+1,t.getDate(),software)
     detach=installPointer(canvas,surface,()=>lastFollow,()=>current)
+    // A scene change and its CSS resize can land in different frames.
+    // Refresh Rune's accessibility bounds once the new size has painted.
+    // Coalesce continuous resizes and never dispatch inside a Wasm callback.
+    layout=new ResizeObserver(([{contentRect}])=>{
+      cancelAnimationFrame(resizeFrame)
+      if(!contentRect.width||!contentRect.height||closed)return
+      resizeFrame=requestAnimationFrame(()=>{
+        resizeFrame=requestAnimationFrame(()=>{
+          if(!closed)canvas.dispatchEvent(new Event('liquiddroid-scene'))
+        })
+      })
+    })
+    layout.observe(canvas)
     if(software){
       layer=createLayer(canvas)
       sync()
-      surface.observe_panes(panes=>{ if (!closed) layer.layout(panes) })
+      surface.observe_panes((panes,dim)=>{ if (!closed) layer.layout(panes,dim) })
+    }
+    if(options.onDimChange){
+      const observer=options.onDimChange
+      surface.observe_dim(amount=>queueMicrotask(()=>{if(!closed)observer(amount)}))
     }
     if(backdrop)await setBackdrop(backdrop)
     surface.observe(value=>{
@@ -352,6 +398,7 @@ export async function mount(canvas, options={}) {
           canvas.dispatchEvent(new Event('liquiddroid-scene'))
         }
         if(layer) {
+          if(id==='app')sync()
           if(id==='page-control')sceneShift=value/3
           if(id==='wallpaper-layer')sceneShift=value
           if(id==='host')sceneShift=value?1:sceneShift===1?0:.62
@@ -368,6 +415,7 @@ export async function mount(canvas, options={}) {
         cancelRun?.()
         surface.show(id)
         current=id
+        calendarSelection=dateStyle=colorStyle=durationStyle=undefined
         pendingScene=true
         sceneShift=.62
         moveLayer()

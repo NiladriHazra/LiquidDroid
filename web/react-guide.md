@@ -49,7 +49,7 @@ export function Preferences() {
     <>
       <LiquidColorPicker value={accent} onChange={setAccent} />
       <LiquidVolumeSlider defaultValue={0.45} style={{ height: 180 }} />
-      <LiquidCalendar onChange={setDate} />
+      <LiquidCalendar calendarSelection="range" value={date} onChange={setDate} />
       <output>{date}</output>
     </>
   )
@@ -63,11 +63,18 @@ export function Preferences() {
 | Stepper | Integer from 1 to 9 |
 | Wallpaper host, portable backdrop, icon, segments, select, menu | Integer from 0 to 2 |
 | Dock, tab host, scaffold, page control | Integer from 0 to 3 |
-| Wheel picker | Integer from 0 to 5 |
+| Wheel picker | City index from 0 to 13 |
 | Color picker, color well | Hex string such as `#29a9ff`. The picker also accepts and returns `#RRGGBBAA` for translucent colors. |
 | Text editor, search | String |
+| Calendar | A local `YYYY-MM-DD`. Select `calendarSelection="multiple"` for comma-separated dates or `"range"` for an inclusive pair joined by `/`. An empty string clears the selection. |
+| Date, month and year | Local `YYYY-MM-DD` or `YYYY-MM` respectively |
+| Time, date and time | Local `HH:mm` or `YYYY-MM-DDTHH:mm` respectively |
 
-Other scenes manage their own state and report edits through `onChange`. Calendar and date emit `YYYY-MM-DD`, month and year emits `YYYY-MM`, time emits `HH:mm`, and date and time emits `YYYY-MM-DDTHH:mm` in local time. Timer and countdown report seconds. The declarations identify the emitted type for each component.
+Other scenes manage their own state and report edits through `onChange`. Timer and countdown report seconds. Use `durationStyle="wheels"` with `value` or `defaultValue` to select a duration. Timer accepts 0 through 86,399 seconds. Countdown rounds down to the nearest five minutes. The default `durationStyle="clock"` keeps the running clock with Start, Pause and Reset. The declarations identify the emitted type for each component.
+
+`LiquidDateTimePicker` shows four scrolling columns by default. Set `dateStyle="inline"` and allow at least 510 CSS pixels of height for the calendar and time wheels together. Use local date parts to build values so a conversion to UTC cannot change the selected day.
+
+To add a close button and a swatch that reopens the picker, use `colorStyle="sheet"`. The color picker keeps the selected alpha as you switch between Grid, Spectrum and Sliders. The **+** button saves a color with its opacity in the current picker. Save the bound string in your app for persistence across sessions. Smaller canvases show fewer swatches. Use a height of at least 480 CSS pixels for both rows.
 
 ## Switch scenes and access the renderer
 

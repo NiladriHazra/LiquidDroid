@@ -382,39 +382,43 @@ impl<S: 'static> crate::Controls<'_, S> {
         let g = self.glass;
         let (motion, pose) = self.driver(key, LensProfile::Slider);
         let lift = pose.map_or(0., |p| p.lift);
-        let (tw, th) = LensProfile::Slider.extent(28., 24., lift);
+        let (tw, th) = LensProfile::Slider.extent(28., 28., lift);
         let w = width.max(48.);
         let travel = w - 28.;
         let x = 14. + travel * value;
         let mut track = el()
-            .absolute(0., 16.)
-            .size(w, 16.)
-            .clip_rounded(8.)
+            .absolute(0., 12.)
+            .size(w, 24.)
+            .clip_rounded(12.)
             .a11y_hidden();
         if alpha {
             track = track.fill(Color::srgb(0xe2e3e6));
-            for i in 0..(w / 8.).ceil() as usize {
+            for i in 0..(w / 12.).ceil() as usize {
                 track = track.child(
-                    el().absolute(i as f32 * 8., (i % 2) as f32 * 8.)
-                        .size(8., 8.)
-                        .fill(Color::srgb(0x999ba1)),
+                    el().absolute(i as f32 * 12., (i % 2) as f32 * 12.)
+                        .size(12., 12.)
+                        .fill(Color::srgb(0xb4b5bb)),
                 );
             }
         }
         let ramp = el()
-            .size(w, 16.)
+            .size(w, 24.)
             .linear_gradient(std::f32::consts::FRAC_PI_2, [(0., ends[0]), (1., ends[1])]);
         let lens = el()
             .key(format!("{key}-thumb"))
             .absolute(x - tw / 2., 24. - th / 2.);
-        let visual = el().size(w, 48.).child(track.child(ramp)).child(g.thumb(
-            lens,
-            tw,
-            th,
-            lift,
-            Color::WHITE,
-            LensProfile::Slider,
-        ));
+        // A color well inside the ring stays legible over both the
+        // checkerboard and the ramp. During a drag the lift exposes the
+        // rail, using the same elastic optics as the other Web sliders.
+        let color = if alpha {
+            ends[1]
+        } else {
+            ends[0].mix(ends[1], value)
+        };
+        let knob = g
+            .thumb(lens, tw, th, lift, color, LensProfile::Slider)
+            .border(2.6 - lift.clamp(0., 1.) * 1.4, Color::WHITE);
+        let visual = el().size(w, 48.).child(track.child(ramp)).child(knob);
         let text = if alpha {
             format!("{:.0}%", value * 100.)
         } else {

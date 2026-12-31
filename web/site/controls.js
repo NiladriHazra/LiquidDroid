@@ -5,6 +5,11 @@ export const glassDefaults=Object.freeze({
   dispersion:0,shine:1,lightAngle:0,shadow:.5,saturation:1.45,brightness:1,
   elasticity:1,merge:3,followPointer:false
 })
+// Always clear styles that belonged to the previous component.
+export function pickerStyle(id){
+  return {colorStyle:id==='color'?'sheet':undefined,
+    durationStyle:['timer','countdown'].includes(id)?'wheels':undefined}
+}
 const ranges=[
   ['tintOpacity','Tint opacity',0,1,.01],
   ['frost','Frost',0,24,.2,'px'],
@@ -98,7 +103,7 @@ export function inspector(settings,change,displayRate) {
     follow.checked=!follow.disabled&&settings.followPointer
     for(const c of controls){
       const {name}=c
-      c.root.hidden=name==='merge'&&id!=='dock'&&id!=='glass-surface'
+      c.root.hidden=name==='merge'&&id!=='dock'&&id!=='glass-tabs'
       const motion=name==='elasticity'
       const flat=settings.opaque || (settings.quality==='frosted' &&
         ['refraction','depth','zoom','dispersion','shadow','brightness','saturation'].includes(name))
@@ -108,7 +113,7 @@ export function inspector(settings,change,displayRate) {
   }
   return {
     refresh,
-    home(){controls.find(c=>c.name==='pan').set(50);fps.checked=true;displayRate(true)}
+    home(){controls.find(c=>c.name==='pan').set(50);fps.checked=false;displayRate(false)}
   }
 }
 

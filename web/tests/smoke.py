@@ -1,18 +1,17 @@
 """Exercise the built site. Start serve.py first. Screenshots stay local."""
 from argparse import ArgumentParser
 from pathlib import Path
+from render_checks import BROWSERS, launch, watch_renderer
 from playwright.sync_api import sync_playwright
 
 
 def exercise(page, url, pictures):
     page.set_default_timeout(30000)
-    errors = []
-    page.on("pageerror", lambda error: errors.append(str(error)[:200]))
+    errors = watch_renderer(page)
     page.on("response", lambda r: errors.append(f"{r.status} {r.url}") if r.status >= 400 else None)
     page.goto(url.split("#")[0], wait_until="domcontentloaded")
-    # The initial HTML surface loads without Rune. Select a canvas control.
-    page.wait_for_selector("#playground [data-glass-lens]")
-    page.evaluate("location.hash='/dock'")
+    page.locator('.home-actions a[href="#/components"]').click()
+    page.locator('.web-card[data-id=dock]').click()
     page.wait_for_selector("#scene.ready", timeout=70000)
     stage = page.locator("#stage")
     page.locator("#scene").evaluate("c=>window.testCanvas=c")
@@ -53,7 +52,7 @@ def exercise(page, url, pictures):
     assert "component: 'unavailable'" in page.locator("pre code").text_content()
     page.locator("#preview-tab").click()
     page.locator("#next").click()
-    page.wait_for_url("**/#/app")
+    page.wait_for_url("**/#/portable")
     page.locator("#prev").click()
     page.wait_for_url("**/#/unavailable")
     page.locator("#theme").click()
@@ -79,17 +78,12 @@ def exercise(page, url, pictures):
 if __name__ == "__main__":
     parser = ArgumentParser(description=__doc__)
     parser.add_argument("--url", default="http://127.0.0.1:4521/")
-    parser.add_argument("--browser", choices=("chrome", "chromium", "webkit"), default="chromium")
+    parser.add_argument("--browser", choices=BROWSERS, default="chromium")
     parser.add_argument("--width", type=int, default=1360)
     parser.add_argument("--pictures", type=Path)
     options = parser.parse_args()
     with sync_playwright() as p:
-        if options.browser == "webkit":
-            browser = p.webkit.launch()
-        elif options.browser == "chrome":
-            browser = p.chromium.launch(channel="chrome")
-        else:
-            browser = p.chromium.launch()
+        browser = launch(p, options.browser)
         try:
             exercise(browser.new_page(viewport={"width": options.width, "height": 920}), options.url, options.pictures)
         finally:

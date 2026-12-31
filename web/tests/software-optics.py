@@ -2,6 +2,7 @@
 from argparse import ArgumentParser
 from pathlib import Path
 from playwright.sync_api import sync_playwright
+from render_checks import BROWSERS, launch
 
 
 def exercise(page, url, pictures):
@@ -45,6 +46,13 @@ def exercise(page, url, pictures):
       const channel=(x,y,c=0)=>ctx.getImageData(x,y,1,1).data[c]
       const sample=()=>[channel(41,120),channel(130,120),channel(218,120),channel(40,80,3)]
       const flat=sample()
+      layer.layout(pane,.28)
+      const dimmed = test.style.backgroundColor !== 'transparent'
+      layer.layout([], .28)
+      const fallback = test.style.backgroundBlendMode === 'multiply'
+      layer.layout(pane)
+      if (!dimmed || !fallback || test.style.backgroundColor !== 'transparent' ||
+          test.style.backgroundBlendMode !== 'normal') throw Error("Stale dimmer")
       layer.configure(lens(1.5),[false,false,false,0],false,'pane')
       await draw()
       const curved=sample()
@@ -57,6 +65,15 @@ def exercise(page, url, pictures):
       layer.layout(pane)
       await draw()
       const frost=contrast()
+      // A raised tab can extend beyond the rail, but its flat center must
+      // still transmit the blurred rail instead of the striped wallpaper.
+      const tab=[86,76,88,88,44,0,-1,1]
+      layer.layout([...pane,...tab])
+      await draw()
+      const through=contrast(), raised=channel(130,78,3)
+      layer.layout(pane)
+      await draw()
+      const lowered=channel(130,78,3)
       const pointer=document.elementFromPoint(test.offsetLeft+100,test.offsetTop+120)===test
       // A moving light may reuse the center of a stationary pane. Force a
       // fresh render at each position to catch stale bevels and corner seams.
@@ -138,7 +155,7 @@ def exercise(page, url, pictures):
       parent.dispatchEvent(new Event('scroll'))
       await draw()
       delete test.getBoundingClientRect
-      return {flat,curved,shift,sharp,frost,pointer,placement,idle,hidden,before,after,clean:!reads && !glass.isConnected &&
+      return {flat,curved,shift,sharp,frost,through,raised,lowered,pointer,placement,idle,hidden,before,after,clean:!reads && !glass.isConnected &&
         test.style.backgroundColor==='red'&&!test.style.position}
     }""")
     left, center, right, corner = report["flat"]
@@ -147,6 +164,7 @@ def exercise(page, url, pictures):
     assert abs(bent_center - center) < 8, report
     assert bent_left > left + 4 and bent_right < right - 4, report
     assert 19 < report["shift"] < 27 and report["sharp"] > 200 and report["frost"] < 18, report
+    assert report["through"] < 24 and report["raised"] > 230 and report["lowered"] == 0, report
     assert report["pointer"] and report["hidden"] and report["clean"], report
     assert abs(report["before"] - report["after"]) <= 2, report
     assert all(report["placement"].values()), report["placement"]
@@ -188,7 +206,10 @@ def exercise(page, url, pictures):
     # Chrome can round a handful of premultiplied edge pixels differently
     # as the canvas moves from GPU to CPU after a readback.
     assert abs(after - original) <= original * .0001, (original, after)
-    tab = page.get_by_role("tab", name="Listen", exact=True).first
+    # Firefox can expose Rune's focused descendant in addition to the mirror.
+    # Use the mirror for post-layout bounds and keep pointer input on the canvas.
+    mirror = page.locator('[data-rune-a11y][data-rune-canvas-id="test"]')
+    tab = mirror.get_by_role("tab", name="Listen", exact=True)
     rect = tab.bounding_box()
     page.mouse.click(rect["x"] + rect["width"] / 2, rect["y"] + rect["height"] / 2)
     page.wait_for_function("samples.at(-1)===1")
@@ -215,6 +236,24 @@ def exercise(page, url, pictures):
     }""")
     page.wait_for_timeout(800)
     assert page.evaluate("paints") == 0, "A settled scene continued painting"
+    # A modal on the transparent software canvas dims only its own backing.
+    # Closing or switching scenes must restore the background even at rest.
+    page.evaluate("dock.show('alert')")
+    trigger = mirror.get_by_role("button", name="Delete photo", exact=True)
+    for swap in (False, True):
+        trigger.wait_for(state="attached")
+        box = trigger.bounding_box()
+        page.mouse.click(box["x"] + box["width"] / 2, box["y"] + box["height"] / 2)
+        page.wait_for_function("document.querySelector('#test').style.backgroundColor.startsWith('rgba(')")
+        assert page.locator("#home").evaluate("el => el.style.backgroundColor") == "transparent"
+        if swap:
+            page.evaluate("dock.show('button')")
+        else:
+            cancel = mirror.get_by_role("button", name="Cancel", exact=True)
+            cancel.wait_for(state="attached")
+            box = cancel.bounding_box()
+            page.mouse.click(box["x"] + box["width"] / 2, box["y"] + box["height"] / 2)
+        page.wait_for_function("document.querySelector('#test').style.backgroundColor === 'transparent'")
     page.evaluate("dock.close();home.close()")
     assert page.evaluate("!document.querySelector('[data-liquiddroid-optics]')")
     assert not failures, failures
@@ -223,13 +262,12 @@ def exercise(page, url, pictures):
 
 if __name__ == "__main__":
     parser = ArgumentParser(description=__doc__)
-    parser.add_argument("--browser", choices=("chrome", "chromium", "webkit"), default="chromium")
+    parser.add_argument("--browser", choices=BROWSERS, default="chromium")
     parser.add_argument("--url", default="http://127.0.0.1:4521")
     parser.add_argument("--pictures", type=Path)
     args = parser.parse_args()
     with sync_playwright() as driver:
-        browser = (driver.webkit.launch() if args.browser == "webkit" else
-                   driver.chromium.launch(channel="chrome" if args.browser == "chrome" else None))
+        browser = launch(driver, args.browser)
         try:
             exercise(browser.new_page(viewport={"width": 720, "height": 760}), args.url, args.pictures)
         finally:

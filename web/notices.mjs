@@ -14,6 +14,16 @@ export function notices(dest) {
     const rune=pkg.source.startsWith('git+https://github.com/anomalyco/rune?')
     const group=rune?'rune':name
     index.push([name,pkg.license,group,pkg.source].join('\t'))
+    if(rune && pkg.name==='rune-text-fonts'){
+      // Rune loads full faces when the subset can't shape a run, e.g. in
+      // Messages. Keep the assets and OFL from the same locked revision.
+      const fonts=join(dirname(pkg.manifest_path),'assets')
+      for(const weight of ['Regular','Medium','SemiBold']){
+        const file='Inter-'+weight+'.ttf'
+        copyFileSync(join(fonts,file),join(dest,'..',file))
+      }
+      copyFileSync(join(fonts,'Inter-LICENSE.txt'),join(dest,'Inter-LICENSE.txt'))
+    }
     if(seen.has(group))continue
     seen.add(group)
     const root=rune?resolve(dirname(pkg.manifest_path),'../..'):dirname(pkg.manifest_path)

@@ -56,10 +56,13 @@ export const reactNames = Object.freeze({
 // Only these scenes can round-trip their emitted value through the Rune setter.
 // A code sample for any other scene should observe onChange without passing value.
 export const reactInitialValues = Object.freeze({
-  app: true, theme: true, pane: false, wallpaper: 0, 'wallpaper-layer': 0.62,
+  app: true, theme: false, pane: false, wallpaper: 0, 'wallpaper-layer': 0.62,
   portable: 0, icon: 0, 'icon-button': false, badge: false, switch: true,
   slider: 0.62, 'adaptive-slider': 0.6, 'volume-slider': 0.62, stepper: 3,
   segments: 0, select: 0, wheel: 0, 'color-well': '#29a9ff', color: '#29a9ff',
   dock: 0, 'tab-host': 0, scaffold: 0, menu: 0, editor: 'Evening walk',
   'page-control': 0, search: '', unavailable: false,
+  // The snippet resolves local date templates on mount, like the Rune controls.
+  calendar: 'YYYY-MM-DD', 'month-year': 'YYYY-MM', date: 'YYYY-MM-DD',
+  time: '08:30', 'date-time': 'YYYY-MM-DDT08:30',
 })

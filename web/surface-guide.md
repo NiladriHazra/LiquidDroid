@@ -106,6 +106,19 @@ Without a bundler, import `./liquiddroid/surface-core.js` from the static packag
 - `backdropFit` accepts `cover`, `contain`, `fill`, `none` or `scale-down`. Match CSS position with fractions such as `[0.5, 0]` for center top. URL backgrounds default to centered cover. Image elements use computed object fit and percentage positioning.
 - A stationary surface reuses its sampled image patch and stops requesting animation frames. Actively playing videos refresh while visible. Enable `showFps` for a paint-rate badge or pass `onFrame` to receive the measured rate. The display returns to Idle after 400 milliseconds without a draw and the callback receives `null`.
 
+## Style the selected item
+
+The tabs lens updates three CSS properties as it moves. Use the accent from the host, the coverage percentage on each item and the lift on its label or icon. Leave the button itself at its original size so that its pointer target stays still.
+
+```css
+.dock button > :is(svg, span) {
+  color: color-mix(in srgb, var(--glass-accent, currentColor) var(--glass-coverage, 0%), currentColor);
+  scale: calc(1 + var(--glass-lift, 0));
+}
+```
+
+The raised lens samples the original image and the illuminated rail. It reuses a stationary rail while you drag. A new image, geometry, explicit pointer lighting or a change in optical settings can redraw the rail. Reduced motion removes the lift and selects immediately.
+
 ## Tune the glass
 
 Set shared optics and the backdrop on the group. Set size, radius, tint and elasticity on each piece. The group draws a single silhouette through the space between pieces. A gap larger than `merge` separates them.
@@ -116,7 +129,7 @@ Set shared optics and the backdrop on the group. Set size, radius, tint and elas
 | `shape` | A transparent PNG or SVG URL defines a standalone outline. The image fits inside the surface and keeps its holes. |
 | `merge` | Join nearby group members within 16 CSS pixels. Zero separates non-overlapping pieces. |
 | `refraction`, `depth`, `zoom`, `dispersion` | Bend the rim, adjust bevel depth, magnify the face and separate colors. Defaults are 1, 20 pixels, 1 and 0. |
-| `frost` | Diffusion strength, default 10. Zero leaves a clear image. |
+| `frost` | Diffusion strength, default 10. Zero leaves a clear image. Groups use the average short side of their controls to set diffusion. A row gap does not add blur. |
 | `adaptive`, `tint`, `tintOpacity` | Adapt text to the sampled brightness by default. Use `auto` or a six-digit hex tint. The default tint strength is 0.7. |
 | `shine`, `lightAngle`, `shadow` | Rim intensity, light direction in degrees and shadow strength. Defaults are 1, 0 and 0.5. |
 | `saturation`, `brightness` | Color and luminance multipliers, both 1 by default. |

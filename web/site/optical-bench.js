@@ -1,8 +1,9 @@
 import {download} from './download.js'
+import {sceneItem} from './surface-items.js'
 import {glyph} from './glyphs.js'
 
 const samples=120, warmup=8, longGap=33.34
-const names={tabs:'tab bar',slider:'volume slider',switch:'switch',shape:'logo',wallpaper:'wallpaper picker'}
+const title=scene=>sceneItem(scene).name.toLowerCase()
 const ms=value=>value.toFixed(1)+' ms'
 
 function summary(intervals){
@@ -76,7 +77,7 @@ function surfaceRun(view,progress,done){
       if(intervals.length===samples){
         if(!draws.length)return finish('No glass draws were recorded. Try again after the scene loads.')
         const result={
-          ...base,component:'glass-surface',timestamp:new Date().toISOString(),width,height,
+          ...base,component:sceneItem(base.scene).id,timestamp:new Date().toISOString(),width,height,
           workload:'optical-sweep',warmup,thresholdMs:longGap,
           clock:'requestAnimationFrame timestamp',timeUnit:'ms',
           refractionRange:[start,start+range],rotationDegrees:180,
@@ -146,7 +147,7 @@ export function opticalBench(anchor,describe){
     run.replaceChildren(glyph('play'),'Run benchmark')
     intro.textContent=still?'Reduced motion is on. The animated benchmark is paused.':
       opaque?'The benchmark needs a transparent surface to measure refraction.':
-      `Measure ${samples} browser frame intervals while light and refraction change on the live ${names[scene]}. Your settings return after the test.`
+      `Measure ${samples} browser frame intervals while light and refraction change on the live ${title(scene)}. Your settings return after the test.`
   }
   function cancel(){pending?.('Run cancelled.')}
   function reset(){
@@ -176,7 +177,7 @@ export function opticalBench(anchor,describe){
     show(results,record)
     results.hidden=false
     status.classList.add('optical-announcement')
-    status.textContent='Measured '+record.intervals.length+' intervals on the '+names[record.scene]+'. The 95th percentile was '+ms(record.p95)+'.'
+    status.textContent='Measured '+record.intervals.length+' intervals on the '+title(record.scene)+'. The 95th percentile was '+ms(record.p95)+'.'
   }
   run.onclick=()=>{
     if(pending){cancel();return}
@@ -186,7 +187,7 @@ export function opticalBench(anchor,describe){
     if(document.querySelector('#preview')?.hidden)document.querySelector('#preview-tab')?.click()
     const view=describe()
     if(!view.stage?.isConnected||document.hidden){status.textContent='Open the live preview to begin.';return}
-    status.textContent='Preparing the live '+names[view.scene]+'…'
+    status.textContent='Preparing the live '+title(view.scene)+'…'
     view.stage.append(stop)
     progress(0)
     pending=surfaceRun(view,progress,complete)

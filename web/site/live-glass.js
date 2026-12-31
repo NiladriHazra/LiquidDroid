@@ -3,18 +3,16 @@
 import {mountGlassGroup, mountGlassLens, mountGlassSurface} from './liquiddroid/surface-core.js'
 import {glyph} from './glyphs.js'
 
-import {dockItems} from './snippets.js'
+import {bindAction,buttons,actionSpec,singleMarkup,photoCSS,plainCSS} from './photo-buttons.js'
+import {dockItems,dockCSS} from './snippets.js'
 const names=dockItems.map(([name])=>name)
 const symbols=dockItems.map(([,d])=>d)
 const icon=i=>'<svg viewBox="0 0 24 24" aria-hidden="true"><path d="'+symbols[i]+'"/></svg>'
-const modes={tabs:'Tab bar',slider:'Volume',switch:'Switch',shape:'Logo',wallpaper:'Wallpaper'}
-export function liveGlass(host, onScene, onValue, openControl) {
+export function liveGlass(host, onValue, movePhoto) {
   const q=selector=>host.querySelector(selector)
   const player=q('#live')
-  const buttons=q('#examples')
-  const menu=q('#scenes')
   const item=q('#glass-bar')
-  let scene='tabs', handles=[], tab=0, level=.62, enabled=true
+  let scene='plain', handles=[], tab=0, level=.62, enabled=true
   let previous, hideSearch
   const clean=()=>{
     hideSearch?.()
@@ -24,66 +22,8 @@ export function liveGlass(host, onScene, onValue, openControl) {
     player.replaceChildren()
     item.hidden=true
   }
-  function closeMenu(focus=false){
-    menu.hidden=true
-    buttons.setAttribute('aria-expanded','false')
-    if(focus)buttons.focus({preventScroll:true})
-  }
-  function toggle(){
-    const opening=menu.hidden
-    if(!opening){closeMenu();return}
-    hideSearch?.()
-    buttons.setAttribute('aria-expanded','true')
-    menu.hidden=false
-    menu.querySelector('[aria-pressed=true]').focus({preventScroll:true})
-  }
-  function currentLabel(){
-    buttons.querySelector('span').textContent=modes[scene]
-    for(const b of menu.querySelectorAll('[data-mode]'))b.setAttribute('aria-pressed',String(b.dataset.mode===scene))
-  }
-  for(const [id,name] of Object.entries(modes)){
-    const b=document.createElement('button')
-    b.type='button'
-    b.dataset.mode=id
-    b.textContent=name
-    b.append(glyph('check'))
-    b.onclick=()=>{
-      closeMenu(true)
-      if(id===scene)return
-      scene=id
-      currentLabel()
-      clean()
-      onScene()
-    }
-    menu.append(b)
-  }
-  for(const [id,name] of [['button','Button'],['time','Time picker'],['color','Color picker'],['alert','Delete photo'],['menu-separator','Menu']]){
-    const b=document.createElement('button')
-    b.type='button'
-    b.dataset.control=id
-    b.textContent=name
-    b.onclick=()=>{closeMenu();openControl(id)}
-    menu.append(b)
-  }
-  currentLabel()
-  buttons.onclick=toggle
-  buttons.onkeydown=e=>{if(e.key==='ArrowDown'&&menu.hidden){e.preventDefault();toggle()}}
-  menu.onkeydown=e=>{
-    const list=Array.from(menu.children)
-    const i=list.indexOf(document.activeElement)
-    const target={Home:0,End:list.length-1,ArrowDown:i+1,ArrowUp:i-1}[e.key]
-    if(target!=null){e.preventDefault();list[(target+list.length)%list.length].focus()}
-  }
-  document.addEventListener('keydown',e=>{
-    if(!menu.hidden&&e.key==='Escape'){e.preventDefault();e.stopPropagation();closeMenu(true)}
-    else if(!q('#quick-search').hidden&&e.key==='Escape'){e.preventDefault();e.stopPropagation();hideSearch?.(true)}
-  },true)
-  for(const type of ['focusin','pointerdown'])document.addEventListener(type,e=>{
-    if(!menu.hidden&&!menu.contains(e.target)&&!buttons.contains(e.target))closeMenu()
-    if(!q('#quick-search').hidden&&!e.target.closest('#quick-search,.lens-search'))hideSearch?.()
-  },true)
   function drawTabs(options){
-    player.innerHTML='<div class="lens-set"><div class="lens-tabs"><nav aria-label="Sample destinations">'+
+    player.innerHTML='<style>'+dockCSS+'</style><div class="lens-set"><div class="lens-tabs"><nav aria-label="Sample destinations">'+
       names.map((n,i)=>'<button type="button" data-target="'+i+'">'+icon(i)+'<span>'+n+'</span></button>').join('')+
       '</nav></div><div class="lens-search"><button type="button" aria-label="Find a destination" aria-controls="quick-search" aria-expanded="false"></button></div></div>'
     const box=q('.lens-set'),tabs=q('.lens-tabs'),search=q('.lens-search')
@@ -91,24 +31,15 @@ export function liveGlass(host, onScene, onValue, openControl) {
     open.append(glyph('search'))
     const results=q('#quick-search'), input=results.querySelector('input'), list=results.querySelector('div')
     const group=mountGlassGroup(box,options)
-    const left=mountGlassSurface(tabs,{borderRadius:31})
-    const right=mountGlassSurface(search,{borderRadius:31})
+    const left=mountGlassSurface(tabs,{borderRadius:50})
+    const right=mountGlassSurface(search,{borderRadius:50})
     let lens
     function setTab(i) {
       tab=i
       lens?.update({value:i})
       onValue(names[i])
     }
-    // The colored face travels with the optical boundary. Keep the actual
-    // buttons in place so keyboard focus and hit testing never move.
-    const copy=document.createElement('div')
-    copy.className='lens-ink'
-    copy.dataset.glassCopy=''
-    copy.inert=true
-    copy.setAttribute('aria-hidden','true')
-    copy.innerHTML=names.map((n,i)=>'<span>'+icon(i)+'<span>'+n+'</span></span>').join('')
-    tabs.append(copy)
-    lens=mountGlassLens(tabs,{control:'tabs',value:tab,onChange:setTab,copy})
+    lens=mountGlassLens(tabs,{control:'tabs',value:tab,onChange:setTab})
     handles.push(group,left,right,lens)
     onValue(names[tab])
     hideSearch=(focus=false)=>{
@@ -142,6 +73,21 @@ export function liveGlass(host, onScene, onValue, openControl) {
       open.setAttribute('aria-expanded','true')
       input.focus({preventScroll:true})
     }
+    const events=new AbortController()
+    const listeners={capture:true,signal:events.signal}
+    document.addEventListener('keydown',e=>{
+      if(!results.hidden&&e.key==='Escape'){
+        e.preventDefault()
+        e.stopPropagation()
+        hideSearch?.(true)
+      }
+    },listeners)
+    for(const type of ['focusin','pointerdown'])document.addEventListener(type,e=>{
+      // On WebKit a tap on a result can focus the enclosing main element
+      // between pointerup and click. Keep the result mounted for that click.
+      if(e.type==='focusin' && e.target.contains(host))return
+      if(!results.hidden&&!e.target.closest('#quick-search,.lens-search'))hideSearch?.()
+    },listeners)
     input.oninput=filter
     results.onkeydown=e=>{
       if(e.key==='Enter'&&e.target===input){e.preventDefault();list.querySelector('button')?.click()}
@@ -172,11 +118,31 @@ export function liveGlass(host, onScene, onValue, openControl) {
     search.onpointerdown=()=>move(12)
     search.onpointerleave=search.onpointercancel=()=>move(0)
     search.onpointerup=()=>move(0)
-    handles.push({destroy(){cancelAnimationFrame(frame)}})
+    handles.push({destroy(){
+      cancelAnimationFrame(frame)
+      events.abort()
+      input.oninput=results.onkeydown=null
+      list.replaceChildren()
+    }})
   }
   function create(options){
     host.dataset.scene=scene
     if(scene==='tabs')return drawTabs(options)
+    if(scene==='plain'||buttons[scene]){
+      player.innerHTML=`<style>${scene==='plain'?plainCSS:photoCSS}</style>${singleMarkup(scene)}`
+      const control=player.querySelector('div')
+      handles.push(mountGlassSurface(control,{...options,borderRadius:40}))
+      if(scene==='plain'){
+        const input=control.querySelector('input')
+        input.onfocus=()=>input.select()
+        onValue('')
+      }else{
+        const spec=actionSpec(scene)
+        handles.push(bindAction(control.querySelector('button'),spec,movePhoto,onValue))
+        onValue(spec.active?spec.label:spec.step?'':'Off')
+      }
+      return
+    }
     if(scene==='wallpaper'){
       item.hidden=false
       handles.push(mountGlassSurface(item,{...options,radius:37}))
@@ -197,6 +163,11 @@ export function liveGlass(host, onScene, onValue, openControl) {
     ctrl.setAttribute('aria-label',isSlider?'Volume':'Liquid Glass')
     ctrl.setAttribute('role',scene)
     ctrl.tabIndex=0
+    // Paint above the refracted backdrop and below the separately moving knob.
+    const track=document.createElement('span')
+    track.className='live-track'
+    track.setAttribute('aria-hidden','true')
+    ctrl.append(track)
     const piece=mountGlassSurface(ctrl,{...options,borderRadius:isSlider?22:27})
     const lens=mountGlassLens(ctrl,{control:scene,width:isSlider?46:48,height:isSlider?32:42,
       inset:6,value:isSlider?level:Number(enabled),onChange:value=>{
@@ -209,16 +180,25 @@ export function liveGlass(host, onScene, onValue, openControl) {
   }
   return {
     get scene(){return scene},
+    select(next){
+      if(scene===next)return
+      this.reset()
+      previous=undefined
+      scene=next
+    },
     update(options){
       previous={...previous,...options}
       if(!handles.length)create(previous)
       else handles[0].update(previous)
-      if(scene==='wallpaper')onValue(item.querySelector('span').textContent)
+      if(scene==='wallpaper'||buttons[scene]?.step){
+        const label=item.querySelector('[aria-live]').textContent
+        onValue(label)
+      }
     },
     reset(){
       clean()
       tab=0;level=.62;enabled=true
     },
-    destroy(){closeMenu();clean()}
+    destroy(){this.reset();previous=undefined}
   }
 }

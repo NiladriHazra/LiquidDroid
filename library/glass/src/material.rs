@@ -142,10 +142,13 @@ impl Glass {
             return base.fill(color);
         }
         #[cfg(target_arch = "wasm32")]
-        if let Some(optics) = self.web
-            && optics.software
-        {
-            return optics.software_surface(self, base, r, 0.30, optics.frost * 0.4);
+        if let Some(optics) = self.web {
+            if matches!(profile, LensProfile::Tab) && optics.depth.is_none() {
+                return optics.tab_lens(self, base, r, lift.clamp(0., 1.));
+            }
+            if optics.software {
+                return optics.software_surface(self, base, r, 0.30, optics.frost * 0.4);
+            }
         }
         if self.quality == Quality::Frosted {
             return self.material(base, r, Material::Clear);

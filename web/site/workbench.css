@@ -15,8 +15,6 @@
 #glass-bar svg{height:23px;width:23px;stroke-width:2}
 #glass-bar button:hover{background:#80849345}
 #playground{isolation:isolate;display:grid;place-items:center;position:absolute;inset:0;background:center / cover no-repeat}
-nav section:first-child:has([href="#/glass-surface"]){border-bottom:1px solid var(--line);padding-bottom:12px;margin-bottom:16px}
-nav [href="#/glass-surface"]{color:var(--ink)}
 #languages{flex-wrap:wrap}
 .source-top{gap:5px;justify-content:flex-start}
 #example-file{margin-inline-start:auto;flex-shrink:0}
@@ -24,7 +22,6 @@ nav [href="#/glass-surface"]{color:var(--ink)}
  padding:12px 15px;border-bottom:1px solid var(--line)}
 #install a{color:var(--blue)}#install button{font-size:12px;color:var(--sub);background:var(--panel);max-width:100%}
 #install button code{overflow:auto;white-space:nowrap}
-dialog a{color:var(--blue);text-decoration:underline;text-underline-offset:3px}
 .section-cap{display:flex;align-items:center;justify-content:space-between;gap:12px}
 .custom{border:1px solid var(--line);border-radius:21px;padding:13px 15px 15px;margin:22px 0 38px;container-type:inline-size}
 .section-cap h2{font-size:19px;font-weight:580;margin-left:5px}
