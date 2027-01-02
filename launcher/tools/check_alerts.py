@@ -2,6 +2,7 @@
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import contextmanager
 import os
+import re
 from pathlib import Path
 import time
 
@@ -39,6 +40,7 @@ def check_restored(device, before, original):
 def temporary_access(device, before, original):
     if listeners(device) != before or any(row.partition("/")[0] == PACKAGE for row in before):
         raise Blocked("Expected no previous Liquid Home listener grant.")
+    role = home_role(device) if device.avd in ("LiquidHomeCompat29", "LiquidHomeCompat30") else None
     device.focus()
     try:
         device.identify()
@@ -52,6 +54,8 @@ def temporary_access(device, before, original):
             device.shell("cmd", "notification", "disallow_listener", COMPONENT, "0")
         finally:
             check_restored(device, before, original)
+            if role is not None and home_role(device) != role:
+                raise AssertionError("HOME changed during the temporary grant.")
 
 
 def check_interruption(device, before, original):
@@ -72,6 +76,51 @@ def check_interruption(device, before, original):
         print("Interrupted fixture after grant. Listener set and original Home unchanged.", flush=True)
 
 
+def home_role(device):
+    # API 29/30 lack cmd role get-role-holders. Read only HOME from the
+    # RoleManagerService text dump. Do not log the dump or other holders.
+    device.identify()
+    roles = device.shell("dumpsys", "role")
+    if not re.search(r"name\s*=\s*android\.app\.role\.", roles):
+        raise Blocked("Cannot verify HOME role on this image.")
+    return tuple(" ".join(row.split()) for row in
+                 re.findall(r"name\s*=\s*android\.app\.role\.HOME\b([^}]*)", roles))
+
+
+def compatibility(device):
+    original = device.stable_home()
+    before = listeners(device)
+    role = home_role(device)
+    if device.shell("pm", "list", "packages", PACKAGE):
+        raise Blocked("Expected a new compatibility emulator.")
+    try:
+        device.install()
+        current = device.home_identity()
+        # An implicit single match becomes a system chooser on some Android
+        # 10/11 images. Never answer it or set a default. Check role ownership
+        # separately, including on each interrupted listener grant.
+        if current != original:
+            if current[0] != "android/com.android.internal.app.ResolverActivity":
+                raise Blocked("Installation resolved HOME to a different app.")
+            print("Second HOME candidate routes to the Android system chooser.", flush=True)
+        if home_role(device) != role:
+            raise Blocked("Installing Home changed the actual role holder.")
+        check_restored(device, before, current)
+        exercise(device, current, before, True)
+    finally:
+        try:
+            for package in (PACKAGE + ".test", PACKAGE):
+                device.identify()
+                if "package:" + package in device.shell("pm", "list", "packages", package).splitlines():
+                    if "Success" not in device.run("uninstall", package, timeout=120):
+                        raise AssertionError("Could not remove the compatibility fixture.")
+        finally:
+            check_restored(device, before, original)
+            if home_role(device) != role:
+                raise AssertionError("HOME role changed from pre-install state.")
+            print("Pre-install resolver, HOME role and listeners verified after uninstall.", flush=True)
+
+
 def main():
     if (os.getenv("GITHUB_ACTIONS") != "true" or os.getenv("RUNNER_ENVIRONMENT") != "github-hosted"
             or not os.getenv("RUNNER_TEMP") or os.getenv("ANDROID_AVD_HOME") !=
@@ -88,13 +137,11 @@ def main():
     if sdk is not None:
         if device.shell("getprop", "ro.build.version.sdk") != sdk:
             raise Blocked("Unexpected Android version")
-        original = device.stable_home()
-        device.install()
-        if device.home_identity() != original:
-            raise Blocked("The existing Home resolver changed during installation.")
-    else:
-        original = device.home_identity()
-    before = listeners(device)
+        return compatibility(device)
+    exercise(device, device.home_identity(), listeners(device), False)
+
+
+def exercise(device, original, before, compatibility_build):
     if any(row.partition("/")[0] == PACKAGE for row in before) or device.shell("pm", "list", "packages", POSTER):
         raise Blocked("Expected a new emulator with no Liquid Home listener or alert fixture.")
     apk, = APK.glob("*.apk")
@@ -105,7 +152,7 @@ def main():
         if "Success" not in device.run("install", "--no-streaming", apk, timeout=120):
             raise AssertionError("Fixture installation failed")
         device.identify()
-        if sdk is None:
+        if not compatibility_build:
             device.shell("pm", "grant", POSTER, "android.permission.POST_NOTIFICATIONS")
         result = device.shell("am", "instrument", "-w", POSTER + "/dev.liquiddroid.probe.AlertProbe")
         if "INSTRUMENTATION_RESULT: fixtureCount=4" not in result.splitlines():

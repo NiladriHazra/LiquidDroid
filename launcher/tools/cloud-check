@@ -26,9 +26,11 @@ if [[ "$name" == LiquidHomeCi ]]; then
         "$ANDROID_HOME/build-tools/37.0.0/aapt2" dump badging "$apk" >"$compat/compat.txt"
         grep -Fx "minSdkVersion:'29'" "$compat/compat.txt"
         sha256sum "$apk"
+        failed=0
         for api in 29 30; do
-            bash launcher/tools/compat-avd "$api"
+            bash launcher/tools/compat-avd "$api" || failed=1
         done
+        exit "$failed"
     )
 fi
 df -h "$RUNNER_TEMP" | tail -1
