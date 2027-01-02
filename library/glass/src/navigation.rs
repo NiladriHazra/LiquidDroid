@@ -43,6 +43,13 @@ impl TabState {
         self.selected
     }
     pub fn select(&mut self, index: usize) {
+        // Keyboard activation and controlled updates can arrive without a
+        // pointer-down frame. Give those changes the same minimum lift, but
+        // leave a returning or captured lens on its existing trajectory.
+        #[cfg(target_arch = "wasm32")]
+        if index != self.selected && !self.dragging && !self.lens.active() {
+            self.lens.target(index as f32 * CELL, true);
+        }
         self.selected = index;
         self.preview = index;
         self.dragging = false;
@@ -66,6 +73,9 @@ impl TabState {
 
 #[derive(Clone, Copy, Debug, Default)]
 pub struct PageState {
+    /// Embedded Web handsets may have a larger status inset than the browser.
+    #[cfg(target_arch = "wasm32")]
+    pub top_inset: f32,
     pub collapse: f32,
     pub pull: f32,
     armed: bool,
@@ -158,37 +168,112 @@ impl Glass {
         } else {
             pose
         };
-        let logical = (pose.center + 0.1 * (pose.sample - pose.center)) / CELL;
+        // Track the faster sample while a finger is down. Preserve the
+        // position spring and its velocity on release and immediate re-grab.
+        let lead = if web { 0.55 } else { 0.1 };
+        let logical = (pose.center + lead * (pose.sample - pose.center)) / CELL;
+        #[cfg(target_arch = "wasm32")]
+        let (elasticity, project_labels) = self.web.map_or((0., false), |m| {
+            let moving = !self.reduced_motion && !self.reduced_transparency;
+            (
+                if moving { m.elasticity.min(1.35) } else { 0. },
+                moving
+                    && m.depth.is_none()
+                    && !m.software
+                    && self.quality != crate::Quality::Frosted
+                    && pose.lift > 0.01,
+            )
+        });
+        #[cfg(not(target_arch = "wasm32"))]
+        let (elasticity, project_labels) = (0_f32, false);
         let coordinate = if rtl {
             n as f32 - 1. - logical
         } else {
             logical
         };
-        let left = 6. + cell * coordinate.clamp(-0.08, (n - 1) as f32 + 0.08);
+        let reach = if web {
+            (10. / cell).min(0.13) * elasticity
+        } else {
+            0.08
+        };
+        let left = 6. + cell * coordinate.clamp(-reach, (n - 1) as f32 + reach);
         let (width, height) = LensProfile::Tab.extent(cell, 50., pose.lift);
+        // A scale transform isolates a moving WebGPU effect on a transient
+        // transparent texture. Fit the actual ellipse to the spring instead.
+        let (width, height) = if web {
+            let pressure = pose.lift.clamp(0., 1.) * elasticity;
+            (
+                cell * (1. + pressure * 0.25) * pose.scale_x.min(1.17),
+                (50. + 19. * pressure) * pose.scale_y,
+            )
+        } else {
+            (width, height)
+        };
         let face = el()
             .absolute(left + (cell - width) * 0.5, (58. - height) * 0.5)
             .size(width, height)
-            .radius(height * 0.5)
-            .scale_xy(pose.scale_x, pose.scale_y);
+            .radius(height * 0.5);
+        let face = if web {
+            face
+        } else {
+            face.scale_xy(pose.scale_x, pose.scale_y)
+        };
         let face = if pose.lift > 0.01 {
             // Keep the moving rail out of its own source capture.
             self.moving_lens(face, height * 0.5, LensProfile::Tab, pose.lift, self.body())
         } else if web {
-            let color = Color::srgb(if self.dark { 0x09254c } else { 0xffffff });
-            face.fill(color.alpha(if self.reduced_transparency { 1. } else { 0.63 }))
-                .border(0.7, Color::WHITE.alpha(if self.dark { 0.18 } else { 0.64 }))
+            if self.reduced_transparency {
+                face.fill(Color::srgb(if self.dark { 0x09254c } else { 0xffffff }))
+            } else {
+                let tone = if self.dark { 0x050823 } else { 0x592e12 };
+                let tint = Color::srgb(tone);
+                let amount = if self.dark { 0.32 } else { 0.14 };
+                face.linear_gradient(
+                    std::f32::consts::PI,
+                    [
+                        (0., tint.alpha(amount * 0.78)),
+                        (0.55, tint.alpha(amount)),
+                        (1., tint.alpha(amount * 0.94)),
+                    ],
+                )
+            }
         } else {
             face.fill(self.ink().alpha(if self.dark { 0.15 } else { 0.10 }))
         };
-        let mut bar = self
-            .material(el().key(key).size(w, 58.), 29., Material::RegularSmall)
-            .role("tablist")
-            .child(face);
+        // The rail is a sibling, so a raised lens can protrude. On WebGPU
+        // draw it last to sample the actual glyphs. On CPU the plate is on
+        // its own layer and the foreground projection uses the same pose.
+        let bar = el().key(key).size(w, 58.);
+        let bar = if web {
+            bar.child(self.material(
+                el().absolute(0., 0.).size(w, 58.).a11y_hidden(),
+                29.,
+                Material::RegularSmall,
+            ))
+        } else {
+            self.material(bar, 29., Material::RegularSmall)
+        };
+        let mut bar = bar.role("tablist");
+        let mut foreground = None;
+        if project_labels {
+            foreground = Some(face.a11y_hidden());
+        } else {
+            bar = bar.child(face);
+        }
         for (i, item) in items.iter().enumerate() {
             let selected = i == state.selected;
-            let c = if web && i == state.preview {
-                Color::srgb(if self.dark { 0x81e6ff } else { 0x004ba6 })
+            let coverage = if web && !self.reduced_motion {
+                let t = (1. - (logical - i as f32).abs()).clamp(0., 1.);
+                t * t * (3. - 2. * t)
+            } else {
+                f32::from(i == state.preview)
+            };
+            let magnification = 1. + 0.035 * pose.lift.clamp(0., 1.) * coverage;
+            let c = if web {
+                self.ink().mix(
+                    Color::srgb(if self.dark { 0x46d4ff } else { 0x004ba6 }),
+                    coverage,
+                )
             } else if i == state.preview {
                 self.accent()
             } else {
@@ -220,7 +305,7 @@ impl Glass {
                     cb(s, i);
                 })
                 .child(
-                    icon(item.icon, if web { 25. } else { 23. })
+                    icon(item.icon, if web { 25. * magnification } else { 23. })
                         .color(c)
                         .a11y_hidden(),
                 )
@@ -228,13 +313,13 @@ impl Glass {
                     self.chrome_label(
                         item.label,
                         if web && cell >= 64. {
-                            12.
+                            12. * magnification
                         } else if cell < 74. {
                             10.
                         } else {
                             11.
                         },
-                        if web { 620. } else { 500. },
+                        if web { 550. } else { 500. },
                         c,
                     )
                     .max_w((cell - 3.).max(1.))
@@ -267,12 +352,44 @@ impl Glass {
             };
             bar = bar.child(tab);
         }
+        if let Some(projection) = foreground {
+            bar = bar.child(projection);
+        }
+        #[cfg(target_arch = "wasm32")]
+        if web {
+            // Keep the focus proxy on the selected tab across redraws. Let
+            // the host handle modifier chords and unrelated navigation.
+            let key = key.to_owned();
+            let activate = change.clone();
+            bar = bar.on_key(move |s: &mut S, event, tx| {
+                if event.mods != rune::Mods::NONE {
+                    return false;
+                }
+                let tab = access(s);
+                let index = match event.key {
+                    rune::Key::Home => 0,
+                    rune::Key::End => n - 1,
+                    rune::Key::Left | rune::Key::Right => {
+                        let forward = (event.key == rune::Key::Right) != rtl;
+                        (tab.selected + if forward { 1 } else { n - 1 }) % n
+                    }
+                    _ => return false,
+                };
+                if tab.selected != index {
+                    tab.select(index);
+                    activate(s, index);
+                }
+                tx.focus(format!("{key}-{index}"), true);
+                true
+            });
+        }
         bar.touch_drag_axis(true)
             .claims_drag_axis(true)
             .drag_threshold(3.)
             .on_drag(move |s: &mut S, d, tx| {
                 let end = (n - 1) as f32;
-                let local = ((d.x - 6.) / cell - 0.5).clamp(0., end);
+                let position = (d.x - 6.) / cell - 0.5;
+                let local = position.clamp(0., end);
                 let cursor = if rtl { end - local } else { local };
                 let tab = access(s);
                 let index = cursor.round() as usize;
@@ -291,7 +408,15 @@ impl Glass {
                         tx.haptic(Haptic::Selection);
                     }
                     tab.preview = index;
-                    tab.lens.target(cursor * CELL, true);
+                    // Commit the clamped tab, while the optical center can
+                    // stretch a few points past the end and spring back.
+                    let pull = if web {
+                        reach * ((position - local) / 0.58).tanh()
+                    } else {
+                        0.
+                    };
+                    tab.lens
+                        .target((cursor + if rtl { -pull } else { pull }) * CELL, true);
                 }
             })
     }
@@ -406,6 +531,8 @@ impl Glass {
         let enabled = matches!(action, Some((_, false)));
         let (w, h) = cx.window_size();
         let [top, right, bottom, left] = cx.safe_area();
+        #[cfg(target_arch = "wasm32")]
+        let top = top.max(state.top_inset);
         let usable = (w - left - right - 36.).clamp(1., 550.);
         let x = left + (w - left - right - usable) * 0.5;
         let bottom = bottom.max(cx.keyboard_inset());

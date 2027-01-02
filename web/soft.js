@@ -1,5 +1,7 @@
+import {createPalette} from './spectrum.js'
+
 // Browser fallback for transparent Rune canvases. Only the decoded wallpaper
-// is sampled. The renderer keeps all foreground pixels, hit testing and IME.
+// is sampled. Rune owns geometry, hit testing and IME.
 const clamp = (x, lo, hi) => Math.min(hi, Math.max(lo, x))
 const stride = 8 // x, y, width, height, radius, depth, diffusion, opacity
 
@@ -15,7 +17,8 @@ function backing(width, height) {
 function boxPass(src, dst, width, height, radius, vertical) {
   const n = vertical ? height : width, lines = vertical ? width : height
   const step = vertical ? width * 4 : 4, stride = vertical ? 4 : width * 4
-  const r = Math.min(n - 1, radius), inv = 1 / (r * 2 + 1)
+  const r = Math.min(n - 1, Math.floor(radius))
+  const edge = Math.min(n - 1 - r, radius - r), inv = 1 / ((r+edge) * 2 + 1)
   for (let k = 0; k < lines; k++) {
     const first = k * stride, last = first + (n - 1) * step
     let red = src[first] * (r + 1), green = src[first + 1] * (r + 1), blue = src[first + 2] * (r + 1)
@@ -26,10 +29,17 @@ function boxPass(src, dst, width, height, radius, vertical) {
       blue += src[at + 2]
     }
     for (let i = first; i <= last; i += step) {
-      dst[i] = red * inv
-      dst[i + 1] = green * inv
-      dst[i + 2] = blue * inv
       const before = Math.max(first, i - r * step), after = Math.min(last, i + (r + 1) * step)
+      if (edge) {
+        const prior = Math.max(first, before-step)
+        dst[i] = (red + (src[prior]+src[after])*edge) * inv
+        dst[i+1] = (green + (src[prior+1]+src[after+1])*edge) * inv
+        dst[i+2] = (blue + (src[prior+2]+src[after+2])*edge) * inv
+      } else {
+        dst[i] = red * inv
+        dst[i + 1] = green * inv
+        dst[i + 2] = blue * inv
+      }
       red += src[after] - src[before]
       green += src[after + 1] - src[before + 1]
       blue += src[after + 2] - src[before + 2]
@@ -37,11 +47,67 @@ function boxPass(src, dst, width, height, radius, vertical) {
   }
 }
 
-// Use the same 15% overscan and centered cover crop as Studio::view. Keep
+// Average every source texel. A single large drawImage reduction can
+// preserve a high-frequency pattern as bands, even at "high" quality.
+function half({data, w, h, pad=0}) {
+  const width = Math.ceil((w-2*pad)/2)+2, height = Math.ceil((h-2*pad)/2)+2
+  const pixels = new Uint8ClampedArray(width*height*4)
+  // Preserve one sample of the true boundary for boxPass to repeat. The
+  // first downsampled block can be very different from the edge texel.
+  for (let y=0, p=0; y<height; y++) {
+    const top = clamp((y-1)*2+pad,0,h-1)
+    const dy = y>0 && top+1<h-pad ? w*4 : 0
+    for (let x=0; x<width; x++, p+=4) {
+      const left = clamp((x-1)*2+pad,0,w-1)
+      const i = (top*w+left)*4, j = x>0 && left+1<w-pad ? i+4 : i
+      for (let c=0; c<3; c++) {
+        pixels[p+c] = (data[i+c]+data[j+c]+data[i+dy+c]+data[j+dy+c])*.25
+      }
+      pixels[p+3] = 255
+    }
+  }
+  return {data:pixels, w:width, h:height, pad:1}
+}
+
+// For wide frost use the level that still fits about two samples
+// either side of the ray. Preserve the requested radius in screen space.
+function wideBlur(levels, radius) {
+  const scale = radius < 9 ? 2 : radius < 19 ? 4 : 8
+  for (let step=2; step<=scale; step*=2) {
+    levels[step] ??= half(levels[step/2])
+  }
+  const {data, w, h} = levels[scale]
+  const r = (radius+.5)/scale - .5
+  const row = new Uint8ClampedArray(data.length)
+  const image = new ImageData(w, h)
+  boxPass(data, row, w, h, r, false)
+  boxPass(row, image.data, w, h, r, true)
+  const words = new Uint32Array(image.data.buffer)
+  for (let i=w; i<words.length-w; i+=w) {
+    words[i] = words[i+1]
+    words[i+w-1] = words[i+w-2]
+  }
+  words.copyWithin(0, w, w*2)
+  words.copyWithin(-w, -2*w, -w)
+  boxPass(image.data, row, w, h, r, false)
+  boxPass(row, image.data, w, h, r, true)
+  for (let i=3; i<data.length; i+=4) image.data[i] = 255
+  const tile = backing(w, h)
+  tile.getContext('2d').putImageData(image, 0, 0)
+  const {w:width, h:height} = levels[1]
+  const full = backing(width, height)
+  const out = full.getContext('2d', {willReadFrequently:true})
+  out.drawImage(tile, 1, 1, w-2, h-2, 0, 0, (w-2)*scale, (h-2)*scale)
+  const pixels = out.getImageData(0, 0, width, height).data
+  tile.width = full.width = 0
+  return pixels
+}
+
+// Match Studio::view's centered crop and overscan for each scene. Keep
 // blur levels in wallpaper coordinates, so changing the pan doesn't decode,
 // blur, read back, or resample the source again.
-function backdrop(photo, width, height, scale) {
-  const w = Math.ceil((width + Math.round(width * .15)) * scale)
+function backdrop(photo, width, height, scale, overscan) {
+  const w = Math.ceil((width + Math.round(width * overscan)) * scale)
   const h = Math.ceil(height * scale)
   const texture = backing(w, h)
   const ctx = texture.getContext('2d', {willReadFrequently: true})
@@ -52,6 +118,7 @@ function backdrop(photo, width, height, scale) {
   ctx.drawImage(photo.image, (w - wide) / 2, (h - tall) / 2, wide, tall)
   const source = ctx.getImageData(0, 0, w, h).data
   texture.width = 0
+  const pyramid = {1:{w,h,data:source}}
   const levels = new Map()
   let row
   return {
@@ -60,14 +127,19 @@ function backdrop(photo, width, height, scale) {
       const radius = Math.round(clamp(sigma, 0, 40) * scale * 2) / 2
       if (levels.has(radius)) return levels.get(radius)
       if (radius < .5) return source
-      const pixels = new Uint8ClampedArray(source.length)
-      row ??= new Uint8ClampedArray(source.length)
       const r = Math.max(1, Math.round(radius * 1.22 - .5))
-      boxPass(source, row, w, h, r, false)
-      boxPass(row, pixels, w, h, r, true)
-      if (radius > 1.25) {
-        boxPass(pixels, row, w, h, r, false)
+      let pixels
+      if (r >= 4) {
+        pixels = wideBlur(pyramid, r)
+      } else {
+        pixels = new Uint8ClampedArray(source.length)
+        row ??= new Uint8ClampedArray(source.length)
+        boxPass(source, row, w, h, r, false)
         boxPass(row, pixels, w, h, r, true)
+        if (radius > 1.25) {
+          boxPass(pixels, row, w, h, r, false)
+          boxPass(row, pixels, w, h, r, true)
+        }
       }
       if (levels.size >= 4) levels.delete(levels.keys().next().value)
       levels.set(radius, pixels)
@@ -76,35 +148,115 @@ function backdrop(photo, width, height, scale) {
   }
 }
 
+// A lifted tab looks through the immediately preceding rail. Interpolate
+// its cached edge, falling through rounded corners to the original photo.
+// This is a small, private RGBA tile. It never contains labels or page text.
+function throughRail(rail, x, y, channel, background) {
+  x -= rail.x
+  y -= rail.y
+  if (x < 0 || y < 0 || x >= rail.w - 1 || y >= rail.h - 1) return background
+  const {width, data} = rail.rgba
+  const col = x | 0, row = y | 0
+  const i = (row * width + col) * 4, j = i + 4 * width
+  const u = x - col, v = y - row
+  const a = (1 - u) * (1 - v) * data[i + 3]
+  const b = u * (1 - v) * data[i + 7]
+  const c = (1 - u) * v * data[j + 3]
+  const d = u * v * data[j + 7]
+  return background + ((data[i + channel] - background) * a +
+    (data[i + 4 + channel] - background) * b +
+    (data[j + channel] - background) * c +
+    (data[j + 4 + channel] - background) * d) / 255
+}
+
 // The lens has a flat, single-sample face. Only the curved lip needs the
 // signed-distance normal, edge transport, color separation and reflected ray.
 // Use the same point units and optical settings as library/glass/src/web.wgsl.
-function shade(tile, src, image, x0, y0, w, h, radius, depth, scale, optics, dark, point) {
-  const [power, , red, green, blue, amount, bevel, zoom, split, shine, angle, , sat, gain] = optics
+function shade(tile, src, image, x0, y0, w, h, radius, depth, scale, optics, dark, point, relight, control, rail, lift, dim = 0) {
+  const [power, frost, red, green, blue, amount, bevel, zoom, split, shine, angle, shadow, sat, gain] = optics
+  const panel = depth < 0
+  const raised = rail?.coated && lift > 0
+  depth = Math.abs(depth)
   const {width: pitch, data: dst} = tile
   const {w: sw, h: sh} = image
+  // At glancing angles the ray path through the frosted interior is
+  // shorter. Resolve a narrow band of the original texture at the bevel.
+  const sharp = control && power > 0 ? image.read(0) : src
+  const transmission = sharp === src ? 0 : Math.min(.92, power)
   const halfW = w / 2, halfH = h / 2
   const short = Math.min(halfW, halfH)
   const r = Math.min(radius * scale, short)
-  const lipWidth = Math.max(.01, Math.min(bevel * .7 * scale, r * .84, short * .7))
-  const travel = Math.min(bevel * .63 * scale * power, short * .86)
+  const lipWidth = lift ? Math.max(.01, Math.min(bevel * scale, short * .86)) :
+    Math.max(.01, Math.min(bevel * .7 * scale, r * .84, short * .7))
+  const travel = control ? Math.min(bevel * 1.52 * scale, short * 1.12) * power :
+    Math.min(bevel * .63 * scale * power, short * .86)
   const edge = Math.max(lipWidth, 3 * scale)
+  // Pointer light changes only the bevel. Keep the center of a stationary
+  // pane, including when the light leaves. End caps include rounded corners.
+  const side = Math.ceil(edge)
+  const cap = Math.ceil(Math.max(r, edge))
+  const hasFace = 2 * side < w && 2 * cap < h
+  const ring = relight && hasFace
   const cutX = halfW - r, cutY = halfH - r
   const lx = Math.cos(angle - 2.09), ly = Math.sin(angle - 2.09)
   const film = amount * .26
-  const inv = 1 / zoom
-  const minX = Math.max(0, x0), maxX = Math.min(sw - 1, x0 + w - 1)
-  const minY = Math.max(0, y0), maxY = Math.min(sh - 1, y0 + h - 1)
+  const inv = 1 / (lift ? Math.max(1.07, zoom) : zoom)
+  const minX = lift ? 0 : Math.max(0, x0), maxX = lift ? sw - 1 : Math.min(sw - 1, x0 + w - 1)
+  const minY = lift ? 0 : Math.max(0, y0), maxY = lift ? sh - 1 : Math.min(sh - 1, y0 + h - 1)
+  // At unit zoom the interior of a moving pane samples one contiguous
+  // span per row. Skip the normal, ray rounding and clamps in that span.
+  // The rim and any lens looking through another tile still trace rays.
+  const scan = hasFace && control && !rail && inv === 1 && x0+side >= 0 && x0+w-side <= sw
+  const redFilm = 255*red*film, greenFilm = 255*green*film, blueFilm = 255*blue*film
+  const body = dark ? .08 + .35*depth : 0
+  // A negative depth delegates the foreground coat from WebOptics to the
+  // cached tile. Match the four color stops in WebOptics::coat per scanline.
+  const veil = Math.min(.90, .064 + .36 * depth + frost * .008 + amount * .21)
+  const cr = amount ? 255*red : dark ? 16 : 248
+  const cg = amount ? 255*green : dark ? 33 : 251
+  const cb = amount ? 255*blue : dark ? 57 : 255
   for (let y = 0; y < h; y++) {
     const dy = y + .5 - halfH, ey = Math.abs(dy) - cutY
     const baseY = y0 + halfH + dy * inv - .5
     const falloff = 1 - (y + .5) / h
     const mist = (.018 + .046 * power + .10 * falloff * falloff) * (1 - depth * .36)
+    const sky = Math.max(0,(falloff-.79)/.21)
+    const foot = Math.min(falloff/.13, (.79-falloff)/.66)
+    const coat = panel ? veil + .07*sky - .06*Math.max(0,foot) : 0
+    const reflect = coat * sky * .56
+    // When the entire rail is already in the sample the lens needs
+    // only its front reflection. Leave the two folded edges transparent.
+    const face = raised ? (dark ? .055 : .085) * clamp((Math.min(falloff, 1 - falloff) - .055) / .115, 0, 1) : 0
+    const density = raised ? (dark ? .32 : .14)*(1-lift) : 0
+    const rr = cr*coat + ((dark ? 89 : 255)-cr)*reflect + face*(dark ? 129 : 255) + density*(dark ? 5 : 89)
+    const gg = cg*coat + ((dark ? 120 : 255)-cg)*reflect + face*(dark ? 186 : 255) + density*(dark ? 8 : 46)
+    const bb = cb*coat + ((dark ? 153 : 255)-cb)*reflect + face*255 + density*(dark ? 35 : 18)
+    // The photo is behind the dimmer. The reflected light, surface
+    // color and text are in front of it.
+    const through = (1-coat-face-density) * (1-dim)
+    const skip = (ring || scan) && y >= cap && y < h - cap
+    if (skip && !ring) {
+      const mul = (1-mist)*gain*(1-film)*through
+      const slope = mul*sat, grayGain = mul*(1-sat), light = (1-film)*mist*255*through
+      let j = (clamp(y0+y, minY, maxY)*sw + x0+side)*4
+      const end = (y*pitch + w-side)*4
+      for (let i = (y*pitch + side)*4; i < end; i += 4, j += 4) {
+        const a = src[j], b = src[j+1], c = src[j+2]
+        const gray = a*.213 + b*.715 + c*.072
+        const k = 1-body*Math.max(0,gray/255-.45)
+        const add = gray*grayGain + light
+        dst[i] = k*(a*slope + add + redFilm*through) + rr
+        dst[i+1] = k*(b*slope + add + greenFilm*through) + gg
+        dst[i+2] = k*(c*slope + add + blueFilm*through) + bb
+        dst[i+3] = 255
+      }
+    }
     for (let x = 0; x < w; x++) {
+      if (skip && x === side) x = w - side
       const i = (y * pitch + x) * 4
       const dx = x + .5 - halfW, ex = Math.abs(dx) - cutX
       let sx = x0 + halfW + dx * inv - .5, sy = baseY
-      let coverage = 1, reflection = 0, shade = 0, dispersion = 0
+      let coverage = 1, reflection = 0, shade = 0, dispersion = 0, clarity = 0
       let nx = 0, ny = 0
       if (ex > r - edge || ey > r - edge || (ex > 0 && ey > 0)) {
         let distance
@@ -143,34 +295,66 @@ function shade(tile, src, image, x0, y0, w, h, radius, depth, scale, optics, dar
           const glow = (.15 * lip + .32 * rim + .55 * focus) *
             (.10 + spec * .78 + .19 * Math.abs(ny)) * (.48 + power * .86)
           reflection = Math.min(.97, shine * (glow + rim * touch * .48 + .15 * lip * Math.max(-light, 0)))
+          if (control) {
+            const key = clamp(.63 - .38 * dx / halfW * light + .10 * light, 0, 1)
+            clarity = transmission * clamp((lip - .04) * 2.35, 0, 1)
+            const glint = (.032 + .42 * spec * key) * focus
+            const depthLight = (.024 + .083 * spec * key) * rim + lip * .066 * Math.max(-light, 0)
+            reflection = Math.min(.87, shine * (glint + depthLight + rim * touch * .36))
+          }
           shade = lip * (.08 + power * .1) * (1 - spec)
-          const bend = lip * (travel + touch * scale)
+          let bend = (control ? .24*u*u + .62*lip : lip) * travel + lip * touch * scale
+          dispersion = lip * 4.5 * scale * split
+          if (lift) {
+            const slope = Math.sqrt(lip), vertical = ny * ny
+            const fold = lift * Math.min(26 * scale, short * .86) * slope * (.3 + .7 * vertical)
+            const inward = .2 * Math.min(lipWidth * 1.56, short * 1.12) * (.18 * u * u + .82 * lip)
+            bend = clamp((inward - fold) * power, -16 * scale, 16 * scale)
+            dispersion = lip * (1.8 * lift + 4.5 * split) * power * scale
+            const band = clamp((slope - .32 - .06 * vertical) * 8, 0, 1) * clamp((1 - slope) * 4, 0, 1)
+            shade = Math.min(.63, band * lift * (.16+.84*vertical) * shadow * (raised ? dark ? .91 : .57 : 1.04))
+            const glint = (.04 + .32 * spec) * Math.max(0, 1 - Math.abs(d - .9) * 1.4)
+            const caustic = .085 * vertical * Math.max(0, 1 - Math.abs(slope - .43) * 21)
+            reflection = Math.min(.85, shine * (glint + caustic))
+          }
           sx -= nx * bend
           sy -= ny * bend
-          dispersion = lip * 4.5 * scale * split
         }
       }
       const px = clamp(Math.round(sx), minX, maxX)
       const py = clamp(Math.round(sy), minY, maxY)
       const j = (py * sw + px) * 4
       let a = src[j], b = src[j + 1], c = src[j + 2]
-      if (dispersion > .25) {
+      if (rail) {
+        a = throughRail(rail, sx + nx * dispersion, sy + ny * dispersion, 0, a)
+        b = throughRail(rail, sx, sy, 1, b)
+        c = throughRail(rail, sx - nx * dispersion, sy - ny * dispersion, 2, c)
+      } else if (dispersion > .25) {
         const ox = Math.round(nx * dispersion), oy = Math.round(ny * dispersion)
-        a = src[4 * (clamp(py + oy, minY, maxY) * sw + clamp(px + ox, minX, maxX))]
-        c = src[4 * (clamp(py - oy, minY, maxY) * sw + clamp(px - ox, minX, maxX)) + 2]
+        const ir = 4 * (clamp(py + oy, minY, maxY) * sw + clamp(px + ox, minX, maxX))
+        const ib = 4 * (clamp(py - oy, minY, maxY) * sw + clamp(px - ox, minX, maxX)) + 2
+        a = src[ir] + (sharp[ir] - src[ir]) * clarity
+        b += (sharp[j + 1] - b) * clarity
+        c = src[ib] + (sharp[ib] - src[ib]) * clarity
+      } else if (clarity > 0) {
+        a += (sharp[j] - a) * clarity
+        b += (sharp[j + 1] - b) * clarity
+        c += (sharp[j + 2] - c) * clarity
       }
       const gray = a * .213 + b * .715 + c * .072
-      // Rune's translucent coat supplies the remaining body tint and rim.
+      // The panel coat follows the curved edge while transmitting its glint.
       const contrast = dark ? 1 - (.08 + .35 * depth) * Math.max(0, gray / 255 - .45) : 1
       const k = (1 - reflection) * (1 - shade) * contrast
       const mul = k * (1 - mist) * gain * (1 - film)
       const add = k * (1 - film) * mist * 255 + reflection * 255 + gray * mul * (1 - sat)
-      dst[i] = a * mul * sat + add + k * red * film * 255
-      dst[i + 1] = b * mul * sat + add + k * green * film * 255
-      dst[i + 2] = c * mul * sat + add + k * blue * film * 255
+      const glint = panel ? reflection*coat*46 : 0
+      dst[i] = (a * mul * sat + add + k * redFilm)*through + rr + glint
+      dst[i + 1] = (b * mul * sat + add + k * greenFilm)*through + gg + glint
+      dst[i + 2] = (c * mul * sat + add + k * blueFilm)*through + bb + glint
       dst[i + 3] = coverage * 255
     }
   }
+  return ring ? {side, cap} : null
 }
 
 function parameters(values) {
@@ -183,10 +367,10 @@ function parameters(values) {
   return v
 }
 
-export function createLayer(canvas) {
+export function createLayer(canvas, onSampleable, projectContent) {
   const style = canvas.style
   const keys = ['background-color', 'background-image', 'background-repeat',
-    'background-size', 'background-position', 'position']
+    'background-size', 'background-position', 'background-blend-mode', 'position']
   const saved = keys.map(k => [k, style.getPropertyValue(k), style.getPropertyPriority(k)])
   const host = document.createElement('div')
   host.setAttribute('aria-hidden', 'true')
@@ -201,24 +385,47 @@ export function createLayer(canvas) {
   host.style.left = host.style.top = '0px'
   const ctx = pixels.getContext('2d')
   const tiles = []
-  let width = canvas.clientWidth, height = canvas.clientHeight, pan = .5
+  let width = canvas.clientWidth, height = canvas.clientHeight, pan = .5, overscan = .15, travel = 0
   let photo, image, frame = 0, closed = false, unavailable = false
-  let panes = [], lens, follow = false, pointer = null, dark, opaque, scene
-  let version = 0, active = false
-  let movement, hostWidth, hostHeight
+  let panes = [], lens, follow = false, pointer = null, dark, opaque, scene, projection
+  let version = 0, active = false, draws = 0, updates = 0
+  let movement, hostWidth, hostHeight, palette, paletteError = false
 
+  // The transparent Rune canvas sits above the optical backing. Let the
+  // browser composite the dimmer below the text and above both kinds of
+  // wallpaper without rasterizing a full-screen rectangle in Wasm.
+  let dim = 0, sampleable = false, behind = false
+  function sampling(ok) {
+    if (paletteError || ok === sampleable) return
+    sampleable = ok
+    onSampleable?.(ok)
+  }
+  function dimmer(amount) {
+    // The active panel stays in front of its dimmer. When the wallpaper
+    // cannot be sampled, multiply it in CSS beneath the Rune foreground.
+    const next = active && !!amount && panes.some((n,i)=>i%stride===5 && n<0)
+    if (dim === amount && next === behind) return
+    const shade = amount ? 'rgba(0,0,0,' + amount + ')' : 'transparent'
+    pixels.style.backgroundColor = next ? shade : 'transparent'
+    style.backgroundColor = next ? 'transparent' : shade
+    style.backgroundBlendMode = !next && amount ? 'multiply' : 'normal'
+    dim = amount
+    behind = next
+  }
   function wallpaper() {
     if (!photo) return
-    const extra = Math.round(width * .15)
+    const extra = Math.round(width * overscan)
     const size = Math.max(width + extra, height * photo.ratio) + 'px auto'
-    const x = 'calc(50% + ' + extra * (.5 - pan) + 'px) center'
+    const x = 'calc(50% + ' + extra * (.5 - clamp(pan + travel, 0, 1)) + 'px) center'
     style.backgroundPosition = host.style.backgroundPosition = x
     host.style.backgroundSize = size
     style.backgroundSize = active ? '0 0' : size
   }
   function visible(on) {
+    if (!on) projection?.clear()
     if (on === active) return
     active = on
+    dimmer(dim)
     host.style.display = on ? 'block' : 'none'
     wallpaper()
     if (!on) {
@@ -282,9 +489,9 @@ export function createLayer(canvas) {
     if (!back.width || !back.height) return
     const dx = (box.left - back.left) * width / back.width + canvas.clientLeft
     const dy = (box.top - back.top) * height / back.height + canvas.clientTop
+    watchPosition(box)
     if (Math.abs(dx) > .1) host.style.left = parseFloat(host.style.left) + dx + 'px'
     if (Math.abs(dy) > .1) host.style.top = parseFloat(host.style.top) + dy + 'px'
-    watchPosition(box)
   }
   function paint() {
     frame = 0
@@ -308,9 +515,10 @@ export function createLayer(canvas) {
       ctx.clearRect(0, 0, w, h)
     }
     try {
-      image ??= backdrop(photo, width, height, scale)
-      const shift = Math.round((image.w - w) * pan)
+      image ??= backdrop(photo, width, height, scale, overscan)
+      const shift = Math.round((image.w - w) * clamp(pan + travel, 0, 1))
       const shadow = lens[11]
+      let drawn = false, panel, projected = false
       tiles.length = panes.length / stride
       for (let n = 0; n < panes.length; n += stride) {
         const x = Math.round(panes[n] * scale), y = Math.round(panes[n + 1] * scale)
@@ -330,29 +538,75 @@ export function createLayer(canvas) {
           const output = node.getContext('2d')
           tile = tiles[n / stride] = {node, output, rgba: output.createImageData(node.width, node.height)}
         }
-        const key = [version, x + shift, y, tw, th, radius, depth, sigma, spot?.x, spot?.y].join(',')
-        if (tile.key !== key) {
-          shade(tile.rgba, image.read(sigma), image, x + shift, y, tw, th, radius, depth, scale, lens, dark, spot)
+        // WebOptics encodes pressure as negative diffusion for tab lenses.
+        const lift = sigma < 0 ? -sigma : 0
+        const rail = lift ? tiles[n / stride - 1] : null
+        // Rune draws the labels at native density on a transparent canvas.
+        // Project that live foreground without reading or copying its pixels.
+        if (lift && projectContent && scene !== 'launcher' && lens[0] && canvas.parentElement) {
+          projection ??= projectContent(canvas,canvas.parentElement,true)
+          const width = panes[n+2], height = panes[n+3]
+          projection.draw(canvas,{x:0,y:0},panes[n]+width/2,panes[n+1]+height/2,
+            width,height,1,1,lift*Math.min(1,lens[0]))
+          projected = true
+        }
+        const shadeBehind = depth < 0 ? dim : 0
+        const key = [version, x + shift, y, tw, th, radius, depth, sigma, scale, shadeBehind, rail?.key].join(',')
+        const relight = tile.key === key
+        if (!relight || tile.lightX !== spot?.x || tile.lightY !== spot?.y) {
+          const ring = shade(tile.rgba, image.read(sigma), image, x + shift, y, tw, th,
+            radius, depth, scale, lens, dark, spot, relight, scene !== 'launcher', rail, lift, shadeBehind)
           // WebKit shadows can sample beyond the drawImage source crop.
           // Clear a larger previous pose before reusing its backing store.
           if (tile.w > tw || tile.h > th) tile.output.clearRect(0, 0, tile.node.width, tile.node.height)
-          tile.output.putImageData(tile.rgba, 0, 0, 0, 0, tw, th)
+          if (ring) {
+            const {side, cap} = ring
+            tile.output.putImageData(tile.rgba, 0, 0, 0, 0, tw, cap)
+            tile.output.putImageData(tile.rgba, 0, 0, 0, th - cap, tw, cap)
+            tile.output.putImageData(tile.rgba, 0, 0, 0, cap, side, th - 2 * cap)
+            tile.output.putImageData(tile.rgba, 0, 0, tw - side, cap, side, th - 2 * cap)
+          } else {
+            tile.output.putImageData(tile.rgba, 0, 0, 0, 0, tw, th)
+          }
+          tile.lightX = spot?.x
+          tile.lightY = spot?.y
+          tile.x = x + shift
+          tile.y = y
           tile.w = tw
           tile.h = th
+          tile.coated = depth < 0
           tile.key = key
         }
-        ctx.globalAlpha = alpha
-        ctx.shadowColor = 'rgba(0,8,35,' + shadow * .46 + ')'
-        ctx.shadowBlur = shadow ? Math.min(12, th * .10) : 0
-        ctx.shadowOffsetY = shadow ? Math.min(5, th * .052) : 0
+        // A small child such as the picker's segmented control already
+        // sits over a coated pane. Transmit part of its parent's color.
+        const nested = panel && !lift && depth >= 0 && x >= panel.x && y >= panel.y &&
+          x + tw <= panel.right && y + th <= panel.bottom
+        ctx.globalAlpha = nested ? alpha*.46 : alpha
+        if (depth < 0) panel = {x,y,right:x+tw,bottom:y+th}
+        // A canvas crops the blur at its own boundary. Leave room for the
+        // penumbra on snug picker hosts so there is no straight cutoff line.
+        const space = Math.max(0, Math.min(x, y, w - x - tw, h - y - th))
+        const blur = shadow ? Math.min(12, th * .10, space * .54) : 0
+        ctx.shadowColor = 'rgba(0,8,35,' + shadow * .46 * Math.min(1, space / 15) + ')'
+        ctx.shadowBlur = blur
+        ctx.shadowOffsetY = Math.min(5, blur * .42)
         ctx.drawImage(tile.node, 0, 0, tw, th, x, y, tw, th)
+        drawn = true
+      }
+      if (!projected) projection?.clear()
+      if (drawn) {
+        draws++
+        sampling(true)
       }
       visible(true)
-      place()
+      // Moving a panel inside the canvas does not move the canvas. Resize,
+      // scroll and intersection observers handle changes to the host box.
+      if (!movement || host.parentNode !== canvas.parentNode) place()
     } catch (error) {
       // Cross-origin images can be displayed but must not be sampled. Keep
       // Rune's original coat and CSS wallpaper until a new backdrop arrives.
       unavailable = true
+      sampling(false)
       image = null
       visible(false)
       if (error.name !== 'SecurityError') console.warn('LiquidDroid software glass unavailable', error.name)
@@ -404,12 +658,25 @@ export function createLayer(canvas) {
       wallpaper()
       request()
     },
-    configure(values, config, track, id) {
+    configure(values, config, track, id, moving = false) {
+      const extent = moving ? .4 : .15
+      if (overscan !== extent) {
+        overscan = extent
+        travel = 0
+        image = null
+        version++
+        wallpaper()
+        request()
+      }
       const next = parameters(values)
       const changed = !lens || dark !== config[0] || opaque !== config[1] || track !== follow ||
         scene !== id || next.some((n, i) => n !== lens[i])
       if (!changed) return
-      if (scene && scene !== id) panes = []
+      if (scene && scene !== id) {
+        panes = []
+        palette?.remove()
+        palette = null
+      }
       scene = id
       lens = next
       dark = config[0]
@@ -419,19 +686,51 @@ export function createLayer(canvas) {
       version++
       request()
     },
-    layout(next) {
-      if (closed || next.length % stride || (next.length === panes.length &&
-          next.every((n, i) => Math.abs(n - panes[i]) < .01))) return
+    layout(next, amount = 0, shift = 0) {
+      if (closed || next.length % stride) return
+      if (travel === shift && next.length === panes.length &&
+          next.every((n, i) => Math.abs(n - panes[i]) < .01)) {
+        dimmer(amount)
+        return
+      }
+      if (travel !== shift) {
+        travel = shift
+        wallpaper()
+        updates++
+      }
       panes = Float32Array.from(next)
+      dimmer(amount)
       // Rune reports the current drawn geometry during its own frame. Don't
       // defer that update to a second frame or create an independent loop.
       cancelAnimationFrame(frame)
       paint()
     },
+    palette(data, pixels) {
+      if (closed || paletteError) return
+      if (!data.length || !active) {
+        palette?.remove()
+        palette = null
+        return
+      }
+      try {
+        palette ??= createPalette(host.shadowRoot, pixels)
+        palette.update(data)
+      } catch {
+        // If a browser denies Canvas access, restore the full Rune controls
+        // on the next commit. Never leave a transparent slider or field.
+        palette?.remove()
+        palette = null
+        sampling(false)
+        paletteError = true
+      }
+    },
+    get draws() { return draws },
+    get updates() { return updates },
     pan(next) {
       if (pan === next) return
       pan = next
       wallpaper()
+      if (photo && width && height) updates++
       request()
     },
     close() {
@@ -444,6 +743,7 @@ export function createLayer(canvas) {
       window.removeEventListener('scroll', place, true)
       cancelAnimationFrame(frame)
       events.forEach(type => canvas.removeEventListener(type, light))
+      projection?.destroy()
       host.remove()
       photo?.release()
       image = photo = null

@@ -1,7 +1,7 @@
 import * as React from 'react'
 import { createRoot } from 'react-dom/client'
-import { GlassSurface } from 'liquiddroid-web/surface'
-import { mountGlassSurface } from 'liquiddroid-web/surface-core'
+import GlassSurface, { GlassGroup, GlassLens } from 'liquiddroid-web/surface'
+import { mountGlassSurface, mountGlassGroup, mountGlassLens } from 'liquiddroid-web/surface-core'
 
 const root = createRoot(document.querySelector('#app')!)
 const errors: string[] = []
@@ -10,6 +10,8 @@ const stage = React.createRef<HTMLDivElement>()
 const pill = React.createRef<HTMLDivElement>()
 
 function Controls() {
+  const names = ['Explore', 'Listen', 'Saved']
+  const [index, setIndex] = React.useState(0)
   const [selection, select] = React.useState('Explore')
   const photo = {
     backdrop: './pearl.png', backdropRoot: stage, radius: 48, tint: '#172739',
@@ -17,13 +19,17 @@ function Controls() {
     shadow: .66, frost: 2.5, onError: report,
   }
   return <div ref={stage} id="stage">
-    <div className="controls">
-      <GlassSurface {...photo} ref={pill} role="group" aria-label="Library" className="tabs">
-        {['Explore', 'Listen', 'Saved'].map(name =>
-          <button key={name} aria-pressed={name === selection}
-            onClick={() => select(name)}>{name}</button>)}
+    <GlassSurface className="plate" backdrop={stage} width={320} height={72} borderRadius={40}
+      intro={false} style={{position:'absolute',bottom:8}}>Plate</GlassSurface>
+    <GlassGroup className="controls" {...photo} merge={18} intro={false}>
+      <GlassSurface ref={pill} role="group" aria-label="Library" className="tabs"
+        width={360} height={64} borderRadius={32} intro={false}>
+        <nav style={{display:'flex', gap:2}}>
+          {names.map(name => <button key={name}>{name}</button>)}
+        </nav>
+        <GlassLens value={index} onChange={i => { setIndex(i); select(names[i]) }}/>
       </GlassSurface>
-      <GlassSurface {...photo} className="search">
+      <GlassSurface className="search" width={64} height={64} borderRadius={32} intro={false}>
         <button aria-label="Search" onClick={() => select('Search')}>
           <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor"
             strokeWidth="2.2" strokeLinecap="round">
@@ -31,8 +37,8 @@ function Controls() {
           </svg>
         </button>
       </GlassSurface>
-    </div>
-    <GlassSurface className="readout" radius={14} frost={9}>{selection}</GlassSurface>
+    </GlassGroup>
+    <GlassSurface className="readout" backdrop={null} radius={14} frost={9}>{selection}</GlassSurface>
   </div>
 }
 
@@ -50,12 +56,13 @@ function probe() {
   const url = image.toDataURL()
   const lens = mountGlassSurface(host, {
     backdrop: url, backdropRoot: '#grid', backdropFit: 'fill',
-    radius: 40, refraction: 0, dispersion: 0, depth: 20, frost: 0, onError: report,
+    // The coordinate probe reads transmitted pixels without the adaptive tint.
+    radius: 40, refraction: 0, dispersion: 0, depth: 20, frost: 0, tintOpacity: 0, shine: 0, onError: report,
   })
   function read(x: number, y: number) {
     return Array.from(host.querySelector('canvas')!.getContext('2d')!.getImageData(x, y, 1, 1).data)
   }
   return { host, lens, read, url }
 }
-Object.assign(window, { stage, pill, probe, errors, mountGlassSurface, closeApp: () => root.unmount() })
+Object.assign(window, { stage, pill, probe, errors, mountGlassSurface, mountGlassGroup, mountGlassLens, closeApp: () => root.unmount() })
 root.render(<React.StrictMode><Controls/></React.StrictMode>)

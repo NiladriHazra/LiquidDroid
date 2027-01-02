@@ -4,10 +4,12 @@ use std::cell::RefCell;
 
 #[wasm_bindgen]
 extern "C" {
-    #[wasm_bindgen(typescript_type = "(value: number | boolean | string) => void")]
+    #[wasm_bindgen(
+        typescript_type = "(value: number | boolean | string, snapshot: boolean) => void"
+    )]
     pub type Change;
     #[wasm_bindgen(method, js_name = call)]
-    fn report(this: &Change, ctx: &JsValue, value: &JsValue);
+    fn report(this: &Change, ctx: &JsValue, value: &JsValue, snapshot: bool);
 }
 #[derive(Default)]
 pub(super) struct Binding {
@@ -29,10 +31,115 @@ impl Value {
         }
     }
 }
+// Round-trip the same local, timezone-free values exposed by current().
+// Reject incomplete edits and invalid dates without disturbing either wheel.
+fn date_input(text: &str) -> Option<DateValue> {
+    let (year, rest) = text.split_once('-')?;
+    let (month, day) = rest.split_once('-')?;
+    if (year.len(), month.len(), day.len()) != (4, 2, 2)
+        || ![year, month, day]
+            .iter()
+            .all(|s| s.bytes().all(|b| b.is_ascii_digit()))
+    {
+        return None;
+    }
+    let y = year.parse().ok()?;
+    if !(1900..=2100).contains(&y) {
+        return None;
+    }
+    DateValue::new(y, month.parse().ok()?, day.parse().ok()?)
+}
+
+fn iso_date(date: DateValue) -> String {
+    format!("{:04}-{:02}-{:02}", date.year(), date.month(), date.day())
+}
+
+fn time_input(text: &str) -> Option<TimeValue> {
+    let (hour, minute) = text.split_once(':')?;
+    if hour.len() != 2
+        || minute.len() != 2
+        || !hour
+            .bytes()
+            .chain(minute.bytes())
+            .all(|b| b.is_ascii_digit())
+    {
+        return None;
+    }
+    TimeValue::hm(hour.parse().ok()?, minute.parse().ok()?)
+}
+
 impl Demo {
+    pub(super) fn set_date(&mut self, value: DateValue) {
+        if self.id == "date-time" {
+            self.align_appointment(value);
+        }
+        if self.date.selected() != Some(value) {
+            self.date.set_selected(Some(value));
+        }
+        if self.wheel_date.value() != value {
+            self.wheel_date.set_value(
+                value,
+                DateValue::new(1900, 1, 1).unwrap(),
+                DateValue::new(2100, 12, 31).unwrap(),
+                false,
+            );
+        }
+    }
+
+    fn set_calendar(&mut self, text: &str) {
+        use ld::rune_kit::headless::{DatePickerEvent, DateRange, Weekday};
+        if text.is_empty() {
+            self.date.set_selected(None);
+            self.date.set_selected_range(None);
+            self.extra_dates.clear();
+        } else if self.selected == 1 {
+            if let Some(mut dates) = text.split(',').map(date_input).collect::<Option<Vec<_>>>() {
+                dates.sort_unstable();
+                dates.dedup();
+                if let Some(last) = dates.last() {
+                    self.date.focus_date(*last);
+                }
+                self.extra_dates = dates;
+            }
+        } else if self.date.is_range_mode() {
+            if let Some((start, end)) = text.split_once('/') {
+                if let (Some(a), Some(b)) = (date_input(start), date_input(end)) {
+                    self.date.set_selected_range(Some(DateRange::new(a, b)));
+                }
+            } else if let Some(start) = date_input(text) {
+                self.date.set_selected_range(None);
+                let _ = self
+                    .date
+                    .step(DatePickerEvent::Select(start), Weekday::Sunday, None, None);
+            }
+        } else if let Some(date) = date_input(text) {
+            self.set_date(date);
+        }
+    }
+
+    fn set_time(&mut self, value: TimeValue) {
+        let step = if self.mobile { 5 } else { 1 };
+        let value = TimeValue::hm(value.hour(), value.minute() / step * step).unwrap();
+        if self.time.value() != value {
+            self.time
+                .set_value(value, ld::rune_kit::HourCycle::H12, step, false);
+        }
+    }
+
+    pub(super) fn query(&self) -> &str {
+        self.places
+            .as_ref()
+            .map_or(&self.search.text, |p| &p.editor.text)
+    }
+
     fn current(&self) -> Value {
         use Value::*;
         match self.id.as_str() {
+            "scaffold" if self.mobile => Number(if self.picked {
+                self.selected as f64
+            } else {
+                -1.
+            }),
             "dock" | "tab-host" | "scaffold" => Number(self.tabs.selected() as f64),
             "switch" | "app" | "theme" | "pane" | "icon-button" | "badge" | "unavailable"
             | "host" => Flag(self.on),
@@ -52,27 +159,50 @@ impl Demo {
             }
             "color" | "color-well" => {
                 let [r, g, b] = self.color.to_srgb8();
-                Text(format!("#{r:02x}{g:02x}{b:02x}"))
+                let a = (self.alpha * 255.).round() as u8;
+                if a == 255 {
+                    Text(format!("#{r:02x}{g:02x}{b:02x}"))
+                } else {
+                    Text(format!("#{r:02x}{g:02x}{b:02x}{a:02x}"))
+                }
             }
-            "search" => Text(self.search.text.clone()),
+            "search" => Text(self.query().to_owned()),
             "editor" => Text(self.edit.text.clone()),
             "alert" => Flag(self.picked),
             "sheet" => Flag(self.sheet.target() != Detent::Closed),
             "popover" => Flag(self.modal.is_visible()),
-            "timer" | "countdown" => Number(if self.id == "timer" {
+            "timer" | "countdown" => Number(if let Some(duration) = &self.duration {
+                duration.seconds() as f64
+            } else if self.id == "timer" {
                 self.seconds.floor()
             } else {
-                60. - self.seconds.floor()
+                (f64::from(self.countdown_length()) - self.seconds.floor()).max(0.)
             }),
+            "calendar" if self.selected == 1 => Text(
+                self.extra_dates
+                    .iter()
+                    .copied()
+                    .map(iso_date)
+                    .collect::<Vec<_>>()
+                    .join(","),
+            ),
+            "calendar" if self.date.is_range_mode() => {
+                Text(if let Some(anchor) = self.date.range_anchor() {
+                    iso_date(anchor)
+                } else if let Some(range) = self.date.selected_range() {
+                    format!("{}/{}", iso_date(range.start), iso_date(range.end))
+                } else {
+                    String::new()
+                })
+            }
             "calendar" | "date" | "date-time" | "time" => {
-                let date = if self.id == "calendar" {
+                let date = if self.id == "calendar" || self.id == "date-time" && self.selected == 2
+                {
                     self.date.selected()
                 } else {
                     Some(self.wheel_date.value())
                 };
-                let date = date
-                    .map(|t| format!("{:04}-{:02}-{:02}", t.year(), t.month(), t.day()))
-                    .unwrap_or_default();
+                let date = date.map(iso_date).unwrap_or_default();
                 let t = self.time.value();
                 let time = format!("{:02}:{:02}", t.hour(), t.minute());
                 Text(match self.id.as_str() {
@@ -119,7 +249,7 @@ impl Binding {
             };
             let mut prev = self.last.borrow_mut();
             if prev.as_ref() != Some(&value) {
-                handler.report(&JsValue::NULL, &value.js());
+                handler.report(&JsValue::NULL, &value.js(), prev.is_none());
                 *prev = Some(value);
             }
         }
@@ -154,6 +284,40 @@ impl Surface {
         self.stats.events.reset();
         self.app.update(|_, _| {});
     }
+    pub fn duration_wheels(&self, visible: bool) {
+        self.app.update_if(move |s, _| {
+            let d = &mut s.demo;
+            if !matches!(d.id.as_str(), "timer" | "countdown") || d.duration.is_some() == visible {
+                return false;
+            }
+            d.active = false;
+            d.started = None;
+            d.seconds = 0.;
+            d.duration = visible.then(|| pickers::DurationWheels::new(d.id == "countdown"));
+            s.stats.events.reset();
+            true
+        });
+    }
+    /// Swap the example as one transaction. No in-flight tab, sheet or drag
+    /// from the previous layout should change the new example.
+    pub fn mobile_gallery(&self, enabled: bool) {
+        self.app.update_if(move |s, tx| {
+            if s.demo.mobile == enabled || s.home.is_some() {
+                return false;
+            }
+            tx.instant();
+            s.stats.events.reset();
+            s.stats.panes.reset();
+            let mut next = Demo::new(&s.demo.id, s.today);
+            next.label = std::mem::take(&mut s.demo.label);
+            if enabled {
+                next.use_mobile_example();
+            }
+            s.demo = next;
+            true
+        });
+    }
+
     pub fn set_number(&self, n: f64) {
         if !n.is_finite() {
             return;
@@ -176,10 +340,77 @@ impl Surface {
             let d = &mut s.demo;
             let animate = d.control_width.get() > 0. && !d.reduced.get();
             match d.id.as_str() {
+                "wallpaper" | "wallpaper-layer" | "portable" | "host" if d.mobile => {
+                    let value = if d.id == "wallpaper-layer" {
+                        n.clamp(0., 1.) as f32
+                    } else {
+                        f32::from(n != 0.)
+                    };
+                    d.on = value >= 0.5;
+                    d.value = value;
+                    d.selected = usize::from(d.on);
+                    d.backdrop.move_to(value);
+                }
+                "scaffold" if d.mobile => {
+                    d.selected = (n as usize).min(17);
+                    d.picked = n >= 0.;
+                }
+                "icon" if d.mobile => d.selected = usize::from(n != 0.),
+                "alert" => {
+                    let deleted = n != 0.;
+                    if d.picked == deleted {
+                        return false;
+                    }
+                    d.picked = deleted;
+                    d.modal.set(false);
+                }
+                "popover" => {
+                    let visible = n != 0.;
+                    if d.modal.is_visible() == visible {
+                        return false;
+                    }
+                    d.modal.set(visible);
+                    tx.wake_after(Duration::ZERO);
+                }
+                "sheet" => {
+                    let visible = n != 0.;
+                    if (d.sheet.target() != Detent::Closed) == visible {
+                        return false;
+                    }
+                    if visible {
+                        d.sheet.show(Detent::Medium);
+                    } else {
+                        d.sheet.dismiss();
+                    }
+                    tx.wake_after(Duration::ZERO);
+                }
+                "menu-item" | "menu-separator" | "actions" => {
+                    let last = if d.id == "menu-separator" || d.mobile {
+                        1
+                    } else {
+                        2
+                    };
+                    let next = (n as usize).min(last);
+                    if d.selected == next && d.picked == (n >= 0.) {
+                        return false;
+                    }
+                    d.selected = next;
+                    d.picked = n >= 0.;
+                }
                 "dock" | "tab-host" | "scaffold" => {
-                    let next = (n as usize).min(3);
+                    let last = if d.mobile && d.id == "tab-host" { 1 } else { 3 };
+                    let next = (n as usize).min(last);
                     if next == d.tabs.selected() {
                         return false;
+                    }
+                    if animate && d.mobile && d.id == "tab-host" {
+                        d.motion.segment_value(
+                            "library",
+                            d.control_width.get(),
+                            2,
+                            d.tabs.selected(),
+                            next,
+                        );
                     }
                     d.tabs.select(next);
                 }
@@ -204,39 +435,175 @@ impl Surface {
                     }
                     d.selected = next;
                 }
-                "stepper" => d.count = (n as i32).clamp(1, 9),
+                "stepper" => d.count = (n as i32).clamp(1, if d.mobile { 12 } else { 9 }),
                 "slider" | "adaptive-slider" | "volume-slider" | "wallpaper-layer" => {
-                    let next = n.clamp(0., 1.) as f32;
+                    let mut next = n.clamp(0., 1.) as f32;
+                    let discrete = d.mobile && d.id == "adaptive-slider";
+                    if discrete {
+                        next = (next * 2.).round() * 0.5;
+                    }
                     if next == d.value {
                         return false;
+                    }
+                    if animate && discrete {
+                        let travel = (d.control_width.get() - 48.).max(112.) - 6.;
+                        d.motion.segment_value(
+                            "level",
+                            travel,
+                            3,
+                            (d.value * 2.) as usize,
+                            (next * 2.) as usize,
+                        );
                     }
                     d.value = next;
                     tx.wake_after(Duration::ZERO);
                 }
                 "page-control" => d.selected = (n as usize).min(3),
                 "wheel" => {
-                    d.selected = (n as usize).min(5);
+                    d.selected = (n as usize).min(pickers::CITIES.len() - 1);
                     d.wheel = WheelPickerState::at(d.selected);
                 }
-                "date-time" => d.selected = (n as usize).min(1),
-                "icon" | "material" | "native" | "portable" | "select" | "menu" | "menu-item"
-                | "menu-separator" | "wallpaper" => d.selected = (n as usize).min(2),
+                "timer" | "countdown" if d.duration.is_some() => {
+                    d.duration.as_mut().unwrap().set(n as usize);
+                }
+                "countdown" => {
+                    // The duration wheel selects whole minutes. The readout
+                    // and value callback keep their original seconds unit.
+                    let minutes = (n / 60.).round().clamp(1., 1439.) as u32;
+                    d.time.set_value(
+                        TimeValue::hm((minutes / 60) as u8, (minutes % 60) as u8).unwrap(),
+                        ld::rune_kit::HourCycle::H24,
+                        1,
+                        false,
+                    );
+                    d.active = false;
+                    d.started = None;
+                    d.seconds = 0.;
+                }
+                "color" => {
+                    let sheet = n != 0.;
+                    if d.on == sheet {
+                        return false;
+                    }
+                    d.on = sheet;
+                    d.modal.set(sheet);
+                    d.modal.tick(0., true);
+                }
+                "calendar" => {
+                    use ld::rune_kit::headless::DateSelectionMode;
+                    let next = (n as usize).min(2);
+                    if next == d.selected {
+                        return false;
+                    }
+                    d.selected = next;
+                    d.date.set_selection_mode(if next == 2 {
+                        DateSelectionMode::Range
+                    } else {
+                        DateSelectionMode::Single
+                    });
+                    d.set_calendar("");
+                }
+                "date-time" => {
+                    let next = (n as usize).min(2);
+                    if next == d.selected {
+                        return false;
+                    }
+                    if next == 2 {
+                        d.set_date(d.wheel_date.value());
+                    } else if d.selected == 2
+                        && let Some(day) = d.date.selected()
+                    {
+                        d.set_date(day);
+                    }
+                    d.selected = next;
+                }
+                "icon" | "material" | "native" | "portable" | "select" | "menu" | "wallpaper" => {
+                    d.selected = (n as usize).min(2)
+                }
                 _ => d.on = n != 0.,
             }
             true
         });
     }
+    /// A benchmark pose is separate from the binding. Round-tripping through
+    /// RGB loses the selected hue at zero saturation, even for a cancelled run.
+    pub fn preview_color(&self, phase: Option<f32>) {
+        self.app.update_if(move |s, tx| {
+            if s.demo.id == "color" {
+                // Arm one follow-up frame so the next value does not wait
+                // behind another host wake. Stop when the sweep ends.
+                if phase.is_some() {
+                    tx.wake_after(Duration::ZERO);
+                }
+                s.demo.preview_color = phase.map(|t| {
+                    let (y, x) = (std::f32::consts::TAU * t).sin_cos();
+                    Hsv::new(360. * t, 0.5 + 0.45 * x, 0.55 + 0.4 * y)
+                });
+                return true;
+            }
+            false
+        });
+    }
+
     pub fn set_text(&self, value: String) {
-        self.app.update(move |s, _| match s.demo.id.as_str() {
-            "search" => s.demo.search = TextEdit::new(value),
+        self.app.update(move |s, tx| match s.demo.id.as_str() {
+            "calendar" => s.demo.set_calendar(&value),
+            "month-year" => {
+                if let Some(date) = date_input(&format!("{value}-01"))
+                    && date.year() >= 2000
+                {
+                    let d = &mut s.demo;
+                    let month = usize::from(date.month() - 1);
+                    let year = date.year() as usize;
+                    if d.selected != month {
+                        d.selected = month;
+                        d.wheel = WheelPickerState::at(month);
+                    }
+                    if d.year_value != year {
+                        d.year_value = year;
+                        d.year = WheelPickerState::at(year - 2000);
+                    }
+                }
+            }
+            "date" => {
+                if let Some(date) = date_input(&value) {
+                    s.demo.set_date(date);
+                }
+            }
+            "time" => {
+                if let Some(time) = time_input(&value) {
+                    s.demo.set_time(time);
+                }
+            }
+            "date-time" => {
+                if let Some((date, time)) = value.split_once('T')
+                    && let (Some(date), Some(time)) = (date_input(date), time_input(time))
+                {
+                    s.demo.set_date(date);
+                    s.demo.set_time(time);
+                }
+            }
+            "search" => {
+                if let Some(places) = &mut s.demo.places {
+                    if !value.is_empty() && !places.is_open() {
+                        places.open();
+                    }
+                    places.editor.replace_text(&value);
+                } else {
+                    s.demo.search = TextEdit::new(value);
+                }
+            }
             "editor" => s.demo.edit = TextEdit::new(value),
             "color" | "color-well" => {
-                if let Some(rgb) = value
+                let rgba = s.demo.id == "color" && value.len() == 9;
+                if let Some(bits) = value
                     .strip_prefix('#')
-                    .filter(|v| v.len() == 6)
+                    .filter(|v| v.len() == 6 || rgba)
                     .and_then(|v| u32::from_str_radix(v, 16).ok())
                 {
-                    let [_, r, g, b] = rgb.to_be_bytes();
+                    let [r, g, b, a] = if rgba { bits } else { bits << 8 | 255 }.to_be_bytes();
+                    tx.wake_after(Duration::ZERO);
+                    s.demo.alpha = a as f32 / 255.;
                     s.demo.color = Hsv::from_srgb8([r, g, b]);
                 }
             }

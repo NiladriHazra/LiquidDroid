@@ -1,0 +1,431 @@
+// Distances, light transport and edge highlights in device pixels. Keep the
+// coordinates separate from the wallpaper so a pan can reuse the lens.
+const clamp = (x, a, b) => Math.min(b, Math.max(a, x))
+const unit = x => clamp(x, 0, 1)
+const sq = n => n*n
+
+// Approximate the distance to the outline of a supplied SVG or PNG, including
+// holes. The two sweeps propagate both axial and diagonal edge distance.
+function outline(image, width, height, doc) {
+  const input = doc.createElement('canvas')
+  input.width = width
+  input.height = height
+  const ctx = input.getContext('2d', { willReadFrequently: true })
+  const ratio = Math.min(width / image.naturalWidth, height / image.naturalHeight)
+  const w = image.naturalWidth * ratio, h = image.naturalHeight * ratio
+  ctx.drawImage(image, (width - w) / 2, (height - h) / 2, w, h)
+  const alpha = ctx.getImageData(0, 0, width, height).data
+  const dist = new Float32Array(width * height)
+  for (let i = 0; i < dist.length; i++) {
+    const x = i % width, y = Math.floor(i / width)
+    dist[i] = alpha[4*i+3] < 128 ? 0 : Math.min(x+1, y+1, width-x, height-y)
+  }
+  for (const step of [1, -1]) {
+    const row = width * step
+    for (let n = 0; n < dist.length; n++) {
+      const i = step === 1 ? n : dist.length - 1 - n
+      if (dist[i] <= 1) continue
+      dist[i] = Math.min(dist[i], dist[i-step] + 1, dist[i-row] + 1,
+        dist[i-row-step] + Math.SQRT2, dist[i-row+step] + Math.SQRT2)
+    }
+  }
+  for (let i = 0; i < dist.length; i++) {
+    // A partially transparent stroke gives the silhouette its cutoff,
+    // not a second transparent lip outside the filled shape.
+    const coverage = unit((alpha[4*i+3]-72)/111)
+    dist[i] = dist[i] ? dist[i] + coverage - 1.5 : coverage - .5
+  }
+  return dist
+}
+
+function shapeField(width, height, pieces, blend, buffers, region) {
+  const distances = buffers?.distances ?? new Float32Array(width * height)
+  if (region) {
+    for (let y = region.top; y < region.bottom; y++) {
+      distances.fill(-1e6, y*width + region.left, y*width + region.right)
+    }
+  } else distances.fill(-1e6)
+  const owner = buffers?.owner ?? new Uint16Array(width * height)
+  // The rounded union has a compact support. With k = 2 * merge the
+  // midpoint of a straight gap reaches the surface at exactly merge pixels.
+  const k = 2 * blend
+  for (const [index, p] of pieces.entries()) {
+    const r = Math.min(p.r, p.w / 2, p.h / 2)
+    const left = Math.max(region?.left ?? 0, Math.floor(p.x-k-2))
+    const right = Math.min(region?.right ?? width, Math.ceil(p.x+p.w+k+2))
+    const top = Math.max(region?.top ?? 0, Math.floor(p.y-k-2))
+    const end = Math.min(region?.bottom ?? height, Math.ceil(p.y+p.h+k+2))
+    if (right <= left || end <= top) continue
+    for (let row = top; row < end; row++) {
+      const b = Math.abs(row + .5 - p.y - p.h/2) - p.h/2 + r
+      const by = sq(Math.max(0,b))
+      for (let col = left, i = row*width + left; col < right; col++, i++) {
+        const a = Math.abs(col + .5 - p.x - p.w/2) - p.w/2 + r
+        const d = r - Math.min(0, Math.max(a,b)) - Math.sqrt(sq(Math.max(0,a))+by)
+        const old = distances[i]
+        if (d > old) owner[i] = index
+        const overlap = k - Math.abs(d-old)
+        distances[i] = Math.max(d, old) + (overlap > 0 ? overlap*overlap/(4*k) : 0)
+      }
+    }
+  }
+  return { distances, owner }
+}
+
+// Include both poses, the full support of the smooth union and the one
+// pixel normal stencil. A retreating edge must erase its old silhouette.
+export function affectedArea(w, h, previous, next, blend) {
+  let left = w, top = h, right = 0, bottom = 0
+  const margin = Math.ceil(blend*2 + 3)
+  for (let index=0; index<next.length; index++) {
+    const a = previous[index], b = next[index]
+    if (a.x === b.x && a.y === b.y && a.w === b.w && a.h === b.h && a.r === b.r &&
+        a.contact?.x === b.contact?.x && a.contact?.y === b.contact?.y &&
+        a.contact?.pressure === b.contact?.pressure) continue
+    left = Math.min(left, Math.floor(Math.min(a.x,b.x)) - margin)
+    top = Math.min(top, Math.floor(Math.min(a.y,b.y)) - margin)
+    right = Math.max(right, Math.ceil(Math.max(a.x+a.w,b.x+b.w)) + margin)
+    bottom = Math.max(bottom, Math.ceil(Math.max(a.y+a.h,b.y+b.h)) + margin)
+  }
+  left = Math.max(0,left)
+  top = Math.max(0,top)
+  right = Math.min(w,right)
+  bottom = Math.min(h,bottom)
+  if (left < right && top < bottom) return {left, top, right, bottom}
+}
+
+export function geometry(w, h, scale, pieces, settings, shape, doc, previous, region) {
+  // A pressed group changes its outline, but keeps the same backing store.
+  // Reuse the large typed arrays across consecutive spring frames.
+  const buffers = previous?.distances.length === w*h ? previous : null
+  const { distances, owner } = shape
+    ? { distances: outline(shape, w, h, doc), owner: new Uint16Array(w*h) }
+    : shapeField(w, h, pieces, settings.merge * scale, buffers, region)
+  const rays = buffers?.rays ?? new Float32Array(w*h*7)
+  // Alpha masks have rasterized stairs. Estimate their slope over a wider
+  // footprint so their specular reflection has a continuous direction.
+  const step = shape ? Math.max(2,Math.round(scale*2)) : 1
+  const left = region?.left ?? 0, right = region?.right ?? w
+  const bottom = region?.bottom ?? h
+  for (let y = region?.top ?? 0; y < bottom; y++) {
+    for (let x = left, i = y*w+left, j = i*7; x < right; x++, i++, j += 7) {
+      const edge = distances[i]
+      if (edge <= -.5) continue
+      const p = pieces[owner[i]]
+      const gx = (x>=step ? distances[i-step] : edge-step) - (x+step<w ? distances[i+step] : edge-step)
+      const gy = (y>=step ? distances[i-w*step] : edge-step) - (y+step<h ? distances[i+w*step] : edge-step)
+      const inv = 1 / Math.max(.001, Math.sqrt(gx*gx+gy*gy))
+      const nx = gx*inv, ny = gy*inv
+      const depth = Math.min(settings.depth * scale, .43 * Math.min(p.w, p.h))
+      const bevel = shape ? depth : Math.min(depth, Math.max(2*scale, p.r*1.05))
+      const t = unit(1 - edge / Math.max(.001, bevel))
+      // The normal of the rounded lip changes much faster at grazing incidence
+      // than near its center. Preserve a clear face between the opposing lips.
+      const curve = sq(t) / (1 + Math.sqrt(Math.max(0, 1 - sq(t))))
+      // A thicker wall displaces more of the image at the lip. Limit travel
+      // by the short side so small pills keep a clear center and a narrow fold.
+      const travel = Math.min(depth*1.18, .56*Math.min(p.w,p.h))
+      const bend = settings.refraction * travel * (.39*t*t + .61*curve)
+      const offsetX = x + .5 - (p.x + p.w/2)
+      const offsetY = y + .5 - (p.y + p.h/2)
+      rays[j]   = x + (1/settings.zoom - 1)*offsetX - nx*bend
+      rays[j+1] = y + (1/settings.zoom - 1)*offsetY - ny*bend
+      rays[j+2] = nx
+      rays[j+3] = ny
+      rays[j+4] = curve
+      const at = edge / scale
+      rays[j+5] = unit(.6*scale + .5 - edge)
+      rays[j+6] = Math.exp(-Math.max(0, at) / 2.25)
+    }
+  }
+  return { owner, distances, rays, scale, pieces }
+}
+
+function sample(data, width, x, y, channel) {
+  const left = Math.floor(x), top = Math.floor(y)
+  const f = x - left, g = y - top
+  const a = (top * width + left) * 4 + channel, b = a + width * 4
+  return (data[a] * (1-f) + data[a+4] * f) * (1-g) +
+    (data[b] * (1-f) + data[b+4] * f) * g
+}
+
+// Opaque photo and transparent CSS-backdrop paths share the exact same rim,
+// shape coverage and pointer response. The native fallback samples no DOM.
+export function illuminate(field, source, frame, settings, x, y, pressure, opaque, left = 0, top = 0, plate = null, region, sourceScale = 1) {
+  const { scale, rays, distances, owner, pieces } = field
+  const { width, height, data } = frame
+  const keyAngle = settings.lightAngle * Math.PI/180 - .47
+  const shift = settings.refraction * Math.min(3.5, settings.depth*.14) * scale
+  const split = settings.dispersion * scale * sourceScale * 5.2 / (1 + .08*settings.frost)
+  const src = source?.data, detail = source?.detail, w = source?.width, h = source?.height
+  // Preserve pixel centers when sampling a higher resolution backdrop.
+  const originX = left - ((width-1)*sourceScale+1)/2
+  const originY = top - ((height-1)*sourceScale+1)/2
+  const ox = w/2 + originX + (source?.offsetX || 0)
+  const oy = h/2 + originY + (source?.offsetY || 0)
+  const focus = Math.min(1, settings.shine)
+  const base = plate?.data, bw = plate?.width, bh = plate?.height
+  const bx = bw/2 + originX, by = bh/2 + originY
+  // A raised selection lens also looks through the glass beneath it. Bend
+  // that boundary outwards to reveal a thin, inverted sliver of its rim.
+  const lift = base ? unit(pressure) * unit(settings.refraction) : 0
+  const flare = lift * Math.min(28*scale,height*.47) * settings.refraction
+  // Light follows the pressed member. Unrelated buttons must not pulse
+  // or move their wallpaper when their neighbor is tapped.
+  const lights = pieces.map(p => {
+    const local = p.contact
+    const dx = local?.x ?? x, dy = local?.y ?? y
+    const angle = keyAngle + dx*.63 - dy*.28
+    const px = local ? p.x+(dx+1)*.5*p.w : (dx+1)*.5*width
+    const py = local ? p.y+(dy+1)*.5*p.h : (dy+1)*.5*height
+    return {dx,dy,px,py,lx:Math.sin(angle),ly:-Math.cos(angle),force:local?.pressure ?? pressure}
+  })
+  const start = region?.left ?? 0, end = region?.right ?? width
+  const bottom = region?.bottom ?? height
+  for (let row=region?.top ?? 0; row<bottom; row++) {
+    for (let col=start, i=row*width+start, j=i*7, k=i*4; col<end; col++, i++, j+=7, k+=4) {
+      const d = distances[i]
+      if (d <= -.5) { data[k+3] = 0; continue }
+      const piece = pieces[owner[i]]
+      const {dx,dy,px,py,lx,ly,force} = lights[owner[i]]
+      const nx = rays[j+2], ny = rays[j+3], curve = rays[j+4]
+      const lip = rays[j+5], inner = rays[j+6]
+      let highlight = 0, shade = 0
+      if (inner > .001) {
+        const incidence = nx*lx + ny*ly
+        const gleam = sq(sq(incidence))
+        const glow = (settings.followPointer && (dx || dy)) || force
+          ? .42 / (1 + (sq(col-px) + sq(row-py)) / sq(82*scale)) : 0
+        // A finite light source leaves an asymmetric glint even along a
+        // perfectly straight side. Keep a dark seam at grazing angles.
+        const along = (col+.5-piece.x)/piece.w - .5
+        const key = unit(.63 - .76*along*incidence + .1*incidence)
+        const fleck = gleam*key
+        const bounce = Math.max(0, -incidence)*curve
+        const rim = lip*(.025 + .35*fleck + glow*.46)*focus*(1-.72*lift)
+        highlight = unit(rim + (inner*(.032 + .08*fleck + .04*force + glow*.21) + .082*bounce)*settings.shine)
+        shade = ((.032 + .13*(1-gleam))*inner + lip*(.065+.55*(1-gleam)) + lift*(curve*.19+lip*.35))*settings.shadow
+      }
+      const color = piece.color, tint = opaque ? 1 : piece.alpha
+      let r = color[0], g = color[1], b = color[2], a = 1
+      if (src && !opaque) {
+        const offset = shift*(.15+.85*curve)
+        const sx = clamp(ox+(rays[j] + offset*dx + (px-rays[j])*.024*force)*sourceScale, 0, w-1.001)
+        const sy = clamp(oy+(rays[j+1] + offset*dy + (py-rays[j+1])*.024*force)*sourceScale, 0, h-1.001)
+        const rx = split*curve*nx, ry = split*curve*ny
+        const redX = clamp(sx+rx,0,w-1.001), redY = clamp(sy+ry,0,h-1.001)
+        const blueX = clamp(sx-rx,0,w-1.001), blueY = clamp(sy-ry,0,h-1.001)
+        r = sample(src,w,redX,redY,0)
+        g = sample(src,w,sx,sy,1)
+        b = sample(src,w,blueX,blueY,2)
+        if (detail && curve > .075) {
+          const edge = unit((curve - .075)*1.8) * Math.min(.78, settings.refraction)
+          r += (sample(detail,w,redX,redY,0)-r)*edge
+          g += (sample(detail,w,sx,sy,1)-g)*edge
+          b += (sample(detail,w,blueX,blueY,2)-b)*edge
+        }
+        a = src[(Math.round(sy)*w+Math.round(sx))*4+3]/255
+        if (base) {
+          // At grazing incidence the lower pane leaves the ray's field of
+          // view. The resulting crescent is widest around the rounded ends.
+          const slope = Math.sqrt(curve)
+          // The ends of a capsule return the rail obliquely. Keep the
+          // trough shallow on the long edge and widen it around each bend.
+          const fold = flare*slope*(.32+.68*ny*ny)
+          // The lift reveals a reflected line at the critical angle.
+          // Each color meets it at a slightly different distance.
+          const horizon = slope-.46+.11*nx*nx
+          const spread = lift * (.006+.033*settings.dispersion)
+          const weight = lift*unit(1-(slope-.71)*3.8)*(.26+.74*ny*ny)
+          const returned = .63*weight*settings.shadow
+          const red = unit((horizon-spread)*32)
+          const green = unit(horizon*32)
+          const blue = unit((horizon+spread)*32)
+          highlight += lift*.1*settings.shine*ny*ny*unit(1-Math.abs(horizon)*37)
+          const u = bx + (rays[j] + nx*fold)*sourceScale
+          const v = by + (rays[j+1] + ny*fold)*sourceScale
+          if (u >= 0 && u < bw-1 && v >= 0 && v < bh-1) {
+            const coverage = sample(base,bw,u,v,3)/255
+            if (coverage > 0) {
+              const amount = coverage*(.94 + .06*lift)
+              const fringe = (split + lift*2.9*scale*sourceScale)*curve
+              r += (sample(base,bw,clamp(u+nx*fringe,0,bw-1.001),clamp(v+ny*fringe,0,bh-1.001),0)-r)*amount
+              g += (sample(base,bw,u,v,1)-g)*amount
+              b += (sample(base,bw,clamp(u-nx*fringe,0,bw-1.001),clamp(v-ny*fringe,0,bh-1.001),2)-b)*amount
+            }
+          }
+          r *= 1-.92*returned*red
+          g *= 1-.92*returned*green
+          b *= 1-.92*returned*blue
+        }
+        // The reflected component and transmission are uniform over each
+        // face. Compute both once per sample, including for single buttons.
+        if (piece.reflection) {
+          const through = 1-tint
+          r = r*through + piece.reflection[0]
+          g = g*through + piece.reflection[1]
+          b = b*through + piece.reflection[2]
+        } else if (pieces.length > 1 || piece.shaped) {
+          r += (color[0]-r)*tint
+          g += (color[1]-g)*tint
+          b += (color[2]-b)*tint
+        }
+      } else if (!opaque) a = tint + highlight*(1-tint)
+      // On dark backdrops the sky reflected into a curved top edge
+      // remains visible even when the transmitted scene is nearly black.
+      if (piece.sky && src && !opaque) {
+        const v = unit((row-piece.y)/piece.h)
+        const veil = piece.sky * (.9+.1*sq(1-v))
+        r += (158-r)*veil
+        g += (162-g)*veil
+        b += (216-b)*veil
+        highlight += piece.sky*.065*sq(1-v)*settings.shine
+      }
+      const strength = (1-highlight)*(1-shade)
+      data[k]   = r*strength + highlight*255
+      data[k+1] = g*strength + highlight*255
+      data[k+2] = b*strength + highlight*255
+      data[k+3] = a * 255 * unit(d+.5)
+    }
+  }
+}
+
+// Apply the canvas filters to a small grid of probes. Decode each channel
+// before mixing so saturated colors cast the same light as on the display.
+const linear = Float32Array.from({length:256}, (_,i) =>
+  i<11 ? i/3294.6 : ((i/255+.055)/1.055)**2.4)
+
+function channel(value, grey, saturation, brightness) {
+  const filtered = clamp(grey+(value-grey)*saturation,0,255)
+  return linear[Math.round(Math.min(255,filtered*brightness))]
+}
+
+function polarity(source, piece, w, h, previous, brightness, saturation) {
+  piece.level = null
+  if (!source) return previous
+  let sum = 0, squares = 0, weight = 0, red = 0, green = 0, blue = 0
+  const dx = (source.width-w)/2 + (source.offsetX || 0)
+  const dy = (source.height-h)/2 + (source.offsetY || 0)
+  for (let v=1; v<6; v++) for (let u=1; u<10; u++) {
+    const x = clamp(Math.floor(dx+piece.x+piece.w*u/10), 0, source.width-1)
+    const y = clamp(Math.floor(dy+piece.y+piece.h*v/6), 0, source.height-1)
+    const i = (y*source.width+x)*4, p = source.data
+    if (!p[i+3]) continue
+    const grey = .213*p[i]+.715*p[i+1]+.072*p[i+2]
+    const value = .2126*channel(p[i],grey,saturation,brightness)
+                + .7152*channel(p[i+1],grey,saturation,brightness)
+                + .0722*channel(p[i+2],grey,saturation,brightness)
+    const level = value < .0031308 ? value*3294.6 : (1.055*value**(1/2.4)-.055)*255
+    red += p[i]
+    green += p[i+1]
+    blue += p[i+2]
+    sum += level
+    squares += level*level
+    weight++
+  }
+  if (!weight) return previous
+  const mean = sum/weight
+  piece.level = mean
+  piece.ambient = [red/weight, green/weight, blue/weight]
+  // Mixed backgrounds need a denser coat than a uniform sky of equal
+  // brightness. Use the same probes for both contrast and ink polarity.
+  piece.variation = unit(Math.sqrt(Math.max(0,squares/weight-mean*mean))/88)
+  // Hysteresis keeps the ink stable near the crossover on a moving photo.
+  return mean < (previous ? 124 : 116)
+}
+
+// Sample a surface once, then reuse its optical properties while the light
+// moves. Keep explicit tints, transparency and the native blur fallback
+// independent of a previously sampled image.
+export function finishSurface(source, piece, w, h, options, previous, filters = options) {
+  const {brightness=1,saturation=1} = filters
+  const adaptive = options.adaptive !== false
+  const dark = polarity(adaptive ? source : null, piece, w, h, previous, brightness, saturation)
+  const explicit = options.tint && options.tint !== 'auto'
+  const rgb = explicit ? parseInt(options.tint.slice(1), 16) : dark ? 0x081120 : 0xfcfdff
+  const amount = options.tintOpacity
+  piece.color = [rgb>>16, rgb>>8&255, rgb&255]
+  piece.alpha = amount * (explicit ? .47 : dark ? .40 : .33)
+  piece.sky = 0
+  piece.reflection = null
+  if (!explicit && piece.level != null && amount) {
+    const variation = piece.variation
+    const absorption = dark ? .32 + Math.max(0,saturation-1.5)*.12 : .16
+    piece.alpha = amount * (absorption + (dark ? .32 : .245)*variation)
+    // Dark glass catches the cooler light above the scene. Bright glass
+    // scatters incident light without desaturating it to plain white.
+    const wide = Math.max(unit((piece.w/piece.h - 1)/2),unit(piece.thickness/220 || 0))
+    piece.sky = dark ? unit(1-piece.level/150)*amount*(.57+.21*wide)/Math.max(1,brightness) : 0
+    // Scatter some of the surrounding scene into the face. Bright
+    // stripes otherwise clip to pure white while the adjacent shadow
+    // turns muddy. Uniform lighting and untinted glass need no scatter.
+    const haze = dark ? 0 : amount*variation*.55
+    const diffuse = dark ? 0 : amount*.48*Math.min(125,255-piece.level)*(1-.48*variation)
+    piece.reflection = piece.color.map((channel,i) =>
+      channel*piece.alpha + piece.ambient[i]*haze + diffuse)
+    piece.alpha += haze
+  }
+  return dark
+}
+
+// DOM pixels remain in the compositor. Feed it the same ray offsets used by
+// the photo path, encoded as signed red and green channels in an SVG map.
+let nextFilter = 0
+export function backdropMap(layer) {
+  const doc = layer.ownerDocument
+  const { CSS } = doc.defaultView
+  // WebKit accepts url() in the CSS grammar but drops the filtered backdrop.
+  if (!CSS?.supports('backdrop-filter','url(#glass)') ||
+      CSS.supports('-webkit-backdrop-filter','blur(1px)')) return
+  const make = (name, attrs) => {
+    const el = doc.createElementNS('http://www.w3.org/2000/svg',name)
+    for (const [key, value] of Object.entries(attrs)) el.setAttribute(key, value)
+    return el
+  }
+  const svg = make('svg',{width:0,height:0,'aria-hidden':true})
+  svg.style.cssText = 'position:absolute;pointer-events:none'
+  let id
+  do { id = 'ld-bend-' + ++nextFilter } while (doc.getElementById(id))
+  const filter = make('filter',{id,x:0,y:0,width:1,height:1,'color-interpolation-filters':'sRGB'})
+  const image = make('feImage',{preserveAspectRatio:'none',result:'rays'})
+  const bend = make('feDisplacementMap',{in:'SourceGraphic',in2:'rays',xChannelSelector:'R',yChannelSelector:'G'})
+  filter.append(image,bend)
+  svg.append(filter)
+  layer.append(svg)
+  let previous
+  return (field, width, height) => {
+    if (field !== previous) {
+      const { rays, scale, distances } = field
+      const map = doc.createElement('canvas')
+      const resolution = Math.min(1,Math.sqrt(80000/(width*height)))
+      map.width = Math.max(1,Math.round(width*resolution))
+      map.height = Math.max(1,Math.round(height*resolution))
+      const ctx = map.getContext('2d')
+      const pixels = ctx.createImageData(map.width,map.height)
+      const data = pixels.data
+      // Quantize only once and choose the tightest range for this geometry.
+      let span = 1
+      for (let i = 0; i < distances.length; i++) {
+        if (distances[i] <= -.5) continue
+        span = Math.max(span,Math.abs(rays[i*7]-i%width),Math.abs(rays[i*7+1]-Math.floor(i/width)))
+      }
+      for (let row = 0, p = 0; row < map.height; row++) {
+        const y = Math.floor((row+.5)*height/map.height)
+        for (let col = 0; col < map.width; col++,p+=4) {
+          const x = Math.floor((col+.5)*width/map.width), i = y*width+x
+          const amount = distances[i] <= -.5 ? 0 : 127.5/span
+          data[p] = 127.5 + (rays[i*7]-x)*amount
+          data[p+1] = 127.5 + (rays[i*7+1]-y)*amount
+          data[p+3] = 255
+        }
+      }
+      ctx.putImageData(pixels,0,0)
+      image.setAttribute('width',String(width/scale))
+      image.setAttribute('height',String(height/scale))
+      image.setAttribute('href',map.toDataURL())
+      bend.setAttribute('scale',String(2*span/scale))
+      previous = field
+    }
+    return 'url(#'+id+') '
+  }
+}

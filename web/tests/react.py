@@ -88,7 +88,7 @@ def observer_timing(page, server):
           const emit = next => options.onChange(next, options.component)
           window.writes = []
           window.edit = next => { value = next; emit(next) }
-          queueMicrotask(() => emit(value))
+          queueMicrotask(() => options.onSnapshot(value, options.component))
           return {
             setValue(next) {
               writes.push(next)
@@ -192,10 +192,68 @@ def exercise(page, server):
       try { await demo.ref.current.surface.measure({frames:4}) }
       catch (error) { return /motion/i.test(error.message) }
     }""")
+    # Neither style change below changes the initial value. The first real
+    # edit must be reported, then rolled back by the controlled prop.
+    start = js("demo.events.length")
+    assert start == 3, js("demo.events")
+    for style in ("compact", "mobile", "compact"):
+        js("""style=>demo.scene('switch', undefined, true,
+          {galleryStyle:style, value:true, label:style})""", style)
+        switch(style, True)
+        assert js("demo.events.length") == start, js("demo.events")
+        press("switch", style)
+        wait("n=>demo.events.length>n", arg=start)
+        switch(style, True)
+        assert js("n=>demo.events.slice(n)", start) == [[False, "switch"]]
+        start += 1
+    js("demo.scene('timer', undefined, true, {durationStyle:'clock'})")
+    page.get_by_role("button", name="Start", exact=True).wait_for(state="attached")
+    js("demo.scene('timer', undefined, true, {durationStyle:'wheels',value:0})")
+    wait("()=>document.querySelectorAll('[role=spinbutton]').length===3")
+    assert js("demo.events.length") == start, js("demo.events")
+    last = page.get_by_role("spinbutton").last
+    r = last.bounding_box()
+    page.mouse.click(r["x"] + r["width"] / 2, r["y"] + r["height"] / 2 + 38)
+    wait("n=>demo.events.length>n", arg=start)
+    assert js("n=>demo.events.slice(n)", start) == [[1, "timer"]], js("demo.events")
+    wait("()=>[...document.querySelectorAll('[role=spinbutton]')].every(n=>n.getAttribute('aria-valuetext')==='0')")
     count = js("demo.surfaces.length")
     js("demo.scene('calendar', './node_modules/liquiddroid-web/lagoon.svg')")
     page.get_by_role("button", name="Next month").wait_for(state="attached")
     wait("() => demo.ref.current.canvas.style.backgroundImage.includes('lagoon.svg')")
+    # Sorting and removing duplicates are normalization, not user edits. The
+    # range and multiple modes must not emit a transient empty selection.
+    start = js("demo.events.length")
+    for kind, value, selected in [
+        ('multiple', '2028-02-20,2028-02-07,2028-02-20', 2),
+        ('range', '2028-02-11/2028-02-07', 5),
+        ('single', '2028-02-07', 1),
+    ]:
+        js("([mode,value])=>demo.calendar(mode,value)", [kind, value])
+        wait("""n => document.querySelectorAll('[id^=calendar-day-][aria-selected=true]').length===n &&
+          document.querySelector('#calendar-day-2028-02-07')?.getAttribute('aria-selected')==='true'""", arg=selected)
+        assert js("demo.events.length") == start, js("demo.events")
+    for kind, columns in [('timer', 3), ('countdown', 2)]:
+        js("id=>demo.duration(id,4530)", kind)
+        wait("n=>document.querySelectorAll('[role=spinbutton]').length===n", arg=columns)
+        js("id=>demo.duration(id,8492)", kind)
+        page.wait_for_function("""()=>document.querySelector('[role=spinbutton]').getAttribute('aria-valuetext')==='2'""")
+        assert js("demo.events.length") == start, js("demo.events")
+    # The Mobile examples have different stop counts from compact embeds.
+    # A rounded prop should never loop back through the owner's event handler.
+    for value, caption in [(.52, 'Auto'), (.89, 'Strong'), (.1, 'Soft')]:
+        js("v=>demo.mobileBrightness(v)", value)
+        wait("s=>document.querySelector('[role=slider]')?.getAttribute('aria-valuetext')===s", arg=caption)
+        assert js("demo.events.length") == start, js("demo.events")
+    for value, minute in [('08:28', '25'), ('12:57', '55')]:
+        js("v=>demo.mobileTime(v)", value)
+        wait("s=>[...document.querySelectorAll('[role=spinbutton]')].some(e=>e.getAttribute('aria-valuetext')===s)", arg=minute)
+        assert js("demo.events.length") == start, js("demo.events")
+    js("demo.color('#29A9FFFF')")
+    page.get_by_role('button', name='Close color picker').wait_for(state="attached")
+    js("demo.color('#144200FF')")
+    wait("""()=>document.querySelector('[data-rune-a11y]').innerText.includes('#144200')""")
+    assert js("demo.events.length") == start, js("demo.events")
     js("demo.scene('switch')")
     switch("Spatial audio", True)
     wait("() => demo.ref.current.canvas.style.backgroundImage.includes('pearl.png')")
@@ -230,7 +288,7 @@ def exercise(page, server):
     switch("Spatial audio", True)
     wait("() => sampleGlass() === baseline")
     assert js("demo.surfaces.length") == count
-    assert js("demo.events.length") == 3
+    assert js("demo.events.length") == 7, js("demo.events")
     names = js("demo.names")
     assert len(names) == 51
     for name in names:

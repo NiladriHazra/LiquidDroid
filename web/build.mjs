@@ -1,8 +1,9 @@
 // No bundler or CDN. The same standalone ESM distribution powers the gallery.
 import {execFileSync} from 'node:child_process'
+import {createHash} from 'node:crypto'
 import {brotliCompressSync, gzipSync, constants} from 'node:zlib'
 import {mkdirSync,cpSync,copyFileSync,writeFileSync,readFileSync,readdirSync,rmSync,renameSync,existsSync,constants as fsConstants} from 'node:fs'
-import {dirname,resolve,join} from 'node:path'
+import {dirname,resolve,join,relative} from 'node:path'
 import {homedir} from 'node:os'
 import {fileURLToPath} from 'node:url'
 import {notices} from './notices.mjs'
@@ -17,6 +18,7 @@ const siteOnly = process.argv.includes('--site-only')
 const out = resolve('build/site-next')
 const pkg = join(out,'liquiddroid')
 const wasm = resolve('target/wasm32-unknown-unknown/release/liquiddroid_web.wasm')
+const faces=['Inter-Regular.ttf','Inter-Medium.ttf','Inter-SemiBold.ttf']
 const cli = process.env.WASM_BINDGEN || 'wasm-bindgen'
 const run = (cmd,args) => execFileSync(cmd,args,{stdio:'inherit'})
 const src = path => readFileSync(path,'utf8')
@@ -34,6 +36,11 @@ if (siteOnly) {
     // Rust panic locations can include absolute checkout and registry paths.
     const flags=process.env.CARGO_ENCODED_RUSTFLAGS?.split('\x1f') ||
       process.env.RUSTFLAGS?.trim().split(/\s+/) || []
+    // Rune's CPU fallback spends most of its time blending neighboring pixels.
+    // Retain a scalar build for hosts without WebAssembly SIMD support.
+    if (!process.argv.includes('--scalar') && !flags.some(flag=>flag.includes('simd128'))) {
+      flags.push('-Ctarget-feature=+simd128')
+    }
     flags.push('--remap-path-prefix='+homedir()+'=/builder',
       '--remap-path-prefix='+resolve('..')+'=/liquiddroid')
     process.env.CARGO_ENCODED_RUSTFLAGS=flags.filter(Boolean).join('\x1f')
@@ -62,6 +69,20 @@ if (!existsSync(join(pkg,'rune_bg.wasm'))) throw new Error('Run the full build f
       "\n        // LiquidDroid adaptation. Refresh only the canvas whose scene was replaced.\n        "+addition))
   }
 }
+// Present literal asset URLs to bundlers as well as native browser imports.
+// Limit the rewrite to Rune's own three dynamically requested file names.
+{
+  const dir=join(pkg,'snippets')
+  const host=readdirSync(dir).find(name=>/^rune-[0-9a-f]+$/.test(name))
+  const platform=join(dir,host,'src/platform/web/platform.js')
+  const code=src(platform)
+  const anchor='export function resolveUrl(url, base) {'
+  const prefix=relative(dirname(platform),pkg).replaceAll('\\','/')+'/'
+  const urls=faces.map(file=>`    if (url === '${file}') return new URL('${prefix}${file}', import.meta.url).href;`).join('\n')
+  if(code.split(anchor).length!==2)throw Error('Review the Rune asset resolver before updating the pin')
+  if(!code.includes(urls))writeFileSync(platform,code.replace(anchor,anchor+
+    '\n    // LiquidDroid adaptation. Keep lazy font assets visible to bundlers.\n'+urls))
+}
 if (distribution || !siteOnly || !['br','gz'].every(ext=>existsSync(join(pkg,'rune_bg.wasm.'+ext)))) {
   const file = join(pkg,'rune_bg.wasm')
   const bytes = readFileSync(file)
@@ -77,31 +98,95 @@ if (distribution || !siteOnly || !['br','gz'].every(ext=>existsSync(join(pkg,'ru
   console.log('WebAssembly '+(bytes.length/1048576).toFixed(2)+' MiB, Brotli '+(compressed.length/1048576).toFixed(2)+' MiB')
 }
 cpSync('site',out,{recursive:true})
+// Version the stills and clips together, including the standalone
+// gallery in an extracted package or an embedded Web studio.
+const media=createHash('sha256')
+for(const folder of ['clips','posters','tour-clips','tour-posters']){
+  const dir=join(out,folder)
+  if(!existsSync(dir))continue
+  for(const path of readdirSync(dir).sort()){
+    if(/\.(mp4|webp)$/.test(path))media.update(folder+'/'+path).update(readFileSync(join(dir,path)))
+  }
+}
+const mediaVersion=media.digest('hex').slice(0,12)
+for(const file of ['gallery.js','preview-motion.js']){
+  const path=join(out,file)
+  if(existsSync(path))writeFileSync(path,src(path).replaceAll('__MEDIA_VERSION__',mediaVersion))
+}
 cpSync('static',pkg,{recursive:true})
+copyFileSync('site/mark.svg',join(pkg,'mark.svg'))
 copyFileSync('../gallery/art/rune_pearl_light.png',join(pkg,'pearl.png'))
 copyFileSync('../gallery/art/rune_pearl_dark.png',join(pkg,'ink.png'))
 copyFileSync('soft.js',join(pkg,'soft.js'))
+copyFileSync('spectrum.js',join(pkg,'spectrum.js'))
 copyFileSync('index.js',join(pkg,'index.js'))
 copyFileSync('index.d.ts',join(pkg,'index.d.ts'))
 copyFileSync('../LICENSE',join(pkg,'LICENSE'))
 cpSync('../docs/licenses',join(pkg,'licenses'),{recursive:true})
-if(!siteOnly || !existsSync(join(pkg,'licenses/dependencies.tsv')))notices(join(pkg,'licenses'))
+if(!siteOnly || !existsSync(join(pkg,'licenses/dependencies.tsv')) || faces.some(file=>!existsSync(join(pkg,file))))notices(join(pkg,'licenses'))
 copyFileSync('NOTICES.md',join(pkg,'NOTICES.md'))
-for(const f of ['react.js','react.d.ts','surface.js','surface.d.ts','surface-core.js','surface-core.d.ts'])copyFileSync('react/'+f,join(pkg,f))
+for(const f of ['react.js','react.d.ts','surface.js','surface.d.ts','surface-core.js','surface-core.d.ts','surface-light.js','surface-lens.js','projection.js'])copyFileSync('react/'+f,join(pkg,f))
 if(existsSync('react-guide.md'))copyFileSync('react-guide.md',join(pkg,'README.md'))
 if(existsSync('surface-guide.md'))copyFileSync('surface-guide.md',join(pkg,'surface-guide.md'))
 const {name,version,license,peerDependencies,peerDependenciesMeta}=JSON.parse(src('package.json'))
 const entry=name=>({types:'./'+name+'.d.ts',default:'./'+name+'.js'})
 const exports={'.':entry('index'),'./react':entry('react'),'./surface':entry('surface'),
   './surface-core':entry('surface-core'),'./pearl.png':'./pearl.png','./ink.png':'./ink.png',
-  './lagoon.svg':'./lagoon.svg'}
+  './lagoon.svg':'./lagoon.svg','./glacier.webp':'./glacier.webp','./grouped.svg':'./grouped.svg','./mark.svg':'./mark.svg'}
 writeFileSync(join(pkg,'package.json'), JSON.stringify({name,version,license,type:'module',exports,types:'./index.d.ts',private:true,peerDependencies,peerDependenciesMeta},null,2))
 writeFileSync(join(pkg,'.npmignore'),'*.br\n*.gz\n')
 const modules=['lib','scenes','pickers','lists','overlays','binding']
 const files=Object.fromEntries(modules.map(key=>[key,src('src/'+key+'.rs')]))
+// Include nested controls in downloads and the source inspector.
+for(const key of ['pickers','scenes'])files[key]=files[key].replace(/^mod ([a-z_]+);$/gm,(_,name)=>{
+  const body=src(`src/${key}/${name}.rs`).trimEnd().replace(/^(.+)$/gm,'    $1')
+  return `mod ${name} {\n${body}\n}`
+})
 const names=Array.from(files.scenes.split('const NAMES:')[1].split('];')[0].matchAll(/"([a-z-]+)"/g),m=>m[1])
+// Visitors should find the same control by the same title on Mobile and
+// Web. Keep the underlying public identifiers and old names searchable.
+const titles={
+  dock:'Tab bar',
+  sheet:'Bottom sheet',
+  slider:'Brightness slider',
+  message:'Chat bubbles',
+  segments:'Segmented control',
+  wheel:'City picker',
+  menu:'Sort menu',
+  'color-well':'Color swatch',
+  editor:'Text field',
+  button:'Save button',
+  'icon-button':'Favorite button',
+  'page-control':'Page dots',
+  reorder:'Reorder a list',
+  select:'Size menu',
+  icon:'Labeled icon',
+  'tab-host':'Tabbed views',
+  scaffold:'Sticky header',
+  native:'Soundscape',
+  material:'Linked controls',
+  progress:'Progress bar',
+  badge:'Notification badge',
+  'adaptive-slider':'Stepped slider',
+  alert:'Confirmation alert',
+  'menu-item':'Options menu',
+  'menu-separator':'Filter menu',
+  host:'Moving background',
+  pane:'Glass note',
+  wallpaper:'Wallpaper',
+  'wallpaper-layer':'Floating panel',
+  app:'Dark mode',
+  list:'Track list',
+  unavailable:'Empty favorites',
+  portable:'Frosted glass',
+  theme:'Reduced transparency',
+}
 const catalog=components.map(({id,name,group,summary,keywords,symbols,code,source})=>({id,name,group,summary,keywords,symbols,code,source}))
 for(const item of catalog) {
+  if(titles[item.id]){
+    item.keywords=[item.name,...item.keywords]
+    item.name=titles[item.id]
+  }
   item.react=reactNames[item.id]
   item.initial=reactInitialValues[item.id]
   if(!item.react) throw Error('Missing React export for '+item.id)
@@ -110,6 +195,15 @@ const ids=catalog.map(c=>c.id)
 if (JSON.stringify(ids.sort())!==JSON.stringify(names.sort())) throw new Error('Web catalog differs from Android')
 writeFileSync(join(out,'catalog.js'),'export const catalog = '+JSON.stringify(catalog)+'\n')
 writeFileSync(join(out,'source.js'),'export const source = '+JSON.stringify(files)+'\n')
+// The landing page needs titles and captions without loading the studio,
+// Android source examples, or Rune. Derive its index from the same controls.
+const {collection,category,searchTerms,preset}=await import('./build/site-next/collection.js')
+const {instructions,mobileInstructions}=await import('./build/site-next/examples.js')
+const recordings=collection.map(item=>({
+  id:item.id,name:item.name,group:category(item.id),keywords:[searchTerms(item)],
+  hint:mobileInstructions[item.id]??instructions[item.id]??item.description,light:preset(item.id,true).appearance==='light',
+}))
+writeFileSync(join(out,'recordings.js'),'export const recordings = '+JSON.stringify(recordings)+'\n')
 // Do not replace the working gallery until its download has also passed validation.
 try {
   packSite(out)

@@ -38,11 +38,14 @@ def build_client(work):
         package.parent.mkdir()
         package.symlink_to(WEB / "build/site/liquiddroid", target_is_directory=True)
     emitted = subprocess.check_output(["node", "--input-type=module", "-e", """
-      import { examples } from './tests/snippets-fixture.mjs'
-      console.log(JSON.stringify(examples.map(({item, jsx}) => [item.id, jsx])))
+      import { examples, scenes } from './tests/snippets-fixture.mjs'
+      console.log(JSON.stringify({ cases: examples.map(({item, jsx}) => [item.id, jsx]), scenes }))
     """], cwd=WEB)
-    cases = dict(json.loads(emitted))
-    assert len(cases) == 52
+    emitted = json.loads(emitted)
+    cases, scenes = dict(emitted["cases"]), emitted["scenes"]
+    assert len(cases) == 64 and len(scenes) == 13
+    for example in scenes:
+        cases[example["id"]] = example["jsx"]
     for name, jsx in cases.items():
         (work / f"{name}.tsx").write_text(jsx)
     # Use the actual text in both parsers. TypeScript alone can accept type
@@ -75,6 +78,11 @@ def build_client(work):
       }
     """)
     subprocess.run([tools / "vite", "build", "--logLevel", "error"], cwd=work, check=True)
+    served = work / "served/preview"
+    (served / "liquiddroid").symlink_to(work / "node_modules/liquiddroid-web", target_is_directory=True)
+    for example in scenes:
+        (served / (example["scene"] + ".html")).write_text(
+            '<!doctype html><meta charset="utf-8"><link rel="icon" href="data:,">' + example["html"])
     return list(cases)
 
 
@@ -92,11 +100,95 @@ def exercise(page, address, names):
         wait("""label => document.querySelector('[aria-live=polite]')?.textContent === label &&
                !!document.querySelector('[data-liquid-surface=refracted]')""", arg=label)
 
+    def verify_demo(scene, dom=False):
+        if dom:
+            page.goto(address + scene + ".html")
+        elif scene != "plain":
+            js("id => show(id)", demos[scene])
+        if scene == "tabs":
+            profile = page.get_by_role("button", name="Profile", exact=True)
+            profile.wait_for()
+            wait("() => !!document.querySelector('[data-liquid-surface=refracted]')")
+            profile.click()
+            assert profile.get_attribute("aria-pressed") == "true"
+            search = page.get_by_role("button", name="Search", exact=True)
+            search.click()
+            field = page.get_by_role("searchbox", name="Find destination")
+            field.fill("ave")
+            panel = page.get_by_role("search")
+            assert panel.get_by_role("button").count() == 1
+            panel.get_by_role("button", name="Saved").click()
+            assert search.get_attribute("aria-expanded") == "false"
+            assert page.get_by_role("button", name="Saved").get_attribute("aria-pressed") == "true"
+            assert search.evaluate("button => button === document.activeElement")
+            search.click()
+            field.press("Escape")
+            assert search.get_attribute("aria-expanded") == "false"
+        elif scene == "plain":
+            field = page.get_by_role("textbox", name="Glass text")
+            field.fill("Fresh text")
+            assert field.input_value() == "Fresh text"
+        elif scene in ("heart", "follow", "bookmark", "shuffle", "transport", "prev", "next"):
+            # React can keep the previous example mounted until the next commit.
+            action = page.locator(f".glass-action button.{scene}")
+            action.wait_for()
+            assert page.locator(".glass-action button").count() == 1
+            wait("() => !!document.querySelector('[data-liquid-surface=refracted]')")
+            host = page.locator("section").first
+            old = host.evaluate("node => node.style.backgroundImage")
+            action.click()
+            if scene in ("prev", "next", "transport"):
+                wait("old => document.querySelector('section').style.backgroundImage !== old", arg=old)
+            if scene not in ("prev", "next"):
+                assert action.get_attribute("aria-pressed") == "true"
+                action.press("Enter")
+                assert action.get_attribute("aria-pressed") == "false"
+        elif scene == "slider":
+            slider = page.get_by_role("slider", name="Volume")
+            slider.wait_for()
+            assert slider.get_attribute("aria-valuenow") == "0.62"
+            slider.press("End")
+            wait("() => document.querySelector('output').value === 'Volume 100%'")
+            slider.press("Home")
+            wait("() => document.querySelector('output').value === 'Volume 0%'")
+        elif scene == "switch":
+            toggle = page.get_by_role("switch", name="Sound")
+            toggle.wait_for()
+            assert toggle.get_attribute("aria-checked") == "true"
+            toggle.press("Space")
+            wait("() => document.querySelector('output').value === 'Sound off'")
+            toggle.click()
+            wait("() => document.querySelector('output').value === 'Sound on'")
+        elif scene == "shape":
+            page.get_by_role("img", name="LiquidDroid glass mark").wait_for()
+            wait("""() => {
+              const c = document.querySelector('[role=img] [data-liquid-surface=refracted] canvas')
+              if (!c || c.width !== 280 || c.height !== 280) return false
+              const alpha = (x,y) => c.getContext('2d').getImageData(x,y,1,1).data[3]
+              return alpha(140,140) === 255 && !alpha(18,18)
+            }""")
+        elif dom:
+            wait("() => !!document.querySelector('[data-liquid-surface=refracted]')")
+            page.get_by_role("button", name="Change wallpaper").click()
+            assert "ink.png" in js("document.querySelector('#glass').parentElement.style.backgroundImage")
+        assert not failures, (scene, dom, failures)
+
+    demos = {"plain": "glass-surface", "tabs": "glass-tabs", "slider": "glass-volume",
+             "switch": "glass-switch", "follow": "glass-follow", "heart": "glass-like",
+             "bookmark": "glass-bookmark", "shuffle": "glass-shuffle", "transport": "glass-play",
+             "next": "glass-next", "prev": "glass-previous", "shape": "glass-logo",
+             "wallpaper": "glass-wallpaper"}
+    for scene in demos:
+        verify_demo(scene)
     surface("Lagoon")
-    page.get_by_role("button", name="Next wallpaper").click()
-    surface("Pearl")
-    page.get_by_role("button", name="Previous wallpaper").press("Space")
-    surface("Lagoon")
+    # Cycle the complete bundled list in both directions, including the
+    # artwork used in the Mobile gallery and both wraparound boundaries.
+    for label in ("Glacier", "Grouped", "Pearl", "Pearl Dark", "Lagoon"):
+        page.get_by_role("button", name="Next wallpaper").click()
+        surface(label)
+    for label in ("Pearl Dark", "Pearl", "Grouped", "Glacier", "Lagoon"):
+        page.get_by_role("button", name="Previous wallpaper").press("Space")
+        surface(label)
     assert not any(url.endswith(".wasm") for url in requests)
 
     def show(name):
@@ -186,13 +278,15 @@ def exercise(page, address, names):
     assert "busy" in logs and "complete" in logs, logs[-6:]
     seen = {"glass-surface", "switch", "color", "dock", "button", *tabs}
     for name in names:
-        if name not in seen:
+        if name not in seen and not name.startswith("glass-"):
             show(name)
     js("finish()")
     wait("() => !document.querySelector('[data-rune-a11y],canvas,[data-liquid-surface]')")
+    for scene in demos:
+        verify_demo(scene, dom=True)
     assert len([url for url in requests if url.endswith(".wasm")]) == 1
     assert not failures, failures
-    print("Passed 52 unedited React snippets, strict TSX, production bundle, live controls, "
+    print(f"Passed {len(names)} unedited React snippets and {len(demos)} DOM examples, strict TSX, production bundle, "
           "wallpaper navigation, switch, dock, accessible tab selection, color picker, "
           "button callback and one Wasm request.")
 

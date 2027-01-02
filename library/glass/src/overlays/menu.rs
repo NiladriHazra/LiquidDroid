@@ -149,6 +149,14 @@ impl Glass {
                 item.role("menuitem")
             };
             if action.enabled {
+                // The Web preview has no native menu highlight animation.
+                // Use the same Rune press spring as buttons, inside the row.
+                #[cfg(target_arch = "wasm32")]
+                if !self.reduced_motion {
+                    item = item
+                        .press_scale_xy(0.97, 0.94)
+                        .press_motion(rune::tok::motion::SNAPPY, rune::tok::motion::PLAYFUL);
+                }
                 let f = cb.clone();
                 item = item
                     .press_fill(self.ink().alpha(0.12))
@@ -188,10 +196,11 @@ impl Glass {
             list = list.child(item);
         }
         let p = progress.clamp(0., 1.);
-        let panel = col().key(key).absolute(x, y).size(w, h).shadow(
+        let panel = self.overlay_shadow(
+            col().key(key).absolute(x, y).size(w, h),
             7.,
             19.,
-            Color::BLACK.alpha(if self.dark { 0.29 } else { 0.14 }),
+            if self.dark { 0.29 } else { 0.14 },
         );
         let frame = self
             .panel(panel, 26.)

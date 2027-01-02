@@ -1,31 +1,10 @@
+import {chart} from './measurements.js'
 import {download} from './download.js'
 import {controlReplay} from './liquiddroid/index.js'
 
 const $=selector=>document.querySelector(selector)
-const ns='http://www.w3.org/2000/svg'
 const element=(tag,value)=>{const el=document.createElement(tag);el.textContent=value;return el}
 
-function plot(samples) {
-  const svg=document.createElementNS(ns,'svg')
-  const max=Math.ceil(Math.max(20,...samples)/10)*10
-  const height=144
-  const spacing=7
-  svg.setAttribute('viewBox',`0 0 ${samples.length*spacing} ${height}`)
-  svg.setAttribute('preserveAspectRatio','none')
-  svg.setAttribute('role','img')
-  svg.setAttribute('aria-label',`${samples.length} browser callback intervals in order. Peak ${Math.max(...samples).toFixed(1)} milliseconds.`)
-  for(const [index,dt] of samples.entries()) {
-    const bar=document.createElementNS(ns,'rect')
-    const label=document.createElementNS(ns,'title')
-    label.textContent=`Interval ${index+1} · ${dt.toFixed(2)} ms`
-    bar.append(label)
-    const h=height*dt/max
-    for(const [key,value] of Object.entries({x:index*spacing+1,y:height-h,width:spacing-2,height:h,rx:1.7,fill:dt>33.34?'var(--late)':'var(--blue)'}))bar.setAttribute(key,value)
-    svg.append(bar)
-  }
-  $('#plot').replaceChildren(svg)
-  $('#legend').replaceChildren(element('span','First interval'),element('span','0–'+max+' ms'),element('span','Last interval'))
-}
 function show(result) {
   const {intervals,median,p95,callbacksPerSecond,longFrames,meanCpu,draws,fallback,name}=result
   const fmt=x=>x.toFixed(1)
@@ -38,10 +17,12 @@ function show(result) {
     pair.append(element('dt',key),element('dd',value))
     return pair
   }))
-  plot(intervals)
+  chart($('#plot'),result)
   const test=result.workload==='control'?result.changes+' control changes':'Backdrop pan'
-  const cpu=result.browserBackdrop && !draws?'The browser moved the wallpaper. The static Rune controls needed no redraw.':meanCpu==null?'No CPU samples.':'Update and encode averaged '+meanCpu.toFixed(2)+' ms per sampled draw.'
-  $('#details').textContent=`${name} · ${test} · ${fallback?'CPU':'WebGPU'} · ${result.width} × ${result.height} pixels. ${longFrames} of ${intervals.length} intervals exceeded 33.34 ms. ${cpu} Browser callback timing does not measure display presentation or GPU completion.`
+  const backing=result.browserBackdrop && result.workload==='backdrop'
+    ? `The browser updated the wallpaper ${result.backdropUpdates} times and drew ${result.backdropDraws} glass frames. `:''
+  const cpu=result.browserBackdrop && !draws?'The static Rune controls needed no redraw.':meanCpu==null?'No CPU samples.':'Update and encode averaged '+meanCpu.toFixed(2)+' ms per sampled draw.'
+  $('#details').textContent=`${name} · ${test} · ${fallback?'CPU':'WebGPU'} · ${result.width} × ${result.height} pixels. ${longFrames} of ${intervals.length} intervals exceeded 33.34 ms. ${backing}${cpu} Browser callback timing does not measure display presentation or GPU completion.`
   $('#results').hidden=false
   $('#download').onclick=()=>{
     const file=new Blob([JSON.stringify(result,null,2)+'\n'],{type:'application/json'})
@@ -57,7 +38,7 @@ export function bench(getEngine,describe) {
   function workload(){return replay?chosen:'backdrop'}
   function select(id) {
     reset()
-    replay=controlReplay(id)
+    replay=controlReplay(id,describe().galleryStyle)
     options.hidden=!replay
     for(const tab of options.children) tab.setAttribute('aria-pressed',tab.dataset.replay===workload())
     explain.textContent=workload()==='control'

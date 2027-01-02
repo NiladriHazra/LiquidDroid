@@ -132,12 +132,11 @@ impl Glass {
             .key("alert")
             .w(w)
             .max_h(h)
-            .shadow(6., 25., Color::BLACK.alpha(0.14))
             .role("alertdialog")
             .label(title)
             .modal(false, move |s: &mut S| handler(s, false));
         let alert = self
-            .panel(surface, 32.)
+            .panel(self.overlay_shadow(surface, 6., 25., 0.14), 32.)
             .opacity((p * 2.).min(1.))
             .scale(if self.reduced_motion {
                 1.

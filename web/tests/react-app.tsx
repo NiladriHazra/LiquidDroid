@@ -61,6 +61,26 @@ const demo = {
     show(<LiquidSlider {...common} label="Gain" defaultValue={initial}
       onChange={(level, id) => events.push([level.toFixed(2), id])}/>)
   },
+  calendar(calendarSelection: 'multiple' | 'range' | 'single', value: string) {
+    show(<LiquidControl {...common} component="calendar" calendarSelection={calendarSelection} value={value}
+      onChange={(value, id) => events.push([value, id])}/>)
+  },
+  duration(component: 'timer' | 'countdown', value: number) {
+    show(<LiquidControl {...common} component={component} durationStyle="wheels" value={value}
+      onChange={(value, id) => events.push([value, id])}/>)
+  },
+  mobileTime(value: string) {
+    show(<LiquidControl {...common} component="time" value={value} galleryStyle="mobile"
+      onChange={(value, id) => events.push([value, id])}/>)
+  },
+  mobileBrightness(value: number) {
+    show(<LiquidControl {...common} component="adaptive-slider" value={value} galleryStyle="mobile"
+      onChange={(value, id) => events.push([value, id])}/>)
+  },
+  color(value: string) {
+    show(<LiquidControl {...common} component="color" value={value} colorStyle="sheet"
+      onChange={(value, id) => events.push([value, id])}/>)
+  },
   scene(component: Component, backdrop?: string, reducedMotion = false, options: Settings = {}) {
     show(<LiquidControl {...common} {...options} component={component} backdrop={backdrop}
       reducedMotion={reducedMotion} onChange={(value, id) => events.push([value, id])}/>)
@@ -80,14 +100,25 @@ demo.audio()
 function examples() {
   const [accent, setAccent] = React.useState('#29a9ff')
   return <>
-    <LiquidColorPicker value={accent} onChange={setAccent}/>
+    <LiquidColorPicker colorStyle="sheet" value={accent} onChange={setAccent}/>
     <LiquidControl component="switch" value={true} onChange={v => !v}/>
     <LiquidCalendar onChange={iso => iso.toUpperCase()}/>
     {/* @ts-expect-error a switch requires a boolean */}
     <LiquidSwitch value="on"/>
     {/* @ts-expect-error use controlled or uncontrolled state, never both */}
     <LiquidSlider value={0.5} defaultValue={0.8}/>
-    {/* @ts-expect-error calendar emits dates but has no date setter */}
     <LiquidCalendar value="2026-03-25"/>
+    <LiquidCalendar calendarSelection="multiple" value="2026-03-03,2026-03-25"/>
+    <LiquidCalendar calendarSelection="range" value="2026-03-03/2026-03-25"/>
+    <bindings.LiquidMonthYearPicker value="2026-03"/>
+    <bindings.LiquidCountdownPicker defaultValue={90}/>
+    <bindings.LiquidCountdownPicker durationStyle="wheels" value={3600}/>
+    <bindings.LiquidTimerPicker durationStyle="wheels" defaultValue={120}/>
+    {/* @ts-expect-error a running timer manages the elapsed time */}
+    <bindings.LiquidTimerPicker durationStyle="clock" value={120}/>
+    <bindings.LiquidDateTimePicker dateStyle="inline" value="2028-02-29T17:32"/>
+    <bindings.LiquidAlert onDimChange={amount => amount.toFixed(2)}/>
+    {/* @ts-expect-error a calendar value is an ISO date string */}
+    <LiquidCalendar value={123}/>
   </>
 }

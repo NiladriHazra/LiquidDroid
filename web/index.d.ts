@@ -25,6 +25,16 @@ export interface Settings {
   reducedMotion?:boolean
   opaque?:boolean
   label?:string
+  /** Match the interactive Mobile gallery examples. Changing style resets the sample state. */
+  galleryStyle?:'mobile'|'compact'
+  /** Inline shows the calendar and time wheels together. Allow at least 510 CSS pixels of height. */
+  dateStyle?:'inline'|'wheels'
+  /** Pick a duration in seconds with wheels. Clock keeps the running stopwatch or countdown. */
+  durationStyle?:'wheels'|'clock'
+  /** Color picker with a close button and an in-place reopening action. Default: inline. */
+  colorStyle?:'inline'|'sheet'
+  /** Calendar values are local ISO dates. Use commas for multiple dates and / for a range. */
+  calendarSelection?:'single'|'multiple'|'range'
   value?:Value
 }
 export interface Options extends Settings {
@@ -32,6 +42,8 @@ export interface Options extends Settings {
   component?:Component|'launcher'
   backdrop?:URL|string|Blob|null
   onChange?:(value:Value,component:Component|'launcher')=>void
+  /** Opacity of the modal shade, for the surrounding HTML outside the canvas. */
+  onDimChange?:(amount:number)=>void
 }
 export interface Samples {
   intervals:number[]
@@ -47,6 +59,10 @@ export interface Measurement extends Samples {
   changes:number
   draws:number
   browserBackdrop:boolean
+  /** Software optical canvas frames with at least one visible pane. */
+  backdropDraws:number
+  /** CSS wallpaper position updates, independent of foreground drawing. */
+  backdropUpdates:number
   meanCpu:number|null
   fallback:boolean
 }
@@ -63,7 +79,7 @@ export interface Surface {
   close():void
 }
 export function mount(canvas:HTMLCanvasElement,options?:Options):Promise<Surface>
-export function controlReplay(id:Component):string|null
+export function controlReplay(id:Component,style?:Settings['galleryStyle']):string|null
 export function optics(settings?:Settings):Float32Array
 export function preload():Promise<unknown>
 export function summarize(intervals:number[]):Samples

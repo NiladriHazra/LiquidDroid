@@ -1,5 +1,6 @@
-import init, {mount as run} from './rune.js'
+import init, {mount as run, spectrum_pixels} from './rune.js'
 import {createLayer} from './soft.js'
+import {projectContent} from './projection.js'
 
 let startup, serial=0
 const active=new WeakSet()
@@ -128,10 +129,24 @@ register(['switch'],'toggle the switch',
   (phase,original)=>Number(Math.floor(phase*4)%2 ? original : !original))
 register(['slider','volume-slider'],'sweep the slider',
   phase=>.5-.47*Math.cos(phase*2*Math.PI))
+register(['color'],'sweep hue, saturation and brightness',phase=>phase)
 register(['adaptive-slider'],'step through light levels',
   phase=>Math.round(5-5*Math.cos(phase*2*Math.PI))/10)
-export function controlReplay(id) {
-  return replays.get(id)?.description ?? null
+// The mobile examples have a two-page library, a queue of tracks and
+// three discrete brightness stops. Measure real state changes in each.
+const mobileReplays=new Map([
+  ['tab-host',{description:'switch between Library and Saved',
+    at:(phase,original)=>(original+1+Math.floor(phase*4))%2}],
+  ['scaffold',{description:'select tracks in the library',
+    at:(phase,original)=>(original+1+Math.floor(phase*6))%18}],
+  ['adaptive-slider',{description:'step through three light levels',
+    at:phase=>Math.round(1-Math.cos(phase*2*Math.PI))/2}],
+])
+function replayFor(id,style) {
+  return (style==='mobile' && mobileReplays.get(id)) || replays.get(id)
+}
+export function controlReplay(id,style) {
+  return replayFor(id,style)?.description ?? null
 }
 
 /** Idle time and the warm-up are not observations. */
@@ -168,7 +183,7 @@ export async function mount(canvas, options={}) {
   }
   active.add(canvas)
   let surface, layer, sceneShift=.62, closed=false, imageRequest=0, isMeasuring=false, replaying=false, cancelRun
-  let detach, lastConfig, lastLens, lastFollow
+  let detach, lastConfig, lastLens, lastFollow, layout, resizeFrame, galleryStyle, dateStyle, calendarSelection, colorStyle, durationStyle
   let settings={appearance:'dark',opaque:false,reducedMotion:false,quality:'auto',...options}
   let last=Symbol(), current=component, panning=.5, pendingScene=false
   const media=['(prefers-reduced-motion: reduce)','(prefers-reduced-transparency: reduce)',
@@ -176,12 +191,13 @@ export async function mount(canvas, options={}) {
   function ensureLive(){ if (closed) throw new Error('Surface has been disposed') }
   function sync() {
     cancelRun?.()
-    const dark=settings.appearance==='system'?media[3].matches:settings.appearance==='dark'
+    const dark=current==='app'&&typeof last==='boolean'?last:
+      settings.appearance==='system'?media[3].matches:settings.appearance==='dark'
     const config=[dark,Boolean(settings.opaque||media[1].matches||media[2].matches),
       Boolean(settings.reducedMotion||media[0].matches),Math.max(0,modes.indexOf(settings.quality))]
     const lens=optics(settings)
     const follow=!!settings.followPointer && !config[1] && !config[2]
-    layer?.configure(lens,config,follow,current)
+    layer?.configure(lens,config,follow,current,galleryStyle==='mobile'&&current==='host')
     if(lastFollow!==follow||!lastLens||lens.some((n,i)=>n!==lastLens[i])) {
       surface.optics(lens,follow)
       lastLens=lens
@@ -203,13 +219,35 @@ export async function mount(canvas, options={}) {
     ensureLive()
     cancelRun?.()
     settings={...settings,...next}
+    if(galleryStyle!==settings.galleryStyle){
+      galleryStyle=settings.galleryStyle
+      surface.mobile_gallery(galleryStyle==='mobile')
+      moveLayer()
+      calendarSelection=dateStyle=colorStyle=durationStyle=undefined
+    }
     if (next.label!==undefined) surface.set_label(next.label)
+    if(current==='color' && colorStyle!==settings.colorStyle){
+      colorStyle=settings.colorStyle
+      surface.set_number(colorStyle==='sheet'?1:0)
+    }
+    if(current==='calendar' && calendarSelection!==settings.calendarSelection){
+      calendarSelection=settings.calendarSelection
+      surface.set_number(calendarSelection==='range'?2:calendarSelection==='multiple'?1:0)
+    }
+    if((current==='timer'||current==='countdown') && durationStyle!==settings.durationStyle){
+      durationStyle=settings.durationStyle
+      surface.duration_wheels(durationStyle==='wheels')
+    }
+    if(current==='date-time' && dateStyle!==settings.dateStyle){
+      dateStyle=settings.dateStyle
+      surface.set_number(dateStyle==='inline'?2:0)
+    }
     if (next.value!==undefined) setValue(next.value)
     sync()
   }
   function moveLayer() {
     if(!layer)return
-    const linked=['host','wallpaper-layer','page-control'].includes(current)
+    const linked=current==='page-control'||(galleryStyle!=='mobile'&&['host','wallpaper-layer'].includes(current))
     layer.pan(linked?(panning+sceneShift)*.5:panning)
   }
   function pan(v) {
@@ -233,6 +271,8 @@ export async function mount(canvas, options={}) {
     cancelRun?.()
     for (const m of media)m.removeEventListener('change',sync)
     detach?.()
+    layout?.disconnect()
+    cancelAnimationFrame(resizeFrame)
     if(surface) {surface.close();surface.free()}
     layer?.close()
     active.delete(canvas)
@@ -258,7 +298,7 @@ export async function mount(canvas, options={}) {
     if(document.hidden || media[0].matches || settings.reducedMotion) throw new Error('Run with the tab visible and motion enabled')
     const position=panning, scene=current, intervals=[], original=last
     const {width,height}=canvas
-    const replay=workload==='control'?replays.get(scene):null
+    const replay=workload==='control'?replayFor(scene,galleryStyle):null
     if(!replay && workload!=='backdrop')throw new RangeError('Unsupported workload for '+scene)
     if(replay && typeof original==='symbol') throw new Error('Wait for the first value before measuring.')
     signal?.throwIfAborted()
@@ -273,7 +313,8 @@ export async function mount(canvas, options={}) {
       replaying=false
       cancelRun=undefined
       if(!closed) {
-        if(replay) surface.set_number(Number(original))
+        if(replay && scene==='color') surface.preview_color(undefined)
+        else if(replay) surface.set_number(Number(original))
         else moveTo(position)
       }
     }
@@ -288,7 +329,7 @@ export async function mount(canvas, options={}) {
     canvas.addEventListener('keydown',interrupted,true)
     signal?.addEventListener('abort',interrupted,{once:true})
     try {
-      let previous,start
+      let previous,start,startDraws,startUpdates
       for(let i=-12;i<=frames;i++){
         const t=await new Promise((resolve,reject)=>{abort=reject;pending=requestAnimationFrame(resolve)})
         ensureLive()
@@ -296,7 +337,11 @@ export async function mount(canvas, options={}) {
         if(finished || scene!==current || !canvas.isConnected || canvas.width!==width ||
            canvas.height!==height || document.hidden || settings.reducedMotion || media[0].matches)
           throw new DOMException('Run interrupted','AbortError')
-        if(i===0)start=metrics()
+        if(i===0) {
+          start=metrics()
+          startDraws=layer?.draws
+          startUpdates=layer?.updates
+        }
         if(i>0)intervals.push(t-previous)
         previous=t
         if(replay) {
@@ -305,16 +350,23 @@ export async function mount(canvas, options={}) {
           if(i>=0 && i<frames) {
             const value=replay.at(i/frames,original)
             if(value!==previousValue) {
-              surface.set_number(value)
+              if(scene==='color') surface.preview_color(value)
+              else surface.set_number(value)
               previousValue=value
               changes++
             }
           }
-        } else moveTo(.5+.48*Math.sin(i*2*Math.PI/frames))
+        } else if(i<frames)moveTo(.5+.48*Math.sin(i*2*Math.PI/frames))
       }
       const end=metrics(), samples=end.samples-start.samples
       if((replay || !layer) && end.draws===start.draws) throw new Error('No Rune draws observed. Keep the preview visible and try again.')
-      return summarize(intervals,{workload,changes,browserBackdrop:!!layer,draws:end.draws-start.draws,meanCpu:samples?(end.cpu-start.cpu)/samples:null,fallback:end.fallback})
+      // A backdrop pan can leave Rune completely idle. Distinguish actual
+      // optical canvas draws from CSS-only wallpaper position changes.
+      const backdropDraws=layer?layer.draws-startDraws:0
+      const backdropUpdates=layer?layer.updates-startUpdates:0
+      if(!replay && layer && !backdropUpdates)throw new Error('No wallpaper movement observed. Check the backdrop and try again.')
+      return summarize(intervals,{workload,changes,browserBackdrop:!!layer,backdropDraws,backdropUpdates,
+        draws:end.draws-start.draws,meanCpu:samples?(end.cpu-start.cpu)/samples:null,fallback:end.fallback})
     } finally {
       restore()
       document.removeEventListener('visibilitychange',interrupted)
@@ -330,15 +382,45 @@ export async function mount(canvas, options={}) {
     const t=new Date()
     surface=run(canvas.id,component,t.getFullYear(),t.getMonth()+1,t.getDate(),software)
     detach=installPointer(canvas,surface,()=>lastFollow,()=>current)
+    // A scene change and its CSS resize can land in different frames.
+    // Refresh Rune's accessibility bounds once the new size has painted.
+    // Coalesce continuous resizes and never dispatch inside a Wasm callback.
+    layout=new ResizeObserver(([{contentRect}])=>{
+      cancelAnimationFrame(resizeFrame)
+      if(!contentRect.width||!contentRect.height||closed)return
+      resizeFrame=requestAnimationFrame(()=>{
+        resizeFrame=requestAnimationFrame(()=>{
+          if(!closed)canvas.dispatchEvent(new Event('liquiddroid-scene'))
+        })
+      })
+    })
+    layout.observe(canvas)
     if(software){
-      layer=createLayer(canvas)
-      sync()
-      surface.observe_panes(panes=>{ if (!closed) layer.layout(panes) })
+      // A successful optical paint allows Rune to delegate just the large
+      // panel backgrounds. Leave the current Wasm callback before updating.
+      layer=createLayer(canvas, available=>queueMicrotask(()=>{
+        if(!closed) surface.composite_panels(available)
+      }),projectContent)
+      surface.observe_panes((panes,dim,shift,colors)=>{
+        if (closed) return
+        layer.layout(panes,dim,shift)
+        layer.palette(colors,spectrum_pixels)
+      })
     }
+    if(options.onDimChange){
+      const observer=options.onDimChange
+      surface.observe_dim(amount=>queueMicrotask(()=>{if(!closed)observer(amount)}))
+    }
+    // Commit geometry and accessibility before waiting for a slow image.
+    // The first visible frame must already use the chosen gallery style.
+    configure(options)
     if(backdrop)await setBackdrop(backdrop)
-    surface.observe(value=>{
+    surface.observe((value,snapshot)=>{
       const id=current
-      if (replaying || value===last)return
+      // React tracks the initial value of a replacement layout even when
+      // it equals the previous value. Ordinary observers stay deduplicated.
+      const initial=snapshot && options.onSnapshot
+      if (replaying || (value===last && !initial))return
       last=value
       queueMicrotask(()=>{
         if(closed || id!==current)return
@@ -349,15 +431,16 @@ export async function mount(canvas, options={}) {
           canvas.dispatchEvent(new Event('liquiddroid-scene'))
         }
         if(layer) {
+          if(id==='app')sync()
           if(id==='page-control')sceneShift=value/3
           if(id==='wallpaper-layer')sceneShift=value
           if(id==='host')sceneShift=value?1:sceneShift===1?0:.62
           moveLayer()
         }
-        onChange?.(value,id)
+        if(initial)initial(value,id)
+        else onChange?.(value,id)
       })
     })
-    configure(options)
     for (const m of media)m.addEventListener('change',sync)
     return {
       show(id,values={}){
@@ -365,6 +448,7 @@ export async function mount(canvas, options={}) {
         cancelRun?.()
         surface.show(id)
         current=id
+        galleryStyle=calendarSelection=dateStyle=colorStyle=durationStyle=undefined
         pendingScene=true
         sceneShift=.62
         moveLayer()
