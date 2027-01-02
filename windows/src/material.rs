@@ -1,4 +1,4 @@
-//! Material for the utility's own native Apply button only. GDI draws the
+//! Material for the utility's primary native buttons. GDI draws the
 //! system-font label and focus ring afterward at the actual monitor DPI.
 use rune_motion::{Spring, SpringTrack};
 
@@ -34,6 +34,7 @@ pub struct Button {
     pub face: u32,
     pub accent: u32,
     pub pressed: bool,
+    pub primary: bool,
 }
 impl Button {
     // COLORREF inputs, opaque BGRA output. Never read a window's pixels.
@@ -42,7 +43,7 @@ impl Button {
         let scale = self.dpi.max(48) as f32 / 96.;
         let w = self.width as f32 / (scale * 2.);
         let h = self.height as f32 / (scale * 2.);
-        let radius = 6f32.min(h).min(w);
+        let radius = (h * 0.84).min(w);
         let mut bits = vec![0; self.width * self.height];
         for (i, pixel) in bits.iter_mut().enumerate() {
             let x = (i % self.width) as f32 + 0.5;
@@ -70,7 +71,11 @@ impl Button {
             let wave = row[k] + (row[k + 1] - row[k]) * (z - k as f32);
             let shine = edge * (0.16 + 0.57 * key.max(0.)) + wave * lip * 0.24;
             let shade = (if self.pressed { 0.16 } else { 0. }) + edge * 0.24 * (-key).max(0.);
-            let tint = 0.21 + wave * 0.09 + lip * 0.20 + (y / h) * 0.06;
+            let tint = if self.primary {
+                0.21 + wave * 0.09 + lip * 0.20 + (y / h) * 0.06
+            } else {
+                0.05 + wave * 0.035 + lip * 0.15
+            };
             for n in 0..3 {
                 let face = ((self.face >> (n * 8)) & 255) as f32;
                 let accent = ((self.accent >> (n * 8)) & 255) as f32;
@@ -108,6 +113,7 @@ mod tests {
                 face: 0xf0f0f0,
                 accent: 0xd77800,
                 pressed: false,
+                primary: true,
             };
             let l = Light::default();
             let image = b.paint(&l, 0.);

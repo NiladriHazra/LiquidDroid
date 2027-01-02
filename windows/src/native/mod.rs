@@ -338,7 +338,7 @@ impl Dialog {
         self.repaint();
     }
     fn repaint(&self) {
-        for id in [APPLY, SAMPLE] {
+        for id in [APPLY, SAMPLE, PREVIEW, TRIAL] {
             if let Ok(b) = unsafe { GetDlgItem(Some(self.hwnd), id) } {
                 unsafe {
                     let _ = InvalidateRect(Some(b), None, false);
@@ -879,7 +879,7 @@ unsafe extern "system" fn proc(h: HWND, msg: u32, w: WPARAM, l: LPARAM) -> isize
             return 1;
         }
     }
-    if msg == WM_DRAWITEM && matches!(w.0 as i32, APPLY | SAMPLE) && l.0 != 0 {
+    if msg == WM_DRAWITEM && matches!(w.0 as i32, APPLY | SAMPLE | PREVIEW | TRIAL) && l.0 != 0 {
         // WM_DRAWITEM supplies a valid, borrowed DRAWITEMSTRUCT for this callback.
         let item = unsafe { &*(l.0 as *const DRAWITEMSTRUCT) };
         DIALOG.with(|cell| {

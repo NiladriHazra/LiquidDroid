@@ -8,7 +8,7 @@ FONT 9, "Segoe UI", 400, 0, 1
 BEGIN
     GROUPBOX "LiquidDroid Shell", 132, 14, 5, 314, 45
     LTEXT "Try the floating bar alongside Windows before replacing the taskbar.", 131, 22, 15, 298, 11, SS_NOPREFIX
-    PUSHBUTTON "Pre&view shell", 128, 22, 28, 89, 17
+    CONTROL "Pre&view shell", 128, "Button", BS_OWNERDRAW | WS_TABSTOP, 22, 28, 89, 17
     PUSHBUTTON "R&eplace taskbar…", 129, 116, 28, 99, 17
     PUSHBUTTON "Rest&ore Windows", 130, 220, 28, 100, 17
 
@@ -26,7 +26,7 @@ BEGIN
     AUTORADIOBUTTON "&Mica", 123, 121, 183, 96, 14
     AUTORADIOBUTTON "Mica A&lt", 124, 228, 183, 100, 14
     LTEXT "", 112, 14, 202, 314, 12, SS_NOPREFIX | WS_GROUP
-    PUSHBUTTON "Try for &15 s", 120, 14, 219, 100, 21
+    CONTROL "Try for &15 s", 120, "Button", BS_OWNERDRAW | WS_TABSTOP, 14, 219, 100, 21
     CONTROL "A&pply", 113, "Button", BS_OWNERDRAW | WS_TABSTOP, 121, 219, 100, 21
     PUSHBUTTON "&Restore", 114, 228, 219, 100, 21
     LTEXT "", 115, 14, 247, 314, 21, SS_NOPREFIX

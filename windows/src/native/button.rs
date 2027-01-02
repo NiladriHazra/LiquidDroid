@@ -61,10 +61,15 @@ pub fn paint(
 ) {
     let dc = item.hDC;
     let mut r = item.rcItem;
+    let mut title = [0u16; 128];
+    let len = unsafe {
+        windows::Win32::UI::WindowsAndMessaging::GetWindowTextW(item.hwndItem, &mut title)
+    };
+    let caption = String::from_utf16_lossy(&title[..len as usize]);
     let mut text = if item.CtlID == super::SAMPLE as u32 {
         "Sample unavailable"
     } else {
-        "A&pply"
+        &caption
     };
     let (w, h) = (r.right - r.left, r.bottom - r.top);
     let selected = item.itemState.0 & ODS_SELECTED.0 != 0;
@@ -87,6 +92,7 @@ pub fn paint(
                     face: GetSysColor(COLOR_BTNFACE),
                     accent: GetSysColor(COLOR_HIGHLIGHT),
                     pressed: selected,
+                    primary: item.CtlID != super::TRIAL as u32,
                 }
                 .paint(light, time)
             };

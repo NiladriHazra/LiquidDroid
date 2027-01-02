@@ -17,7 +17,7 @@ try {
 cargo test --locked
 # The test-only dialog renders its own client area into a memory DC.
 Add-Type -AssemblyName System.Drawing
-foreach ($state in @('system','regular','clear','expanded','effects-off')) {
+foreach ($state in @('system','regular','clear','drag','expanded','effects-off')) {
     $image = [System.Drawing.Image]::FromFile((Resolve-Path "target/dialog/$state.bmp").Path)
     try {
         $image.Save("$proof/dialog-$state.png", [System.Drawing.Imaging.ImageFormat]::Png)
@@ -64,7 +64,7 @@ if (!(Select-String -Path "$proof/windows.txt" -Pattern 'Highlight engine Rust' 
 }
 Invoke-GlassProbe @("--bench-motion","evidence/motion.txt") "evidence/motion.txt"
 foreach ($path in @("$proof/windows.txt", "$proof/windows-blood.txt")) {
-    foreach ($check in @("22 native dialog controls", "Timed restoration verified", "12 material switches", "Explicit restoration verified", "Pipe disconnect recovery verified", "Isolated window destroyed")) {
+    foreach ($check in @("27 native dialog controls", "Timed restoration verified", "12 material switches", "Explicit restoration verified", "Pipe disconnect recovery verified", "Isolated window destroyed")) {
         if (!(Select-String -Path $path -SimpleMatch -Pattern $check -Quiet)) { throw "Missing result for $check" }
     }
 }

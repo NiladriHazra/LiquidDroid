@@ -141,6 +141,7 @@ fn render(h: HWND) -> Result<(), String> {
             message(h, SAMPLE, BM_CLICK, 0);
             print_client(h, "clear")?;
             resize_probe(h)?;
+            drag_probe(h)?;
         } else {
             print_client(h, "effects-off")?;
         }
@@ -203,6 +204,35 @@ fn resize_probe(h: HWND) -> Result<(), String> {
                 return Err("Sample did not follow native resize".into());
             }
             print_client(h, "expanded")?;
+        }
+    }
+    Ok(())
+}
+
+// Only the fixture's own child receives messages. Never move a real pointer.
+fn drag_probe(h: HWND) -> Result<(), String> {
+    unsafe {
+        let lens = GetDlgItem(Some(h), SAMPLE).map_err(|e| e.to_string())?;
+        let mut r = RECT::default();
+        GetClientRect(lens, &mut r).map_err(|e| e.to_string())?;
+        let input = |msg, down, x| {
+            let point = LPARAM(((r.bottom / 2) << 16 | (r.right * x / 100)) as isize);
+            SendMessageW(lens, msg, Some(WPARAM(down)), Some(point));
+        };
+        input(WM_LBUTTONDOWN, 1, 73);
+        input(WM_MOUSEMOVE, 1, 50);
+        print_client(h, "drag")?;
+        input(WM_MOUSEMOVE, 1, 28);
+        input(WM_LBUTTONUP, 0, 28);
+        let clear = || DIALOG.with(|c| c.borrow().as_ref().unwrap().sample.as_ref().unwrap().clear);
+        if clear() {
+            return Err("Drag left failed".into());
+        }
+        input(WM_LBUTTONDOWN, 1, 28);
+        input(WM_MOUSEMOVE, 1, 72);
+        input(WM_CANCELMODE, 0, 0);
+        if clear() {
+            return Err("Cancelled drag changed sample".into());
         }
     }
     Ok(())
