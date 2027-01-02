@@ -43,6 +43,7 @@ class IconContrastTest {
     private val finishes = listOf(Finish.ColorGlass, Finish.Clear, Finish.Tinted)
     private val waves = mutableMapOf<Sky, WallpaperFrame>()
     private val art = mutableMapOf<Int, Bitmap>()
+    private val sourcesBySlot = mutableMapOf<Int, Artwork>()
     private lateinit var host: HomeActivity
     private lateinit var apps: List<App>
     private val slots get() = apps.size * finishes.size
@@ -86,7 +87,10 @@ class IconContrastTest {
                                             }) {
                                                 if (state.glyphs) AppIcon(app, size, host.icons, variant)
                                                 else if (app.installation in scope.selected) {
-                                                    IconPane(Modifier.size(size), shape, inDock = false, preview = false) {}
+                                                    IconPane(Modifier.size(size), shape, inDock = false, preview = false) {
+                                                        IconFace(shape, sourcesBySlot.getValue(index),
+                                                            scope.icon(app.installation, finish)) {}
+                                                    }
                                                 }
                                             }
                                         }
@@ -208,6 +212,7 @@ class IconContrastTest {
                     apps.forEachIndexed { offset, app ->
                         val native = offset == apps.lastIndex
                         val layer = requireNotNull(host.icons.load(app, native, finish == Finish.ColorGlass))
+                        sourcesBySlot[group * apps.size + offset] = layer
                         if (!native) art[group * apps.size + offset] = requireNotNull(layer.symbol).asAndroidBitmap()
                     }
                 }

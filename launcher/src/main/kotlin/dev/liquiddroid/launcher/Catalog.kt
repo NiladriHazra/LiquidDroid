@@ -84,7 +84,10 @@ internal fun initialLayout(apps: List<App>, pm: PackageManager): Layout {
     return Layout.initial(apps.map { it.id }, favorites)
 }
 
-internal data class Artwork(val full: ImageBitmap, val symbol: ImageBitmap?, val monochrome: Boolean)
+internal data class Artwork(
+    val full: ImageBitmap, val symbol: ImageBitmap?, val monochrome: Boolean,
+    val foreground: Foreground = Foreground.Unknown
+)
 
 internal data class IconBox(val left: Int, val top: Int, val width: Int, val height: Int)
 
@@ -192,7 +195,8 @@ internal class IconCache(private val pixels: Int) {
         } else {
             icon.paint(canvas, (pixels * .045f).toInt(), preserveAspect = true)
         }
-        Artwork(full.asImageBitmap(), symbol?.asImageBitmap(), monochrome)
+        Artwork(full.asImageBitmap(), symbol?.asImageBitmap(), monochrome,
+            if (color && symbol != null) foregroundTone(symbol) else Foreground.Unknown)
     }.getOrNull()
 
     private fun Drawable.paint(canvas: Canvas, inset: Int, preserveAspect: Boolean = false) {

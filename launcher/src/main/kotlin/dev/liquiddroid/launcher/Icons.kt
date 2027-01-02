@@ -98,7 +98,7 @@ internal fun AppIcon(
             art == null && result.second -> Text(app.name.take(1), color = Color.White,
                 fontSize = 22.sp, fontWeight = FontWeight.Medium)
             art == null -> Unit
-            glass -> Box(Modifier.fillMaxSize().clip(shape)) { GlyphLayer(art, treatment, Color(ink)) }
+            glass -> IconFace(shape, art, treatment) { GlyphLayer(art, treatment, Color(ink), it) }
             else -> Canvas(Modifier.fillMaxSize()) {
                 val side = this.size.width.roundToInt()
                 drawImage(art.full, dstSize = IntSize(side, side), filterQuality = FilterQuality.Medium)
@@ -113,26 +113,30 @@ internal fun AppIcon(
 }
 
 @Composable
-private fun GlyphLayer(art: Artwork, treatment: IconTreatment, accent: Color) {
+private fun GlyphLayer(art: Artwork, treatment: IconTreatment, accent: Color, dark: Boolean) {
     val light = LocalLight.current
     val color = treatment == IconTreatment.ColorGlass
     val tinted = treatment == IconTreatment.Tinted
     val symbol = art.symbol ?: art.full
     // Preserve interior detail in adaptive foregrounds without a dedicated monochrome resource.
-    val shade = remember(art, treatment, accent) {
+    val shade = remember(art, treatment, accent, dark) {
+        val ink = if (tinted) accent else Color.White
         if (color) null
-        else if (art.monochrome) ColorFilter.tint(if (tinted) accent else Color.White)
+        else if (art.monochrome) ColorFilter.tint(when {
+            !dark -> ink
+            !tinted -> Color(0xff10203b)
+            else -> Color(ink.red * .39f, ink.green * .29f, ink.blue * .44f)
+        })
         else ColorFilter.colorMatrix(ColorMatrix().apply {
             setToSaturation(0f)
             for (row in 0..2) {
-                for (col in 0..2) this[row, col] = this[row, col] * .59f
-                val hue = if (!tinted) 1f else when (row) {
-                    0 -> accent.red
-                    1 -> accent.green
-                    else -> accent.blue
+                val hue = when (row) {
+                    0 -> ink.red
+                    1 -> ink.green
+                    else -> ink.blue
                 }
-                this[row, 4] = 104f * hue
-                if (tinted) for (col in 0..2) this[row, col] = this[row, col] * hue
+                for (col in 0..2) this[row, col] *= hue * if (dark) -.26f else .38f
+                this[row, 4] = (if (dark) 89f else 158f) * hue
             }
         })
     }
@@ -140,7 +144,7 @@ private fun GlyphLayer(art: Artwork, treatment: IconTreatment, accent: Color) {
     val highlight = remember { ColorFilter.tint(Color.White) }
     val shine = remember { Brush.verticalGradient(
         0f to Color.White.copy(.98f), .25f to Color.White.copy(.98f),
-        .66f to Color.White.copy(.62f), 1f to Color.White.copy(.86f)
+        .66f to Color.White.copy(.86f), 1f to Color.White.copy(.95f)
     ) }
     Canvas(Modifier.fillMaxSize().then(if (color) Modifier else Modifier.graphicsLayer {
         compositingStrategy = CompositingStrategy.Offscreen
@@ -161,7 +165,7 @@ private fun GlyphLayer(art: Artwork, treatment: IconTreatment, accent: Color) {
             }
             if (!opaqueTile && !color) {
                 translate(-step * (.32f - tilt.x), -step) {
-                    drawImage(symbol, dstSize = target, colorFilter = highlight, alpha = .75f)
+                    drawImage(symbol, dstSize = target, colorFilter = highlight, alpha = if (dark) .33f else .75f)
                 }
             }
             drawImage(symbol, dstSize = target, colorFilter = shade, filterQuality = FilterQuality.Medium)
