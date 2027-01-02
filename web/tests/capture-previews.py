@@ -418,18 +418,28 @@ def encode(page, key, output, commands, still):
 
 def tour(browser, args, pending):
     from tour_gestures import gestures, POSTER
-    page = browser.new_page(viewport=VIEW, device_scale_factor=1.6)
-    problems = watch_renderer(page)
     base = args.url.rstrip("/") + "/demo.html?renderer=" + (args.measure or "cpu") + "#/"
-    if args.measure:
-        page.goto(base + "materials")
-    else:
-        virtual_clock(page, base + "materials")
-    keys = page.evaluate("async()=> (await import('./tour-list.js')).screens.map(item=>item.id)")
-    for key in keys:
+
+    def start(key):
+        # Preferences persist across in-app navigation. A take must look
+        # the same on its own and after Backdrops changes the appearance.
+        page = browser.new_page(viewport=VIEW, device_scale_factor=1.6)
+        problems = watch_renderer(page)
+        if args.measure:
+            page.goto(base + key)
+        else:
+            virtual_clock(page, base + key)
+        return page, problems
+
+    page, problems = start("materials")
+    screens = page.evaluate("async()=> (await import('./tour-list.js')).screens")
+    for item in screens:
+        key = item["id"]
         if args.keys and key not in pending:
             continue
-        page.evaluate("key=>location.hash='/'+key", key)
+        if key != "materials":
+            page.close()
+            page, problems = start(key)
         ready = "id=>document.getElementById('demo').dataset.ready===id"
         if args.measure:
             page.wait_for_function(ready, arg=key)
@@ -444,6 +454,10 @@ def tour(browser, args, pending):
         page.evaluate("async()=>{await document.fonts.ready}")
         advance = page.wait_for_timeout if args.measure else page.clock.run_for
         advance(470)
+        theme = item["theme"]
+        if theme in ("light", "dark"):
+            actual = page.locator("#demo").get_attribute("data-theme")
+            assert actual == theme, (key, actual, theme)
         page.evaluate("""()=>{
           const demo=document.getElementById('demo')
           window.observer?.disconnect()
@@ -479,6 +493,13 @@ def tour(browser, args, pending):
                 raise RuntimeError(f"Check controls on {key}")
         else:
             encode(page, key, args.output, commands, POSTER.get(key, 0))
+        if key == "light-shift":
+            # The second drag starts on the label. A browser text drag can
+            # steal the pointer, leaving the lens in the bright half.
+            assert page.evaluate("""()=>{
+              const r=document.querySelector('.loupe').getBoundingClientRect()
+              return getSelection().isCollapsed && r.top+r.height/2>innerHeight*.68
+            }"""), "Adaptive lens did not follow the second drag"
         pending.discard(key)
         if problems:
             raise RuntimeError(problems)
