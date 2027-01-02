@@ -1332,6 +1332,37 @@
 +        std::fs::write(path,report).unwrap();
 +    }
 +    #[test]
+--- a/crates/platform/src/keys.rs
++++ b/crates/platform/src/keys.rs
+@@ -494,4 +493,0 @@
+-/// Press Ctrl+Esc for the user. False if Windows did not take it.
+-pub(crate) fn ctrl_esc() -> bool {
+-    unsafe { SendInput(&[press(VK_CONTROL, false), press(VK_ESCAPE, false), press(VK_ESCAPE, true), press(VK_CONTROL, true)], size_of::<INPUT>() as i32) == 4 }
+-}
+@@ -502,23 +497,0 @@
+-    }
+-}
+-/// The right to come to the front a moment later, when a program that runs as administrator may be there: Windows takes no
+-/// input from us then. It lets whoever's hotkey is pressed come forward, so one is pressed that is on no keyboard.
+-pub struct Right;
+-impl Right {
+-    pub fn earn() -> Right {
+-        const NOWHERE: VIRTUAL_KEY = VIRTUAL_KEY(0x97);
+-        unsafe {
+-            // Ctrl may still be down, from Ctrl+Esc.
+-            for (id, with) in [(1, Default::default()), (2, MOD_CONTROL)] {
+-                let _ = RegisterHotKey(None, id, with, NOWHERE.0 as u32);
+-            }
+-            SendInput(&[press(NOWHERE, false), press(NOWHERE, true)], size_of::<INPUT>() as i32);
+-        }
+-        Right
+-    }
+-}
+-impl Drop for Right {
+-    fn drop(&mut self) {
+-        for id in [1, 2] {
+-            let _ = unsafe { UnregisterHotKey(None, id) };
+-        }
 --- a/crates/platform/src/lib.rs
 +++ b/crates/platform/src/lib.rs
 @@ -8,0 +9,3 @@
@@ -1353,16 +1384,16 @@
 +/// Only Explorer-owned windows qualify. Never change the user's auto-hide setting.
 @@ -43 +43,11 @@
 -/// The taskbar of the main screen, which is another window after Explorer has started again; 0 while there is none.
-+// Forward only documented desktop shortcuts. No private Explorer commands.
-+fn windows_key(v: windows::Win32::UI::Input::KeyboardAndMouse::VIRTUAL_KEY) -> bool {
-+    use windows::Win32::UI::Input::KeyboardAndMouse::*;
-+    let key = |k, flags| INPUT { r#type: INPUT_KEYBOARD, Anonymous: INPUT_0 { ki: KEYBDINPUT {
-+        wVk: k, dwFlags: flags, dwExtraInfo: 0x534d_4f4f, ..Default::default() } } };
-+    let keys = [key(VK_LWIN,Default::default()), key(v,Default::default()), key(v,KEYEVENTF_KEYUP), key(VK_LWIN,KEYEVENTF_KEYUP)];
-+    unsafe { SendInput(&keys, size_of::<INPUT>() as i32) == 4 }
++// Use Explorer's automation object in the caller's COM worker. Do not
++// send a Windows shortcut to whichever app happens to have focus.
++pub fn toggle_desktop() -> bool {
++    crate::util::desktop().and_then(|shell| unsafe {
++        shell.cast::<IShellDispatch4>()?.ToggleDesktop()
++    }).is_ok()
 +}
-+pub fn toggle_desktop() -> bool { windows_key(windows::Win32::UI::Input::KeyboardAndMouse::VK_D) }
-+pub fn run_dialog() -> bool { windows_key(windows::Win32::UI::Input::KeyboardAndMouse::VK_R) }
++pub fn run_dialog() -> bool {
++    crate::util::desktop().and_then(|shell| unsafe { shell.FileRun() }).is_ok()
++}
 +
 @@ -46,13 +55,0 @@
 -}
@@ -1378,7 +1409,15 @@
 -/// Hide all windows, or bring back those that were hidden. Explorer keeps track of them.
 -pub fn toggle_desktop() -> bool {
 -    explorer_bars().first().is_some_and(|b| command(*b, SHOW_DESKTOP))
-@@ -79,31 +75,0 @@
+@@ -66,2 +63 @@
+-/// Open the Start menu of Windows. A hidden taskbar may be deaf to the command, so the keys come first. Never both: the second
+-/// would close it again.
++/// Open Windows Start with the system command, without emulating Ctrl+Esc.
+@@ -69,3 +64,0 @@
+-    if !crate::keys::busy() && crate::keys::ctrl_esc() {
+-        return;
+-    }
+@@ -79,31 +71,0 @@
 -/// Open the window that runs a command, and bring it to the front. Waits for it, so not for the interface.
 -pub fn run_dialog() -> bool {
 -    let Some(bar) = explorer_bars().first().copied() else { return false };
@@ -1410,7 +1449,7 @@
 -    false
 -}
 -
-@@ -113,27 +79,5 @@
+@@ -113,27 +75,5 @@
 -/// The question goes through our own tray host, which hides the truth from everybody else. This shows it who asks.
 -pub const OURSELVES: isize = 0x536D_6F6F;
 -fn state() -> u32 {
@@ -1443,7 +1482,7 @@
 +    unsafe { GetLayeredWindowAttributes(h, None, Some(&mut a), Some(&mut how)) }.ok()?;
 +    how.contains(LWA_ALPHA).then_some(a)
 +}
-@@ -185,10 +129,39 @@
+@@ -185,10 +125,39 @@
 -/// Kept on a taskbar that was made clear, so whoever puts it back knows, also another process. The value says what
 -/// it was like.
 -const CLEAR: PCWSTR = w!("Smooth.Clear");
@@ -1493,7 +1532,7 @@
 +    let was = owner(h);
 +    if was != 0 && was != session { return false; }
 +    if !visible(h) { return was == session; }
-@@ -196,9 +169,88 @@
+@@ -196,9 +165,88 @@
 -        let style = GetWindowLongPtrW(h, GWL_EXSTYLE);
 -        let layered = style & WS_EX_LAYERED.0 as isize != 0;
 -        if GetPropW(h, CLEAR).is_invalid() {
@@ -1591,7 +1630,7 @@
 +        if !owns_receipt(session) {return;}
 +        if bars.iter().all(|&h| release_bar(h, session)) {
 +            let _=std::fs::remove_file(note());
-@@ -207,161 +258,0 @@
+@@ -207,161 +254,0 @@
 -        if !layered {
 -            SetWindowLongPtrW(h, GWL_EXSTYLE, style | WS_EX_LAYERED.0 as isize);
 -        }
@@ -1753,7 +1792,7 @@
 -    if state & ABS_AUTOHIDE != 0 && !hidden() && stuck() {
 -        set_state(ABS_ALWAYSONTOP);
 -        set_state(state);
-@@ -478,2 +369,11 @@
+@@ -478,2 +365,11 @@
 -    #[ignore = "shows the real desktop twice, run with Smooth replacing the taskbar"]
 -    fn show_desktop_minimizes_and_restores_a_window() {
 +    fn liquid_ownership_serializes_a_delayed_restore_and_new_claim() {
@@ -1767,7 +1806,7 @@
 +    #[test]
 +    fn liquid_ownership_tracks_only_our_visible_test_windows() {
 +        // Do not enumerate Explorer or call any of its windows.
-@@ -481,10 +381,5 @@
+@@ -481,10 +377,5 @@
 -            let h = CreateWindowExW(WS_EX_APPWINDOW, w!("STATIC"), w!("Smooth test"), WS_OVERLAPPEDWINDOW | WS_VISIBLE, 80, 80, 240, 100, None, None, None, None).unwrap();
 -            let settle = || {
 -                let until = Instant::now() + Duration::from_millis(800);
@@ -1783,7 +1822,7 @@
 +            let pump = || {
 +                let mut msg = MSG::default();
 +                while PeekMessageW(&mut msg, None, 0, 0, PM_REMOVE).as_bool() { DispatchMessageW(&msg); }
-@@ -492,5 +387,19 @@
+@@ -492,5 +383,19 @@
 -            settle();
 -            for minimized in [true, false] {
 -                assert!(toggle_desktop());
@@ -1808,9 +1847,9 @@
 +                assert_eq!(owner(h), 0);
 +                assert!(visible(h));
 +                assert!(!visible(never));
-@@ -497,0 +407 @@
+@@ -497,0 +403 @@
 +            assert!(hide_bar(h, 999));
-@@ -499,38 +409,9 @@
+@@ -499,38 +405,9 @@
 -        }
 -    }
 -
@@ -1858,7 +1897,7 @@
 +        }
 +    }
 +
-@@ -557,31 +438 @@
+@@ -557,31 +434 @@
 -    #[test]
 -    #[ignore = "opens a window of Windows for a moment"]
 -    fn the_run_window_comes_to_the_front() {
@@ -1904,6 +1943,37 @@
 @@ -435 +436 @@
 -        let r = ShellExecuteW(owner, if admin { w!("runas") } else { w!("open") }, &HSTRING::from(target), &HSTRING::from(args), &HSTRING::from(dir), SW_SHOWNORMAL);
 +        let r = ShellExecuteW(owner, w!("open"), &HSTRING::from(target), &HSTRING::from(args), &HSTRING::from(dir), SW_SHOWNORMAL);
+@@ -453 +454 @@
+-fn desktop() -> Result<IShellDispatch2> {
++pub(crate) fn desktop() -> Result<IShellDispatch2> {
+@@ -546 +547,2 @@
+-/// Bring a window to the front and give it the keyboard.
++/// Request activation once. Windows can refuse to transfer focus. Our
++/// activation tracker may retry only while the window and input match.
+@@ -549,21 +551,2 @@
+-        let before = GetForegroundWindow();
+-        if before == w || !IsWindow(Some(w)).as_bool() {
+-            return;
+-        }
+-        // The switcher normally leaves the keyboard with the previous app. Ask as the sender of the last
+-        // input in that case. Windows can accept the input and still refuse the change of foreground.
+-        let nothing = [INPUT { r#type: INPUT_MOUSE, ..Default::default() }];
+-        let request = || SendInput(&nothing, size_of::<INPUT>() as i32) == 1;
+-        if crate::wins::pid(before) != GetCurrentProcessId() {
+-            request();
+-        }
+-        // Another thread may still be processing a successful request. See wins::Activation::check.
+-        if SetForegroundWindow(w).as_bool() || GetForegroundWindow() != before {
+-            return;
+-        }
+-        // A key release can race the input above. Renew permission once on refusal.
+-        if request() && SetForegroundWindow(w).as_bool() {
+-            return;
+-        }
+-        if GetForegroundWindow() == before {
+-            SwitchToThisWindow(w, true);
++        if GetForegroundWindow() != w && IsWindow(Some(w)).as_bool() {
++            let _ = SetForegroundWindow(w);
 --- a/crates/platform/src/wallpaper.rs
 +++ b/crates/platform/src/wallpaper.rs
 @@ -69,14 +69,3 @@
@@ -2011,19 +2081,42 @@
 +++ b/crates/shell/src/acts.rs
 @@ -84 +83,0 @@
 -            | Act::RestartExplorer
-@@ -203 +201,0 @@
+@@ -100,0 +100,10 @@
++    // A slow or disconnected Explorer must never stall shell input.
++    pub(crate) fn explorer_command(&mut self, name: &'static str, action: fn() -> bool) -> bool {
++        self.close(false);
++        if self.run.hands_off { return false; }
++        let link = self.link.clone();
++        util::thread("explorer", move || {
++            if !action() { link.send(jobs::Msg::ShellFailed(name)); }
++        });
++        true
++    }
+@@ -102,4 +111 @@
+-        self.close(false);
+-        util::thread("run", || {
+-            taskbar::run_dialog();
+-        });
++        self.explorer_command("Run", taskbar::run_dialog);
+@@ -108,4 +114 @@
+-        self.close(false);
+-        if !taskbar::toggle_desktop() {
+-            self.say(tr("Show desktop"), tr("That did not work"));
+-        }
++        self.explorer_command("Show desktop", taskbar::toggle_desktop);
+@@ -203 +205,0 @@
 -            Act::Admin(id) => self.launch(id, true),
-@@ -285 +283 @@
+@@ -285 +287 @@
 -                    wins::close(h);
 +                    if self.current_window(h) { wins::close(h); }
-@@ -686 +683,0 @@
+@@ -686 +687,0 @@
 -                let shot = u.starts_with("ms-screenclip:");
-@@ -689,4 +685,0 @@
+@@ -689,4 +689,0 @@
 -                    if shot {
 -                        // Our own panel should not be in the picture.
 -                        std::thread::sleep(Duration::from_millis(350));
 -                    }
-@@ -728,12 +720,0 @@
+@@ -728,12 +724,0 @@
 -            Act::Autostart(on) => {
 -                if let Err(e) = crate::install::set_autostart(on) {
 -                    self.say(tr("That did not work"), &e.message());
@@ -2036,7 +2129,7 @@
 -                    self.say(tr("That did not work"), &e.message());
 -                }
 -            }
-@@ -752,19 +733,4 @@
+@@ -752,19 +737,4 @@
 -            Act::Claude(to) => {
 -                let done = if to == Claude::Code { crate::install::claude_setup() } else { crate::install::claude_undo() };
 -                match &done {
@@ -2060,7 +2153,7 @@
 +                c.ai.claude = to != Claude::Off;
 +                c.ai.ask_claude = to == Claude::Code;
 +            }),
-@@ -772,9 +738,15 @@
+@@ -772,9 +742,15 @@
 -                if let (Some(r), false) = (self.st.update.newer().cloned(), self.st.update.busy()) {
 -                    self.st.update.stage = Stage::Fetching(0.0);
 -                    self.dirty |= topic::UPDATE;
@@ -2085,7 +2178,7 @@
 +                if self.st.replacing && self.enter_preview() {
 +                    self.dirty |= topic::ALL;
 +                }
-@@ -783,12 +754,0 @@
+@@ -783,12 +758,0 @@
 -            Act::RestartExplorer => util::thread("explorer", || {
 -                let mut pids: Vec<u32> = taskbar::explorer_bars().into_iter().map(wins::pid).collect();
 -                pids.dedup();
@@ -2098,7 +2191,7 @@
 -                    util::run(&util::explorer(), "", false);
 -                }
 -            }),
-@@ -1136 +1096 @@
+@@ -1136 +1100 @@
 -            self.copy(&hex);
 +            if !self.copy(&hex) { self.say(tr("Colour picker"), &hex); return; }
 --- a/crates/shell/src/app.rs
@@ -2165,14 +2258,16 @@
 @@ -2108 +2134 @@
 -                if accent != st.accent || glass {
 +                if accent != st.accent || glass || other {
-@@ -2180,5 +2206 @@
+@@ -2146,0 +2173 @@
++            Msg::ShellFailed(command) => self.say(tr(command), tr("That did not work")),
+@@ -2180,5 +2207 @@
 -        let dark = match cfg.look.theme {
 -            Theme::Dark => true,
 -            Theme::Light => false,
 -            Theme::Auto => sys.dark,
 -        };
 +        let dark = smooth_core::appearance::dark(cfg.look.theme, sys.dark);
-@@ -2215 +2237,6 @@
+@@ -2215 +2238,6 @@
 -        self.st.cfg.look.glass == Glass::Wallpaper || (self.st.cfg.look.glass == Glass::Live && (!util::live_glass() || self.st.saving()))
 +        matches!(self.st.cfg.look.glass,Glass::Wallpaper | Glass::Clear) || (self.st.cfg.look.glass == Glass::Live && (!util::live_glass() || self.st.saving()))
 +    }
@@ -2180,19 +2275,19 @@
 +        use smooth_compose::material::Finish;
 +        if self.st.cfg.look.glass == Glass::Clear { Finish::Clear }
 +        else if self.wallpaper_glass() { Finish::Regular } else { Finish::Live }
-@@ -2217,0 +2245 @@
+@@ -2217,0 +2246 @@
 +        self.cancel(Tick::Restyle);
-@@ -2219 +2247 @@
+@@ -2219 +2248 @@
 -        let use_wall = self.wallpaper_glass();
 +        let finish = self.finish();
-@@ -2221,2 +2249,4 @@
+@@ -2221,2 +2250,4 @@
 -            let wall = self.walls.get(&s.m.id).filter(|_| use_wall);
 -            let _ = s.restyle(&self.st, self.motion, solid, wall);
 +            // A reused HMONITOR need not have the same size, origin or DPI.
 +            let key = s.plate_key(finish,self.st.pal.dark);
 +            let plate = self.walls.get(&s.m.id).filter(|p|p.key == key);
 +            let _ = s.restyle(&self.st, self.motion, solid, finish, plate);
-@@ -2227,5 +2257,5 @@
+@@ -2227,5 +2258,5 @@
 -        let glass = self.wallpaper_glass();
 -        // The accent colour needs the main screen only.
 -        let n = if glass || self.st.cfg.bar.zone(Island::Wallpaper).is_some() { self.screens.len() } else { 1 };
@@ -2203,31 +2298,31 @@
 +        let n = if !solid || self.st.cfg.bar.zone(Island::Wallpaper).is_some() { self.screens.len() } else { 1 };
 +        let screens = self.screens.iter().take(n).map(|s| (s.display.id, s.display.x, s.display.y, s.plate_key(finish,self.st.pal.dark))).collect();
 +        jobs::wallpaper(&self.link, screens, solid);
-@@ -2250,0 +2281,6 @@
+@@ -2250,0 +2282,6 @@
 +        let beside = self.beside();
 +        let screens: Vec<_> = self.monitors().into_iter().map(|display| {
 +            let old = self.screens.iter().find(|s|s.display == display);
 +            let view = Overlay::viewport(&display,beside,old);
 +            (display, view)
 +        }).collect();
-@@ -2254 +2290 @@
+@@ -2254 +2291 @@
 -        for m in self.monitors() {
 +        for (display,m) in screens {
-@@ -2256 +2292 @@
+@@ -2256 +2293 @@
 -            self.screens.push(Overlay::new(&self.gfx, &self.st, &m, full == Some(m.id), game)?);
 +            self.screens.push(Overlay::new(&self.gfx, &self.st, &display, &m, full == Some(m.id), game)?);
-@@ -2282 +2318 @@
+@@ -2282 +2319 @@
 -            now.len() == self.screens.len() && now.iter().zip(&self.screens).all(|(a, b)| *a == b.m)
 +            now.len() == self.screens.len() && now.iter().zip(&self.screens).all(|(a, b)| *a == b.display && Overlay::viewport(a,self.beside(),Some(b)) == b.m)
-@@ -2439,2 +2475,2 @@
+@@ -2439,2 +2476,2 @@
 -        let on = !self.run.trial && !self.game;
 -        let win_only = !self.run.trial && self.game && g.win_key;
 +        let on = !self.run.trial && !self.run.hands_off && !self.game;
 +        let win_only = !self.run.trial && !self.run.hands_off && self.game && g.win_key;
-@@ -2444 +2480 @@
+@@ -2444 +2481 @@
 -        let alt_tab = !self.run.trial && g.alt_tab;
 +        let alt_tab = !self.run.trial && !self.run.hands_off && g.alt_tab;
-@@ -2460,0 +2497,35 @@
+@@ -2460,0 +2498,35 @@
 +    // Explorer owns the real notification area. Reveal it without capturing
 +    // other programs' icon messages, and without persisting any preference.
 +    pub fn toggle_taskbar(&mut self) {
@@ -2263,7 +2358,7 @@
 +        self.after(Tick::Display, 500);
 +        true
 +    }
-@@ -2463,5 +2534,15 @@
+@@ -2463,5 +2535,15 @@
 -        self.take_keys();
 -        let g = &self.st.cfg.general;
 -        let on = !self.run.trial;
@@ -2284,39 +2379,39 @@
 +                return;
 +            }
 +            self.st.replacing = true;
-@@ -2469,3 +2549,0 @@
+@@ -2469,3 +2550,0 @@
 -            // Better before there is a tray host of ours in between, but not at any price.
 -            taskbar::finish(Duration::from_millis(300));
 -            tray::start(self.link.post(Msg::Tray));
-@@ -2475 +2552,0 @@
+@@ -2475 +2553,0 @@
 -            taskbar::give_back(Duration::ZERO);
-@@ -2477,3 +2554,2 @@
+@@ -2477,3 +2555,2 @@
 -            self.st.badges.clear();
 -            self.st.progress.clear();
 -        }
 +        }
 +        self.take_keys();
-@@ -2480,0 +2557,5 @@
+@@ -2480,0 +2558,5 @@
 +        if was != self.st.replacing { self.after(Tick::Display, 250); }
 +    }
 +
 +    fn beside(&self) -> bool {
 +        self.run.trial || self.run.hands_off || !self.st.cfg.general.replace_taskbar || self.st.reveal_tray
-@@ -2489 +2570 @@
+@@ -2489 +2571 @@
 -        let on = c.bar.reserve_space && c.general.replace_taskbar && !self.run.trial && !self.xbox;
 +        let on = c.bar.reserve_space && self.st.replacing && !self.st.reveal_tray && !self.xbox;
-@@ -2822 +2903 @@
+@@ -2822 +2904 @@
 -        (util::monitor_at(x, y) == s.m.id).then(|| s.off_edge((x, y)))
 +        s.off_edge((x, y))
-@@ -2996,3 +3076,0 @@
+@@ -2996,3 +3077,0 @@
 -        if matches!(w, What::Quick(Quick::Main | Quick::Tray) | What::Widget(Island::Tray)) {
 -            tray::ask_again();
 -        }
-@@ -3126,0 +3205,3 @@
+@@ -3126,0 +3206,3 @@
 +    pub fn current_window(&self,h:isize)->bool{
 +        self.st.wins.iter().find(|w|w.hwnd==h).is_some_and(|w|wins::current(h,w.pid))
 +    }
-@@ -3742,5 +3823,11 @@
+@@ -3742,5 +3824,11 @@
 -            self.look();
 -            if (was.look.glass, was.look.saving) != (now.look.glass, now.look.saving) {
 -                self.wallpaper();
@@ -2333,7 +2428,7 @@
 +                }
 +                self.after(Tick::Restyle, 25);
 +            }
-@@ -3963 +4050 @@
+@@ -3963 +4051 @@
 -            self.rooms.clone().follow_soon();
 +            if self.st.replacing && !self.st.reveal_tray { self.rooms.clone().follow_soon(); }
 --- a/crates/shell/src/guard.rs
@@ -2591,12 +2686,14 @@
 @@ -124 +128 @@
 -    Wallpaper(Vec<(isize, Pixels)>, Option<Color>, Vec<(isize, Pixels)>),
 +    Wallpaper(u64, Vec<(isize, Pixels)>, Option<Color>, Vec<(isize, crate::plates::Key, Pixels, Option<smooth_compose::lens::Bands<Pixels>>)>),
-@@ -559,4 +562,0 @@
+@@ -126,0 +131 @@
++    ShellFailed(&'static str),
+@@ -559,4 +563,0 @@
 -/// Where the status line command leaves what Claude Code told it about an account; the usual one has no name.
 -pub fn claude_file(account: &str) -> PathBuf {
 -    data_dir().join(if account.is_empty() { "claude.json".into() } else { format!("claude-{account}.json") })
 -}
-@@ -799,4 +799,7 @@
+@@ -799,4 +800,7 @@
 -/// `screens`: all with a bar, the main one first, as id, x, y, width, height. `blur`: whether the glass needs pictures too.
 -pub fn wallpaper(link: &Link, screens: Vec<(isize, i32, i32, i32, i32)>, blur: bool) {
 -    let link = link.clone();
@@ -2608,12 +2705,12 @@
 +pub fn wallpaper(link: &Link, screens: Vec<(isize,i32,i32,crate::plates::Key)>, solid: bool) {
 +    let link = link.clone();
 +    let turn = LOOK.fetch_add(1, SeqCst).wrapping_add(1);
-@@ -805 +808,3 @@
+@@ -805 +809,3 @@
 -        for (id, x, y, w, h) in screens {
 +        for (id,x,y,key) in screens {
 +            if !current_wall(turn) { return; }
 +            let (w,h) = (key.w.max(1),key.h.max(1));
-@@ -807,16 +812,15 @@
+@@ -807,16 +813,15 @@
 -            let k = SMALL / w.max(h).max(1) as f32;
 -            let p = os::wallpaper::pixels(&now, ((w as f32 * k) as u32).max(1), ((h as f32 * k) as u32).max(1));
 -            if small.is_empty() {
@@ -3361,6 +3458,18 @@
 @@ -188 +185 @@
 -        ("Screenshot", g::PICTURE, Act::Url("ms-screenclip:".into())),
 +        ("Screenshot", g::PICTURE, Act::Url("ms-screensketch:".into())),
+--- a/crates/shell/src/start.rs
++++ b/crates/shell/src/start.rs
+@@ -6 +6 @@
+-use smooth_platform::{keys, taskbar, wins};
++use smooth_platform::{taskbar, wins};
+@@ -19,3 +18,0 @@
+-    /// Once theirs is gone, a program that runs as administrator is in front again, and nobody takes the keyboard from it
+-    /// without this.
+-    _right: keys::Right,
+@@ -75 +72 @@
+-                self.theirs.next = Some(Next { ours: !meant_to_close(self.theirs.ours()), _right: keys::Right::earn() });
++                self.theirs.next = Some(Next { ours: !meant_to_close(self.theirs.ours()) });
 --- a/crates/shell/src/state.rs
 +++ b/crates/shell/src/state.rs
 @@ -76,0 +77 @@

@@ -116,6 +116,9 @@ fn hosted_preview() -> Result<()> {
     })?;
     a.settle();
     assert!(!a.st.replacing);
+    // Pass a test callback. Never invoke a real command, even on failure.
+    assert!(!a.explorer_command("Run", || false));
+    eprintln!("Verified hands-off Explorer dispatch refusal.");
     assert!(a.panel().is_none());
     click(&mut a, "Quick settings", |s| {
         matches!(s.act, Act::Toggle(What::Quick(Quick::Main)))
