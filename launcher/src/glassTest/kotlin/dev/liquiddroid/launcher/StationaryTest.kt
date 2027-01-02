@@ -100,14 +100,14 @@ class StationaryTest {
                 SystemClock.sleep(4800)
                 val reference = read(scenario)
                 var stock: IntArray? = null
-                for (test in listOf("stock", "allEmpty", "nativeEmpty", "glassEmpty", "labels",
-                    "nearestNative", "lowNative", "page", "slot")) {
+                for (test in listOf("stock", "oneLens", "oneSlot", "nativeSlot", "dockOnly", "onlyGlyph",
+                    "stableLight", "page", "oneLens", "oneSlot")) {
                     scenario.onActivity { paintProbe = test }
                     var sample = reference
                     var initial: IntArray? = null
                     for ((name, value) in paths) {
                         scenario.onActivity { store.customize(value) }
-                        SystemClock.sleep(1500)
+                        SystemClock.sleep(1850)
                         check(store.style == value)
                         val frame = read(scenario)
                         if (name == "on") {

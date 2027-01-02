@@ -281,7 +281,14 @@ private fun Cell(home: Home, page: Int, slot: Int, app: App?, icon: Dp, modifier
         } else {
             Column(horizontalAlignment = Alignment.CenterHorizontally,
                 modifier = Modifier.graphicsLayer {
-                    if (paintProbe == "slot") compositingStrategy = CompositingStrategy.Offscreen
+                    val selected = app.installation in home.style.styling.selected
+                    if (when (paintProbe) {
+                        "slot" -> true
+                        "oneSlot" -> selected
+                        "nativeSlot" -> !selected
+                        "dockOnly" -> dock
+                        else -> false
+                    }) compositingStrategy = CompositingStrategy.Offscreen
                     alpha = if (home.dragging?.id == app.id) .25f else 1f
                     translationX = shift.value.x
                     translationY = shift.value.y

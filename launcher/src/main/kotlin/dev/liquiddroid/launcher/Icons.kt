@@ -96,13 +96,19 @@ internal fun AppIcon(
         scaleX = 1f + opening.progress.value * .19f
         scaleY = scaleX
     } else Modifier
-    val frame = Modifier.size(size).then(lift)
+    val frame = Modifier.size(size).then(lift).then(
+        if (paintProbe == "oneLens" && glass) Modifier.graphicsLayer {
+            compositingStrategy = CompositingStrategy.Offscreen
+        } else Modifier
+    )
     val content: @Composable BoxScope.() -> Unit = {
         when {
             art == null && result.second -> Text(app.name.take(1), color = Color.White,
                 fontSize = 22.sp, fontWeight = FontWeight.Medium)
             art == null -> Unit
-            glass -> Box(Modifier.fillMaxSize().clip(shape)) { GlyphLayer(art, treatment, Color(ink)) }
+            glass -> Box(Modifier.fillMaxSize().then(if (paintProbe == "onlyGlyph") Modifier.graphicsLayer {
+                compositingStrategy = CompositingStrategy.Offscreen
+            } else Modifier).clip(shape)) { GlyphLayer(art, treatment, Color(ink)) }
             else -> Canvas(Modifier.fillMaxSize()) {
                 val side = this.size.width.roundToInt()
                 drawImage(art.full, dstSize = IntSize(side, side), filterQuality = when (paintProbe) {

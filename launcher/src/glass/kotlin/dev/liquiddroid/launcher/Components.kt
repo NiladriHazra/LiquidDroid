@@ -292,13 +292,13 @@ internal fun IconPane(
         }
     }
     GlassSurface(
-        modifier = if (preview || !light.interactive) modifier else modifier.onGloballyPositioned {
+        modifier = if (preview || (!light.interactive && paintProbe != "stableLight")) modifier else modifier.onGloballyPositioned {
             region.value = it.boundsInRoot()
         },
         shape = shape,
         material = GlassRecipe.Clear,
         preserveBackdropColors = true,
-        pressHighlight = if (preview || !light.interactive) null else ({ press.value })
+        pressHighlight = if (preview || (!light.interactive && paintProbe != "stableLight")) null else ({ press.value })
     ) {
         if (theme.transmission > 0f) {
             Box(Modifier.matchParentSize().background(Color(theme.accent).copy(alpha = theme.transmission), shape))
