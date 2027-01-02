@@ -52,7 +52,7 @@ class HomeActivity : ComponentActivity() {
     private val launcher by lazy { getSystemService(LauncherApps::class.java) }
     private val roles by lazy { getSystemService(RoleManager::class.java) }
     private val sound by lazy { getSystemService(AudioManager::class.java) }
-    internal val icons by lazy { IconCache((resources.displayMetrics.density * 76).roundToInt().coerceAtMost(192)) }
+    internal val icons by lazy { IconCache((resources.displayMetrics.density * 80).roundToInt().coerceAtMost(256)) }
     internal val sessions by lazy {
         Sessions(this, labelFor = { name ->
             apps?.firstOrNull { it.info.componentName.packageName == name }?.name
@@ -215,7 +215,7 @@ class HomeActivity : ComponentActivity() {
             if (initial != null && store.layout == null) store.arrange(initial)
             if (loaded != null) {
                 val styling = store.style.styling
-                if (styling.selected.isNotEmpty()) {
+                if (styling.selected.isNotEmpty() || styling.looks.isNotEmpty()) {
                     store.styleApps(styling.reconcile(loaded.associate { it.packageName to it.installation }))
                 }
                 apps = loaded

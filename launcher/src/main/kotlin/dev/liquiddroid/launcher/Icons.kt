@@ -85,6 +85,7 @@ internal fun AppIcon(
     }
     val art = result.first
     val glass = !native && treatment != IconTreatment.Original
+    val ink = style.styling.looks[app.installation]?.tint?.accent ?: style.symbolInk
     val shape = remember(size) { iconShape(size) }
     val opening = LocalLaunch.current
     val lift = if (opening?.id == app.id && !preview && !native && !style.quiet) Modifier.graphicsLayer {
@@ -97,7 +98,7 @@ internal fun AppIcon(
             art == null && result.second -> Text(app.name.take(1), color = Color.White,
                 fontSize = 22.sp, fontWeight = FontWeight.Medium)
             art == null -> Unit
-            glass -> Box(Modifier.fillMaxSize().clip(shape)) { GlyphLayer(art, treatment, Color(style.symbolInk)) }
+            glass -> Box(Modifier.fillMaxSize().clip(shape)) { GlyphLayer(art, treatment, Color(ink)) }
             else -> Canvas(Modifier.fillMaxSize()) {
                 val side = this.size.width.roundToInt()
                 drawImage(art.full, dstSize = IntSize(side, side), filterQuality = FilterQuality.Medium)
@@ -147,18 +148,20 @@ private fun GlyphLayer(art: Artwork, treatment: IconTreatment, accent: Color) {
         // Non-adaptive icons may already be opaque squares. Leave clear
         // material around their edges instead of obscuring the whole lens.
         val opaqueTile = art.symbol == null
-        val side = (size.width * if (opaqueTile) .72f else 1f).roundToInt()
+        val side = (size.width * if (opaqueTile) .86f else 1f).roundToInt()
         val target = IntSize(side, side)
         val tilt = light.tilt
         val step = .82.dp.toPx()
-        val inset = (size.width - side) / 2f
+        val inset = ((size.width - side) / 2f).roundToInt().toFloat()
         translate(inset, inset) {
-            translate(tilt.x * step, step * (1.6f + tilt.y)) {
+            // Preserve the color layer's edges and any shadows drawn by the
+            // app. Only monochrome symbols need our raised, double edge.
+            if (!color) translate(tilt.x * step, step * (1.6f + tilt.y)) {
                 drawImage(symbol, dstSize = target, colorFilter = shadow, alpha = .28f)
             }
-            if (!opaqueTile) {
+            if (!opaqueTile && !color) {
                 translate(-step * (.32f - tilt.x), -step) {
-                    drawImage(symbol, dstSize = target, colorFilter = highlight, alpha = if (color) .3f else .75f)
+                    drawImage(symbol, dstSize = target, colorFilter = highlight, alpha = .75f)
                 }
             }
             drawImage(symbol, dstSize = target, colorFilter = shade, filterQuality = FilterQuality.Medium)

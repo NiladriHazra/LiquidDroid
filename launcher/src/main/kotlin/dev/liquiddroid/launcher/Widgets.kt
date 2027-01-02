@@ -176,13 +176,13 @@ private fun HomeClock(
 }
 
 @Composable
-private fun Modifier.pearlDepth(frame: WallpaperFrame): Modifier {
+internal fun Modifier.pearlDepth(frame: WallpaperFrame, viewport: State<Offset>? = null): Modifier {
     val fold = remember(frame.window) { PearlFold(frame.window.width, frame.window.height) }
     val origin = remember { mutableStateOf(Offset.Zero) }
     return onGloballyPositioned { origin.value = it.positionInRoot() }
         .graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }
         .drawWithCache {
-            val position = origin.value
+            val position = origin.value - (viewport?.value ?: Offset.Zero)
             val foreground = Path().apply {
                 moveTo(-4f, -4f)
                 for (step in 0..32) {

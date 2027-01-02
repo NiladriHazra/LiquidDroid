@@ -126,7 +126,7 @@ class SessionTest {
     private fun swipe(
         activity: HomeActivity, x: Float, y: Float, endX: Float, endY: Float,
         duration: Long = 360, hold: Long = 0, cancel: Boolean = false, reverse: Boolean = false,
-        beforeLift: (() -> Unit)? = null
+        coalesced: Boolean = false, beforeLift: (() -> Unit)? = null
     ) {
         val start = SystemClock.uptimeMillis()
         fun send(action: Int, t: Float) {
@@ -140,7 +140,7 @@ class SessionTest {
         }
         send(android.view.MotionEvent.ACTION_DOWN, 0f)
         if (hold > 0) SystemClock.sleep(hold)
-        repeat(15) {
+        if (!coalesced) repeat(15) {
             SystemClock.sleep(duration / 15)
             send(android.view.MotionEvent.ACTION_MOVE, (it + 1) / 15f)
         }
@@ -169,6 +169,12 @@ class SessionTest {
             val x = dm.widthPixels * .78f
             val top = dm.heightPixels * .13f
             capture("verified-home")
+            // A delayed Android input queue can report only DOWN and UP.
+            // Do not launch the Calendar widget underneath a real long pull.
+            swipe(host, x, top, x, top + 240 * dm.density, coalesced = true)
+            visible("Close Control Center")
+            click("Close Control Center")
+            visible("Search App Library")
             // Cancel well past the settle threshold. Neither the panel nor search may open.
             swipe(host, x, top, x, top + 220 * dm.density, cancel = true)
             visible("Search App Library")
@@ -356,6 +362,28 @@ class SessionTest {
             assertEquals(layout, host.store.layout)
             assertEquals(original, host.store.style.styling)
             report("app sheet dismissed without changing pins or style")
+            fun editIcon(look: String, commit: Boolean) {
+                val target = actionOwner(label) { it.isLongClickable && it.isVisibleToUser }
+                assertTrue(target.performAction(AccessibilityNodeInfo.ACTION_LONG_CLICK))
+                click("Edit icon")
+                click(look)
+                actionOwner(look) { it.isCheckable && checked(it) }
+                click(if (commit) "Done" else "Cancel")
+                visible("Search App Library")
+                assertEquals(layout, host.store.layout)
+            }
+            try {
+                scenario.onActivity { it.store.styleApps(Styling()) }
+                editIcon("Iris", false)
+                assertEquals(Styling(), Store(host).style.styling)
+                editIcon("Ocean", true)
+                assertEquals(mapOf(pinned.installation to IconLook.Ocean), Store(host).style.styling.looks)
+                editIcon("Default", true)
+                assertEquals(Styling(), Store(host).style.styling)
+            } finally {
+                scenario.onActivity { it.store.styleApps(original) }
+            }
+            report("icon picker cancelled, saved and reset for one installed app")
             val first = apps.first()
             val other = apps.first { it.packageName != first.packageName }
             assertTrue(apps.all { it.info.user == android.os.Process.myUserHandle() })
@@ -559,6 +587,62 @@ class SessionTest {
         }
     }
 
+    @Test fun lockPreview() {
+        ActivityScenario.launch(HomeActivity::class.java).use { scenario ->
+            lateinit var host: HomeActivity
+            scenario.onActivity { host = it }
+            visible("Search App Library")
+            val saved = host.store.lockStyle
+            val initial = LockStyle()
+            try {
+                scenario.onActivity { it.store.saveLock(initial) }
+                click("Home settings")
+                click("Lock preview")
+                click("Serif")
+                visible("Undo")
+                capture("lock-editor")
+                click("Preview")
+                visible("Liquid Home preview")
+                assertNull("Hidden editor was actionable", node("Done"))
+                val dm = host.resources.displayMetrics
+                val x = dm.widthPixels * .45f
+                // Exceed the commit threshold, then interrupt. No close on MOVE.
+                swipe(host, x, dm.heightPixels * .76f, x, dm.heightPixels * .12f, cancel = true)
+                visible("Liquid Home preview")
+                click("Edit")
+                click("Undo")
+                click("Mono")
+                fun actionBounds(name: String) = android.graphics.Rect().also { area ->
+                    actionOwner(name) { it.isVisibleToUser && it.isClickable && it.isEnabled }.getBoundsInScreen(area)
+                }
+                val cancel = actionBounds("Cancel")
+                val done = actionBounds("Done")
+                assertFalse("Lock actions overlap", android.graphics.Rect.intersects(cancel, done))
+                click("Cancel")
+                visible("Plan Home")
+                assertEquals(initial, Store(host).lockStyle)
+                click("Lock preview")
+                actionBounds("Cancel")
+                // Do not wait for another frame or the Undo button. This
+                // pair must commit the final choice even on a busy renderer.
+                click("Serif")
+                click("Done")
+                val changed = initial.copy(font = ClockFont.Serif)
+                visible("Plan Home")
+                await("saved lock design") { host.store.lockStyle == changed }
+                assertEquals("Last clock choice before Done", changed, host.store.lockStyle)
+                assertEquals("Saved lock design", changed, Store(host).lockStyle)
+                scenario.recreate()
+                scenario.onActivity { host = it }
+                assertEquals(changed, host.store.lockStyle)
+                assertEquals(changed, Store(host).lockStyle)
+                report("Home lock preview, interrupted pull, undo, cancel and save across recreation passed")
+            } finally {
+                scenario.onActivity { it.store.saveLock(saved) }
+            }
+        }
+    }
+
     @Test fun planHome() {
         ActivityScenario.launch(HomeActivity::class.java).use { scenario ->
             lateinit var host: HomeActivity
@@ -624,9 +708,15 @@ class SessionTest {
                 assertEquals(positions, host.store.layout)
                 click("Home settings")
                 click("Plan Home")
+                // Both pages offer Undo. Resolve the planner's action only
+                // once the overview has left the accessibility tree.
+                visible("Try a look")
+                assertNull("Outgoing settings actions still visible", node("Lock preview"))
+                assertNotNull(host.store.snapshot.undo)
                 click("Undo plan")
                 await("undo") { host.store.style == previous }
                 visible("Search App Library")
+                assertEquals(previous, Store(host).style)
                 click("Home settings")
                 click("Plan Home")
                 click("Vivid")
@@ -639,6 +729,8 @@ class SessionTest {
                 visible("Search App Library")
                 constraints(true)
                 click("Home settings")
+                visible("Lock preview")
+                assertNull("Planner still visible in settings", node("Try a look"))
                 click("Undo plan")
                 await("settings undo during forced effects") { host.store.snapshot.preferences == previous }
                 assertTrue(host.store.style.quiet && host.store.style.solid)

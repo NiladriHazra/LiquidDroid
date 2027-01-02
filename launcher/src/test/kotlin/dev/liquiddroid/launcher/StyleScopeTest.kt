@@ -39,6 +39,33 @@ class StyleScopeTest {
         assertEquals(IconTreatment.Clear, old.styling.icon(maps, Finish.Clear))
     }
 
+    @Test fun iconEditIsARecoverableDraftIndependentOfOtherApps() {
+        val first = plain.select(dialer, true)
+        val draft = first.withLook(maps, IconLook.Iris)
+        assertEquals(IconTreatment.Tinted, draft.icon(maps, Finish.Original))
+        assertEquals(IconTreatment.Clear, draft.icon(dialer, Finish.Clear))
+        assertEquals(IconTreatment.Android, first.icon(maps, Finish.Clear))
+        assertEquals(first, draft.select(maps, false))
+        assertEquals(first, draft.withoutPackage("org.example.maps"))
+        assertEquals(first, draft.reconcile(mapOf("org.example.maps" to "org.example.maps/99")))
+        assertEquals(draft, draft.reconcile(emptyMap()))
+        assertEquals(IconTreatment.ColorGlass, draft.withLook(maps, IconLook.Default).icon(maps, Finish.ColorGlass))
+        assertEquals(IconTreatment.Android, draft.copy(scope = StyleScope.Full)
+            .withLook(maps, IconLook.Android).icon(maps, Finish.Clear))
+    }
+
+    @Test fun iconLookDecoderIgnoresUnknownAndMalformedChoices() {
+        assertEquals(mapOf(maps to IconLook.Color), IconLook.decode(setOf(
+            "$maps:Color", "$dialer:Default", "example:Clear", "maps/123:Stale", "/22:Android", 1)))
+    }
+
+    @Test fun legacyArtPreservesItsAspectAndIsCentered() {
+        assertEquals(IconBox(0, 24, 96, 48), fitIcon(120, 60, 96, 0))
+        assertEquals(IconBox(30, 10, 40, 80), fitIcon(60, 120, 100, 10))
+        assertEquals(IconBox(3, 3, 90, 90), fitIcon(-1, -1, 96, 3))
+        assertEquals(IconBox(0, 47, 96, 1), fitIcon(Int.MAX_VALUE, 1, 96, 0))
+    }
+
     @Test fun emptySelectionKeepsNativeIconsAndExplicitChoicesStayLocal() {
         assertFalse(plain.hasGlass)
         val choice = plain.select(dialer, true)

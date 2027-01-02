@@ -15,6 +15,7 @@ import androidx.compose.foundation.pager.PagerState
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -46,7 +47,8 @@ internal class Home(
     val pager: PagerState,
     private val scope: CoroutineScope,
     editMode: MutableState<Boolean>,
-    private val proposed: Preferences? = null
+    private val proposed: Preferences? = null,
+    settingsState: MutableState<Boolean> = mutableStateOf(false)
 ) {
     val store get() = host.store
     val style get() = if (proposed == null) store.style else store.effective(proposed)
@@ -56,8 +58,15 @@ internal class Home(
     var editing by editMode
     var grouping by mutableStateOf(false)
     var moving by mutableStateOf<String?>(null)
-    var menu by mutableStateOf<App?>(null)
-    var settings by mutableStateOf(false)
+    // Keep the departing sheet's content stable. A second long press on the
+    // same installation starts a fresh menu even during the dismissal spring.
+    var menuSession by mutableStateOf<AppMenuSession?>(null)
+        private set
+    var menu: App?
+        get() = menuSession?.app
+        set(value) { menuSession = value?.let(::AppMenuSession) }
+    var settings by settingsState
+    var glance by mutableStateOf(false)
     var planning by mutableStateOf(false)
     var query by mutableStateOf("")
     var focusSearch by mutableStateOf(false)
@@ -193,6 +202,7 @@ internal class Home(
     }
 
     fun reset() {
+        glance = false
         showControls(false)
         inspection = null
         planning = false
@@ -206,6 +216,7 @@ internal class Home(
 
     fun back() {
         when {
+            glance -> glance = false
             menu != null -> menu = null
             inspection != null -> inspection = null
             planning -> planning = false
@@ -240,7 +251,8 @@ internal fun LiquidHome(host: HomeActivity) {
     // The final page is always the library. Editing inserts one uncommitted page before it.
     val editing = remember { mutableStateOf(false) }
     val pager = rememberPagerState { pages + if (editing.value) 2 else 1 }
-    val home = remember { Home(host, pager, scope, editing) }
+    val settingsState = rememberSaveable { mutableStateOf(false) }
+    val home = remember { Home(host, pager, scope, editing, settingsState = settingsState) }
     // Render a pending plan with the real page and panel. The preview has
     // its own pager, edit state and motion scope, but never a second host.
     val inspection = home.inspection?.takeIf { home.planning && home.settings }
@@ -260,6 +272,8 @@ internal fun LiquidHome(host: HomeActivity) {
         if (host.wake > 0) {
             home.showControls(false)
             home.finishSettle()
+            if (host.interactive && host.isHome && home.store.lockStyle.afterUnlock &&
+                !home.settings && !home.editing && home.menu == null) home.glance = true
             if (!style.quiet) {
                 reveal.snapTo(0f)
                 reveal.animateTo(1f, tween(310, easing = HomeEase))
@@ -310,7 +324,7 @@ internal fun LiquidHome(host: HomeActivity) {
     val portablePanel = lens != null
     val motionVisible by remember(home, portablePanel) {
         derivedStateOf {
-            if (home.settings || home.menu != null || host.apps.isNullOrEmpty()) return@derivedStateOf false
+            if (home.glance || home.settings || home.menu != null || host.apps.isNullOrEmpty()) return@derivedStateOf false
             val page = pager.currentPage
             val surface = when {
                 home.controlsVisible -> HomeSurface.Controls
@@ -339,7 +353,7 @@ internal fun LiquidHome(host: HomeActivity) {
     // explicitly so the dock remains reachable on both tap and swipe dismissal.
     val focus = LocalFocusManager.current
     val keyboard = LocalSoftwareKeyboardController.current
-    val overlay = home.settings || home.controlsVisible
+    val overlay = home.glance || home.settings || home.controlsVisible
     // Do this only on navigation. A keyboard opened by search in a panel
     // must not trigger the Library cleanup and immediately dismiss itself.
     LaunchedEffect(pager.targetPage, home.library, overlay) {
@@ -356,7 +370,7 @@ internal fun LiquidHome(host: HomeActivity) {
             home.pickSlot = null
         }
     }
-    BackHandler(host.isHome || pager.currentPage != 0 || home.settings || home.editing ||
+    BackHandler(host.isHome || home.glance || pager.currentPage != 0 || home.settings || home.editing ||
         home.controlsVisible || home.menu != null) { home.back() }
 
     // Never capture the scene twice. The Compose build supplies its own host.
@@ -381,7 +395,7 @@ internal fun LiquidHome(host: HomeActivity) {
                 val appMap = remember(apps) { apps.orEmpty().associateBy { it.id } }
                 val settings = remember { MutableTransitionState(false) }
                 settings.targetState = home.settings
-                val covered = home.settings || home.controlsVisible || home.menu != null
+                val covered = home.glance || home.settings || home.controlsVisible || home.menu != null
                 val behind = if (covered) Modifier.clearAndSetSemantics {}
                     .focusProperties { canFocus = false } else Modifier
                 // A zero-alpha layer still composes clock, icons and their lenses on
@@ -445,13 +459,16 @@ internal fun LiquidHome(host: HomeActivity) {
                 }
                 // Leave the current sheet in composition through its dismissal.
                 // Drop its launcher metadata afterwards, including on cancellation.
-                var departing by remember { mutableStateOf<App?>(null) }
-                val menu = home.menu
+                var departing by remember { mutableStateOf<AppMenuSession?>(null) }
+                val menu = home.menuSession
                 LaunchedEffect(menu) {
                     if (menu == null && departing != null && !style.quiet) delay(500)
                     departing = menu
                 }
-                (menu ?: departing)?.let { AppMenu(home, it, visible = menu != null) }
+                (menu ?: departing)?.let { session ->
+                    key(session) { AppMenu(home, session, visible = menu != null) }
+                }
+                if (home.glance) FullGlance(home, home.store.lockStyle, preview = false) { home.glance = false }
                 home.dragging?.let { app ->
                     Box(Modifier.graphicsLayer {
                         translationX = home.finger.x - 35.dp.toPx()
