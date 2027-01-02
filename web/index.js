@@ -482,8 +482,9 @@ export async function mount(canvas, options={}) {
     if(backdrop)await setBackdrop(backdrop)
     surface.observe((value,snapshot,structure)=>{
       const id=current
-      // A month heading can change while the committed date stays put.
-      // Refresh Rune's semantics after it commits the new grid. Keep user
+      // Paging a calendar or opening a swipe tray can leave the value
+      // unchanged while replacing the accessible targets.
+      // Refresh Rune's semantics after it commits the new layout. Keep user
       // callbacks below deduplicated, including controlled React updates.
       if(structure && !pendingScene)queueMicrotask(()=>{
         if(!closed && id===current)canvas.dispatchEvent(new Event('liquiddroid-scene'))
