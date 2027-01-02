@@ -172,6 +172,112 @@ def exercise(page, args):
           "press / drag / overtravel changed pixels", deltas, "cancel, keyboard and idle OK")
 
 
+def compact(page, args):
+    """Check the pair's optical bridge separately from the two hit areas."""
+    errors = watch_renderer(page)
+    page.set_default_timeout(25000)
+    page.route("**/pair.html", lambda route: route.fulfill(content_type="text/html", body="""<!doctype html>
+      <style>body{margin:0}canvas{display:block;width:100vw;height:100vh}</style>
+      <canvas aria-label="Navigation"></canvas>"""))
+    page.goto(args.url.rstrip("/") + "/pair.html")
+    page.evaluate("""async renderer=>{
+      const {mount}=await import('./liquiddroid/index.js')
+      const {glassDefaults}=await import('./controls.js')
+      window.dock=await mount(document.querySelector('canvas'),{
+        ...glassDefaults,renderer,component:'dock',galleryStyle:'compact',appearance:'light',
+        backdrop:'./liquiddroid/pearl.png',merge:0})
+    }""", args.renderer)
+    assert page.evaluate("dock.metrics().fallback") == (args.renderer == "cpu")
+    tabs = page.get_by_role("tab")
+    expect(tabs).to_have_count(4)
+    opener = page.get_by_role("button", name="Search recordings", exact=True)
+    close = page.get_by_role("button", name="Close search", exact=True)
+
+    def pose():
+        page.evaluate("window.last = window.still = 0")
+        page.wait_for_function("""()=>{
+          const {draws}=dock.metrics()
+          still=draws&&draws===last?still+1:0
+          last=draws
+          return still>=8
+        }""")
+        cells = [tabs.nth(i).bounding_box() for i in range(4)]
+        for box in cells:
+            assert min(box["width"], box["height"]) >= 44, box
+        button = opener.bounding_box()
+        assert button and min(button["width"], button["height"]) >= 44
+        edge = cells[-1]["x"] + cells[-1]["width"] + 6
+        assert abs(button["x"] - edge - 12) < 1, (button, edge)
+        center = (round(edge+6), round(button["y"]+button["height"]/2))
+        image = Image.open(BytesIO(page.screenshot(scale="css"))).convert("RGB")
+        x, y = center
+        return (cells, button), image.crop((x-4, y-8, x+4, y+8))
+
+    def configure(merge):
+        page.evaluate("merge=>dock.configure({merge})", merge)
+        return pose()
+
+    def tap(rect):
+        page.touchscreen.tap(rect["x"]+rect["width"]/2, rect["y"]+rect["height"]/2)
+
+    for width, height in [(320, 310), (390, 360)]:
+        page.set_viewport_size({"width": width, "height": height})
+        # The radius of the shared field can change without moving any target.
+        slots, apart = configure(0)
+        narrow, natural = configure(3)
+        joined, bridge = configure(16)
+        assert slots == narrow == joined
+        def delta(a, b):
+            return max(high for _, high in ImageChops.difference(a, b).getextrema())
+
+        assert delta(apart, natural) <= 4 and delta(apart, bridge) > 10, (delta(apart, natural), delta(apart, bridge))
+        configure(3)
+        # Pull the last tab toward Search. A real stretch reaches into
+        # the gap. Its cached image must clear completely on the way back.
+        first, *_, last = slots[0]
+        x, y = first["x"] + first["width"]/2, first["y"] + first["height"]/2
+        travel = last["x"] + last["width"]/2 - x
+        page.mouse.move(x, y)
+        page.mouse.down()
+        page.mouse.move(x + travel * 1.21, y, steps=5)
+        stretched, held = pose()
+        assert stretched == slots and delta(held, natural) > 10, (stretched, delta(held, natural))
+        page.mouse.move(x, y, steps=5)
+        page.mouse.up()
+        settled, cleared = pose()
+        assert settled == slots and delta(cleared, natural) <= 4, (settled, delta(cleared, natural))
+        tap(slots[1])
+        expect(close).to_have_count(1)
+        page.wait_for_function("""()=>document.activeElement?.matches(
+          'textarea[aria-label="Search recordings"],input[aria-label="Search recordings"]')""")
+        assert close.bounding_box() == slots[1]
+        last_name = "Evening tide" if width == 320 else "Daybreak"
+        row = page.get_by_role("button", name=last_name).first
+        expect(row).to_have_count(1)
+        bounds = row.bounding_box()
+        assert bounds["y"] + bounds["height"] < slots[1]["y"], bounds
+        page.keyboard.type("pine", delay=50)
+        expect(page.get_by_role("button", name="Pine forest")).to_have_count(1)
+        expect(row).to_have_count(0)
+        page.keyboard.press("Escape")
+        expect(opener).to_have_count(1)
+        expect(close).to_have_count(0)
+        page.keyboard.press("Enter")
+        expect(close).to_have_count(1)
+        # The compact dock keeps its query on dismissal. Check it before
+        # clearing so the next viewport starts with the full list again.
+        expect(page.get_by_role("button", name="Pine forest")).to_have_count(1)
+        page.keyboard.press("ControlOrMeta+a")
+        page.keyboard.press("Backspace")
+        expect(row).to_have_count(1)
+        tap(close.bounding_box())
+        expect(opener).to_have_count(1)
+        expect(page.get_by_role("textbox", name="Search recordings")).to_have_count(0)
+    page.evaluate("dock.close()")
+    assert not errors, errors
+    print(args.browser, args.renderer, "fixed search gap, merging, stretch, return, touch, filtering and keyboard OK")
+
+
 def gesture(page, args):
     """Measure the projected lens as it travels over the real, focusable tabs."""
     errors = watch_renderer(page)
@@ -427,6 +533,10 @@ if __name__ == "__main__":
                                     device_scale_factor=options.dpr)
             exercise(page, options)
             page.close()
+            pair = browser.new_page(viewport={"width": 320, "height": 310},
+                                    device_scale_factor=2, has_touch=True)
+            compact(pair, options)
+            pair.close()
             trace = browser.new_page(viewport={"width": 420, "height": 360}, device_scale_factor=2)
             gesture(trace, options)
             trace.close()
