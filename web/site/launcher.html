@@ -4,90 +4,77 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="color-scheme" content="light dark">
-  <title>Liquid Home · LiquidDroid</title>
+  <title>Liquid Home for Android · LiquidDroid</title>
   <link rel="icon" href="./mark.svg">
   <link rel="stylesheet" href="./launcher.css">
-  <link rel="stylesheet" href="./home-screen.css">
+  <link rel="preload" href="./liquiddroid/lagoon.svg" as="image">
   <script type="module" src="./launcher.js"></script>
 </head>
 <body>
   <main>
-    <section class="device" aria-label="Liquid Home interactive Android preview" aria-describedby="gestures">
+    <header>
+      <h1>Liquid Home</h1>
+      <p>Choose glass for the whole launcher or just your favorite apps. Try a widget or swipe down from the top right.</p>
+    </header>
+    <section class="controls" aria-label="Preview controls">
+      <div class="pages" role="group" aria-label="Show a screen">
+        <button type="button" data-page="Home" aria-pressed="true" disabled>Home</button>
+        <button type="button" data-page="Control Center" aria-pressed="false" disabled>Control Center</button>
+        <button type="button" data-page="App Search" aria-pressed="false" disabled>Search</button>
+      </div>
+      <p id="hint" aria-live="polite" aria-atomic="true">Swipe up from the dock to browse apps.</p>
+      <fieldset class="style">
+        <legend>Apply glass to</legend>
+        <div class="scopes">
+          <label><input type="radio" name="scope" value="full" checked>Full launcher</label>
+          <label><input type="radio" name="scope" value="selected">Selected apps only</label>
+        </div>
+        <div class="selection">
+          <p id="scope-description">Glass on widgets, icons, the dock and launcher controls.</p>
+          <button type="button" id="choose" aria-haspopup="dialog" aria-controls="picker" hidden>
+            Choose apps <span id="chosen-count" aria-live="polite"></span>
+            <svg aria-hidden="true" width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M6 3l5 5-5 5"/>
+            </svg>
+          </button>
+        </div>
+      </fieldset>
+    </section>
+    <div class="device">
       <div class="phone">
         <div class="screen">
-          <img id="wall" alt="" draggable="false">
-          <div id="home"></div>
-          <div class="status" aria-hidden="true">
-            <time></time>
-            <svg viewBox="0 0 65 16" fill="currentColor">
-              <path d="M0 13V10h3v3zm5 0V8h3v5zm5 0V5h3v8zm5 0V2h3v11z"/>
-              <path d="M21.5 5a13 13 0 0 1 18 0L38 6.6a11 11 0 0 0-15 0zm3 3.3a8.7 8.7 0 0 1 12 0L35 10a6.6 6.6 0 0 0-9 0zm3 3.2a4.2 4.2 0 0 1 6 0l-3 3z"/>
-              <rect x="43" y="2.5" width="19" height="11" rx="2.6" stroke="currentColor" fill="none"/>
-              <rect x="44.5" y="4" width="13" height="8" rx="1.2"/>
-              <path d="M63 6q3 2 0 4z"/>
-            </svg>
+          <canvas id="home" aria-label="Liquid Home interactive preview" aria-describedby="hint" tabindex="0"></canvas>
+          <div class="loading" role="status">
+            <span>Opening Liquid Home…</span>
+            <button type="button" hidden>Try again</button>
           </div>
-          <div class="loading" role="status">Loading Home…</div>
         </div>
       </div>
-      <p id="gestures" class="sr">Tap an icon to open a sample app. Swipe up to search or down from the right for Control Center. Press Escape to return Home.</p>
-      <p id="hint" class="sr" role="status"></p>
-    </section>
-
-    <section class="customize" aria-label="Customize Liquid Home">
-      <nav class="segments pages" aria-label="Preview screen">
-        <button data-page="Home" aria-pressed="true">Home</button>
-        <button data-page="Control Center" aria-pressed="false">Control Center</button>
-        <button data-page="App Search" aria-pressed="false">Search</button>
-      </nav>
-      <div class="setting">
-        <h2 id="wall-label">Wallpaper</h2>
-        <div class="swatches walls" data-options="wall" role="group" aria-labelledby="wall-label"></div>
-      </div>
-      <div class="setting themes">
-        <h2 id="glass-label">Glass theme <span id="glass-name"></span></h2>
-        <div class="swatches" data-options="glass" role="group" aria-labelledby="glass-label"></div>
-      </div>
-      <div class="setting">
-        <h2 id="pack-label">Icon pack</h2>
-        <div class="swatches packs" data-options="pack" role="group" aria-labelledby="pack-label"></div>
-      </div>
-      <div class="setting">
-        <h2 id="dock-label">Dock</h2>
-        <div class="segments" data-options="dock" role="group" aria-labelledby="dock-label"></div>
-      </div>
-      <fieldset class="setting">
-        <legend>Apply glass to</legend>
-        <div class="scopes segments">
-          <label><input type="radio" name="mode" value="full" checked><span>Full launcher</span></label>
-          <label><input type="radio" name="mode" value="selected"><span>Selected apps only</span></label>
-        </div>
-        <button id="choose" hidden><span>Choose apps</span><span id="chosen-count"></span></button>
-      </fieldset>
-      <button id="example">
-        <span class="sample-icon"></span>
-        <span><b>Open Lists</b><small id="follows"></small></span>
-      </button>
-    </section>
+    </div>
+    <footer>
+      <p>This preview uses 20 sample apps and can’t see installed apps. On Android 10 and later, you choose your default launcher. Media access is optional.</p>
+      <a href="https://github.com/NiladriHazra/LiquidDroid/tree/main/launcher" target="_blank" rel="noopener noreferrer">
+        Source and testing guide
+        <svg aria-hidden="true" width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round">
+          <path d="M3 13 13 3M4 3h9v9"/>
+        </svg>
+      </a>
+    </footer>
   </main>
   <dialog id="picker" aria-labelledby="picker-title" aria-describedby="picker-info">
-    <header>
+    <div class="picker-header">
       <h2 id="picker-title">Choose apps</h2>
-      <p id="picker-info">Lists follows Home inside the app. Other selections change icons only. This preview uses sample apps.</p>
-      <input autofocus id="filter" type="search" autocomplete="off" aria-label="Find an app" placeholder="Find an app">
-      <div class="segments" role="group" aria-label="Show apps">
-        <button data-show="all" aria-pressed="true">All apps</button>
-        <button data-show="follows" aria-pressed="false">Follows Home</button>
-        <button data-show="selected" aria-pressed="false">Selected</button>
-      </div>
-    </header>
-    <div class="choices"></div>
-    <p id="no-results" hidden role="status">No matching apps</p>
-    <footer>
-      <span id="count" role="status"></span>
-      <button id="clear">Clear</button>
-      <button id="done">Done</button>
-    </footer>
+      <p id="picker-info">Choose which icons use glass. The rest keep their Android colors and shapes.</p>
+      <input type="text" inputmode="search" id="filter" placeholder="Find an app" aria-label="Find an app" autocomplete="off" spellcheck="false">
+    </div>
+    <div class="choices" role="group" aria-label="Sample apps"></div>
+    <p id="no-results" role="status" hidden>No matching apps</p>
+    <div class="picker-actions">
+      <span id="count" aria-live="polite"></span>
+      <button type="button" id="clear">Clear all</button>
+      <button type="button" id="done" autofocus>Done</button>
+    </div>
   </dialog>
+  <noscript>Enable JavaScript to try Liquid Home.</noscript>
 </body>
 </html>

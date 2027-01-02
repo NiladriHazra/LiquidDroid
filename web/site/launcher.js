@@ -1,183 +1,205 @@
-import {apps, pigment, symbol} from './home-art.js'
-import {mountHome} from './home-screen.js'
+import {mount} from './liquiddroid/index.js'
+import {glyph} from './glyphs.js'
 
-const $ = selector => document.querySelector(selector)
-const params = new URLSearchParams(location.search)
+const canvas = document.querySelector('#home')
+const hint = document.querySelector('#hint')
+const loading = document.querySelector('.loading')
+const retry = loading.querySelector('button')
+const buttons = [...document.querySelectorAll('[data-page]')]
 const system = matchMedia('(prefers-color-scheme: dark)')
-let theme = params.get('theme')
+const params = new URLSearchParams(location.search)
+const wallpaper = new URL('./liquiddroid/lagoon.svg', import.meta.url)
+let surface, timer, theme, page
 
-function applyTheme() {
-  document.documentElement.dataset.theme = ['light', 'dark'].includes(theme)
-    ? theme : system.matches ? 'dark' : 'light'
-}
-applyTheme()
-if (params.get('embed') === '1') document.documentElement.dataset.embed = ''
-system.addEventListener('change', applyTheme)
-window.addEventListener('message', event => {
-  const {type, theme: next} = event.data ?? {}
-  if (event.source !== parent || event.origin !== location.origin ||
-      type !== 'liquiddroid-theme' || !['light','dark'].includes(next)) return
-  theme = next
-  applyTheme()
-})
-
-const wallpapers = {lagoon: 'lagoon.svg', pearl: 'pearl.png', ink: 'ink.png'}
-const accents = {crystal:'#e5f6ff', ocean:'#7deaff', iris:'#deb0ff', ember:'#ffc181'}
-const labels = {
-  wall: {lagoon:'Lagoon', pearl:'Pearl', ink:'Ink'},
-  glass: {crystal:'Crystal', ocean:'Ocean', iris:'Iris', ember:'Ember'},
-  pack: {clear:'Clear', color:'Color glass', tinted:'Tinted', original:'Original color'},
-  dock: {tray:'Tray', capsule:'Capsule', floating:'Floating'},
+// The bit positions match launcher.rs. Only these sample app names are
+// persisted, so an installed app list is never required or inferred.
+const apps = [
+  'Calendar', 'Clock', 'Contacts', 'Files', 'Notes', 'Colors', 'Weather', 'Places',
+  'Photos', 'Timer', 'Favorites', 'Library', 'Sound', 'Glass', 'Controls', 'Reminders',
+  'Search', 'Music', 'Messages', 'Settings',
+]
+// Reuse the gallery symbols and leave the label as the native checkbox name.
+const symbols = {
+  Calendar: 'calendar', Clock: 'time', Contacts: 'contact', Files: 'folder',
+  Notes: 'list', Colors: 'color', Weather: 'sun', Places: 'place',
+  Photos: 'photo', Timer: 'timer', Favorites: 'star', Library: 'layers',
+  Sound: 'wave', Glass: 'glass', Controls: 'slider', Reminders: 'check',
+  Search: 'search', Music: 'music', Messages: 'bubble', Settings: 'gear',
 }
 const key = 'liquiddroid.launcher.preview.v1'
-let saved
-try { saved = JSON.parse(localStorage.getItem(key)) } catch {}
-const state = {
-  full: saved?.full !== false,
-  // Preserve choices from the first preview, where Lists was called Glass.
-  apps: new Set(apps.filter(name => Array.isArray(saved?.apps) &&
-    (saved.apps.includes(name) || (name === 'Lists' && saved.apps.includes('Glass'))))),
-  compact: saved?.compact === true,
-}
-
-function save() {
-  try {
-    localStorage.setItem(key, JSON.stringify({...state, apps:[...state.apps]}))
-  } catch { /* Restricted frames can still use the in-memory preview. */ }
-}
-
-const home = mountHome($('#home'), $('#wall'), state, save)
-const picker = $('#picker')
-const choose = $('#choose')
-const filter = $('#filter')
-const clear = $('#clear')
-const scope = $('.scopes')
-const options = [...document.querySelectorAll('[data-options]')]
-const pages = [...document.querySelectorAll('[data-page]')]
-const path = name => './liquiddroid/' + wallpapers[name]
-const allowed = (values, key) => Object.hasOwn(values, key)
-
-function swatch(key, value, title) {
-  if (key === 'dock') return title
-  if (key === 'wall') return `<img alt="" src="${path(value)}">${title}`
-  if (key === 'glass') return `<i style="--tint:${accents[value]}"></i><span class="sr">${title}</span>`
-  return `<i class="sample-icon ${value}">${symbol('Lists')}</i>${title}`
-}
-
-for (const row of options) {
-  const key = row.dataset.options
-  const choices = labels[key]
-  state[key] = [params.get(key), saved?.[key]].find(value => allowed(choices, value))
-    ?? Object.keys(choices)[0]
-  row.innerHTML = Object.entries(choices).map(([value, title]) =>
-    `<button value="${value}" title="${title}">${swatch(key, value, title)}</button>`).join('')
-  row.addEventListener('click', event => {
-    const button = event.target.closest('button')
-    if (!button || button.value === state[key]) return
-    state[key] = button.value
-    update()
-  })
-}
-
-function update(persist = true) {
-  $('#glass-name').textContent = labels.glass[state.glass]
-  for (const row of options) {
-    const key = row.dataset.options
-    for (const button of row.children) {
-      const original = !state.full && button.value === 'original'
-      button.hidden = original
-      const value = !state.full && state[key] === 'original' ? 'clear' : state[key]
-      button.setAttribute('aria-pressed', button.value === value)
-    }
+const scopes = document.querySelector('.style')
+const picker = document.querySelector('#picker')
+const choose = document.querySelector('#choose')
+const choices = document.querySelector('.choices')
+const filter = document.querySelector('#filter')
+const clear = document.querySelector('#clear')
+const selected = new Set()
+try {
+  const saved = JSON.parse(localStorage.getItem(key))
+  if (saved?.full === false) scopes.querySelector('[value="selected"]').checked = true
+  if (Array.isArray(saved?.apps)) {
+    for (const app of apps) if (saved.apps.includes(app)) selected.add(app)
   }
-  choose.hidden = state.full
-  $('#chosen-count').textContent = count(state.apps.size)
-  $('#follows').textContent = state.full || state.apps.has('Lists')
-    ? 'Example app · Supports glass' : 'Select Lists to style its interior'
-  if (persist) save()
-  home.update(path(state.wall), accents[state.glass])
-}
+} catch { /* Private or restricted frames still have an in-memory preview. */ }
 
-scope.querySelector(state.full ? '[value=full]' : '[value=selected]').checked = true
-scope.addEventListener('change', event => {
-  state.full = event.target.value === 'full'
-  update()
-})
-function navigate(screen) {
-  home.show(screen)
-  const device = $('.device')
-  if (device.getBoundingClientRect().top < 0 && matchMedia('(max-width:740px)').matches) {
-    device.scrollIntoView({block:'start'})
+function skin(save = false) {
+  const full = scopes.querySelector('[value="full"]').checked
+  choose.hidden = full
+  document.querySelector('#scope-description').hidden = !full
+  const count = selected.size + ' of ' + apps.length + ' selected'
+  document.querySelector('#chosen-count').textContent = count
+  document.querySelector('#count').textContent = count
+  clear.disabled = !selected.size
+  const mask = apps.reduce((bits, app, i) => selected.has(app) ? bits | (1 << i) : bits, 0)
+  surface?.launcherSkin(full, mask)
+  if (save) {
+    try { localStorage.setItem(key, JSON.stringify({full, apps: [...selected]})) } catch {}
   }
 }
-for (const button of pages) button.addEventListener('click', () => navigate(button.dataset.page))
-$('#example .sample-icon').innerHTML = symbol('Lists')
-$('#example').addEventListener('click', () => navigate('Lists'))
-$('#home').addEventListener('screenchange', ({detail}) => {
-  $('#hint').textContent = detail
-  for (const button of pages) button.setAttribute('aria-pressed', detail === button.dataset.page)
-  $('#example b').textContent = detail === 'Lists' ? 'Lists' : 'Open Lists'
-})
-
-// Use a draft while the dialog is open. Escape and the native Back action
-// abandon edits, and Done applies them to both Home and any open sample app.
-const choices = $('.choices')
-const filters = [...picker.querySelectorAll('[data-show]')]
-let draft, shown
-const count = n => n + ' of ' + apps.length + ' selected'
-choices.innerHTML = ['Lists', ...apps.filter(app => app !== 'Lists').sort()].map(name => `
-  <label>
-    <span style="--pigment:${pigment(name)}">${symbol(name)}</span>
-    <span>${name}<small>${name === 'Lists' ? 'Follows Home' : 'Icon only'}</small></span>
-    <input type="checkbox" value="${name}" aria-label="${name}">
-  </label>`).join('')
-
+for (const app of [...apps].sort()) {
+  const label = document.createElement('label')
+  const check = document.createElement('input')
+  check.type = 'checkbox'
+  check.value = app
+  check.checked = selected.has(app)
+  const icon = glyph(symbols[app])
+  icon.setAttribute('aria-hidden', 'true')
+  label.append(icon, app, check)
+  choices.append(label)
+}
 function filterApps() {
   const query = filter.value.trim().toLowerCase()
   let matches = 0
-  for (const button of filters) button.setAttribute('aria-pressed', shown === button.dataset.show)
-  for (const row of choices.children) {
-    const check = row.querySelector('input')
-    check.checked = draft.has(check.value)
-    row.hidden = !check.value.toLowerCase().includes(query) ||
-      (shown === 'follows' && check.value !== 'Lists') || (shown === 'selected' && !check.checked)
-    if (!row.hidden) matches++
+  for (const label of choices.children) {
+    label.hidden = !label.textContent.toLowerCase().includes(query)
+    if (!label.hidden) matches++
   }
-  $('#no-results').hidden = matches > 0
-  $('#count').textContent = count(draft.size)
-  clear.disabled = !draft.size
+  document.querySelector('#no-results').hidden = matches !== 0
+  choices.scrollTop = 0
 }
+scopes.addEventListener('change', () => skin(true))
 choose.addEventListener('click', () => {
-  draft = new Set(state.apps)
-  shown = 'all'
   filter.value = ''
   filterApps()
   picker.showModal()
-  choices.scrollTop = 0
 })
 filter.addEventListener('input', filterApps)
-for (const button of filters) button.addEventListener('click', () => {
-  shown = button.dataset.show
-  filterApps()
-  choices.scrollTop = 0
-})
 choices.addEventListener('change', ({target}) => {
-  if (target.checked) draft.add(target.value)
-  else draft.delete(target.value)
-  filterApps()
+  if (target.checked) selected.add(target.value)
+  else selected.delete(target.value)
+  skin(true)
 })
 clear.addEventListener('click', () => {
-  draft.clear()
-  filterApps()
+  selected.clear()
+  for (const checkbox of choices.querySelectorAll('input')) checkbox.checked = false
+  skin(true)
+  document.querySelector('#done').focus()
 })
-$('#done').addEventListener('click', () => {
-  state.apps = draft
-  picker.close()
-  update()
+document.querySelector('#done').addEventListener('click', () => picker.close())
+skin()
+
+function appearance(value) {
+  theme = ['light', 'dark'].includes(value) ? value : null
+  const mode = theme || (system.matches ? 'dark' : 'light')
+  document.documentElement.dataset.theme = mode
+  surface?.configure({appearance: mode})
+}
+appearance(params.get('theme'))
+system.addEventListener('change', () => { if (!theme) appearance() })
+window.addEventListener('message', e => {
+  if (e.source === parent && e.origin === location.origin && e.data?.type === 'liquiddroid-theme') {
+    appearance(e.data.theme)
+  }
 })
+
+const cues = {
+  'Home': 'Swipe up from the dock to browse apps.',
+  'Control Center': 'Drag a slider or tap a shortcut.',
+  'App Search': 'Type an app name and press Enter.',
+}
+
+// The text field is mounted after a view change by Rune's accessibility
+// bridge. Focus its real editor without synthesizing a pointer or key press.
+const editorReady = new MutationObserver(() => {
+  const editor = canvas.parentElement.querySelector('[role="textbox"]')
+  if (document.activeElement !== canvas || editor) {
+    editorReady.disconnect()
+    if (document.activeElement === canvas) editor?.focus({preventScroll: true})
+  }
+})
+function changed(title) {
+  page = title
+  if (title !== 'App Search') editorReady.disconnect()
+  for (const button of buttons) {
+    button.disabled = false
+    button.setAttribute('aria-pressed', String(title === button.dataset.page))
+  }
+  hint.textContent = cues[title] || title + ' · Tap the bottom bar to go Home.'
+  loading.hidden = true
+}
+
+function syncClock() {
+  clearTimeout(timer)
+  if (!surface || document.hidden) return
+  const now = new Date()
+  surface.clock(now)
+  timer = setTimeout(syncClock, 60_000 - now.getSeconds() * 1000 - now.getMilliseconds() + 25)
+}
+
+for (const [index, button] of buttons.entries()) {
+  button.addEventListener('click', () => {
+    // Rune can focus its editor after the view changes, but the browser
+    // still routes keystrokes to the button until the canvas has focus.
+    if (button.dataset.page === 'App Search') {
+      canvas.focus({preventScroll: true})
+      const field = canvas.parentElement.querySelector('[role="textbox"]')
+      if (page === 'App Search' && field) field.focus({preventScroll: true})
+      else editorReady.observe(canvas.parentElement, {subtree: true, childList: true})
+    }
+    surface?.setValue(index)
+  })
+}
 window.addEventListener('keydown', event => {
-  if (event.key === 'Escape' && !picker.open) home.show('Home')
+  if (picker.open) return
+  if (event.key !== 'Escape' || event.isComposing || !surface || !page || page === 'Home') return
+  event.preventDefault()
+  surface.setValue(0)
+  canvas.focus({preventScroll: true})
+}, true)
+document.addEventListener('visibilitychange', syncClock)
+window.addEventListener('pageshow', syncClock)
+window.addEventListener('pagehide', event => {
+  clearTimeout(timer)
+  editorReady.disconnect()
+  if (!event.persisted) {
+    surface?.close()
+    surface = null
+  }
 })
-const initial = {controls:'Control Center', search:'App Search', lists:'Lists'}
-if (allowed(initial, params.get('screen'))) home.show(initial[params.get('screen')])
-update(false)
+
+async function start() {
+  loading.hidden = false
+  retry.hidden = true
+  loading.querySelector('span').textContent = 'Opening Liquid Home…'
+  try {
+    surface = await mount(canvas, {
+      component: 'launcher',
+      appearance: document.documentElement.dataset.theme,
+      backdrop: wallpaper,
+      onChange: changed,
+    })
+    // A theme message may have arrived while Wasm or the image was loading.
+    appearance(theme)
+    skin()
+    syncClock()
+  } catch (error) {
+    surface?.close()
+    surface = null
+    loading.hidden = false
+    loading.querySelector('span').textContent = 'Couldn’t open the preview.'
+    retry.hidden = false
+    console.error('Liquid Home preview', error)
+  }
+}
+retry.addEventListener('click', start)
+start()
