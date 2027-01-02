@@ -514,6 +514,7 @@ pub fn mount(
         poll: Some(Studio::poll),
         ..AppSpec::new("LiquidDroid", (720., 440.), Studio::default, Studio::view)
     };
+    let launcher = id == "launcher";
     let app = App::new(spec)
         .init(move || Studio {
             demo: Demo::new(&id, today),
@@ -543,6 +544,10 @@ pub fn mount(
         })
         .compositor(GlassCompositor::default().web(stats.optics.clone()));
     let app = match typeface {
+        // An isolated launcher never uses Roboto. A host can still reuse
+        // that canvas for the gallery via show(). Let Rune register the
+        // family now and request it on the first run of Mobile text.
+        Some(url) if launcher => app.font_url_on_demand("Roboto", &url),
         Some(url) => app.font_url(&url),
         None => app,
     };

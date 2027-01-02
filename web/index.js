@@ -433,7 +433,7 @@ export async function mount(canvas, options={}) {
     const [,software]=await Promise.all([preload(),softwareRenderer(renderer)])
     if(!canvas.isConnected) throw new Error('Canvas removed before mount')
     const t=new Date()
-    const typeface=component==='launcher'?undefined:new URL('./Roboto.ttf',import.meta.url).href
+    const typeface=new URL('./Roboto.ttf',import.meta.url).href
     surface=run(canvas.id,component,t.getFullYear(),t.getMonth()+1,t.getDate(),software,typeface)
     detach=installPointer(canvas,surface,()=>lastFollow,()=>current)
     if(component!=='launcher')disconnectFocus=connectTabFocus(canvas)
@@ -503,6 +503,7 @@ export async function mount(canvas, options={}) {
         cancelRun?.()
         surface.show(id)
         current=id
+        if (!disconnectFocus && id!=='launcher') disconnectFocus=connectTabFocus(canvas)
         galleryStyle=calendarSelection=dateStyle=colorStyle=durationStyle=undefined
         pendingScene=true
         sceneShift=.62

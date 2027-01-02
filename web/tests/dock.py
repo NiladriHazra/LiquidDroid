@@ -136,6 +136,34 @@ def exercise(page, args):
     assert page.locator('[id^=ld-project-]').count() == 0
     assert not page.evaluate("surface.hasAttribute('aria-activedescendant') || surface.hasAttribute('aria-owns')")
     expect(page.get_by_role('tab')).to_have_count(0)
+    if fallback:
+        # Start in a fresh document so a previously registered font cannot
+        # mask a missing family on the launcher -> gallery path.
+        page.reload()
+        fonts = []
+        page.on("response", lambda r: fonts.append(r.status) if r.url.endswith("/Roboto.ttf") else None)
+        page.evaluate("""async () => {
+          const {mount} = await import('./liquiddroid/index.js')
+          window.surface=document.querySelector('canvas')
+          window.changes=[]
+          window.ctrl=await mount(surface,{component:'launcher',renderer:'cpu',reducedMotion:true,
+            onChange:v=>changes.push(v)})
+        }""")
+        page.wait_for_function("() => changes.length && ctrl.metrics().draws")
+        assert fonts == [], fonts
+        with page.expect_response("**/Roboto.ttf"):
+            page.evaluate("ctrl.show('dock',{galleryStyle:'mobile'})")
+        expect(tabs).to_have_count(4)
+        page.mouse.click(*point(1))
+        selected(1)
+        page.keyboard.press("ArrowRight")
+        selected(2)
+        settle()
+        check_tabs(2, 2)
+        assert fonts == [200], fonts
+        page.evaluate("ctrl.close()")
+        expect(page.get_by_role('tab')).to_have_count(0)
+        assert not page.evaluate("surface.hasAttribute('aria-activedescendant') || surface.hasAttribute('aria-owns')")
     assert not errors, errors
     print(args.browser, "CPU" if fallback else "WebGPU", args.width, args.dpr,
           "press / drag / overtravel changed pixels", deltas, "cancel, keyboard and idle OK")
