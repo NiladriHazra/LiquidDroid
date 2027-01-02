@@ -164,8 +164,11 @@ private fun Alphabet(apps: List<App>, list: LazyListState) {
     }
 }
 
+internal class AppMenuSession(val app: App)
+
 @Composable
-internal fun AppMenu(home: Home, app: App, visible: Boolean) {
+internal fun AppMenu(home: Home, session: AppMenuSession, visible: Boolean) {
+    val app = session.app
     val slot = home.layout.slotOf(app.id)
     val dock = home.layout.vacantDock()
     val fromLibrary = home.pager.currentPage == home.library
@@ -174,7 +177,27 @@ internal fun AppMenu(home: Home, app: App, visible: Boolean) {
         if (at >= 0 || fromLibrary) home.go(pageOf(at))
     }
     val members = home.layout.folders[app.id]
-    AppOptions(visible, if (members == null) app.name else "Folder", { home.menu = null }) {
+    var editIcon by remember(session) { mutableStateOf(false) }
+    val pack = LocalIconPack.current.artwork?.takeIf { it.maps(app.id) }
+    // A picker shares three raster sources across all finishes. Warm only the
+    // selected app while its menu is on screen. No scan on desktop or at idle.
+    if (members == null && visible && !editIcon) LaunchedEffect(app.info, pack) {
+        val cache = home.host.icons
+        for ((native, color) in listOf(true to false, false to true, false to false)) {
+            val source = if (native) null else pack
+            if (cache[app, native, color, source] == null) cache.load(app, native, color, source)
+        }
+    }
+    val title = when {
+        editIcon -> "Edit icon"
+        members != null -> "Folder"
+        else -> app.name
+    }
+    AppOptions(visible, title, { home.menu = null }) {
+        if (editIcon) {
+            IconEditor(home, app) { home.menu = null }
+            return@AppOptions
+        }
         Column(Modifier.fillMaxWidth()) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 AppIcon(app, 52.dp, home.host.icons, preview = true)
@@ -186,6 +209,7 @@ internal fun AppMenu(home: Home, app: App, visible: Boolean) {
                         else -> "Home · Page ${pageOf(slot) + 1}"
                     }, color = Mist, fontSize = 14.sp)
                 }
+                if (members == null) GlassButton("Edit icon", Glyph.Edit) { editIcon = true }
                 GlassButton("Close", Glyph.Close) { home.menu = null }
             }
             Spacer(Modifier.height(12.dp))
