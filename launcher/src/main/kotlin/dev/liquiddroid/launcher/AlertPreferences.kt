@@ -21,7 +21,11 @@ import androidx.compose.ui.unit.sp
 internal fun AlertPreferences(home: Home, back: () -> Unit) {
     val host = home.host
     val policy = home.store.alertPolicy
-    val save = home.store::configureAlerts
+    // Coalesced accessibility actions can update two switches before a new
+    // frame. Keep the previous action when applying the next independent edit.
+    fun update(edit: AlertPolicy.() -> AlertPolicy) {
+        home.store.configureAlerts(home.store.alertPolicy.edit())
+    }
     var query by remember { mutableStateOf("") }
     var ask by remember { mutableStateOf(false) }
     var media by remember { mutableStateOf(false) }
@@ -53,9 +57,9 @@ internal fun AlertPreferences(home: Home, back: () -> Unit) {
             contentPadding = PaddingValues(horizontal = 18.dp, vertical = 12.dp)) {
             if (query.isBlank()) item {
                 HomeGroup {
-                    Toggle("Compact alerts", policy.compact) { save(policy.copy(compact = it)) }
-                    Toggle("Show ongoing activities", policy.activities) { save(policy.copy(activities = it)) }
-                    Toggle("Show Now Playing on Home", policy.playback) { save(policy.copy(playback = it)) }
+                    Toggle("Compact alerts", policy.compact) { update { copy(compact = it) } }
+                    Toggle("Show ongoing activities", policy.activities) { update { copy(activities = it) } }
+                    Toggle("Show Now Playing on Home", policy.playback) { update { copy(playback = it) } }
                 }
                 Detail("On unlocked Home, Alerts can show timers, progress, calls and navigation. Playback uses separate Now Playing access.")
                 HomeGroup {
@@ -68,7 +72,7 @@ internal fun AlertPreferences(home: Home, back: () -> Unit) {
                 }
                 Detail("Filter alerts, counts, players and activities together. This changes what Home displays. Android still grants listener access to all apps.")
                 HomeGroup {
-                    Toggle("Selected apps only", policy.selectedOnly) { save(policy.copy(selectedOnly = it)) }
+                    Toggle("Selected apps only", policy.selectedOnly) { update { copy(selectedOnly = it) } }
                 }
             }
             if (policy.selectedOnly) {
@@ -80,7 +84,7 @@ internal fun AlertPreferences(home: Home, back: () -> Unit) {
                 }
                 items(available, key = { it.installation }) { app ->
                     val selected = app.installation in policy.selected
-                    fun change(value: Boolean) = save(home.store.alertPolicy.select(app.installation, value))
+                    fun change(value: Boolean) = update { select(app.installation, value) }
                     Row(Modifier.fillMaxWidth().heightIn(min = 62.dp)
                         .toggleable(selected, role = Role.Switch, onValueChange = ::change),
                         verticalAlignment = Alignment.CenterVertically) {

@@ -201,7 +201,7 @@ def exercise_windows(device, capture, gallery=False):
             device.test("controls", suite="GalleryTest")
         except AssertionError:
             failures.append("gallery")
-    methods = ["silentSession", "gestures", "styleChoices", "planHome", "pageNavigation", "lockPreview"]
+    methods = ["silentSession", "gestures", "styleChoices", "alertChoices", "planHome", "pageNavigation", "lockPreview"]
     if gallery:
         methods.append("symbolTint")
     for method in methods:

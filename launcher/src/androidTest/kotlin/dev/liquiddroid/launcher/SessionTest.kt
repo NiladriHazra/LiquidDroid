@@ -643,6 +643,36 @@ class SessionTest {
         }
     }
 
+    @Test fun alertChoices() {
+        ActivityScenario.launch(HomeActivity::class.java).use { scenario ->
+            lateinit var host: HomeActivity
+            scenario.onActivity { host = it }
+            visible("Search App Library")
+            val original = host.store.alertPolicy
+            val access = host.alertsGranted()
+            try {
+                click("Home settings")
+                click("Alerts and activities")
+                click("Compact alerts")
+                click("Show ongoing activities")
+                click("Show Now Playing on Home")
+                val next = original.copy(compact = !original.compact, activities = !original.activities,
+                    playback = !original.playback)
+                await("independent alert preferences") { host.store.alertPolicy == next }
+                assertEquals(next, Store(host).alertPolicy)
+                click("Done")
+                visible("Plan Home")
+                scenario.recreate()
+                scenario.onActivity { host = it }
+                assertEquals(next, host.store.alertPolicy)
+                assertEquals(access, host.alertsGranted())
+                report("independent alert, media and activity choices survived recreation without a grant change")
+            } finally {
+                scenario.onActivity { it.store.configureAlerts(original) }
+            }
+        }
+    }
+
     @Test fun planHome() {
         ActivityScenario.launch(HomeActivity::class.java).use { scenario ->
             lateinit var host: HomeActivity
