@@ -150,6 +150,16 @@ def events(p, key):
         yield (at, p.mouse.down)
         yield (at + hold, p.mouse.up)
 
+    def tap_when_visible(name, at, hold, role="button"):
+        # The command list is built before any input. Resolve conditional
+        # targets at playback time, after their opening animation and layout.
+        def move():
+            x, y = point(name, role=role)
+            p.mouse.move(x, y + offset)
+        yield (at - 2, move)
+        yield (at, p.mouse.down)
+        yield (at + hold, p.mouse.up)
+
     def drag(x, y, dx, dy, at=8, n=31):
         y += offset
         yield (at - 1, lambda: p.mouse.move(x, y))
@@ -234,13 +244,17 @@ def events(p, key):
         elif k in ('menu', 'menu-item', 'menu-separator', 'actions', 'popover', 'sheet', 'select', 'alert'):
             trigger = {'select':'Medium','actions':'Move track','popover':'Golden hour'}
             yield from click(*(point(trigger[k]) if k in trigger else (210, 200)))
-            # Portrait menus have room below the anchor. Action sheets
-            # attach to the bottom edge rather than the center of the phone.
-            target = {'menu': (152, 315), 'menu-item': (142, 267), 'menu-separator': (132, 315),
-                      'select': (253, 359), 'alert': (286, 246), 'actions': (210, 532),
-                      'sheet': (210, 310)}
-            (x, y) = target.get(k, (28, 26))
-            yield from click(x, y, 45, 12)
+            # The selected item can move when type, width or the anchor
+            # changes. Use the rendered action, including destructive Delete.
+            menu = {'menu': 'Oldest', 'menu-item': 'Pin to top',
+                    'menu-separator': 'Favorites', 'select': 'Large'}
+            if k in menu:
+                yield from tap_when_visible(menu[k], 42, 8, 'menuitem')
+            elif k == 'popover':
+                yield from click(28, 26, 42, 8)
+            else:
+                label = {'alert': 'Delete', 'actions': 'Archive', 'sheet': 'Done'}[k]
+                yield from tap_when_visible(label, 42, 8)
         elif k == 'color-well':
             yield from click(*point('Change accent color'))
             yield from drag(155, 185, 125, 36, at=28, n=24)
@@ -251,11 +265,11 @@ def events(p, key):
                 yield (14+i*2, lambda l=letter:p.keyboard.type(l))
         elif k == 'search':
             yield from click(*point('Remove Favorites'), 4, 6)
-            yield from click(*point('Search places'), 15, 4)
+            yield from tap_when_visible('Search places', 15, 4)
             for i,letter in enumerate('car'):
                 yield (34+i*5, lambda l=letter:p.keyboard.type(l))
-            yield from click(210, 260, 54, 5)
-            yield from click(374, 866, 65, 5)
+            yield from tap_when_visible('Carmel', 51, 4)
+            yield from tap_when_visible('Close search', 59, 4)
         elif k == 'countdown':
             yield from drag(275, 220, 0, -64, at=6, n=24)
             yield from drag(275, 178, 0, 96, at=40, n=23)
