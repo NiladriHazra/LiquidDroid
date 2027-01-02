@@ -86,7 +86,23 @@ internal fun initialLayout(apps: List<App>, pm: PackageManager): Layout {
 
 internal data class Artwork(val full: ImageBitmap, val symbol: ImageBitmap?, val monochrome: Boolean)
 
+internal data class IconBox(val left: Int, val top: Int, val width: Int, val height: Int)
+
+/** Fit legacy bitmaps within the plate without turning a wide logo into a square. */
+internal fun fitIcon(width: Int, height: Int, pixels: Int, inset: Int): IconBox {
+    val side = (pixels - inset * 2).coerceAtLeast(1)
+    if (width <= 0 || height <= 0 || width == height) return IconBox(inset, inset, side, side)
+    fun fit(span: Int) = ((span.toLong() * side + maxOf(width, height) / 2) /
+        maxOf(width, height)).toInt().coerceAtLeast(1)
+    val w = fit(width)
+    val h = fit(height)
+    return IconBox((pixels - w) / 2, (pixels - h) / 2, w, h)
+}
+
 internal class IconCache(private val pixels: Int) {
+    // Android launchers conventionally request a 48dp resource at a density
+    // high enough for the actual destination. Bound both decode and cache.
+    private val density = ((pixels * 160 + 47) / 48).coerceIn(160, 640)
     // Budget the decoded pixels rather than assuming all devices and layers
     // have the same dimensions. Coalesce racing visible and speculative reads.
     private val cache = object : LruCache<String, Artwork>(
@@ -134,14 +150,14 @@ internal class IconCache(private val pixels: Int) {
         }
 
     private fun original(app: App, native: Boolean, color: Boolean) = runCatching {
-        val icon = if (native) app.info.getBadgedIcon(0) else app.info.getIcon(0)
+        val icon = if (native) app.info.getBadgedIcon(0) else app.info.getIcon(density)
         val full = createBitmap(pixels, pixels)
         val canvas = Canvas(full)
         var symbol: Bitmap? = null
         var monochrome = false
         if (native) {
             // Draw the complete Android drawable, including its mask and profile badge.
-            icon.paint(canvas, 0)
+            icon.paint(canvas, 0, preserveAspect = icon !is AdaptiveIconDrawable)
         } else if (icon is AdaptiveIconDrawable) {
             // Preserve the safe zone when removing Android's device-specific outer mask.
             val inset = -(pixels * AdaptiveIconDrawable.getExtraInsetFraction()).toInt()
@@ -159,7 +175,7 @@ internal class IconCache(private val pixels: Int) {
                     (symbol.getPixel(pixels - 1, pixels - 1) ushr 24) > 245) {
                     symbol = null
                     monochrome = false
-                } else if (!monochrome) {
+                } else if (!monochrome && !color) {
                     // Adaptive foregrounds can include a long translucent drop shadow
                     // intended to end at the manufacturer's mask. Keep the solid emblem.
                     val rgba = IntArray(pixels * pixels)
@@ -174,13 +190,16 @@ internal class IconCache(private val pixels: Int) {
                 }
             }
         } else {
-            icon.paint(canvas, (pixels * .045f).toInt())
+            icon.paint(canvas, (pixels * .045f).toInt(), preserveAspect = true)
         }
         Artwork(full.asImageBitmap(), symbol?.asImageBitmap(), monochrome)
     }.getOrNull()
 
-    private fun Drawable.paint(canvas: Canvas, inset: Int) {
-        setBounds(inset, inset, pixels - inset, pixels - inset)
+    private fun Drawable.paint(canvas: Canvas, inset: Int, preserveAspect: Boolean = false) {
+        if (preserveAspect) {
+            val box = fitIcon(intrinsicWidth, intrinsicHeight, pixels, inset)
+            setBounds(box.left, box.top, box.left + box.width, box.top + box.height)
+        } else setBounds(inset, inset, pixels - inset, pixels - inset)
         draw(canvas)
     }
 }

@@ -17,7 +17,8 @@ internal fun SharedPreferences.readStyling(): Styling {
     val values = all
     return Styling(
         named(values["scope"] as? String, StyleScope.Full),
-        (values["glassApps"] as? Set<*>)?.filterIsInstance<String>()?.toSet().orEmpty()
+        (values["glassApps"] as? Set<*>)?.filterIsInstance<String>()?.toSet().orEmpty(),
+        IconLook.decode(values["iconLooks"] as? Set<*>)
     )
 }
 
@@ -87,6 +88,7 @@ internal class Store(context: Context) {
             if (stylingChanged) {
                 putString("scope", next.styling.scope.name)
                 putStringSet("glassApps", next.styling.selected)
+                putStringSet("iconLooks", next.styling.looks.map { (id, look) -> "$id:${look.name}" }.toSet())
             }
             putString("finish", next.finish.name)
             putString("iconPack", next.iconPack)

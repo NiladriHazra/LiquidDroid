@@ -362,6 +362,28 @@ class SessionTest {
             assertEquals(layout, host.store.layout)
             assertEquals(original, host.store.style.styling)
             report("app sheet dismissed without changing pins or style")
+            fun editIcon(look: String, commit: Boolean) {
+                val target = actionOwner(label) { it.isLongClickable && it.isVisibleToUser }
+                assertTrue(target.performAction(AccessibilityNodeInfo.ACTION_LONG_CLICK))
+                click("Edit icon")
+                click(look)
+                actionOwner(look) { it.isCheckable && checked(it) }
+                click(if (commit) "Done" else "Cancel")
+                visible("Search App Library")
+                assertEquals(layout, host.store.layout)
+            }
+            try {
+                scenario.onActivity { it.store.styleApps(Styling()) }
+                editIcon("Iris", false)
+                assertEquals(Styling(), Store(host).style.styling)
+                editIcon("Ocean", true)
+                assertEquals(mapOf(pinned.installation to IconLook.Ocean), Store(host).style.styling.looks)
+                editIcon("Default", true)
+                assertEquals(Styling(), Store(host).style.styling)
+            } finally {
+                scenario.onActivity { it.store.styleApps(original) }
+            }
+            report("icon picker cancelled, saved and reset for one installed app")
             val first = apps.first()
             val other = apps.first { it.packageName != first.packageName }
             assertTrue(apps.all { it.info.user == android.os.Process.myUserHandle() })

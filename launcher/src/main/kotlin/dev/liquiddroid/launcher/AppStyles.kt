@@ -38,7 +38,7 @@ internal fun StyleChoices(home: Home, requestReset: () -> Unit, choose: () -> Un
     Text(if (styling.full) "All apps marked Follows Home can apply glass to their own screens."
         else "Only selected apps marked Follows Home can change inside. Android keeps its own system screens.",
         color = Mist, fontSize = 14.sp, lineHeight = 19.sp, modifier = Modifier.padding(top = 10.dp))
-    if (!styling.full || styling.selected.isNotEmpty()) {
+    if (!styling.full || styling.selected.isNotEmpty() || styling.looks.isNotEmpty()) {
         MenuItem("Reset app choices", Glyph.Minus, requestReset)
     }
 }

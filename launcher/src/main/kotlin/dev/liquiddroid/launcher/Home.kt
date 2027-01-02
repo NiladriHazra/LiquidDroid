@@ -56,7 +56,13 @@ internal class Home(
     var editing by editMode
     var grouping by mutableStateOf(false)
     var moving by mutableStateOf<String?>(null)
-    var menu by mutableStateOf<App?>(null)
+    // Keep the departing sheet's content stable. A second long press on the
+    // same installation starts a fresh menu even during the dismissal spring.
+    var menuSession by mutableStateOf<AppMenuSession?>(null)
+        private set
+    var menu: App?
+        get() = menuSession?.app
+        set(value) { menuSession = value?.let(::AppMenuSession) }
     var settings by mutableStateOf(false)
     var planning by mutableStateOf(false)
     var query by mutableStateOf("")
@@ -445,13 +451,15 @@ internal fun LiquidHome(host: HomeActivity) {
                 }
                 // Leave the current sheet in composition through its dismissal.
                 // Drop its launcher metadata afterwards, including on cancellation.
-                var departing by remember { mutableStateOf<App?>(null) }
-                val menu = home.menu
+                var departing by remember { mutableStateOf<AppMenuSession?>(null) }
+                val menu = home.menuSession
                 LaunchedEffect(menu) {
                     if (menu == null && departing != null && !style.quiet) delay(500)
                     departing = menu
                 }
-                (menu ?: departing)?.let { AppMenu(home, it, visible = menu != null) }
+                (menu ?: departing)?.let { session ->
+                    key(session) { AppMenu(home, session, visible = menu != null) }
+                }
                 home.dragging?.let { app ->
                     Box(Modifier.graphicsLayer {
                         translationX = home.finger.x - 35.dp.toPx()
