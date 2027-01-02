@@ -54,6 +54,7 @@ internal class Home(
     var inspection by mutableStateOf<PlanInspection?>(null)
     val layout get() = store.layout ?: Layout(emptyMap())
     var editing by editMode
+    var grouping by mutableStateOf(false)
     var moving by mutableStateOf<String?>(null)
     var menu by mutableStateOf<App?>(null)
     var settings by mutableStateOf(false)
@@ -131,7 +132,8 @@ internal class Home(
         go(if (slot == null) 0 else pageOf(slot))
     }
 
-    fun edit(id: String? = null) {
+    fun edit(id: String? = null, folder: Boolean = false) {
+        grouping = folder
         val fromLibrary = pager.currentPage == library
         menu = null
         settings = false
@@ -143,6 +145,7 @@ internal class Home(
     fun finishEdit() {
         if (pager.currentPage >= layout.pageCount) go(layout.pageCount - 1, true)
         editing = false
+        grouping = false
         dragging = null
         arrival = null
         moving = null
@@ -150,6 +153,19 @@ internal class Home(
     }
 
     fun place(app: String, slot: Int) {
+        if (grouping && moving == app) {
+            val grouped = layout.group(app, slot)
+            if (grouped == layout) {
+                host.note("Choose another app or a folder with space")
+                return
+            }
+            store.arrange(grouped)
+            grouping = false
+            moving = null
+            dragging = null
+            menu = null
+            return
+        }
         val origin = layout.slotOf(app)
         val old = origin?.let { bounds[it] }
         val dest = bounds[slot]
@@ -168,9 +184,11 @@ internal class Home(
     fun tap(slot: Int, app: App?) {
         val selected = moving
         when {
+            grouping && selected != null -> place(selected, slot)
             editing && selected != null && app?.id != selected -> place(selected, slot)
             editing && app != null -> menu = app
             app == null -> browse(false, slot)
+            app.id in layout.folders -> menu = app
             else -> host.launchApp(app, origins[slot])
         }
     }
@@ -197,7 +215,7 @@ internal class Home(
             editingTools -> editingTools = false
             controls > 0 -> showControls(false)
             pager.currentPage == library -> closeLibrary()
-            moving != null -> moving = null
+            moving != null -> { moving = null; grouping = false }
             editing -> finishEdit()
             else -> go(0)
         }
@@ -452,7 +470,7 @@ internal class Arrival(val slot: Int, val shift: Offset, val source: Int?, val s
 // switching pages. A canceled drag must never commit its last hover target.
 @Composable
 private fun Modifier.editDrag(home: Home, width: Int): Modifier {
-    if (!home.editing || home.settings || home.controlsVisible || home.menu != null ||
+    if (!home.editing || home.grouping || home.settings || home.controlsVisible || home.menu != null ||
         home.pager.currentPage == home.library) return this
     val feedback = LocalHapticFeedback.current
     val rtl = LocalLayoutDirection.current == LayoutDirection.Rtl

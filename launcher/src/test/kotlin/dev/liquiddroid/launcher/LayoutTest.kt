@@ -7,6 +7,33 @@ class LayoutTest {
     private val ids = (1..55).map { "org.app$it/org.app$it.Main" }
     private val initial = Layout.initial(ids, listOf(ids[2], ids[5], ids[3], ids[1]))
 
+    @Test fun foldersRoundTripAndFollowAnchorAcrossPagesAndDock() {
+        val root = initial.cells.getValue(2)
+        val child = initial.cells.getValue(4)
+        val paired = initial.group(child, 2)
+        assertNull(paired.slotOf(child))
+        assertEquals(listOf(child), paired.folders[root])
+        val moved = paired.move(root, -4).move(root, 17)
+        assertEquals(moved, Layout.restore(moved.encode()))
+        assertEquals(17, moved.slotOf(root))
+        assertEquals(child, moved.unpin(root).cells[17])
+        assertEquals(initial, paired.split(root))
+        assertEquals(initial, paired.move(child, 4))
+    }
+
+    @Test fun foldersNeverDuplicatePinsOrNestAndRejectInvalidDestinations() {
+        val group = Layout.initial(listOf("a", "b", "c", "d", "e"), emptyList())
+            .group("b", 0).group("c", 0).group("d", 0)
+        assertSame(group, group.group("a", 4))
+        assertSame(group, group.group("e", 0))
+        assertSame(group, group.group("e", 17))
+        val promoted = group.unpin("a")
+        assertEquals(listOf("c", "d"), promoted.folders["b"])
+        val restored = Layout.restore("0:a\tb\tc\tc\n1:b\n2:x\ta\tc")
+        assertEquals(mapOf("a" to listOf("c")), restored.folders)
+        assertEquals(mapOf(0 to "a", 1 to "b", 2 to "x"), restored.cells)
+    }
+
     @Test fun iconPreloadIsBoundedToNeighborPagesAndSkipsHolesAndDock() {
         val all = (0..140).map { "pkg/$it" }
         val layout = Layout.initial(all, all.take(4)).unpin(all[25])

@@ -120,7 +120,7 @@ internal fun Dock(home: Home, apps: Map<String, App>, m: HomeMetrics) {
                 GlassButton("Add an app", Glyph.Plus) { home.browse(false) }
                 GlassButton("Home settings", Glyph.Settings) { home.settings = true }
                 if (page > 0) GlassButton("Previous page", Glyph.Left) { home.go(page - 1) }
-                Text(if (home.moving != null) "Place" else if (page == home.layout.pageCount) "New page"
+                Text(if (home.grouping) "Group" else if (home.moving != null) "Place" else if (page == home.layout.pageCount) "New page"
                     else "Page ${page + 1}", fontSize = 13.sp, color = Color.White, maxLines = 1,
                     modifier = Modifier.weight(1f, fill = false))
                 if (page < home.layout.pageCount) GlassButton("Next page", Glyph.Right) { home.go(page + 1) }
@@ -254,7 +254,8 @@ private fun Cell(home: Home, page: Int, slot: Int, app: App?, icon: Dp, modifier
     val hovered = home.hover == slot
     val shape = RoundedCornerShape(20)
     val location = if (dock) "Dock, position ${slot + 5}" else "Page ${page + 1}, position ${slot - pageStart(page) + 1}"
-    val label = app?.name ?: if (home.moving != null) "Place app" else "Add app"
+    val members = app?.let { home.layout.folders[it.id] }
+    val label = if (members != null) "Folder, ${app.name}" else app?.name ?: if (home.moving != null) "Place app" else "Add app"
     DisposableEffect(page, slot) {
         onDispose { home.bounds.remove(slot); home.origins.remove(slot) }
     }
@@ -284,14 +285,24 @@ private fun Cell(home: Home, page: Int, slot: Int, app: App?, icon: Dp, modifier
                 }) {
                 Box(Modifier.onGloballyPositioned { home.origins[slot] = it.boundsInRoot() }
                     .iconMotion(home, app, interaction, slot)) {
-                    AppIcon(app, icon, home.host.icons, inDock = dock)
+                    if (members == null) AppIcon(app, icon, home.host.icons, inDock = dock)
+                    else HomePane(Modifier.size(icon), iconShape(icon), clear = true) {
+                        val thumbnails = listOf(app) + members.mapNotNull { id ->
+                            home.host.apps?.firstOrNull { it.id == id }
+                        }
+                        Column(Modifier.fillMaxSize().padding(icon * .09f)) {
+                            thumbnails.chunked(2).forEach { pair ->
+                                Row { pair.forEach { AppIcon(it, icon * .39f, home.host.icons, preview = true) } }
+                            }
+                        }
+                    }
                     if (editing) {
                         Box(Modifier.offset((-3).dp, (-3).dp).size(20.dp).background(Color.White, CircleShape),
                             Alignment.Center) { Symbol(Glyph.Edit, 12.dp, Slate) }
                     }
                 }
                 if (!dock && home.style.labels) {
-                    WallpaperText(app.name, fontSize = 12.sp, lineHeight = 16.sp,
+                    WallpaperText(if (members == null) app.name else "Folder", fontSize = 12.sp, lineHeight = 16.sp,
                         modifier = Modifier.padding(top = 4.dp, start = 2.dp, end = 2.dp).clearAndSetSemantics {})
                 }
             }
@@ -315,13 +326,13 @@ private fun MinimalPage(home: Home, page: Int, rows: Int, apps: Map<String, App>
         Row(Modifier.fillMaxWidth().heightIn(min = 58.dp)
             .onGloballyPositioned { origin = it.boundsInRoot() }
             .combinedClickable(role = Role.Button, onLongClickLabel = "App options",
-                onLongClick = { home.menu = app }, onClick = { home.host.launchApp(app, origin) })
+                onLongClick = { home.menu = app }, onClick = { if (app.id in home.layout.folders) home.menu = app else home.host.launchApp(app, origin) })
             .padding(vertical = 8.dp, horizontal = 12.dp), verticalAlignment = Alignment.CenterVertically) {
             if (!home.style.styling.full && app.installation in home.style.styling.selected) {
                 AppIcon(app, 36.dp, home.host.icons)
                 Spacer(Modifier.width(12.dp))
             }
-            WallpaperText(app.name, fontSize = 24.sp, maxLines = 2, textAlign = androidx.compose.ui.text.style.TextAlign.Start)
+            WallpaperText(if (app.id in home.layout.folders) "Folder · ${app.name}" else app.name, fontSize = 24.sp, maxLines = 2, textAlign = androidx.compose.ui.text.style.TextAlign.Start)
         }
     }
 }

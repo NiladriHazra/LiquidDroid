@@ -99,6 +99,11 @@ class HomeActivity : ComponentActivity() {
         override fun onPackageRemoved(name: String, user: UserHandle) {
             if (user != Process.myUserHandle()) return
             store.styleApps(store.style.styling.withoutPackage(name))
+            store.layout?.let { layout ->
+                val removed = (layout.folders.keys + layout.folders.values.flatten())
+                    .filter { it.substringBefore('/') == name }
+                if (removed.isNotEmpty()) store.arrange(removed.fold(layout, Layout::unpin))
+            }
             changed(user)
         }
         override fun onPackageChanged(name: String, user: UserHandle) = changed(user)

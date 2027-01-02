@@ -42,7 +42,11 @@ internal fun Layout.neighborIcons(page: Int): List<String> {
 }
 
 /** Sparse positions let users leave space, including on earlier pages. Negative positions are the dock. */
-internal data class Layout(val cells: Map<Int, String>) {
+internal data class Layout(
+    val cells: Map<Int, String>,
+    // The first app anchors a folder. Its slot can move without rewriting any members.
+    val folders: Map<String, List<String>> = emptyMap()
+) {
     val pageCount get() = pageOf(cells.keys.maxOrNull() ?: 0) + 1
     fun slotOf(id: String) = cells.entries.firstOrNull { it.value == id }?.key
     fun vacantHome() = (0..cells.size).first { it !in cells }
@@ -55,24 +59,62 @@ internal data class Layout(val cells: Map<Int, String>) {
         if (origin != null) result.remove(origin)
         val other = result.put(slot, id)
         if (other != null) result[origin ?: vacantHome()] = other
-        return Layout(result)
+        return copy(cells = result, folders = withoutChild(id))
     }
 
-    fun unpin(id: String) = Layout(cells.filterValues { it != id })
-    fun encode() = cells.entries.joinToString("\n") { "${it.key}:${it.value}" }
+    private fun withoutChild(id: String): Map<String, List<String>> {
+        val parent = folders.entries.firstOrNull { id in it.value } ?: return folders
+        val rest = parent.value - id
+        return if (rest.isEmpty()) folders - parent.key else folders + (parent.key to rest)
+    }
+
+    fun group(id: String, slot: Int): Layout {
+        val anchor = cells[slot] ?: return this
+        val members = folders[anchor].orEmpty()
+        if (id == anchor || id in folders || id in members || members.size >= 3) return this
+        return Layout(cells.filterValues { it != id }, withoutChild(id) + (anchor to members + id))
+    }
+
+    fun split(anchor: String): Layout {
+        val members = folders[anchor] ?: return this
+        var result = copy(folders = folders - anchor)
+        for (member in members) result = result.move(member, result.vacantHome())
+        return result
+    }
+
+    fun unpin(id: String): Layout {
+        val slot = slotOf(id)
+        val rest = folders[id]
+        if (slot == null || rest == null) return Layout(cells.filterValues { it != id }, withoutChild(id))
+        val promoted = rest.first()
+        val next = if (rest.size == 1) folders - id else (folders - id) + (promoted to rest.drop(1))
+        return Layout(cells + (slot to promoted), next)
+    }
+
+    // Flattened Android component names cannot contain tabs or newlines.
+    // Existing single-app records keep their original representation.
+    fun encode() = cells.entries.joinToString("\n") { (slot, id) ->
+        "$slot:" + (listOf(id) + folders[id].orEmpty()).joinToString("\t")
+    }
 
     companion object {
         fun restore(encoded: String): Layout {
             val ids = mutableSetOf<String>()
             val positions = mutableMapOf<Int, String>()
+            val groups = mutableMapOf<String, List<String>>()
             encoded.lineSequence().forEach { line ->
                 val slot = line.substringBefore(':').toIntOrNull() ?: return@forEach
-                val id = line.substringAfter(':', "")
+                val row = line.substringAfter(':', "").split('\t', limit = 5)
+                val id = row.first()
                 if (slot in -4..100_000 && id.isNotBlank() && slot !in positions && ids.add(id)) {
                     positions[slot] = id
+                    if (row.size in 2..4) groups[id] = row.drop(1)
                 }
             }
-            return Layout(positions)
+            // A valid pin takes precedence over a stale or malformed folder member.
+            return Layout(positions, groups.mapValues { (_, members) ->
+                members.filter { it.isNotBlank() && ids.add(it) }
+            }.filterValues { it.isNotEmpty() })
         }
 
         fun initial(ids: List<String>, favorites: List<String>): Layout {
