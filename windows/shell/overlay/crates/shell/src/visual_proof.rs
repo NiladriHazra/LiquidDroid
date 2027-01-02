@@ -98,10 +98,10 @@ struct Probe<'a> {
     log: String,
 }
 
-#[path = "sheet_proof.rs"]
-mod sheet;
 #[path = "bar_proof.rs"]
 mod bar;
+#[path = "sheet_proof.rs"]
+mod sheet;
 
 impl Probe<'_> {
     fn start(
@@ -384,6 +384,13 @@ impl Probe<'_> {
             "minimum_bright_pixels={lowest:?} roi=[92,420,372,511) threshold=100"
         )
         .unwrap();
+        self.stage = "check island transition";
+        // A steady light background could hide a missing frame. This
+        // Night fixture has a dark, fixed bottom edge and light text in
+        // both states. Require visible ink through both directions.
+        if lowest[1] < 40 || lowest[4] < 40 {
+            return Err(E_FAIL.into());
+        }
         self.stage = "validate level pixels";
         // The same pixel lies on the accent at 62% and on the track at 25%.
         // Use the actual hit rectangle so a layout change cannot sample another tile.

@@ -3263,8 +3263,8 @@
 +            let opening = to == large;
 +            let elapsed = Duration::from_secs_f64(i as f64/60.);
 +            let (into, away) = (motion.content_in(), motion.content_out());
-+            let leaving = 1. - ease(elapsed, away);
 +            let entering = ease(elapsed.saturating_sub(away / 2), into);
++            let leaving = 1. - entering;
 +            let scale = 0.95 + 0.05 * ease(elapsed, into * 3);
 +            assert!((s.rect.bottom()-large.rect.bottom()).abs()<0.05);
 +            if i==47 {assert!((s.rect.h-to.rect.h).abs()<1.0);}
@@ -3464,11 +3464,21 @@
 +        let y = y + self.offset();
 @@ -1157,0 +1241 @@
 +        let top = top + self.offset();
+@@ -1175,3 +1259,3 @@
+-    fn leave(&self, time: Duration) -> Result<()> {
+-        fade(&self.root, None, 0.0, time, Duration::ZERO)?;
+-        fade(&self.above, None, 0.0, time, Duration::ZERO)
++    fn leave(&self, time: Duration, delay: Duration) -> Result<()> {
++        fade(&self.root, None, 0.0, time, delay)?;
++        fade(&self.above, None, 0.0, time, delay)
 @@ -1179,0 +1264,4 @@
 +        if let Some(v) = &self.viewport {
 +            let _ = glass.content.Children().and_then(|c| c.Remove(&v.anchor));
 +            return;
 +        }
+@@ -1251 +1339 @@
+-        self.page.leave(out)?;
++        self.page.leave(out, Duration::ZERO)?;
 @@ -1254,0 +1343,8 @@
 +    /// Do not re-rasterize the destination lens on every captured move.
 +    /// The next ordinary update resolves it at the actual stopping point.
@@ -3478,18 +3488,35 @@
 +        Ok(())
 +    }
 +
-@@ -1266 +1362 @@
+@@ -1259,0 +1356 @@
++        let island_transfer = matches!(what, What::Island(_)) || matches!(self.what, What::Island(_));
+@@ -1266 +1363 @@
 -        let sized = (px(r, cx.scale).w, px(r, cx.scale).h) != (self.page.size.w, self.page.size.h);
 +        let sized = (px(r, cx.scale).w, px(r, cx.scale).h) != (self.page.visible.w, self.page.visible.h);
-@@ -1282,0 +1379 @@
+@@ -1282,0 +1380 @@
 +                    next.visible = next.size;
-@@ -1299 +1396,4 @@
+@@ -1291 +1389,8 @@
+-            let out = cx.motion.content_out();
++            // Exchange the two pages in the same compositor interval.
++            // The outgoing ease otherwise reaches zero before the delay
++            // in enter() expires, leaving an empty glass sheet on retreat.
++            let (out, delay) = if island_transfer {
++                (cx.motion.content_in(), cx.motion.content_out() / 2)
++            } else {
++                (cx.motion.content_out(), Duration::ZERO)
++            };
+@@ -1295,2 +1400,2 @@
+-            let left = was.leave(out);
+-            self.old.push((was, Instant::now() + out));
++            let left = was.leave(out, delay);
++            self.old.push((was, Instant::now() + delay + out));
+@@ -1299 +1404,4 @@
 -            self.page.paint(cx, &self.glass, what, r, false)?;
 +            let partial = !sized && !other && r == self.rect && dirty & views::topics(what) == views::topic::LEVEL;
 +            if !partial || !self.page.meters.refresh(cx, &self.glass, r, &mut self.page.out, false)? {
 +                self.page.paint(cx, &self.glass, what, r, false)?;
 +            }
-@@ -1316,0 +1417,3 @@
+@@ -1316,0 +1425,3 @@
 +        }
 +        if let Some(v) = &mut next.viewport {
 +            v.go(self.page.offset(), None)?;
