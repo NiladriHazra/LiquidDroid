@@ -23,7 +23,7 @@ fn sample(out: &mut String, phase: &str, scale: f32, values: &mut [u128]) {
     .unwrap();
 }
 
-pub(super) fn exercise(gfx: &Rc<Gfx>, st: &mut State, file: &str) -> Result<()> {
+pub(super) fn exercise(gfx: &Rc<Gfx>, st: &mut State, file: &str, scales: &[f32]) -> Result<()> {
     let ctx = Ctx {
         apps: 10,
         monitor: 1,
@@ -38,7 +38,7 @@ pub(super) fn exercise(gfx: &Rc<Gfx>, st: &mut State, file: &str) -> Result<()> 
     let (w, h) = views::size(st, &gfx.shared, ctx, &panel);
     let start = st.sound.volume;
     let rect = rect(80., 100., w, h);
-    for scale in [1., 1.25, 1.5, 2.] {
+    for &scale in scales {
         eprintln!("Interaction at {scale}x");
         let wall = st.wallpaper.as_ref().expect("test image");
         let finish = smooth_compose::material::Finish::Regular;

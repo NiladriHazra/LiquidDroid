@@ -77,7 +77,24 @@ if ($Night -and $Lagoon -and $Reference) {
     # Isolate the readback, timed input and navigation suites. Each has
     # its own compositor, 60-second deadline and failure diagnostics.
     Invoke-ShellFrame quick composition dark $Night 2 @('regular',"`"visual=$proof`"")
-    Invoke-ShellFrame quick control dark $Night 2 @('regular',"`"exercise=$proof/interaction.csv`"")
+    # Keep the high-DPI run independent. A delay in the 100% and 125%
+    # samples must not consume the time budget for 150% and 200%.
+    foreach ($grid in @('base','large')) {
+        $folder = Join-Path $proof $grid
+        New-Item -ItemType Directory -Path $folder -Force | Out-Null
+        Invoke-ShellFrame quick "control-$grid" dark $Night 2 @('regular',"grid=$grid","`"exercise=$folder/interaction.csv`"")
+    }
+    foreach ($table in @('interaction.csv','bar-hit.csv')) {
+        Get-Content "$proof/base/$table" | Set-Content "$proof/$table"
+        Get-Content "$proof/large/$table" | Select-Object -Skip 1 | Add-Content "$proof/$table"
+    }
+    $inputRows = @(Import-Csv "$proof/interaction.csv")
+    foreach ($dpi in @('1.00','1.25','1.50','2.00')) {
+        $operations = @($inputRows | Where-Object scale -eq $dpi | Group-Object operation)
+        if ($operations.Count -ne 14 -or @($operations | Where-Object Count -ne 1).Count) {
+            throw "Incomplete interaction samples at ${dpi}x"
+        }
+    }
     Invoke-ShellFrame settings-look navigation dark $Night 2 @('regular',"`"navigation=$proof/navigation.csv`"")
     if (@(Import-Csv "$proof/navigation.csv").Count -ne 540) { throw 'Incomplete navigation grid' }
     if (@(Import-Csv "$proof/bar-hit.csv").Count -ne 146) { throw 'Incomplete bar targets' }
