@@ -1,0 +1,76 @@
+#!/usr/bin/env bash
+# Additional Android 16 verification on the single-use hosted runner.
+# The original Android 15 suite still runs on its own named AVD.
+set -euo pipefail
+[[ ${GITHUB_ACTIONS:-} == true && ${RUNNER_ENVIRONMENT:-} == github-hosted && -n ${RUNNER_TEMP:-} &&
+    ${ANDROID_AVD_HOME:-} == "$RUNNER_TEMP/launcher-avd" ]] || exit 2
+api=$1
+case $api in
+    36)   name=LiquidHomeUpdates36;  port=5586 ;;
+    36.1) name=LiquidHomeUpdates361; port=5588 ;;
+    *) exit 2 ;;
+esac
+image="system-images;android-$api;google_apis;x86_64"
+sdkmanager "$image" >"$RUNNER_TEMP/$name-sdk.log"
+echo no | avdmanager create avd -n "$name" -k "$image" -d pixel_4
+config="$ANDROID_AVD_HOME/$name.avd/config.ini"
+sed -i -E '/^(hw.lcd.(width|height|density)|skin.(dynamic|name|path)) *=/d' "$config"
+cat >>"$config" <<'PHONE'
+hw.lcd.width=630
+hw.lcd.height=1365
+hw.lcd.density=264
+skin.dynamic=yes
+skin.name=630x1365
+skin.path=630x1365
+PHONE
+# The hosted runner can reset /dev/kvm when the previous guest exits.
+# Repeat launcher.yml's per-runner, per-user permission check for each VM.
+if [[ ! -w /dev/kvm ]]; then
+    sudo setfacl -m "u:$(id -un):rw" /dev/kvm
+fi
+emulator -accel-check
+echo "Testing Android API $api on $name, 630x1365 at 264 dpi"
+emulator -avd "$name" -port "$port" -accel on -cores 2 -memory 2560 -gpu lavapipe \
+    -no-boot-anim -no-window -no-snapshot -no-audio -no-metrics -camera-front none -camera-back none \
+    >"$RUNNER_TEMP/$name-emulator.log" 2>&1 &
+pid=$!
+cleanup() {
+    status=$?
+    trap - EXIT
+    kill "$pid" 2>/dev/null || true
+    wait "$pid" || true
+    avdmanager delete avd -n "$name" >/dev/null || status=1
+    exit "$status"
+}
+trap cleanup EXIT
+PYTHONPATH=launcher:launcher/tools python3 -Bu - "$api" <<'CHECK'
+import sys
+from verify_device import Device, PACKAGE, Blocked, launcher_failures
+from check_alerts import check_countdown, check_restored, listeners
+
+avd = Device(*{
+    "36": ("emulator-5586", "LiquidHomeUpdates36"),
+    "36.1": ("emulator-5588", "LiquidHomeUpdates361"),
+}[sys.argv[1]])
+avd.ready()
+if avd.shell("getprop", "ro.build.version.sdk") != "36":
+    raise Blocked("Expected Android 16")
+original = avd.stable_home()
+before = listeners(avd)
+if any(row.partition("/")[0] == PACKAGE for row in before) or avd.shell("pm", "list", "packages", PACKAGE):
+    raise Blocked("Requires a fresh AVD")
+try:
+    avd.install()
+    avd.start()
+    avd.test("homeCountdown")
+    check_countdown(avd, before, original)
+finally:
+    check_restored(avd, before, original)
+    avd.identify()
+    events = avd.run("logcat", "-b", "events", "-d", "-v", "brief", "am_anr:I", "am_crash:I", "*:S")
+    trace = avd.run("logcat", "-b", "crash", "-d", "-v", "raw")
+    failed, report = launcher_failures(events, trace)
+    print(*report, sep="\n")
+    if failed:
+        raise AssertionError("Failure in Home")
+CHECK
