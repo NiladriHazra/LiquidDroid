@@ -18,6 +18,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.focusProperties
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.*
 import androidx.compose.ui.unit.dp
@@ -129,38 +130,58 @@ internal fun LockEditor(home: Home, close: () -> Unit) {
     Box(Modifier.fillMaxSize()) {
         SceneSurface(home, design, source, Modifier.fillMaxSize().then(behind).blockBackground()
             .semantics { paneTitle = "Lock preview" }, original = session.wallpaper) {
-            if (session.wallpaper) {
-                WallpaperHandoff(session, image, ::export)
-            } else {
-                BoxWithConstraints(Modifier.fillMaxSize().safeDrawingPadding()) {
-                    val side = maxWidth > maxHeight && maxWidth >= 536.dp
-                    val sheetWidth = (maxWidth * .43f).coerceIn(248.dp, 374.dp)
-                    val limit = if (side) maxHeight else minOf(328.dp, maxHeight * .395f)
-                    @Composable fun dock(modifier: Modifier) {
-                        LockInspector(session, modifier, limit, ::pick, onAndroid = { host.open(Tool.Wallpaper) },
-                            onSecurity = { host.send(Intent(Settings.ACTION_SECURITY_SETTINGS), Settings.ACTION_SETTINGS) })
-                    }
-                    @Composable fun canvas(modifier: Modifier) {
-                        Column(modifier, horizontalAlignment = Alignment.CenterHorizontally) {
-                            LockActions(session) { finish(it) }
-                            if (image.unavailable) {
-                                HomePane(Modifier.padding(horizontal = 12.dp).heightIn(min = 48.dp),
-                                    shape = RoundedCornerShape(22.dp), onClick = ::pick) {
-                                    Text("Photo unavailable. Choose another", color = LocalContentColor.current,
-                                        fontSize = 14.sp, modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp))
-                                }
+            val handoff = if (session.wallpaper) Modifier.graphicsLayer { alpha = 0f }
+                .focusProperties { canFocus = false }.clearAndSetSemantics {} else Modifier
+            BoxWithConstraints(Modifier.fillMaxSize().then(handoff).safeDrawingPadding()) {
+                val side = maxWidth > maxHeight && maxWidth >= 496.dp
+                val sheetWidth = (maxWidth * .43f).coerceIn(256.dp, 374.dp)
+                // Leave enough of the scene to continue editing the clock.
+                // Compact windows show three complete rows before the fade.
+                val limit = when {
+                    side -> maxHeight
+                    session.part == LockPart.Time && maxHeight in 520.dp..652.dp ->
+                        minOf(270.dp, maxOf(216.dp, maxHeight - 304.dp))
+                    else -> minOf(328.dp, maxHeight * .395f)
+                }
+                @Composable fun dock(modifier: Modifier) {
+                    LockInspector(session, modifier, limit, ::pick,
+                        stack = side && sheetWidth < 312.dp && maxHeight >= 202.dp,
+                        onAndroid = { host.open(Tool.Wallpaper) },
+                        onSecurity = { host.send(Intent(Settings.ACTION_SECURITY_SETTINGS), Settings.ACTION_SETTINGS) })
+                }
+                @Composable fun canvas(modifier: Modifier) {
+                    Column(modifier, horizontalAlignment = Alignment.CenterHorizontally) {
+                        LockActions(session) { finish(it) }
+                        if (image.unavailable) {
+                            HomePane(Modifier.padding(horizontal = 12.dp).heightIn(min = 48.dp),
+                                shape = RoundedCornerShape(22.dp), onClick = ::pick) {
+                                Text("Photo unavailable. Choose another", color = LocalContentColor.current,
+                                    fontSize = 14.sp, modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp))
                             }
-                            GlanceScene(home, design, Modifier.weight(1f).fillMaxWidth(), preview = true,
-                                editor = session)
-                            if (!side) dock(Modifier.widthIn(max = 515.dp).fillMaxWidth())
                         }
+                        BoxWithConstraints(Modifier.weight(1f).fillMaxWidth()) {
+                            // Very short split windows and a missing-photo banner can
+                            // leave less room than the minimum touch targets need.
+                            val slot = if (maxHeight >= 236.dp) Modifier.fillMaxSize() else {
+                                val pan = rememberScrollState()
+                                Modifier.fillMaxWidth().edgeCue(pan, horizontal = false)
+                                    .verticalScroll(pan).height(236.dp)
+                            }
+                            GlanceScene(home, design, slot, preview = true, editor = session)
+                        }
+                        if (!side) dock(Modifier.widthIn(max = 515.dp).fillMaxWidth())
                     }
-                    if (side) {
-                        Row(Modifier.fillMaxSize(), verticalAlignment = Alignment.CenterVertically) {
-                            canvas(Modifier.weight(1f).fillMaxHeight())
-                            dock(Modifier.width(sheetWidth))
-                        }
-                    } else canvas(Modifier.fillMaxSize())
+                }
+                if (side) {
+                    Row(Modifier.fillMaxSize(), verticalAlignment = Alignment.CenterVertically) {
+                        canvas(Modifier.weight(1f).fillMaxHeight())
+                        dock(Modifier.width(sheetWidth))
+                    }
+                } else canvas(Modifier.fillMaxSize())
+            }
+            if (session.wallpaper) {
+                Box(Modifier.matchParentSize().blockBackground().semantics { paneTitle = "Android wallpaper" }) {
+                    WallpaperHandoff(session, image, ::export)
                 }
             }
         }

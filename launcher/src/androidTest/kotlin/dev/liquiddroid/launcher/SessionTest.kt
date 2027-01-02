@@ -1,5 +1,7 @@
 package dev.liquiddroid.launcher
 
+import android.content.pm.ActivityInfo
+import android.content.res.Configuration
 import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Color
@@ -675,6 +677,87 @@ class SessionTest {
                 report("Full-size scene, type, date, widgets, both shortcuts and count persisted")
             } finally {
                 scenario.onActivity { it.store.saveLock(saved) }
+            }
+        }
+        verifyClock()
+    }
+
+    private fun verifyClock() {
+        ActivityScenario.launch(HomeActivity::class.java).use { scenario ->
+            visible("Search App Library")
+            val widths = ClockWidths()
+            scenario.onActivity { widths.install(it) }
+            await("clock and date layout", ui = true) { widths.ready() }
+            widths.check()
+
+            scenario.onActivity { it.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE }
+            await("focused landscape Home", ui = true) {
+                var ready = false
+                scenario.onActivity { host ->
+                    val decor = host.window.decorView
+                    ready = host.hasWindowFocus() && host.interactive && host.unlocked() &&
+                        decor.width > decor.height && decor.height > 0 &&
+                        host.resources.configuration.orientation == Configuration.ORIENTATION_LANDSCAPE
+                }
+                ready
+            }
+            val charge = ChargeCheck()
+            lateinit var previous: LockStyle
+            scenario.onActivity { previous = it.store.lockStyle }
+            try {
+                scenario.onActivity {
+                    it.store.saveLock(LockStyle(bedside = true))
+                    charge.install(it)
+                }
+                fun staysHome() {
+                    visible("Test Home")
+                    scenario.onActivity { charge.redraw() }
+                    await("next Home frame", ui = true) { charge.settled() }
+                    scenario.onActivity { charge.verifyHome(it) }
+                    assertNull(node("Liquid Home · Unlocked"))
+                }
+                fun wake() {
+                    scenario.onActivity { charge.wake++ }
+                    visible("Liquid Home · Unlocked")
+                    fun button(label: String) = android.graphics.Rect().also { box ->
+                        actionOwner(label) { it.isClickable && it.isVisibleToUser && it.isEnabled }
+                            .getBoundsInScreen(box)
+                    }
+                    val battery = button("Battery")
+                    val home = button("Home")
+                    val alarm = button("Alarms")
+                    scenario.onActivity { host ->
+                        val screen = host.window.decorView
+                        val minimum = (47 * host.resources.displayMetrics.density).toInt()
+                        for (box in listOf(battery, alarm, home)) {
+                            assertTrue("Clipped landscape target $box", box.width() >= minimum &&
+                                box.height() >= minimum && box.top >= 0 && box.bottom <= screen.height)
+                        }
+                    }
+                    assertFalse("Battery overlaps alarm", android.graphics.Rect.intersects(battery, alarm))
+                    assertFalse("Alarm overlaps Home", android.graphics.Rect.intersects(alarm, home))
+                }
+                staysHome()
+                wake()
+                capture("clock-landscape")
+                click("Home")
+                staysHome()
+                scenario.onActivity { charge.shortWindow = true }
+                wake()
+                capture("clock-compact")
+                scenario.onActivity { charge.pressHome(it) }
+                staysHome()
+                wake()
+                scenario.onActivity { charge.charging = false }
+                visible("Test Home")
+                scenario.onActivity { charge.charging = true }
+                staysHome()
+                wake()
+                scenario.onActivity { charge.defaultHome = false }
+                visible("Test Home")
+                scenario.onActivity { charge.summary(it) }
+            } finally {
+                scenario.onActivity { it.store.saveLock(previous) }
             }
         }
     }

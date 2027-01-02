@@ -2,33 +2,35 @@ package dev.liquiddroid.launcher
 
 import android.app.AlarmManager
 import android.graphics.Bitmap
-import android.os.BatteryManager
 import android.text.format.DateFormat
 import androidx.activity.compose.BackHandler
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.LocalContentColor
-import androidx.compose.material3.Text
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.zIndex
 import androidx.compose.ui.graphics.*
+import androidx.compose.ui.graphics.drawscope.scale
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.border
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.input.pointer.util.VelocityTracker
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.imageResource
 import androidx.compose.ui.semantics.*
 import androidx.compose.ui.text.font.FontWeight
@@ -42,21 +44,20 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.withContext
 
-private data class Readings(val battery: Int?, val alarm: String?)
+private data class Readings(val battery: String?, val alarm: String?)
 
 @Composable
 private fun readings(host: HomeActivity, now: ZonedDateTime, widget: GlanceWidget): Readings {
-    val result by produceState(Readings(null, null), now, widget, host.interactive) {
+    val result by produceState(Readings(null, null), now.toEpochSecond() / 60, widget, host.interactive) {
         if (host.interactive && widget != GlanceWidget.None) {
             value = withContext(Dispatchers.IO) {
                 val charge = if (widget != GlanceWidget.Alarm) runCatching {
-                    host.getSystemService(BatteryManager::class.java)
-                        .getIntProperty(BatteryManager.BATTERY_PROPERTY_CAPACITY).takeIf { it in 0..100 }
+                    batteryReading(host)
                 }.getOrNull() else null
                 val alarm = if (widget != GlanceWidget.Battery) runCatching {
                     host.getSystemService(AlarmManager::class.java).nextAlarmClock?.triggerTime?.let {
                         DateFormat.getTimeFormat(host).format(Date(it))
-                    }
+                    } ?: "No alarm"
                 }.getOrNull() else null
                 Readings(charge, alarm)
             }
@@ -187,10 +188,14 @@ private fun Modifier.clockWash(design: LockStyle): Modifier {
             else -> if (dark) .14f else .17f
         }
         val shade = (if (dark) Color.White else Color.Black).copy(opacity)
-        val soft = size.height * .5f
-        drawRect(Brush.verticalGradient(0f to Color.Transparent, .29f to shade, .71f to shade,
-            1f to Color.Transparent, startY = -soft, endY = size.height + soft),
-            topLeft = Offset(-size.width, -soft), size = Size(size.width * 3, size.height + soft * 2))
+        if (size.width <= 0 || size.height <= 0) return@drawBehind
+        // Feather horizontally too. A vertical wash drawn at three times
+        // the label width ended abruptly behind a narrow side inspector.
+        val radius = size.height
+        scale(size.width * 1.14f / radius, 1f) {
+            drawCircle(Brush.radialGradient(0f to shade, .62f to shade, 1f to Color.Transparent,
+                center = center, radius = radius), radius)
+        }
     }
 }
 
@@ -235,16 +240,20 @@ internal fun GlanceScene(
             val readouts = if (maxWidth < 398.dp) GlanceWidget.Battery else GlanceWidget.Both
             val dial = minOf(maxWidth * .37f, maxHeight * if (wide) .56f else .38f)
             Column(Modifier.fillMaxSize(), horizontalAlignment = Alignment.CenterHorizontally) {
-                Spacer(Modifier.weight(1f))
-                Column(Modifier.fillMaxWidth().clockWash(design), horizontalAlignment = Alignment.CenterHorizontally) {
-                    if (date != null) FittedLabel(date, ink, size = 22)
-                    TimeNumerals(time, design.font, design.weight, ink, dial, lifted = !style.solid)
+                // Measure the action row first. At 200% font scale the
+                // natural height of a wide face can otherwise steal even
+                // the Home action's minimum touch area in landscape.
+                Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
+                    Column(Modifier.fillMaxWidth().clockWash(design),
+                        horizontalAlignment = Alignment.CenterHorizontally) {
+                        if (date != null) FittedLabel(date, ink, size = 22)
+                        TimeNumerals(time, design.font, design.weight, ink, dial, lifted = !style.solid)
+                    }
                 }
-                Spacer(Modifier.weight(1f))
                 Row(Modifier.widthIn(max = 590.dp).fillMaxWidth().padding(vertical = 7.dp),
                     verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceEvenly) {
-                    GlanceReadouts(host, readouts, now, null)
-                    if (close != null) Pill(if (preview) "Edit" else "Home", action = close)
+                    GlanceReadouts(host, readouts, now, null, Modifier.weight(1f, fill = false))
+                    if (close != null) ReturnAction(preview, close)
                 }
             }
         }
@@ -309,8 +318,8 @@ internal fun GlanceScene(
                 }
                 shortcut(true)
                 Box(Modifier.weight(1f).padding(horizontal = 6.dp), contentAlignment = Alignment.Center) {
-                    if (editor != null) CountChip(caption ?: "Alerts hidden", Modifier, editor)
-                    else if (close != null) Pill(if (preview) "Edit" else "Home", action = close)
+                    if (editor != null) CountChip(caption ?: "Alerts hidden", Modifier, editor, width < 294.dp)
+                    else if (close != null) ReturnAction(preview, close)
                 }
                 shortcut(false)
             }
@@ -319,33 +328,70 @@ internal fun GlanceScene(
 }
 
 @Composable
-private fun CountChip(text: String, modifier: Modifier, editor: LockDraft?) {
-    val action: (() -> Unit)? = if (editor == null) null else ({ editor.part = LockPart.Alerts })
-    HomePane(modifier.heightIn(min = 48.dp).semantics {
-        if (editor != null) contentDescription = "Edit notification privacy"
-    }, shape = CircleShape, onClick = action) {
-        Row(Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
-            verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-            Symbol(Glyph.Notifications, 16.dp, LocalContentColor.current)
-            FittedLabel(text, LocalContentColor.current, size = 14)
+private fun ReturnAction(preview: Boolean, close: () -> Unit) {
+    val title = if (preview) "Edit" else "Home"
+    if (LocalDensity.current.fontScale <= 1.35f) {
+        Pill(title, action = close)
+    } else {
+        // The gallery button's fixed line box can truncate enlarged type.
+        // Keep its 48 dp target and fit a single line on the same material.
+        HomePane(Modifier.height(48.dp).widthIn(min = 84.dp, max = 124.dp)
+            .semantics { contentDescription = title }, shape = CircleShape, onClick = close) {
+            FittedLabel(title, LocalContentColor.current, Modifier.padding(horizontal = 12.dp), size = 17)
         }
     }
 }
 
 @Composable
-private fun GlanceReadouts(host: HomeActivity, widget: GlanceWidget, now: ZonedDateTime, editor: LockDraft?) {
+private fun CountChip(text: String, modifier: Modifier, editor: LockDraft?, compact: Boolean = false) {
+    val action: (() -> Unit)? = if (editor == null) null else ({ editor.part = LockPart.Alerts })
+    HomePane(modifier.heightIn(min = 48.dp).semantics {
+        if (editor != null) {
+            contentDescription = "Edit notification privacy"
+            stateDescription = text
+        }
+    }, shape = CircleShape, onClick = action) {
+        Row(Modifier.padding(horizontal = if (compact) 8.dp else 12.dp, vertical = 8.dp),
+            verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            Symbol(Glyph.Notifications, 16.dp, LocalContentColor.current)
+            val label = if (compact) (if (editor?.design?.counts == true) "Count" else "Hidden") else text
+            FittedLabel(label, LocalContentColor.current, size = 14, fitFloor = if (compact) 13.dp else 18.dp)
+        }
+    }
+}
+
+@Composable
+private fun GlanceReadouts(
+    host: HomeActivity, widget: GlanceWidget, now: ZonedDateTime, editor: LockDraft?,
+    modifier: Modifier = Modifier
+) {
     val device = widget == GlanceWidget.Alarm || widget == GlanceWidget.Battery || widget == GlanceWidget.Both
     val status = if (device) readings(host, now, widget) else Readings(null, null)
+    // Keep the hit targets in place as the two Android queries finish.
+    // Extra width at large text scales still yields to the available slot.
+    val span = with(LocalDensity.current) { maxOf(114.dp, 46.dp + 15.sp.toDp() * 4f) }
     val locale = LocalConfiguration.current.locales[0]
     val week = now.get(WeekFields.of(locale).weekOfWeekBasedYear())
-    Row(Modifier.target(editor, LockPart.Widgets, "Edit widgets").padding(4.dp),
+    Row(modifier.target(editor, LockPart.Widgets, "Edit widgets").padding(4.dp),
         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         @Composable fun RowScope.instrument(icon: Glyph, value: String) {
-            HomePane(Modifier.weight(1f, fill = false).heightIn(min = 44.dp), shape = CircleShape) {
-                Row(Modifier.padding(horizontal = 13.dp, vertical = 8.dp),
+            val shortcut = when {
+                editor != null -> null
+                icon == Glyph.Battery -> Tool.Battery
+                icon == Glyph.Alarm -> Tool.Alarm
+                else -> null
+            }
+            val action: (() -> Unit)? = shortcut?.let {
+                { if (host.interactive && host.unlocked()) host.open(it) }
+            }
+            val cell = Modifier.weight(1f, fill = false)
+            HomePane((if (device) cell.width(span) else cell).heightIn(min = 48.dp).semantics {
+                if (shortcut != null) contentDescription = shortcut.title
+            }, shape = CircleShape, onClick = action) {
+                Row(Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
                     horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
                     Symbol(icon, 18.dp, LocalContentColor.current)
-                    FittedLabel(value, LocalContentColor.current, size = 15)
+                    FittedLabel(value, LocalContentColor.current, size = 15, fitFloor = 14.dp)
                 }
             }
         }
@@ -355,12 +401,17 @@ private fun GlanceReadouts(host: HomeActivity, widget: GlanceWidget, now: ZonedD
             GlanceWidget.Progress -> instrument(Glyph.Calendar, "Day ${now.dayOfYear} of ${now.toLocalDate().lengthOfYear()}")
             else -> {
                 if (widget != GlanceWidget.Alarm)
-                    instrument(Glyph.Battery, status.battery?.let { "$it%" } ?: "Battery n/a")
-                if (widget != GlanceWidget.Battery) instrument(Glyph.Alarm, status.alarm ?: "No alarm")
+                    instrument(Glyph.Battery, status.battery ?: "Power")
+                if (widget != GlanceWidget.Battery) instrument(Glyph.Alarm, status.alarm ?: "Alarms")
             }
         }
     }
 }
+
+// Fraction and velocity use the same unit, one window height. A deliberate
+// reversal wins over travel, while a very short noise spike cannot dismiss.
+internal fun finishGlancePull(fraction: Float, speed: Float): Boolean =
+    fraction >= .035f && speed > -.9f && (fraction >= .155f || speed >= 1.15f)
 
 @Composable
 internal fun FullGlance(
@@ -371,13 +422,19 @@ internal fun FullGlance(
     val scope = rememberCoroutineScope()
     val latest by rememberUpdatedState(close)
     val quiet = home.style.quiet
+    val enter = remember { Animatable(if (!preview || quiet) 1f else 0f) }
     var leaving by remember { mutableStateOf(false) }
-    fun settle(toHome: Boolean) {
+    fun settle(toHome: Boolean, release: Float? = null) {
         leaving = toHome
-        move.aim(scope, if (toHome) 1f else 0f, .32f, immediate = quiet)
+        move.aim(scope, if (toHome) 1f else 0f, .36f, release, immediate = quiet)
     }
     BackHandler { settle(true) }
-    LaunchedEffect(quiet) { if (quiet) move.finish() }
+    LaunchedEffect(quiet) {
+        if (quiet) {
+            move.finish()
+            enter.snapTo(1f)
+        } else if (enter.value < 1f) enter.animateTo(1f, tween(245, easing = HomeEase))
+    }
     LaunchedEffect(move) {
         snapshotFlow { leaving && move.value >= .999f }.first { it }
         latest()
@@ -388,32 +445,53 @@ internal fun FullGlance(
     SceneSurface(home, design, source, Modifier.fillMaxSize().blockBackground()
         .semantics { paneTitle = if (preview) "Lock preview" else "Home after unlock" }
         .pointerInput(quiet) {
+            val velocity = VelocityTracker()
             detectVerticalDragGestures(
                 onDragStart = {
+                    velocity.resetTracking()
                     leaving = false
                     move.snap(move.value)
                 },
                 onVerticalDrag = { change, delta ->
                     change.consume()
-                    move.snap((move.value - delta / (size.height * .48f)).coerceIn(0f, 1f))
+                    velocity.addPosition(change.uptimeMillis, change.position)
+                    move.snap((move.value - delta / size.height.coerceAtLeast(1)).coerceIn(0f, 1f))
                 },
                 onDragCancel = { settle(false) },
-                onDragEnd = { settle(move.value > .32f) }
+                onDragEnd = {
+                    val speed = (-velocity.calculateVelocity().y / size.height.coerceAtLeast(1)).coerceIn(-5f, 5f)
+                    settle(finishGlancePull(move.value, speed), speed)
+                }
             )
         }
+        .drawBehind {
+            if (!quiet && move.value > 0f) drawRect(Color.Black.copy(.24f * (1f - move.value)))
+        }
         .graphicsLayer {
-            alpha = 1f - move.value.coerceIn(0f, 1f)
-            if (!quiet) translationY = -size.height * .43f * move.value
+            // Keep one opaque clock through the entire pull. The window
+            // beneath is exposed only where the finger has moved the scene.
+            if (!quiet) {
+                val fraction = move.value.coerceIn(0f, 1f)
+                translationY = -size.height * fraction
+                scaleX = 1f + .027f * (1f - enter.value)
+                scaleY = scaleX
+                if (fraction > 0f) {
+                    val edge = (fraction * 10).coerceAtMost(1f)
+                    shape = RoundedCornerShape(bottomStart = 32.dp * edge, bottomEnd = 32.dp * edge)
+                    clip = true
+                    shadowElevation = 14.dp.toPx() * edge
+                }
+            }
         }) {
         Column(Modifier.fillMaxSize().safeDrawingPadding(), horizontalAlignment = Alignment.CenterHorizontally) {
-            Box(Modifier.heightIn(min = 44.dp), contentAlignment = Alignment.Center) {
-                Text(when {
+            Box(Modifier.zIndex(1f).heightIn(min = 44.dp), contentAlignment = Alignment.Center) {
+                FittedLabel(when {
                     preview && bedside -> "Charging clock preview"
                     preview -> "Liquid Home preview"
                     else -> "Liquid Home · Unlocked"
                 },
-                    color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.Medium,
-                    modifier = Modifier.background(Color.Black.copy(.65f), CircleShape)
+                    ink = Color.White, size = 13, weight = FontWeight.Medium,
+                    modifier = Modifier.heightIn(max = 48.dp).background(Color.Black.copy(.65f), CircleShape)
                         .padding(horizontal = 12.dp, vertical = 5.dp))
             }
             GlanceScene(home, design, Modifier.fillMaxWidth().weight(1f), preview,

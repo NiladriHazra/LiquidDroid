@@ -269,17 +269,11 @@ internal fun LiquidHome(host: HomeActivity) {
     // Only reveal Home after Android has dismissed its own keyguard.
     val reveal = remember { Animatable(1f) }
     val bedside = chargingClock(host)
-    LaunchedEffect(host.interactive, host.isHome, bedside) {
-        if (home.glance && (!host.isHome || !bedside && !home.store.lockStyle.afterUnlock)) {
-            home.glance = false
-        }
-    }
+    ObserveGlance(home, host.wake, host.isHome, bedside)
     LaunchedEffect(host.wake) {
         if (host.wake > 0) {
             home.showControls(false)
             home.finishSettle()
-            if (host.interactive && host.isHome && (home.store.lockStyle.afterUnlock || bedside) &&
-                !home.settings && !home.editing && home.menu == null) home.glance = true
             if (!style.quiet) {
                 reveal.snapTo(0f)
                 reveal.animateTo(1f, tween(310, easing = HomeEase))
@@ -354,7 +348,6 @@ internal fun LiquidHome(host: HomeActivity) {
     LaunchedEffect(home.arrival) {
         if (home.arrival != null) { delay(620); home.arrival = null }
     }
-    LaunchedEffect(host.homePress) { if (host.homePress > 0) home.reset() }
     // The pager can retain the offscreen text field after navigation. Dismiss the IME
     // explicitly so the dock remains reachable on both tap and swipe dismissal.
     val focus = LocalFocusManager.current

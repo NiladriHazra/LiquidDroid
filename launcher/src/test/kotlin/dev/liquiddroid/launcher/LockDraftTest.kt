@@ -4,6 +4,24 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class LockDraftTest {
+    @Test fun returningFromPreviewTracksReleaseDirectionAndRejectsAccidentalTaps() {
+        assertFalse(finishGlancePull(.02f, 4f))
+        assertFalse(finishGlancePull(.09f, .4f))
+        assertTrue(finishGlancePull(.09f, 1.6f))
+        assertTrue(finishGlancePull(.24f, 0f))
+        assertFalse(finishGlancePull(.38f, -1.45f))
+    }
+
+    @Test fun powerReadingUsesValidCapacityThenObservedState() {
+        assertEquals("31%", chargeReading(31, 55, 110, true, true, false))
+        assertEquals("50%", chargeReading(Int.MIN_VALUE, 55, 110, true, true, false))
+        assertEquals("Charging", chargeReading(230, 55, 0, true, true, false))
+        assertEquals("Plugged in", chargeReading(null, -1, 100, false, true, false))
+        assertEquals("Saver on", chargeReading(-1, 199, 100, false, false, true))
+        assertEquals("Saver off", chargeReading(null, null, null, false, false, false))
+        assertEquals("Power settings", chargeReading(null, null, null, null, null, null))
+    }
+
     @Test fun chargingClockRequiresAllFourConditions() {
         for (mask in 0..15) {
             val eligible = showsChargingClock(mask and 1 != 0, mask and 2 != 0, mask and 4 != 0, mask and 8 != 0)

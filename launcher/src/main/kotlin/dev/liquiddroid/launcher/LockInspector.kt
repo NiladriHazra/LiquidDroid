@@ -14,9 +14,16 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.BlendMode
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.*
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.*
@@ -25,7 +32,7 @@ import kotlin.math.roundToInt
 @Composable
 internal fun LockInspector(
     draft: LockDraft, modifier: Modifier, maxHeight: Dp,
-    pick: () -> Unit, onAndroid: () -> Unit, onSecurity: () -> Unit
+    pick: () -> Unit, stack: Boolean, onAndroid: () -> Unit, onSecurity: () -> Unit
 ) {
     val part = draft.part
     val quiet = LocalStyle.current.quiet
@@ -41,7 +48,22 @@ internal fun LockInspector(
             alpha = if (quiet) 1f else (.7f + .3f * arrival.value) * (1 - .55f * drag.value)
         }
     HomePane(bounds, shape = RoundedCornerShape(if (part == null) 38.dp else 30.dp)) {
-        if (part == null) {
+        if (part == null && stack) {
+            Column(Modifier.fillMaxWidth().padding(horizontal = 9.dp, vertical = 7.dp)) {
+                @Composable fun entry(item: LockPart, symbol: Glyph, label: String) {
+                    Row(Modifier.fillMaxWidth().height(56.dp)
+                        .semantics { contentDescription = item.title }.press { draft.part = item }
+                        .padding(horizontal = 12.dp), verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                        Symbol(symbol, 22.dp, LocalContentColor.current)
+                        FittedLabel(label, LocalContentColor.current, size = 15, weight = FontWeight.SemiBold)
+                    }
+                }
+                entry(LockPart.Background, Glyph.Photos, "Wallpaper")
+                entry(LockPart.Looks, Glyph.Looks, "Looks")
+                entry(LockPart.Options, Glyph.Controls, "Options")
+            }
+        } else if (part == null) {
             Row(Modifier.fillMaxWidth().padding(horizontal = 6.dp, vertical = 5.dp),
                 verticalAlignment = Alignment.CenterVertically) {
                 @Composable fun RowScope.entry(item: LockPart, symbol: Glyph, label: String) {
@@ -49,11 +71,12 @@ internal fun LockInspector(
                         .press { draft.part = item }, horizontalAlignment = Alignment.CenterHorizontally,
                         verticalArrangement = Arrangement.spacedBy(2.dp, Alignment.CenterVertically)) {
                         Symbol(symbol, 21.dp, LocalContentColor.current)
-                        FittedLabel(label, LocalContentColor.current, size = 13, weight = FontWeight.SemiBold)
+                        FittedLabel(label, LocalContentColor.current, size = 13, weight = FontWeight.SemiBold,
+                            fitFloor = 14.dp)
                     }
                 }
                 entry(LockPart.Background, Glyph.Photos, "Wallpaper")
-                entry(LockPart.Looks, Glyph.Wallpaper, "Looks")
+                entry(LockPart.Looks, Glyph.Looks, "Looks")
                 entry(LockPart.Options, Glyph.Controls, "Options")
             }
         } else {
@@ -69,8 +92,8 @@ internal fun LockInspector(
                                 else drag.aim(scope, 0f, .32f, immediate = quiet)
                             }, onDragCancel = { drag.aim(scope, 0f, .32f, immediate = quiet) })
                     }, verticalAlignment = Alignment.CenterVertically) {
-                    Text(part.title, Modifier.weight(1f).semantics { heading() }, fontSize = 18.sp,
-                        color = LocalContentColor.current, fontWeight = FontWeight.SemiBold)
+                    FittedLabel(part.title, LocalContentColor.current, Modifier.weight(1f).semantics { heading() },
+                        size = 18, weight = FontWeight.SemiBold, align = androidx.compose.ui.text.style.TextAlign.Start)
                     if (part == LockPart.Time) {
                         GlassButton("Clock position", Glyph.Controls) { draft.part = LockPart.Position }
                         Spacer(Modifier.width(7.dp))
@@ -78,13 +101,48 @@ internal fun LockInspector(
                     GlassButton("Close controls", Glyph.Close) { draft.part = null }
                 }
                 key(part) {
+                    val scroll = rememberScrollState()
                     Column(Modifier.fillMaxWidth().weight(1f, fill = false)
-                        .verticalScroll(rememberScrollState()).padding(horizontal = 12.dp)
+                        .edgeCue(scroll, horizontal = false)
+                        .verticalScroll(scroll).padding(horizontal = 12.dp)
                         .padding(bottom = 13.dp), verticalArrangement = Arrangement.spacedBy(5.dp)) {
                         LockPanel(part, draft, pick, onAndroid, onSecurity)
                     }
                 }
             }
+        }
+    }
+}
+
+// A cropped row must read as a continuation, even before the first
+// scroll. Restrict the fade to the scroll viewport, never the sheet glass.
+@Composable
+internal fun Modifier.edgeCue(scroll: ScrollState, horizontal: Boolean): Modifier {
+    val color = LocalContentColor.current
+    val needed by remember(scroll) { derivedStateOf { scroll.maxValue in 1 until Int.MAX_VALUE } }
+    if (!needed) return this
+    return graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }.drawWithContent {
+        drawContent()
+        val extent = if (horizontal) size.width else size.height
+        if (extent < 32.dp.toPx() || scroll.maxValue <= 0) return@drawWithContent
+        val band = minOf(23.dp.toPx(), extent / 4f)
+        fun fade(start: Float, end: Float) {
+            val brush = if (horizontal) Brush.horizontalGradient(
+                listOf(Color.Transparent, Color.Black), startX = start, endX = end
+            ) else Brush.verticalGradient(
+                listOf(Color.Transparent, Color.Black), startY = start, endY = end
+            )
+            drawRect(brush, blendMode = BlendMode.DstIn)
+        }
+        if (scroll.canScrollBackward) fade(0f, band)
+        if (scroll.canScrollForward) fade(extent, extent - band)
+        if (!horizontal) {
+            val line = 2.dp.toPx()
+            val span = extent - 16.dp.toPx()
+            val length = (span * extent / (extent + scroll.maxValue)).coerceAtLeast(14.dp.toPx())
+            val y = 8.dp.toPx() + (span - length) * scroll.value / scroll.maxValue
+            drawRoundRect(color.copy(.45f), Offset(size.width - 7.dp.toPx(), y), Size(line, length),
+                androidx.compose.ui.geometry.CornerRadius(line))
         }
     }
 }
@@ -126,11 +184,14 @@ private fun FaceOptions(draft: LockDraft) {
     val tint = LocalContentColor.current
     DisposableEffect(draft) { onDispose { draft.endResize() } }
     Grid(ClockFont.entries, style.font, 4, { it.name }, { draft.change { copy(font = it) } }) {
-        TimeNumerals("09", it, style.weight, tint, 36.dp, Modifier.padding(horizontal = 6.dp, vertical = 4.dp))
+        Box(Modifier.height(50.dp), contentAlignment = Alignment.Center) {
+            TimeNumerals("09", it, style.weight, tint, 36.dp, Modifier.padding(horizontal = 5.dp))
+        }
     }
     Row(Modifier.fillMaxWidth().heightIn(min = 48.dp), verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-        Text("A", color = tint, fontSize = 14.sp)
+        FittedLabel("A", tint, Modifier.heightIn(max = 42.dp).semantics { hideFromAccessibility() },
+            size = 14, weight = FontWeight.Normal)
         var thumb by remember { mutableStateOf<Float?>(null) }
         HomeLevel(thumb ?: style.size.ordinal.toFloat(), { next ->
             thumb = next
@@ -140,12 +201,24 @@ private fun FaceOptions(draft: LockDraft) {
             contentDescription = "Clock size"
             stateDescription = style.size.name
         }, 0f..2f, finished = { thumb = null; draft.endResize() })
-        Text("A", color = tint, fontSize = 24.sp)
+        FittedLabel("A", tint, Modifier.heightIn(max = 42.dp).semantics { hideFromAccessibility() },
+            size = 24, weight = FontWeight.Normal)
     }
     Grid(ClockWeight.entries, style.weight, 3, { it.name }, { draft.change { copy(weight = it) } }) {
-        FittedLabel(it.name, tint, Modifier.padding(horizontal = 4.dp), size = 16, weight = FontWeight(it.value))
+        FittedLabel(it.name, tint, Modifier.padding(horizontal = 4.dp), size = 16,
+            weight = FontWeight(it.value), fitFloor = 13.dp)
     }
-    Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+    val colors = rememberScrollState()
+    val cell = with(LocalDensity.current) { 48.dp.roundToPx() }
+    LaunchedEffect(style.ink, cell, colors.viewportSize) {
+        val width = colors.viewportSize
+        if (width == 0) return@LaunchedEffect
+        val start = style.ink.ordinal * cell
+        if (start < colors.value || start + cell > colors.value + width) {
+            colors.scrollTo((start - (width - cell) / 2).coerceAtLeast(0))
+        }
+    }
+    Row(Modifier.fillMaxWidth().edgeCue(colors, horizontal = true).horizontalScroll(colors),
         horizontalArrangement = Arrangement.SpaceEvenly) {
         ClockInk.entries.forEach { ink ->
             val chosen = style.ink == ink
