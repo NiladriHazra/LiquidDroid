@@ -198,7 +198,7 @@ export function createLens(host, initial, surface) {
 
   // Expand the real row about its center. Keep the layout used for hit
   // tests and spring targets independent of the current animated pose.
-  let canStretch, ownedScale
+  let canStretch, ownedScale, pivotX = 0, pivotY = 0
   function releaseRow() {
     if (ownedScale && labelLayer?.style.scale === ownedScale) labelLayer.style.scale = ''
     ownedScale = null
@@ -232,8 +232,18 @@ export function createLens(host, initial, surface) {
     labelLayer = parent && parent !== host && items.every(el=>el.parentElement===parent)
       ? parent : null
     if (labelLayer) {
-      canStretch = !labelLayer.style.scale && win.getComputedStyle(labelLayer).scale === 'none'
+      const style = win.getComputedStyle(labelLayer)
       const rect = labelLayer.getBoundingClientRect()
+      // Individual CSS scale acts about the row's own transform origin.
+      // Measure it in viewport pixels alongside the unscaled button boxes.
+      // An author transform may rotate the axes or shift the reference box.
+      const [ox,oy] = style.transformOrigin.split(/\s+/).map(parseFloat)
+      canStretch = !labelLayer.style.scale && style.scale === 'none' && style.transform === 'none' &&
+        style.rotate === 'none' && Number.isFinite(ox) && Number.isFinite(oy)
+      if (canStretch) {
+        pivotX = rect.left-box.left + ox*scaleX
+        pivotY = rect.top-box.top + oy*scaleY
+      }
       labelOrigin = {x:(rect.left-box.left)/scaleX, y:(rect.top-box.top)/scaleY}
       projection ??= projectContent(host,body)
     } else projection?.clear()
@@ -433,7 +443,7 @@ export function createLens(host, initial, surface) {
         if (position[i] !== desired[i]) moving = true
       }
     }
-    const y = position[1], w = Math.max(1,position[2]), h = Math.max(1,position[3])
+    const w = Math.max(1,position[2]), h = Math.max(1,position[3])
     const pressure = options.interactive === false || calm ? 0 : unit(position[4])
     const stretch = Math.min(1,elasticity) + Math.max(0,elasticity-1)*.22
     const first = tabs() ? extents[0].x+extents[0].w/2 : w/2+inset()
@@ -447,7 +457,8 @@ export function createLens(host, initial, surface) {
       labelLayer.style.scale = String(1+strain)
       ownedScale = labelLayer.style.scale
     } else releaseRow()
-    const x = center + (center - box.width/2)*strain
+    const x = center + (center - pivotX)*strain
+    const y = position[1] + (position[1] - pivotY)*strain
     const speed = unit(Math.abs(vx) / Math.max(500,w*10))
     // Acceleration compresses the leading edge. On braking, the rim
     // carries on briefly before the face recovers its resting aspect.
@@ -495,7 +506,7 @@ export function createLens(host, initial, surface) {
     const wash = custom ? color : dark ? '#000051' : '#813500'
     const coat = clearTab ? wash + Math.round((custom ? .3 : dark ? .34 : .145)*(1-pressure)*255).toString(16).padStart(2,'0') : 'transparent'
     tint.style.background = 'linear-gradient(148deg,rgba(255,255,255,'+(.022+.018*pressure)*shine+'),transparent 57%),'+coat
-    projection?.draw(labelLayer,labelOrigin,center/scaleX,y/scaleY,w/scaleX,h/scaleY,
+    projection?.draw(labelLayer,labelOrigin,center/scaleX,position[1]/scaleY,w/scaleX,h/scaleY,
       sx/(1+strain),sy/(1+strain),
       tab && !state.copy?.childElementCount ? pressure*unit(options.refraction ?? 1) : 0)
     glassAt(x,y,w,h,pressure,optics,vx,moving)
@@ -506,7 +517,7 @@ export function createLens(host, initial, surface) {
       // can opt in with CSS, without duplicating glyphs or changing hit areas.
       for (let i=0; i<items.length; i++) {
         const item = items[i], rect = extents[i]
-        const amount = unit(1-Math.abs(rect.x+rect.w/2-x)/Math.max(1,w*.72))
+        const amount = unit(1-Math.abs(rect.x+rect.w/2-center)/Math.max(1,w*.72))
         if (!previousFocus.has(item)) previousFocus.set(item,{
           coverage:item.style.getPropertyValue('--glass-coverage'),
           lift:item.style.getPropertyValue('--glass-lift'),

@@ -144,6 +144,49 @@ def moving_media_root(page):
     assert result["recovered"] == "refracted" and result["end"] > 170, result
 
 
+def offset_rail(page):
+    # The row, not its wider plate, is the object under CSS scale.
+    # Verify the real lens box after pressure, including an authored origin.
+    for direction, left, origin, scale in (("ltr", 0, "center", 1), ("rtl", 153, "20% 100%", .85)):
+        page.evaluate("""([direction,left,origin,scale]) => {
+          const host = document.createElement('div')
+          host.dir = direction
+          host.style.cssText = 'position:fixed;left:24px;top:32px;width:400px;height:94px;z-index:1000;transform-origin:0 0;transform:scale('+scale+')'
+          const row = document.createElement('nav')
+          row.style.cssText = 'position:absolute;left:'+left+'px;top:7px;display:flex;width:200px;height:54px;transform-origin:'+origin
+          for (const title of ['Home','Listen']) {
+            const button = document.createElement('button')
+            button.textContent = title
+            button.style.cssText = 'box-sizing:border-box;flex:none;width:100px;height:54px;font:500 16px system-ui;border:0;background:none;color:inherit'
+            row.append(button)
+          }
+          host.append(row)
+          document.body.append(host)
+          const surface = mountGlassSurface(host, {backdrop:'./pearl.png', intro:false, radius:36})
+          const lens = mountGlassLens(host, {control:'tabs',value:0})
+          const rect = node => {
+            const r=node.getBoundingClientRect()
+            return [r.left+r.width/2, r.top+r.height/2]
+          }
+          window.offsetTest = {
+            point:()=>rect(row.firstElementChild),
+            lens:()=>rect(host.querySelector('[data-glass-lens]')),
+            scale:()=>parseFloat(row.style.scale),
+            close:()=>{ lens.destroy(); surface.destroy(); host.remove() },
+          }
+        }""", [direction, left, origin, scale])
+        page.wait_for_function("() => offsetTest.lens()[0] > 40")
+        page.mouse.move(*page.evaluate("offsetTest.point()"))
+        page.mouse.down()
+        try:
+            page.wait_for_function("() => offsetTest.scale() > 1.03")
+            point, lens = page.evaluate("() => [offsetTest.point(),offsetTest.lens()]")
+            assert max(abs(x-y) for x, y in zip(point, lens)) < .5, (direction, point, lens)
+        finally:
+            page.mouse.up()
+            page.evaluate("offsetTest.close(); delete window.offsetTest")
+
+
 def controlled_rail(page):
     # A React state change re-renders both the group and its members. A
     # static photograph must not be traced again just to select a new tab.
@@ -346,6 +389,7 @@ def check(page, address, picture):
     wait("""() => document.querySelector('.readout').textContent === 'Search'""")
     assert js("!errors.length"), js("errors")
     controlled_rail(page)
+    offset_rail(page)
     # Accessible sliders and switches use the same imperative lens controller
     # as React. A bare surface has no optical layer of its own.
     js("""() => {
