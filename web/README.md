@@ -118,11 +118,14 @@ python3 tests/embed.py --browser webkit
 python3 tests/mobile.py --url http://127.0.0.1:4521/ --browser chrome
 python3 tests/mobile.py --url http://127.0.0.1:4521/ --browser webkit
 python3 tests/mobile.py --url http://127.0.0.1:4521/ --browser firefox
+python3 tests/studio-visuals.py --browser chrome --dpr 2 --check-labels --pictures build/studio
 python3 tests/dock.py --url http://127.0.0.1:4521/ --browser chromium --width 320 --dpr 2
 python3 tests/dock.py --url http://127.0.0.1:4521/ --browser chrome --renderer auto
 python3 tests/stress.py --url http://127.0.0.1:4521/
 python3 tests/stress.py --url http://127.0.0.1:4521/ --renderer cpu
 ```
+
+Studio covers six viewport widths in light, dark and reduced motion modes. With Pillow, `--check-labels` checks local luminance in the rendered Home and Profile captions during a hold. This catches washed-out lettering on the included backgrounds. Test your own content and contrast separately.
 
 The dock check needs Pillow. It counts changed pixels during press, drag and overtravel, cancels a second drag, moves focus by keyboard, and verifies idle and cleanup. Its `--renderer auto` mode fails on CPU fallback. On an isolated GPU-less test runner you can opt into Chrome’s software Vulkan with `LIQUIDDROID_WEBGPU=swiftshader` and pass `--renderer webgpu`. This exercises the WebGPU shaders. Keep these measurements separate from hardware runs.
 

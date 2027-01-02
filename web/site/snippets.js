@@ -175,7 +175,8 @@ export const dockCSS=`.lens-set {
 .lens-set button:enabled:active { transform:none }
 .lens-set button:focus-visible { outline:2px solid currentColor; outline-offset:-3px }
 .lens-set nav button > * {
-  color:color-mix(in srgb,var(--glass-accent,currentColor) var(--glass-coverage,0%),currentColor)
+  color:color-mix(in srgb,var(--glass-accent,currentColor)
+    calc(var(--glass-coverage,0%) * (1 - var(--glass-press,0))),currentColor)
 }
 .lens-set nav svg { width:var(--size); height:var(--size); fill:currentColor }
 .lens-set .lens-search button { width:100%; height:100%; padding:0 }
