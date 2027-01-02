@@ -1,5 +1,8 @@
 package dev.liquiddroid.launcher
 
+import android.content.Intent
+import android.content.pm.ActivityInfo
+import android.content.res.Configuration
 import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Color
@@ -613,9 +616,18 @@ class SessionTest {
             val saved = host.store.lockStyle
             val initial = LockStyle()
             try {
+                verifyPrivateWallpaper(host)
                 scenario.onActivity { it.store.saveLock(initial) }
                 click("Home settings")
                 click("Lock preview")
+                visible("Edit date")
+                visible("Edit widgets")
+                visible("Edit left shortcut")
+                visible("Edit right shortcut")
+                visible("Edit notification privacy")
+                val clock = bounds("Edit time")
+                assertTrue("Time is too small to edit", clock.width() >= host.resources.displayMetrics.widthPixels / 2)
+                click("Edit time")
                 click("Serif")
                 visible("Undo")
                 capture("lock-editor")
@@ -641,6 +653,7 @@ class SessionTest {
                 assertEquals(initial, Store(host).lockStyle)
                 click("Lock preview")
                 actionBounds("Cancel")
+                click("Edit time")
                 // Do not wait for another frame or the Undo button. This
                 // pair must commit the final choice even on a busy renderer.
                 click("Serif")
@@ -655,10 +668,129 @@ class SessionTest {
                 assertEquals(changed, host.store.lockStyle)
                 assertEquals(changed, Store(host).lockStyle)
                 report("Home lock preview, interrupted pull, undo, cancel and save across recreation passed")
+                visible("Plan Home")
+                click("Lock preview")
+                click("Looks")
+                click("Tide")
+                click("Close controls")
+                click("Edit date")
+                click("Numeric")
+                click("Edit left shortcut")
+                click("Calculator")
+                click("Edit right shortcut")
+                click("Files")
+                click("Edit widgets")
+                click("Week")
+                click("Edit notification privacy")
+                click("Show notification count")
+                click("Done")
+                val scene = LockLook.Tide.applyTo(changed).copy(date = LockDate.Numeric,
+                    left = Tool.Calculator, right = Tool.Files, widgets = GlanceWidget.Week, counts = true)
+                visible("Plan Home")
+                await("saved preset and personal controls") { host.store.lockStyle == scene }
+                assertEquals(scene, Store(host).lockStyle)
+                scenario.recreate()
+                scenario.onActivity { host = it }
+                assertEquals(scene, host.store.lockStyle)
+                assertFalse("No automatic display opt-in", host.store.lockStyle.afterUnlock)
+                report("Full-size scene, type, date, widgets, both shortcuts and count persisted")
             } finally {
                 scenario.onActivity { it.store.saveLock(saved) }
             }
         }
+        verifyClock()
+    }
+
+    private fun verifyClock() {
+        // ActivityScenario observes lifecycle events only for the launch intent's
+        // action and categories. HomeActivity retains each new intent. Start the
+        // explicit component as HOME so a second HOME stays in this scenario.
+        val launch = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME)
+            .setClass(device.targetContext, HomeActivity::class.java)
+            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        val clock = ActivityScenario.launch<HomeActivity>(launch)
+        clock.use { scenario ->
+            visible("Search App Library")
+            val widths = ClockWidths()
+            scenario.onActivity { widths.install(it) }
+            await("clock and date layout", ui = true) { widths.ready() }
+            widths.check()
+
+            scenario.onActivity { it.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE }
+            await("focused landscape Home", ui = true) {
+                var ready = false
+                scenario.onActivity { host ->
+                    val decor = host.window.decorView
+                    ready = host.hasWindowFocus() && host.interactive && host.unlocked() &&
+                        decor.width > decor.height && decor.height > 0 &&
+                        host.resources.configuration.orientation == Configuration.ORIENTATION_LANDSCAPE
+                }
+                ready
+            }
+            val charge = ChargeCheck()
+            lateinit var previous: LockStyle
+            scenario.onActivity { previous = it.store.lockStyle }
+            try {
+                scenario.onActivity {
+                    it.store.saveLock(LockStyle(bedside = true))
+                    charge.install(it)
+                }
+                fun staysHome() {
+                    visible("Test Home")
+                    scenario.onActivity { charge.redraw() }
+                    await("next Home frame", ui = true) { charge.settled() }
+                    scenario.onActivity { charge.verifyHome(it) }
+                    assertNull(node("Liquid Home · Unlocked"))
+                }
+                fun wake() {
+                    scenario.onActivity { charge.wake++ }
+                    visible("Liquid Home · Unlocked")
+                    fun button(label: String) = android.graphics.Rect().also { box ->
+                        actionOwner(label) { it.isClickable && it.isVisibleToUser && it.isEnabled }
+                            .getBoundsInScreen(box)
+                    }
+                    val battery = button("Battery")
+                    val home = button("Home")
+                    val alarm = button("Alarms")
+                    scenario.onActivity { host ->
+                        val screen = host.window.decorView
+                        val minimum = (47 * host.resources.displayMetrics.density).toInt()
+                        for (box in listOf(battery, alarm, home)) {
+                            assertTrue("Clipped landscape target $box", box.width() >= minimum &&
+                                box.height() >= minimum && box.top >= 0 && box.bottom <= screen.height)
+                        }
+                    }
+                    assertFalse("Battery overlaps alarm", android.graphics.Rect.intersects(battery, alarm))
+                    assertFalse("Alarm overlaps Home", android.graphics.Rect.intersects(alarm, home))
+                }
+                staysHome()
+                wake()
+                capture("clock-landscape")
+                click("Home")
+                staysHome()
+                scenario.onActivity { charge.shortWindow = true }
+                wake()
+                capture("clock-compact")
+                scenario.onActivity { charge.pressHome(it) }
+                staysHome()
+                wake()
+                scenario.onActivity { charge.charging = false }
+                visible("Test Home")
+                scenario.onActivity { charge.charging = true }
+                staysHome()
+                wake()
+                scenario.onActivity { charge.defaultHome = false }
+                visible("Test Home")
+                scenario.onActivity { charge.summary(it) }
+            } finally {
+                scenario.onActivity {
+                    it.store.saveLock(previous)
+                    assertEquals(previous, Store(it).lockStyle)
+                }
+            }
+        }
+        assertEquals(androidx.lifecycle.Lifecycle.State.DESTROYED, clock.state)
+        report("Landscape Home closed and previous scene restored")
     }
 
     @Test fun alertChoices() {

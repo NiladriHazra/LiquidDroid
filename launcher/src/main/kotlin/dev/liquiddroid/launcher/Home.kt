@@ -282,12 +282,12 @@ internal fun LiquidHome(host: HomeActivity) {
     }
     // Only reveal Home after Android has dismissed its own keyguard.
     val reveal = remember { Animatable(1f) }
+    val bedside = chargingClock(host)
+    ObserveGlance(home, host.wake, host.isHome, bedside)
     LaunchedEffect(host.wake) {
         if (host.wake > 0) {
             home.showControls(false)
             home.finishSettle()
-            if (host.interactive && host.isHome && home.store.lockStyle.afterUnlock &&
-                !home.settings && !home.editing && home.menu == null) home.glance = true
             if (!style.quiet) {
                 reveal.snapTo(0f)
                 reveal.animateTo(1f, tween(310, easing = HomeEase))
@@ -362,7 +362,6 @@ internal fun LiquidHome(host: HomeActivity) {
     LaunchedEffect(home.arrival) {
         if (home.arrival != null) { delay(620); home.arrival = null }
     }
-    LaunchedEffect(host.homePress) { if (host.homePress > 0) home.reset() }
     // The pager can retain the offscreen text field after navigation. Dismiss the IME
     // explicitly so the dock remains reachable on both tap and swipe dismissal.
     val focus = LocalFocusManager.current
@@ -482,7 +481,8 @@ internal fun LiquidHome(host: HomeActivity) {
                 (menu ?: departing)?.let { session ->
                     key(session) { AppMenu(home, session, visible = menu != null) }
                 }
-                if (home.glance) FullGlance(home, home.store.lockStyle, preview = false) { home.glance = false }
+                if (home.glance) FullGlance(home, home.store.lockStyle, preview = false,
+                    bedside = bedside) { home.glance = false }
                 home.dragging?.let { app ->
                     Box(Modifier.graphicsLayer {
                         translationX = home.finger.x - 35.dp.toPx()
