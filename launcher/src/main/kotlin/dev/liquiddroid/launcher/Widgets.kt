@@ -24,6 +24,7 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.em
 import androidx.compose.ui.unit.sp
@@ -170,14 +171,14 @@ private fun HomeClock(
                 fontWeight = if (depth) FontWeight.Bold else FontWeight.Light,
                 letterSpacing = (-.045).em,
                 modifier = Modifier.clearAndSetSemantics {}
-                    .then(if (depth) Modifier.pearlDepth(frame) else Modifier))
+                    .then(if (depth) Modifier.pearlDepth(frame.window) else Modifier))
         }
     }
 }
 
 @Composable
-internal fun Modifier.pearlDepth(frame: WallpaperFrame, viewport: State<Offset>? = null): Modifier {
-    val fold = remember(frame.window) { PearlFold(frame.window.width, frame.window.height) }
+internal fun Modifier.pearlDepth(window: IntSize, viewport: State<Offset>? = null): Modifier {
+    val fold = remember(window) { PearlFold(window.width, window.height) }
     val origin = remember { mutableStateOf(Offset.Zero) }
     return onGloballyPositioned { origin.value = it.positionInRoot() }
         .graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }

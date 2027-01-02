@@ -5,6 +5,7 @@ import android.graphics.Bitmap
 import android.os.BatteryManager
 import android.text.format.DateFormat
 import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.layout.*
@@ -17,11 +18,13 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.*
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.res.imageResource
 import androidx.compose.ui.semantics.*
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontFamily
@@ -83,8 +86,31 @@ internal fun lockPhoto(home: Home, sky: Sky): Bitmap? {
     // Share the full image between the editor and its interactive preview.
     // The existing Home frame may be cropped on the portable renderer.
     val shared = LocalWallpaperFrame.current
-    val photo = if (home.style.sky == sky && !PortableLenses) shared?.bitmap else null
+    // Lagoon in Home is already cropped and dimmed. Reusing that frame
+    // would apply the same treatment twice and lose its original framing.
+    val photo = if (home.style.sky == sky && sky != Sky.Lagoon && !PortableLenses) shared?.bitmap else null
     return photo ?: rememberPhoto(sky.file)
+}
+
+internal fun lockThumbnail(sky: Sky) = when (sky) {
+    Sky.Pearl -> R.drawable.lock_pearl
+    Sky.Midnight -> R.drawable.lock_midnight
+    else -> R.drawable.lock_lagoon
+}
+
+// Draw the selected art immediately, including the first composition
+// before onSizeChanged. A new preview can share the decoded editor photo.
+// While that photo loads, use the small rendition of the same original.
+@Composable
+internal fun LockWallpaper(sky: Sky, source: Bitmap?, frame: WallpaperFrame?) {
+    val fill = Modifier.fillMaxSize()
+    if (frame != null) {
+        Box(fill.wallpaper(frame))
+        return
+    }
+    val image = source?.asImageBitmap() ?: ImageBitmap.imageResource(lockThumbnail(sky))
+    Image(image, null, fill, contentScale = ContentScale.Crop)
+    if (sky == Sky.Lagoon) Box(fill.background(Color(0x59000000)))
 }
 
 @Composable
@@ -96,7 +122,9 @@ internal fun LockPresentation(
     val style = home.style.copy(sky = design.sky)
     var window by remember { mutableStateOf(IntSize.Zero) }
     val origin = remember { mutableStateOf(Offset.Zero) }
-    val frame = rememberWallpaper(design.sky, window, source)
+    // Keep a frame while resizing the same scene, never while switching
+    // wallpapers. Changing the choice should change the next visible frame.
+    val frame = key(design.sky) { rememberWallpaper(design.sky, window, source) }
     val lens = if (PortableLenses && style.needsGlass && !style.solid)
         rememberOptics(frame?.bitmap, window) else null
     var now by remember { mutableStateOf(ZonedDateTime.now()) }
@@ -112,7 +140,7 @@ internal fun LockPresentation(
         .onGloballyPositioned { origin.value = it.positionInRoot() }
     CompositionLocalProvider(LocalStyle provides style, LocalWallpaperFrame provides frame,
         LocalOptics provides lens, LocalSurface provides null, LocalGlass provides null) {
-        LauncherContainer(layout, wallpaper = { Box(Modifier.fillMaxSize().wallpaper(frame)) }) {
+        LauncherContainer(layout, wallpaper = { LockWallpaper(design.sky, source, frame) }) {
             val dark = design.ink == ClockInk.Ink
             val shade = if (dark) Color.White else Color.Black
             val strength = if (design.contrast || style.solid) .74f else if (dark) .49f else .38f
@@ -161,7 +189,8 @@ internal fun LockPresentation(
                         letterSpacing = (-.055).em, lineHeight = typeSize * 1.08f, maxLines = 1,
                         style = TextStyle(shadow = Shadow(shade.copy(.45f), Offset.Zero, 4f),
                             fontFeatureSettings = "tnum"),
-                        modifier = if (depth && frame != null) Modifier.pearlDepth(frame, origin) else Modifier)
+                        modifier = if (depth && window.width > 0 && window.height > 0)
+                            Modifier.pearlDepth(window, origin) else Modifier)
                     if (design.widgets != GlanceWidget.None && !compact) {
                         Row(horizontalArrangement = Arrangement.spacedBy(unit * 8)) {
                             @Composable fun small(icon: Glyph, value: String) {
