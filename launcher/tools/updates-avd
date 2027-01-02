@@ -30,13 +30,15 @@ if [[ ! -w /dev/kvm ]]; then
 fi
 emulator -accel-check
 echo "Testing Android API $api on $name, 630x1365 at 264 dpi"
-emulator -avd "$name" -port "$port" -accel on -cores 2 -memory 2560 -gpu lavapipe \
+emulator -avd "$name" -port "$port" -accel on -cores 2 -memory 3072 -gpu swiftshader \
     -no-boot-anim -no-window -no-snapshot -no-audio -no-metrics -camera-front none -camera-back none \
     >"$RUNNER_TEMP/$name-emulator.log" 2>&1 &
 pid=$!
 cleanup() {
     status=$?
     trap - EXIT
+    grep -Eio 'boot completed in [0-9]+ ms|insufficient (disk )?space|KVM is required|out of memory|no space left on device|unknown AVD name' \
+        "$RUNNER_TEMP/$name-emulator.log" | sort -u || true
     kill "$pid" 2>/dev/null || true
     wait "$pid" || true
     avdmanager delete avd -n "$name" >/dev/null || status=1
@@ -44,7 +46,7 @@ cleanup() {
 }
 trap cleanup EXIT
 PYTHONPATH=launcher:launcher/tools python3 -Bu - "$api" <<'CHECK'
-import sys
+import sys, time, re, subprocess
 from verify_device import Device, PACKAGE, Blocked, launcher_failures
 from check_alerts import check_countdown, check_restored, listeners
 
@@ -52,9 +54,44 @@ avd = Device(*{
     "36": ("emulator-5586", "LiquidHomeUpdates36"),
     "36.1": ("emulator-5588", "LiquidHomeUpdates361"),
 }[sys.argv[1]])
-avd.ready()
+avd.run("wait-for-device", timeout=120)
+avd.identify()
 if avd.shell("getprop", "ro.build.version.sdk") != "36":
     raise Blocked("Expected Android 16")
+# Use per-user state directly. Minor Android releases can change the
+# layout of dumpsys user. Never mark setup complete or unlock a guest.
+last = None
+deadline = time.monotonic() + 240
+while time.monotonic() < deadline:
+    ready = avd.shell("getprop", "sys.boot_completed") == "1"
+    flags = {"boot": ready}
+    if ready:
+        if avd.shell("am", "get-current-user") != "0":
+            raise Blocked("The test requires user 0")
+        users = avd.shell("dumpsys", "user")
+        owner = re.search(r"UserInfo\{0:.*?(?=UserInfo\{\d+:|\Z)", users, re.S)
+        flags["user_dump"] = bool(owner and "RUNNING_UNLOCKED" in owner.group())
+        try:
+            flags["user_state"] = avd.shell("am", "get-started-user-state", "0") == "RUNNING_UNLOCKED"
+            flags["unlocked"] = avd.shell("cmd","user","is-user-unlocked","0") == "true"
+        except subprocess.CalledProcessError:
+            flags["user_state"] = False
+        flags["setup"] = avd.shell("settings", "get", "secure", "user_setup_complete") == "1"
+        flags["provisioned"] = avd.shell("settings", "get", "global", "device_provisioned") == "1"
+        if flags["setup"]:
+            resolver = avd.default_home()
+            flags["resolver"] = "googlesdksetup" not in resolver and "FallbackHome" not in resolver
+    if flags != last:
+        print("Android guest readiness", flags)
+        last = flags
+    if ready and flags["setup"] and flags["provisioned"] and flags["resolver"] and (
+        flags["user_dump"] or (flags["user_state"] and flags["unlocked"])
+    ):
+        break
+    time.sleep(3)
+else:
+    raise Blocked("Guest not ready. No input or installation attempted.")
+avd.identify()
 original = avd.stable_home()
 before = listeners(avd)
 if any(row.partition("/")[0] == PACKAGE for row in before) or avd.shell("pm", "list", "packages", PACKAGE):

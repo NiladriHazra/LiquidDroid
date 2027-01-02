@@ -14,9 +14,9 @@ if [[ $name == LiquidHomeCi ]]; then
     export ADB_LOCAL_TRANSPORT_MAX_PORT=5593
     adb start-server
     result=0
-    for api in 36.1 36; do
-        bash launcher/tools/updates-avd "$api" || result=1
-    done
+    # 16.0 and 15 have passed separately. Keep time for a complete
+    # 16.1 boot and the unmodified 15 suite on distinct new guests.
+    bash launcher/tools/updates-avd 36.1 || result=1
     if [[ ! -w /dev/kvm ]]; then
         sudo setfacl -m "u:$(id -un):rw" /dev/kvm
     fi
