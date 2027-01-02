@@ -1,6 +1,6 @@
 """Mobile gallery geometry, controls and software color over a real backing."""
 from argparse import ArgumentParser
-from playwright.sync_api import sync_playwright
+from playwright.sync_api import expect, sync_playwright
 from render_checks import BROWSERS, launch, watch_renderer
 
 
@@ -82,6 +82,25 @@ def exercise(page, url):
     show("date-time", "2027-06-16T09:30")
     set_value("date-time", "2027-06-20T21:29", "2027-06-20T21:25")
     show("time", "09:30")
+    hour = role("spinbutton", "Hour")
+    minute = role("spinbutton", "Minute")
+    period = role("spinbutton", "Period")
+    page.wait_for_function("""() => document.querySelector('[role=spinbutton][aria-label=Hour]')
+                            ?.getAttribute('aria-valuetext') === '9'""")
+    set_value("time", "11:55")
+    tap("spinbutton", "Minute")
+    page.keyboard.press("ArrowDown")
+    expect_value("time", "12:00")
+    expect(period).to_have_attribute("aria-valuetext", "PM")
+    expect(hour).to_have_attribute("aria-valuetext", "12")
+    page.keyboard.press("ArrowUp")
+    expect_value("time", "11:55")
+    expect(hour).to_have_attribute("aria-valuetext", "11")
+    expect(minute).to_have_attribute("aria-valuetext", "55")
+    expect(period).to_have_attribute("aria-valuetext", "AM")
+    page.keyboard.press("ArrowRight")
+    page.keyboard.press("ArrowDown")
+    expect_value("time", "23:55")
     set_value("time", "09:57", "09:55")
     page.evaluate("ctrl.configure({galleryStyle:'compact'})")
     page.wait_for_function("state[1]!=='09:55'")

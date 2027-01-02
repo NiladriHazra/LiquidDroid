@@ -85,6 +85,83 @@ impl WheelStyle {
             .child(columns)
     }
 
+    /// The Mobile gallery uses unpadded hours, five-minute stops and two
+    /// period labels. Keep a single canonical TimeWheelState for all three
+    /// so rolling past :55 also advances the hour and, at noon, the period.
+    pub(super) fn clock(&self, d: &Demo, width: f32) -> El {
+        thread_local! {
+            static STOPS: [Rc<[WheelOption<u8>]>; 3] = [
+                (1..=12).map(|h| WheelOption::new(h, h.to_string())).collect(),
+                (0..60).step_by(5).map(|m| WheelOption::new(m, format!("{m:02}"))).collect(),
+                vec![WheelOption::new(0, "AM"), WheelOption::new(1, "PM")].into(),
+            ];
+        }
+        const KEYS: [&str; 3] = ["time-hour", "time-minute", "time-period"];
+        let time = d.time.value();
+        let current = [time.hour12().0, time.minute(), u8::from(time.is_pm())];
+        let fields = [&d.time.hour, &d.time.minute, &d.time.period];
+        let mut clock = row()
+            .key("time")
+            .role("group")
+            .label("Time")
+            .w(width)
+            .gap(2.)
+            .center_y();
+        let span = (width - 4.) / 3.;
+        for (i, name) in ["Hour", "Minute", "Period"].into_iter().enumerate() {
+            let options = STOPS.with(|o| o[i].clone());
+            let column = WheelPicker::shared(fields[i], options)
+                .key(KEYS[i])
+                .label(name)
+                .width(span)
+                .value(Some(current[i]))
+                .looping(i != 2)
+                .tabular_nums(i != 2)
+                .item_height(self.pitch)
+                .visible_count(self.rows)
+                .indicator(self.clear_band())
+                .min_opacity(0.23)
+                .min_scale(0.82)
+                .tilt(true)
+                .haptics(true)
+                .reduced_motion(self.glass.reduced_motion)
+                .on_edit(move |s: &mut Studio| match i {
+                    0 => &mut s.demo.time.hour,
+                    1 => &mut s.demo.time.minute,
+                    _ => &mut s.demo.time.period,
+                })
+                .on_change(move |s: &mut Studio, value| {
+                    let t = &mut s.demo.time;
+                    match i {
+                        0 => t.set_hour_12(value),
+                        1 => {
+                            t.set_minute_with_rollover(value, 5, true, ld::rune_kit::HourCycle::H12)
+                        }
+                        _ => t.set_pm(value != 0),
+                    };
+                })
+                .build(&self.kit);
+            let rtl = self.glass.rtl;
+            clock = clock.child(el().w(span).child(column).on_key(
+                move |_: &mut Studio, event, tx| {
+                    if event.mods != rune::Mods::NONE
+                        || !matches!(event.key, rune::Key::Left | rune::Key::Right)
+                    {
+                        return false;
+                    }
+                    let forward = (event.key == rune::Key::Right) != rtl;
+                    let Some(&key) = KEYS.get(if forward { i + 1 } else { i.wrapping_sub(1) })
+                    else {
+                        return false;
+                    };
+                    tx.focus(key, true);
+                    true
+                },
+            ));
+        }
+        clock
+    }
+
     pub(super) fn fit_appointment(&mut self, date_width: f32) {
         // Each native WheelPicker row keeps 8 points of internal padding.
         // Size against the text area so that even PM is never ellipsized.

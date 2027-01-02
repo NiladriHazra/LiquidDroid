@@ -678,12 +678,15 @@ impl Studio {
             wheel.band(columns)
         };
         let time = |width: f32| {
+            if d.mobile {
+                return wheel.clock(d, width);
+            }
             ld::rune_kit::TimeWheel::new(&d.time)
                 .key("time")
                 .label("Time")
                 .hour_12(true)
                 .show_separator(false)
-                .minute_step(if d.mobile { 5 } else { 1 })
+                .minute_step(1)
                 .item_height(wheel.pitch)
                 .visible_count(wheel.rows)
                 .indicator(wheel.clear_band())
@@ -695,7 +698,7 @@ impl Studio {
                 .build(&wheel.kit)
                 .w(width)
         };
-        let clock = || wheel.band(time(inner.min(236.)));
+        let clock = || wheel.band(time(inner.min(if d.mobile { 206. } else { 236. })));
         let wheel_panel = |body: El| g.panel(col().w(w).py(12.).items_center(), 28.).child(body);
         match d.id.as_str() {
             "calendar" => calendar("Visit date", height - 12.),
