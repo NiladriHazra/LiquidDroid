@@ -17,6 +17,7 @@ class AlertTest {
     @Test fun postedAlerts() {
         val context = InstrumentationRegistry.getInstrumentation().targetContext
         check(!context.alertsGranted()) { "Requires a fresh disposable alert fixture" }
+        val original = Store(context).alertPolicy
         val ready = File(context.cacheDir, "alert-ready")
         val acted = File(context.cacheDir, "alert-acted")
         try {
@@ -47,6 +48,17 @@ class AlertTest {
                 scenario.onActivity { host ->
                     check(host.hasWindowFocus())
                     check(fixture("HomeHidden") == null)
+                    val reply = checkNotNull(fixture("HomeDismiss"))
+                    assertTrue(reply.reply)
+                    val selected = AlertPolicy(selectedOnly = true, compact = true)
+                    host.store.configureAlerts(selected)
+                    assertTrue(listener.read(host.alertFilter())?.isEmpty() == true)
+                    assertTrue(listener.activeCount(host.alertFilter()) == 0)
+                    assertTrue(Store(host).alertPolicy == selected)
+                    assertFalse(listener.act(host, item, false))
+                    assertFalse(listener.act(host, reply, true))
+                    assertFalse(listener.reply(host, reply, "Received"))
+                    host.store.configureAlerts(AlertPolicy())
                     assertFalse(listener.act(host, checkNotNull(fixture("HomeProgress")), true))
                     assertFalse(listener.act(host, item.copy(posted = item.posted - 1), false))
                     assertTrue(listener.act(host, item, false))
@@ -56,19 +68,39 @@ class AlertTest {
                 await("the posted activity intent") {
                     fixture("HomeOpened")?.key == item.key && fixture("HomeLaunch") == null
                 }
+                val reply = checkNotNull(fixture("HomeDismiss"))
                 scenario.onActivity { host ->
                     check(host.hasWindowFocus())
-                    assertTrue(listener.act(host, checkNotNull(fixture("HomeDismiss")), true))
+                    assertFalse(listener.reply(host, item, "Received"))
+                    assertFalse(listener.reply(host, reply.copy(posted = reply.posted - 1), "Received"))
+                    assertFalse(listener.reply(host, reply, "   "))
+                    assertFalse(listener.reply(host, reply, "a".repeat(1001)))
+                    assertTrue(listener.reply(host, reply, "Received"))
                 }
-                await("dismissal") { listener.read() != null && fixture("HomeDismiss") == null }
+                await("the posting app's private reply receipt") {
+                    fixture("HomeReplied")?.key == reply.key && fixture("HomeDismiss") == null
+                }
+                scenario.onActivity { host ->
+                    check(host.hasWindowFocus())
+                    assertFalse(listener.reply(host, reply, "Received"))
+                    assertFalse(listener.act(host, reply, true))
+                    assertTrue(listener.act(host, checkNotNull(fixture("HomeReplied")), true))
+                }
+                await("dismissal") {
+                    listener.read() != null && fixture("HomeReplied") == null && fixture("HomeDismiss") == null
+                }
                 check(acted.createNewFile())
                 await("revoked access") { !it.alertsGranted() }
                 check(listener.read() == null)
-                scenario.onActivity { host -> assertFalse(listener.act(host, item, false)) }
+                scenario.onActivity { host ->
+                    assertFalse(listener.act(host, item, false))
+                    assertFalse(listener.reply(host, reply, "Received"))
+                }
             }
         } finally {
             ready.delete()
             acted.delete()
+            Store(context).configureAlerts(original)
         }
     }
 }

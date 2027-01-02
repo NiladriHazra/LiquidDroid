@@ -6,6 +6,7 @@ import android.app.Notification;
 import android.app.NotificationChannel;
 import android.app.NotificationManager;
 import android.app.PendingIntent;
+import android.app.RemoteInput;
 import android.content.Context;
 import android.content.Intent;
 import android.os.Bundle;
@@ -33,7 +34,13 @@ public final class AlertProbe extends Instrumentation {
         PendingIntent action = PendingIntent.getActivity(context, 1, activity,
                 PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT);
         manager.notify(1, row(context, "HomeLaunch").setContentIntent(action).build());
-        manager.notify(2, row(context, "HomeDismiss").build());
+        Intent target = new Intent(context, ReplyReceipt.class);
+        PendingIntent reply = PendingIntent.getBroadcast(context, 2, target,
+                PendingIntent.FLAG_MUTABLE | PendingIntent.FLAG_UPDATE_CURRENT);
+        RemoteInput input = new RemoteInput.Builder("fixtureReply").setLabel("Reply").build();
+        Notification.Action send = new Notification.Action.Builder(null, "Reply", reply)
+                .addRemoteInput(input).setSemanticAction(Notification.Action.SEMANTIC_ACTION_REPLY).build();
+        manager.notify(2, row(context, "HomeDismiss").addAction(send).build());
         manager.notify(3, row(context, "HomeHidden").setVisibility(Notification.VISIBILITY_SECRET).build());
         manager.notify(4, row(context, "HomeProgress").setOngoing(true).setProgress(100, 42, false).build());
         long until = android.os.SystemClock.elapsedRealtime() + 10000L;

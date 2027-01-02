@@ -5,6 +5,8 @@ import android.app.KeyguardManager
 import android.app.PendingIntent
 import android.app.Notification
 import android.app.NotificationManager
+import android.app.RemoteInput
+import android.os.Bundle
 import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
@@ -45,6 +47,7 @@ class AlertAccess : NotificationListenerService() {
 
     override fun onNotificationPosted(sbn: StatusBarNotification) { revision.update { it + 1 } }
     override fun onNotificationRemoved(sbn: StatusBarNotification) { revision.update { it + 1 } }
+    override fun onNotificationRankingUpdate(rankingMap: RankingMap) { revision.update { it + 1 } }
 
     private fun eligible(item: StatusBarNotification): Boolean {
         val n = item.notification
@@ -52,41 +55,86 @@ class AlertAccess : NotificationListenerService() {
             n.flags and Notification.FLAG_GROUP_SUMMARY == 0
     }
 
-    internal fun read(): List<Alert>? = runCatching {
+    internal fun read(
+        filter: AlertFilter = AlertFilter.All, liveOnly: Boolean = false
+    ): List<Alert>? = runCatching {
         if (!canRead()) return null
         val active = activeNotifications ?: return null
-        active.asSequence().filter(::eligible).sortedByDescending { it.postTime }.take(40)
-            .map { it.toAlert() }.toList().takeIf { canRead() }
+        active.asSequence()
+            .filter { filter.accepts(it.packageName) && eligible(it) }
+            .filter { !liveOnly || it.isOngoing && it.packageName != packageName }
+            .sortedByDescending { it.postTime }
+            .mapNotNull { item -> runCatching { item.toAlert() }.getOrNull() }
+            .filter { !liveOnly || it.ongoing != null }
+            .take(if (liveOnly) 8 else 40).toList().takeIf { canRead() }
     }.getOrNull()
 
-    internal fun activeCount(): Int? = runCatching {
+    internal fun activeCount(filter: AlertFilter): Int? = runCatching {
         if (!canRead()) return null
-        activeNotifications?.count(::eligible)?.takeIf { canRead() }
+        activeNotifications?.count { filter.accepts(it.packageName) && eligible(it) }?.takeIf { canRead() }
     }.getOrNull()
 
     private fun canRead() = connected === this && unlocked() && alertsGranted()
+
+    // Only an explicit free-form reply addressed to the posting package.
+    // Ignore authentication-required, ambiguous, immutable and activity actions.
+    private fun StatusBarNotification.replyAction(): Notification.Action? {
+        if (Build.VERSION.SDK_INT < 31) return null
+        return notification.actions.orEmpty().singleOrNull { action ->
+            val pending = action.actionIntent ?: return@singleOrNull false
+            val input = action.remoteInputs?.singleOrNull() ?: return@singleOrNull false
+            action.semanticAction == Notification.Action.SEMANTIC_ACTION_REPLY &&
+                !action.isAuthenticationRequired && input.allowFreeFormInput &&
+                !pending.isImmutable && (pending.isBroadcast || pending.isService) &&
+                pending.creatorPackage == packageName && pending.creatorUserHandle == Process.myUserHandle()
+        }
+    }
 
     private fun StatusBarNotification.toAlert(): Alert {
         fun text(key: String) = runCatching {
             notification.extras.getCharSequence(key)?.take(240)?.toString()?.trim().orEmpty()
         }.getOrDefault("")
+        val extras = notification.extras
+        val activity = Ongoing.from(isOngoing, extras.getInt(Notification.EXTRA_PROGRESS, -1),
+            extras.getInt(Notification.EXTRA_PROGRESS_MAX), extras.getBoolean(Notification.EXTRA_PROGRESS_INDETERMINATE),
+            extras.getBoolean(Notification.EXTRA_SHOW_CHRONOMETER),
+            extras.getBoolean(Notification.EXTRA_CHRONOMETER_COUNT_DOWN),
+            notification.`when`, notification.category,
+            Build.VERSION.SDK_INT >= 36 && notification.flags and Notification.FLAG_PROMOTED_ONGOING != 0)
         return Alert(key, postTime, packageName, text(Notification.EXTRA_TITLE),
             text(Notification.EXTRA_TEXT), notification.contentIntent?.isActivity == true,
-            isClearable && !isOngoing)
+            isClearable && !isOngoing, activity, replyAction() != null)
     }
 
     // A notification can be replaced between pointer down and release. Recheck
     // its revision, user, grant and keyguard immediately before the action.
-    internal fun act(host: HomeActivity, expected: Alert, dismiss: Boolean): Boolean = runCatching {
+    private fun verified(host: HomeActivity, expected: Alert): StatusBarNotification? {
         if (!canRead() || !host.interactive || !host.hasWindowFocus() ||
-            !host.lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) return false
-        val current = getActiveNotifications(arrayOf(expected.key))?.singleOrNull() ?: return false
-        if (!eligible(current) || current.toAlert() != expected || !canRead()) return false
+            !host.lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED) ||
+            !host.alertFilter().accepts(expected.source)) return null
+        val current = getActiveNotifications(arrayOf(expected.key))?.singleOrNull() ?: return null
+        return current.takeIf { eligible(it) && it.toAlert() == expected && canRead() }
+    }
+
+    internal fun act(host: HomeActivity, expected: Alert, dismiss: Boolean): Boolean = runCatching {
+        val current = verified(host, expected) ?: return false
         when {
             dismiss && expected.clearable -> cancelNotification(current.key)
             !dismiss && expected.openable -> openFromTap(host, current.notification.contentIntent)
             else -> return false
         }
+        true
+    }.getOrDefault(false)
+
+    internal fun reply(host: HomeActivity, expected: Alert, draft: String): Boolean = runCatching {
+        if (!expected.reply || draft.isBlank() || draft.length > 1000) return false
+        val action = verified(host, expected)?.replyAction() ?: return false
+        val input = action.remoteInputs.single()
+        val result = Intent()
+        RemoteInput.addResultsToIntent(arrayOf(input), result, Bundle().apply { putCharSequence(input.resultKey, draft) })
+        RemoteInput.setResultsSource(result, RemoteInput.SOURCE_FREE_FORM_INPUT)
+        if (!host.hasWindowFocus() || !host.interactive || !canRead()) return false
+        action.actionIntent.send(host, 0, result)
         true
     }.getOrDefault(false)
 
@@ -108,7 +156,7 @@ class AlertAccess : NotificationListenerService() {
 
 internal data class Alert(
     val key: String, val posted: Long, val source: String, val title: String, val body: String,
-    val openable: Boolean, val clearable: Boolean
+    val openable: Boolean, val clearable: Boolean, val ongoing: Ongoing? = null, val reply: Boolean = false
 )
 
 internal fun Context.unlocked() = runCatching {

@@ -69,7 +69,7 @@ internal class Sessions(
     }
 
     private val appContext = context.applicationContext
-    private fun hasAccess() = appContext.unlocked() && runCatching {
+    internal fun hasAccess() = appContext.unlocked() && runCatching {
         access.isNotificationListenerAccessGranted(component)
     }.getOrDefault(false)
 

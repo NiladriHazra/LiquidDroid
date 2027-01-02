@@ -58,6 +58,22 @@ class HomeActivity : ComponentActivity() {
             apps?.firstOrNull { it.info.componentName.packageName == name }?.name
         }, unavailable = ::note)
     }
+    // A transition can compose multiple sensitive surfaces for one frame.
+    // Never clear another surface's (or the system's) secure flag on disposal.
+    private var secureUsers = 0
+    private var addedSecure = false
+    internal fun protectContent(enter: Boolean) {
+        val flag = android.view.WindowManager.LayoutParams.FLAG_SECURE
+        if (enter) {
+            if (secureUsers++ == 0) {
+                addedSecure = window.attributes.flags and flag == 0
+                if (addedSecure) window.addFlags(flag)
+            }
+        } else if (secureUsers > 0 && --secureUsers == 0 && addedSecure) {
+            window.clearFlags(flag)
+        }
+    }
+
     internal val store by lazy { Store(this) }
     private var ready by mutableStateOf(false)
     internal var launch by mutableStateOf<AppLaunch?>(null)
@@ -99,6 +115,7 @@ class HomeActivity : ComponentActivity() {
         override fun onPackageRemoved(name: String, user: UserHandle) {
             if (user != Process.myUserHandle()) return
             store.styleApps(store.style.styling.withoutPackage(name))
+            store.configureAlerts(store.alertPolicy.forget(name))
             store.layout?.let { layout ->
                 val removed = (layout.folders.keys + layout.folders.values.flatten())
                     .filter { it.substringBefore('/') == name }
@@ -215,8 +232,11 @@ class HomeActivity : ComponentActivity() {
             if (initial != null && store.layout == null) store.arrange(initial)
             if (loaded != null) {
                 val styling = store.style.styling
-                if (styling.selected.isNotEmpty() || styling.looks.isNotEmpty()) {
-                    store.styleApps(styling.reconcile(loaded.associate { it.packageName to it.installation }))
+                val alerts = store.alertPolicy
+                if (styling.selected.isNotEmpty() || styling.looks.isNotEmpty() || alerts.selected.isNotEmpty()) {
+                    val installed = loaded.associate { it.packageName to it.installation }
+                    store.styleApps(styling.reconcile(installed))
+                    store.configureAlerts(alerts.reconcile(installed))
                 }
                 apps = loaded
             }

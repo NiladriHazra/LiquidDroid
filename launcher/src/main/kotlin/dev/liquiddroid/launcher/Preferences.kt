@@ -29,6 +29,7 @@ import androidx.compose.ui.unit.sp
 private enum class SettingsPage(val title: String, val icon: Glyph) {
     Overview("Home settings", Glyph.Settings),
     Lock("Lock preview", Glyph.Display),
+    Alerts("Alerts and activities", Glyph.Notifications),
     Icons("Icons and dock", Glyph.Apps),
     Screen("Wallpaper and clock", Glyph.Display),
     Access("Motion and access", Glyph.Accessibility),
@@ -48,6 +49,10 @@ internal fun PreferencesScreen(home: Home) {
     // A change of scope can swap the list while the action is being
     // dispatched. A modal belongs to the screen, not a recycled list row.
     var reset by rememberSaveable { mutableStateOf(false) }
+    if (page == SettingsPage.Alerts) {
+        AlertPreferences(home) { page = SettingsPage.Overview }
+        return
+    }
     if (page == SettingsPage.Lock) {
         LockEditor(home) { page = SettingsPage.Overview }
         return

@@ -29,6 +29,27 @@ internal class Store(context: Context) {
     var layout by mutableStateOf(data.getString("positions", null)?.let(Layout::restore))
         private set
 
+    var alertPolicy by mutableStateOf(AlertPolicy(
+        selectedOnly = data.getBoolean("filterAlerts", false),
+        selected = data.getStringSet("alertApps", null).orEmpty().toSet(),
+        compact = data.getBoolean("compactAlerts", false),
+        activities = data.getBoolean("activeAlerts", false),
+        playback = data.getBoolean("activePlayback", false)
+    ))
+        private set
+
+    fun configureAlerts(policy: AlertPolicy) {
+        if (policy == alertPolicy) return
+        alertPolicy = policy
+        data.edit {
+            putBoolean("filterAlerts", policy.selectedOnly)
+            putStringSet("alertApps", policy.selected)
+            putBoolean("compactAlerts", policy.compact)
+            putBoolean("activeAlerts", policy.activities)
+            putBoolean("activePlayback", policy.playback)
+        }
+    }
+
     var lockStyle by mutableStateOf(LockStyle.restore(data.getString("lockDesign", null)))
         private set
 
