@@ -272,7 +272,7 @@
 @@ -43,0 +44,4 @@
 +    pub bevel: CompositionNineGridBrush,
 +    pub wallpaper: Option<Rc<crate::Bitmap>>,
-+    pub controls: Option<Rc<crate::Bitmap>>,
++    pub controls: Option<crate::lens::Bands<Rc<crate::Bitmap>>>,
 +    pub finish: crate::material::Finish,
 @@ -58 +62,14 @@
 -        Ok(GlassStyle { backdrop, shadow: nine, shadow_reach: reach })
@@ -320,7 +320,7 @@
 +    glint: SpriteVisual,
 +    bend: SpriteVisual,
 +    wallpaper: RefCell<Option<Rc<crate::Bitmap>>>,
-+    controls: RefCell<Option<Rc<crate::Bitmap>>>,
++    controls: RefCell<Option<crate::lens::Bands<Rc<crate::Bitmap>>>>,
 +    last_bend: Cell<Option<[i32;5]>>,
 +    // One previous optical destination for a fast reversal. This is a
 +    // texture of the wallpaper alone, with no labels or foreground pixels.
@@ -360,17 +360,18 @@
 +            spot,
 +            last_light: Cell::new(None),
 +            active: Cell::new(false),
-@@ -188,0 +269,6 @@
+@@ -188,0 +269,7 @@
 +    pub fn source(&self, at: Rect) -> Option<crate::lens::Light> {
 +        let v=self.rim.Size().ok()?;
-+        let thin=self.controls.borrow();
-+        let map=thin.clone().or_else(||self.wallpaper.borrow().clone())?;
-+        Some(crate::lens::Light{map, transmit:thin.is_some(), size:(v.X,v.Y),origin:(at.x,at.y)})
++        let maps=self.controls.borrow();
++        let map=maps.as_ref().map(|b|b.thin.clone()).or_else(||self.wallpaper.borrow().clone())?;
++        let broad=maps.as_ref().map(|b|b.broad.clone());
++        Some(crate::lens::Light{map,broad,transmit:maps.is_some(), size:(v.X,v.Y),origin:(at.x,at.y)})
 +    }
-@@ -198 +284 @@
+@@ -198 +285 @@
 -    fn expr(&self, e: &HSTRING) -> Result<ExpressionAnimation> {
 +    pub(crate) fn expr(&self, e: &HSTRING) -> Result<ExpressionAnimation> {
-@@ -205,0 +292,37 @@
+@@ -205,0 +293,37 @@
 +        let active=!matches!(s.backdrop,Backdrop::Solid);
 +        self.active.set(active);
 +        self.finish.set(s.finish);
@@ -408,18 +409,18 @@
 +            expression.SetScalarParameter(h!("weight"),if edge {-1.}else if overlay {0.55}else{1.})?;
 +            sprite.StartAnimation(h!("Opacity"),&expression)?;
 +        }
-@@ -211 +334,2 @@
+@@ -211 +335,2 @@
 -                    let fx = Effect::saturation(src.cast::<IGraphicsEffectSource>()?, if p.dark { 1.55 } else { 1.35 });
 +                    let scatter = Effect::blur(src.cast::<IGraphicsEffectSource>()?, (s.shadow_reach * 0.10).clamp(2.0,8.0));
 +                    let fx = Effect::saturation(scatter.cast::<IGraphicsEffectSource>()?, if p.dark { 1.68 } else { 1.49 });
-@@ -242,0 +367 @@
+@@ -242,0 +368 @@
 +        let dye = if active { s.finish.tint(p) } else { (p.solid,p.solid) };
-@@ -246,2 +371,2 @@
+@@ -246,2 +372,2 @@
 -        tint.ColorStops()?.Append(&c.CreateColorGradientStopWithOffsetAndColor(0.0, ui_color(p.tint.0))?)?;
 -        tint.ColorStops()?.Append(&c.CreateColorGradientStopWithOffsetAndColor(1.0, ui_color(p.tint.1))?)?;
 +        tint.ColorStops()?.Append(&c.CreateColorGradientStopWithOffsetAndColor(0.0, ui_color(dye.0))?)?;
 +        tint.ColorStops()?.Append(&c.CreateColorGradientStopWithOffsetAndColor(1.0, ui_color(dye.1))?)?;
-@@ -251,3 +376,5 @@
+@@ -251,3 +377,5 @@
 -        rim.SetStartPoint(Vector2 { X: 0.0, Y: 0.0 })?;
 -        rim.SetEndPoint(Vector2 { X: 0.0, Y: 1.0 })?;
 -        rim.ColorStops()?.Append(&c.CreateColorGradientStopWithOffsetAndColor(0.0, ui_color(p.rim))?)?;
@@ -428,7 +429,7 @@
 +        rim.ColorStops()?.Append(&c.CreateColorGradientStopWithOffsetAndColor(0.0, ui_color(p.rim.alpha(if active {0.34} else {p.rim.a})))?)?;
 +        rim.ColorStops()?.Append(&c.CreateColorGradientStopWithOffsetAndColor(0.48,ui_color(p.rim.alpha(0.09)))?)?;
 +        rim.ColorStops()?.Append(&c.CreateColorGradientStopWithOffsetAndColor(0.85,ui_color(p.rim.alpha(0.21)))?)?;
-@@ -262,0 +390,58 @@
+@@ -262,0 +391,58 @@
 +    // Follow real input only. Do not submit another compositor change for
 +    // sub-pixel jitter or run any animation while reduced motion is active.
 +    pub fn light(&self, point: Option<(f32,f32)>, motion: Option<Spring>) -> Result<()> {
@@ -487,14 +488,14 @@
 +
 +    pub fn trim(&self) { self.previous_bend.take(); }
 +
-@@ -263,0 +449,2 @@
+@@ -263,0 +450,2 @@
 +        self.trim();
 +        self.last_bend.set(None);
-@@ -298,0 +486,3 @@
+@@ -298,0 +487,3 @@
 +        // Recompute only for a new destination. The visual follows the
 +        // existing expression tree during the transition.
 +        self.refract(s)?;
-@@ -349,0 +540,3 @@
+@@ -349,0 +541,3 @@
 +        if self.active.get() && self.last_light.get().is_some() {
 +            go(&self.glint,h!("Opacity"),None,if down{1.0}else{0.72},on,Duration::ZERO)?;
 +        }
@@ -1970,7 +1971,7 @@
 +++ b/crates/shell/src/app.rs
 @@ -169 +169,2 @@
 -    walls: HashMap<isize, Rc<Bitmap>>,
-+    walls: HashMap<isize, (Rc<Bitmap>, Option<Rc<Bitmap>>)>,
++    walls: HashMap<isize, (Rc<Bitmap>, Option<smooth_compose::lens::Bands<Rc<Bitmap>>>)>,
 +    wall_epoch: std::sync::Arc<std::sync::atomic::AtomicU64>,
 @@ -216,0 +218 @@
 +    pub page_wheel:i32,
@@ -2026,7 +2027,7 @@
 @@ -1152 +1182,3 @@
 -                self.walls = blurred.into_iter().map(|(id, p)| (id, Bitmap::new(p.w, p.h, p.bgra))).collect();
 +                self.walls = blurred.into_iter().map(|(id, p, thin)| {
-+                    (id, (Bitmap::new(p.w,p.h,p.bgra),thin.map(|t|Bitmap::new(t.w,t.h,t.bgra))))
++                    (id, (Bitmap::new(p.w,p.h,p.bgra),thin.map(|b|b.map(|t|Bitmap::new(t.w,t.h,t.bgra)))))
 +                }).collect();
 @@ -1207 +1239 @@
 -        self.st.cfg.look.glass == Glass::Wallpaper || (self.st.cfg.look.glass == Glass::Live && !util::win11())
@@ -2462,7 +2463,7 @@
 +++ b/crates/shell/src/jobs.rs
 @@ -67 +67 @@
 -    Wallpaper(Pixels, Option<Color>, Vec<(isize, Pixels)>),
-+    Wallpaper(u64, Pixels, Option<Color>, Vec<(isize, Pixels, Option<Pixels>)>),
++    Wallpaper(u64, Pixels, Option<Color>, Vec<(isize, Pixels, Option<smooth_compose::lens::Bands<Pixels>>)>),
 @@ -514 +514,5 @@
 -pub fn wallpaper(link: &Link, main: (i32, i32), screens: Vec<(isize, i32, i32, i32, i32)>) {
 +pub fn wallpaper(link: &Link, main: (i32, i32), screens: Vec<(isize, i32, i32, i32, i32, f32)>,
@@ -2595,7 +2596,7 @@
 +++ b/crates/shell/src/overlay.rs
 @@ -261 +261,2 @@
 -    pub fn restyle(&mut self, st: &State, motion: Motion, solid: bool, wall: Option<&Rc<Bitmap>>) -> Result<()> {
-+    pub fn restyle(&mut self, st: &State, motion: Motion, solid: bool, wall: Option<&Rc<Bitmap>>, edge: Option<&Rc<Bitmap>>, controls: Option<&Rc<Bitmap>>) -> Result<()> {
++    pub fn restyle(&mut self, st: &State, motion: Motion, solid: bool, wall: Option<&Rc<Bitmap>>, edge: Option<&Rc<Bitmap>>, controls: Option<&smooth_compose::lens::Bands<Rc<Bitmap>>>) -> Result<()> {
 +        if solid || wall.is_none() { self.wall = None; }
 @@ -274,0 +276,8 @@
 +        use smooth_compose::material::Finish;

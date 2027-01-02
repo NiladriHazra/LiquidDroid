@@ -20,7 +20,7 @@ Mica or Mica Alt and Try for 15 s. Keep until close cancels the countdown.
 Restore or close the picker to undo the request. Opaque apps may show no
 change. Windows can decline requests. Do not elevate to work around it.
 
-Press the Pearl sample to compare Regular and Clear. The custom optics
+Press the Lagoon sample to compare Regular and Clear. The custom optics
 belong to LiquidDroid. Windows supplies other apps' frame materials.
 
 Read README.md and Shell/README.md for recovery, tests and build details.

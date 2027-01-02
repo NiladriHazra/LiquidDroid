@@ -904,7 +904,7 @@ unsafe extern "system" fn proc(h: HWND, msg: u32, w: WPARAM, l: LPARAM) -> isize
                 start: Instant::now(),
                 animating: false,
                 light: Light::default(),
-                sample: button::pearl(),
+                sample: button::lagoon(),
                 deadline: None,
                 access: accessibility(),
                 targets: vec![],

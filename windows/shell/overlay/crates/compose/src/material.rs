@@ -100,6 +100,53 @@ impl Image<'_> {
     }
 }
 
+/// Byte offsets for one axis of a clamped bilinear sample.
+#[derive(Clone, Copy)]
+struct Tap {
+    first: usize,
+    next: usize,
+    t: f32,
+}
+impl Tap {
+    #[inline]
+    fn at(p: f32, pixels: u32, extent: f32, stride: usize) -> Self {
+        let v = (p * pixels as f32 / extent - 0.5).clamp(0., (pixels - 1) as f32);
+        let i = v as usize;
+        Self {
+            first: i * stride,
+            next: (i + 1).min(pixels as usize - 1) * stride,
+            t: v - i as f32,
+        }
+    }
+}
+#[derive(Clone, Copy)]
+struct Ray {
+    x: Tap,
+    y: Tap,
+    shoulder: f32,
+    alpha: f32,
+    spec: f32,
+    gain: f32,
+    lift: f32,
+}
+impl Ray {
+    #[inline]
+    fn paint(self, map: &[u8], x: Tap, y: Tap, pixel: &mut [u8]) {
+        let sample = |row: usize, c: usize| {
+            let a = map[row + x.first + c] as f32;
+            a + (map[row + x.next + c] as f32 - a) * x.t
+        };
+        for (k, out) in pixel[..3].iter_mut().enumerate() {
+            let a = sample(y.first, k);
+            let color = a + (sample(y.next, k) - a) * y.t;
+            let body = color - self.shoulder;
+            let exposed = body + (body * self.gain + self.lift) * self.spec;
+            *out = (exposed.clamp(0., 255.) * self.alpha + 0.5) as u8;
+        }
+        pixel[3] = (255. * self.alpha + 0.5) as u8;
+    }
+}
+
 #[derive(Clone, Copy)]
 pub struct Optic {
     pub bounds: Rect,
@@ -189,60 +236,98 @@ impl Optic {
         let short = a.min(b);
         let width = (20. * self.dpi).min(0.5 * short);
         let peak = (60. * self.dpi).min(short);
-        let skip = ((self.radius * 1.5286648).min(short).max(width) + 1.).ceil() as usize;
+        let curved = (self.radius * 1.5286648).min(short).max(width);
+        let pad = (curved + 1.).ceil() as usize;
+        let (gain, lift) = match self.finish {
+            Finish::Regular => (-0.088, 0.147),
+            Finish::Clear => (0.267, 0.20),
+            Finish::Live => (0., 0.),
+        };
+        let map = image.source;
+        let xtap = |v: f32| Tap::at(v.clamp(r.x + 0.5, r.right() - 0.5), map.w, ew, 4);
+        let ytap = |v: f32| {
+            Tap::at(
+                v.clamp(r.y + 0.5, r.bottom() - 0.5),
+                map.h,
+                eh,
+                map.w as usize * 4,
+            )
+        };
+        let x = |i: usize| i as f32 + 0.5 - a - phase.0;
+        let y = |j: usize| j as f32 + 0.5 - b - phase.1;
+        let ray = |x: f32, y: f32| -> Option<Ray> {
+            let (d, [nx, ny]) = self.surface(x, y);
+            if !(-1.0..width).contains(&d) {
+                return None;
+            }
+            let t = 1. - (d / width).clamp(0., 1.);
+            let shift = sample(d / width)[0] * peak;
+            let spec = gloss(
+                d / self.dpi,
+                ny.abs(),
+                (nx.abs() + ny.abs()).max(0.01) / self.dpi,
+            );
+            let shoulder = if self.finish == Finish::Regular {
+                (0.015 + ((if self.dark { 0.050 } else { 0. }) - 0.015) * ny.abs()) * t * t
+            } else {
+                0.
+            };
+            let alpha = (t * 8.).min(1.)
+                * if self.finish == Finish::Live {
+                    t * t * (3. - 2. * t)
+                } else {
+                    1.
+                };
+            Some(Ray {
+                x: xtap(r.cx() + x - nx * shift),
+                y: ytap(r.cy() + y - ny * shift),
+                alpha,
+                spec,
+                gain,
+                lift: lift * 255.,
+                shoulder: 255. * shoulder,
+            })
+        };
         let mut data = vec![0; w * h * 4];
-        for j in 0..h {
-            let y = j as f32 + 0.5 - b - phase.1;
-            let mut i = 0;
-            while i < w {
-                if i == skip && i * 2 < w && y.abs() < b - width - 1. {
-                    i = w - skip;
-                    continue;
+        // The straight spans have a constant normal. The non-linear ray
+        // and exposure are invariant along them. Evaluate once per line
+        // and slide the source filter footprint. Only corners and very
+        // small panes need the full distance calculation per pixel.
+        let strips = pad * 2 < w.min(h);
+        let mut columns = Vec::new();
+        let mut sides = Vec::new();
+        if strips {
+            columns.extend((pad..w - pad).map(|i| xtap(r.cx() + x(i))));
+            for i in (0..pad).chain(w - pad..w) {
+                if let Some(side) = ray(x(i), 0.) {
+                    sides.push((i, side));
                 }
-                let x = i as f32 + 0.5 - a - phase.0;
-                let (d, [nx, ny]) = self.surface(x, y);
-                if (-1.0..width).contains(&d) {
-                    let t = 1. - (d / width).clamp(0., 1.);
-                    let shift = sample(d / width)[0] * peak;
-                    let sx = (r.cx() + x - nx * shift).clamp(r.x + 0.5, r.right() - 0.5);
-                    let sy = (r.cy() + y - ny * shift).clamp(r.y + 0.5, r.bottom() - 0.5);
-                    let color = image.bilinear(sx, sy);
-                    // Clear Large uses one refracted ray from the prefiltered
-                    // plane. A second blur here softens the caustic twice.
-                    let spec = gloss(
-                        d / self.dpi,
-                        ny.abs(),
-                        (nx.abs() + ny.abs()).max(0.01) / self.dpi,
-                    );
-                    let (gain, lift) = match self.finish {
-                        Finish::Regular => (-0.088, 0.147),
-                        Finish::Clear => (0.267, 0.20),
-                        Finish::Live => (0., 0.),
-                    };
-                    let shoulder = if self.finish == Finish::Regular {
-                        (0.015 + ((if self.dark { 0.050 } else { 0. }) - 0.015) * ny.abs()) * t * t
-                    } else {
-                        0.
-                    };
-                    // These are clipped by the actual rounded window. Fade
-                    // completely to the unshifted face as the slope vanishes.
-                    let a = (t * 8.).min(1.)
-                        * if self.finish == Finish::Live {
-                            t * t * (3. - 2. * t)
-                        } else {
-                            1.
-                        };
-                    let n = (j * w + i) * 4;
-                    for k in 0..3 {
-                        data[n + k] = {
-                            let body = color[k] - 255. * shoulder;
-                            let exposed = body + (body * gain + lift * 255.) * spec;
-                            (exposed.clamp(0., 255.) * a).round() as u8
-                        };
+            }
+        }
+        for (j, line) in data.chunks_exact_mut(w * 4).enumerate() {
+            let y = y(j);
+            if strips && j >= pad && j < h - pad {
+                let v = ytap(r.cy() + y);
+                for &(i, item) in &sides {
+                    item.paint(&map.bgra, item.x, v, &mut line[i * 4..i * 4 + 4]);
+                }
+                continue;
+            }
+            let end = if strips { pad } else { w };
+            for i in (0..end).chain(w - end..w).take((end * 2).min(w)) {
+                if let Some(item) = ray(x(i), y) {
+                    item.paint(&map.bgra, item.x, item.y, &mut line[i * 4..i * 4 + 4]);
+                }
+            }
+            if strips {
+                if let Some(item) = ray(0., y) {
+                    for (pixel, &u) in line[pad * 4..(w - pad) * 4]
+                        .chunks_exact_mut(4)
+                        .zip(&columns)
+                    {
+                        item.paint(&map.bgra, u, item.y, pixel);
                     }
-                    data[n + 3] = (255. * a).round() as u8;
                 }
-                i += 1;
             }
         }
         Some(Bitmap::new(w as u32, h as u32, data))

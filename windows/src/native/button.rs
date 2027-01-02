@@ -11,8 +11,8 @@ use windows::Win32::{
 
 // Decode only a horizontal slice of the original gallery art. The dialog's
 // apartment is initialized before WM_INITDIALOG. No handles survive this call.
-pub fn pearl() -> Option<Sample> {
-    let art = include_bytes!("../../../gallery/art/rune_pearl_light.png");
+pub fn lagoon() -> Option<Sample> {
+    let art = include_bytes!("../../../library/glass/assets/lagoon.jpg");
     unsafe {
         let factory: IWICImagingFactory =
             CoCreateInstance(&CLSID_WICImagingFactory, None, CLSCTX_INPROC_SERVER).ok()?;
@@ -24,7 +24,7 @@ pub fn pearl() -> Option<Sample> {
         let pixels = WICConvertBitmapSource(&GUID_WICPixelFormat32bppBGR, &frame).ok()?;
         let crop = WICRect {
             X: 0,
-            Y: 514,
+            Y: 552,
             Width: WIDTH as i32,
             Height: HEIGHT as i32,
         };
@@ -37,12 +37,12 @@ pub fn pearl() -> Option<Sample> {
 }
 
 #[test]
-fn wic_decodes_the_embedded_pearl_without_a_file_or_capture() {
+fn wic_decodes_the_embedded_lagoon_without_a_file_or_capture() {
     use windows::Win32::System::WinRT::{RO_INIT_SINGLETHREADED, RoInitialize, RoUninitialize};
     unsafe { RoInitialize(RO_INIT_SINGLETHREADED).unwrap() };
-    let sample = pearl();
+    let sample = lagoon();
     unsafe { RoUninitialize() };
-    let mut sample = sample.expect("Cannot read the packaged Pearl image");
+    let mut sample = sample.expect("Cannot read the packaged Lagoon image");
     let regular = sample.paint(0., 504, 74, false);
     sample.select(1., true, false);
     let clear = sample.paint(1., 504, 74, false);

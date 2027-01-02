@@ -16,7 +16,7 @@ pub(super) fn finish(st: &State) -> Finish {
 
 pub(super) struct Films {
     pub wall: Rc<Bitmap>,
-    pub controls: Option<Rc<Bitmap>>,
+    pub controls: Option<smooth_compose::lens::Bands<Rc<Bitmap>>>,
 }
 pub(super) fn frost(wall: &Bitmap, finish: Finish, dark: bool, w: f32, h: f32, dpi: f32) -> Films {
     let plan = crate::plates::Plan::screen(
@@ -42,7 +42,7 @@ fn films(wall: &Bitmap, dark: bool, plan: crate::plates::Plan) -> Films {
     let (base, controls) = plan.filter(source, dark, || false).expect("current plate");
     Films {
         wall: Bitmap::new(base.w, base.h, base.bgra),
-        controls: controls.map(|p| Bitmap::new(p.w, p.h, p.bgra)),
+        controls: controls.map(|b| b.map(|p| Bitmap::new(p.w, p.h, p.bgra))),
     }
 }
 
@@ -101,7 +101,8 @@ pub(super) fn surface(
             );
         }
         p.light = Some(Light {
-            map: controls.as_ref().unwrap_or(wall).clone(),
+            map: controls.as_ref().map_or(wall, |m| &m.thin).clone(),
+            broad: controls.as_ref().map(|m| m.broad.clone()),
             transmit: controls.is_some(),
             size,
             origin: o,
@@ -288,13 +289,15 @@ pub(super) fn gallery(
         ("Appearance", rect(18., 552., 348., 50.)),
         ("Fine tune", rect(18., 622., 348., 50.)),
     ];
-    // Match the optical map actually passed to retained controls. Both
-    // kinds of control share the thin film. The labels are separate.
-    let thin = filters[0].controls.as_ref().expect("thin map");
+    // Same prefiltered maps as retained controls, including the
+    // lower-resolution track beneath the three captions.
+    let bands = filters[0].controls.as_ref().expect("control maps");
+    let thin = &bands.thin;
     let k = (w as f32 / thin.w as f32).max(h as f32 / thin.h as f32);
     let size = (thin.w as f32 * k, thin.h as f32 * k);
     let control_map = Light {
         map: thin.clone(),
+        broad: Some(bands.broad.clone()),
         transmit: true,
         size,
         origin: ((size.0 - w as f32) * 0.5, (size.1 - h as f32) * 0.5),

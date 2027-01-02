@@ -1,6 +1,6 @@
 //! Local control optics, derived from LiquidDroid's Apache-2.0
 //! library/glass/src/lens.wgsl and controls.rs (2026-12-30).
-//! One thin diffusion of the display-local wallpaper feeds the controls.
+//! The same photographic source feeds small lenses and broader reading surfaces.
 //! The cached layer never contains labels, window content or user input.
 use crate::liquid::sample;
 use crate::material::{gloss, Finish, Image, Optic};
@@ -13,8 +13,26 @@ use std::rc::{Rc, Weak};
 /// The smaller point spread used by controls, in logical pixels.
 pub const DIFFUSION: f32 = 3.5;
 
+/// Two spatial frequencies. Segments need broad diffusion to keep the
+/// labels legible. Small buttons preserve finer detail by design.
+#[derive(Clone)]
+pub struct Bands<T> {
+    pub thin: T,
+    pub broad: T,
+}
+
+impl<T> Bands<T> {
+    pub fn map<R>(self, mut f: impl FnMut(T) -> R) -> Bands<R> {
+        Bands {
+            thin: f(self.thin),
+            broad: f(self.broad),
+        }
+    }
+}
+
 #[derive(Clone)]
 pub struct Light {
+    pub broad: Option<Rc<Bitmap>>,
     /// False on a live system backdrop. In that case add only the lip.
     pub transmit: bool,
     pub map: Rc<Bitmap>,
@@ -123,7 +141,13 @@ impl Cache {
             geometry: [rw, rh, radius, dpi, x, y, sw, sh, phase.0, phase.1].map(f32::to_bits),
             kind,
         };
-        let weak = source.map_or_else(Weak::new, |l| Rc::downgrade(&l.map));
+        let map = source.map(|l| match kind {
+            Kind::Control(Control::Segments | Control::Tile, _) => {
+                l.broad.as_ref().unwrap_or(&l.map)
+            }
+            _ => &l.map,
+        });
+        let weak = map.map_or_else(Weak::new, Rc::downgrade);
         let mut cache = self.items.borrow_mut();
         if let Some(n) = cache
             .iter()
@@ -142,10 +166,9 @@ impl Cache {
             dark: false,
         };
         let data = if let Kind::Control(style, dark) = kind {
-            let source = source?;
             let image = Image {
-                source: &source.map,
-                extent: source.size,
+                source: map?,
+                extent: source?.size,
             };
             transmit(Optic { dark, ..geo }, image, style, (w, h), phase)
         } else {
@@ -347,6 +370,7 @@ fn liquid_nested_lens_uses_screen_coordinates_and_a_bounded_cache() {
         row[..200 * 4].fill(0);
     }
     let light = Light {
+        broad: None,
         transmit: false,
         map: Bitmap::new(400, 120, bytes),
         size: (400., 120.),
@@ -394,6 +418,7 @@ fn liquid_control_reads_the_backdrop_and_preserves_dpi_phase() {
         }
     }
     let mut light = Light {
+        broad: None,
         map: Bitmap::new(384, 120, data),
         transmit: true,
         size: (384., 120.),

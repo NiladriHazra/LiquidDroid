@@ -1,9 +1,9 @@
-//! An interactive optical sample inside this dialog. Only the project's Pearl
+//! An interactive optical sample inside this dialog. Only the project's Lagoon
 //! artwork is sampled. DWM is responsible for every other window.
 use rune_motion::{Spring, SpringTrack};
 
-pub const WIDTH: usize = 1170;
-pub const HEIGHT: usize = 204;
+pub const WIDTH: usize = 852;
+pub const HEIGHT: usize = 136;
 
 pub struct Sample {
     source: Vec<u8>, // BGRX, decoded once by Windows Imaging Component.
@@ -14,6 +14,7 @@ pub struct Sample {
     // Regular and Clear share the same optical coordinates, with a
     // cached low-pass version of the original under the regular lens.
     frost: Vec<u8>,
+    thin: Vec<u8>,
     pub clear: bool,
 }
 
@@ -26,7 +27,8 @@ impl Sample {
     pub fn new(source: Vec<u8>) -> Self {
         assert_eq!(source.len(), WIDTH * HEIGHT * 4);
         Self {
-            frost: frost(&source),
+            frost: frost::<18>(&source),
+            thin: frost::<2>(&source),
             source,
             touch: SpringTrack::at_rest(0.),
             press: SpringTrack::at_rest(0.),
@@ -92,48 +94,66 @@ impl Sample {
             let py = y - h * 0.5;
             let (depth, nx, ny) = profile(px, py, radius, stem, stretch);
             if depth <= -1. {
-                let shadow = 1. - 0.34 * (1. + depth / (radius * 0.54)).max(0.).powi(2);
+                let shadow = 1. - 0.13 * (1. + depth / (radius * 0.48)).max(0.).powi(2);
                 for (k, &c) in original.iter().enumerate() {
                     *pixel |= ((c as f32 * shadow) as u32) << (8 * k);
                 }
                 continue;
             }
-            let bevel = (1. - depth / (radius * 0.55)).clamp(0., 1.);
-            // A curved interface bends the source much more near grazing incidence.
-            let shift = radius * (1. - (1. - bevel * bevel).sqrt()) * 1.52;
-            let (dx, dy) = ((self.point.0 - u) * w / h, (self.point.1 - v));
-            let local = hot * (1. - 0.42 * (dx * dx + dy * dy)).max(0.).powi(2);
-            let shift = shift + local * bevel * h * 0.035;
-            let sx = u - (nx * shift + px * 0.04) / w;
-            let sy = v - (ny * shift + py * 0.04) / h;
-            let sample = self.at(sx, sy);
-            let i = 4 * ((sy * HEIGHT as f32) as usize).min(HEIGHT - 1) * WIDTH
-                + 4 * ((sx * WIDTH as f32) as usize).min(WIDTH - 1);
-            let frost = &self.frost[i..i + 3];
-            let (rx, ry) = (-0.49 + local * dx * 1.9, -0.87 + local * dy * 1.9);
-            let key = ((rx * nx + ry * ny) / (rx * rx + ry * ry).sqrt().max(0.001)).clamp(-1., 1.);
-            let focus = key.abs().powi(4);
-            let edge = (1. - depth.max(0.) / (h * 0.02).max(1.)).max(0.);
+            // Display-space port of library/glass/src/lens.wgsl. A ray
+            // inside the bevel moves *towards* the centre of the source.
+            // Dividing by 1 + sqrt avoids cancellation on the flat face.
+            let dip = h / 87.;
+            let d = depth.max(0.) / dip;
+            let span = (0.5 * radius / dip).min(20.);
+            let bevel = 1. - (d / span).clamp(0., 1.);
+            let b2 = bevel * bevel;
+            let sag = b2 / (1. + (1. - b2).sqrt());
+            let (dx, dy) = ((self.point.0 - u) * w, (self.point.1 - v) * h);
+            let reach = (1.5 * radius).min(80. * dip) * (1. + 1.5 * push);
+            let distance = (dx * dx + dy * dy) / reach.powi(2);
+            let contact = if hot > 0. && distance < 5. {
+                let t = ((5. - distance) / 1.5).clamp(0., 1.);
+                hot * (-0.564 * distance).exp2() * (t * t * (3. - 2. * t))
+            } else {
+                0.
+            };
+            let front = contact * (0.5 - (nx * dx + ny * dy) / reach).clamp(0., 1.);
+            let offset = sag * radius * (1. + front * 0.17);
+            let sx = u - nx * offset / w;
+            let sy = v - ny * offset / h;
+            let clear = t.clamp(0., 1.);
+            let a = sample(&self.frost, sx, sy);
+            let b = if clear == 0. {
+                a
+            } else {
+                sample(&self.thin, sx, sy)
+            };
+            let bg: [f32; 3] = std::array::from_fn(|k| a[k] + (b[k] - a[k]) * clear);
+            let luma = bg[0] * 0.0722 + bg[1] * 0.7152 + bg[2] * 0.2126;
+            let level = (0.52 - 0.395 * clear) * 255. + (0.504 + 0.451 * clear) * luma;
+            let sat = 0.96 + 0.10 * clear;
+            // Protect the small native black label over a dark rock. The
+            // lift falls to zero before the lip and on brighter photos.
+            let inner = ((stem + 0.3 * radius - px.abs()) / radius).clamp(0., 1.)
+                * ((radius - py.abs()) / (radius * 0.5)).clamp(0., 1.);
+            let level = level + (157. - level).max(0.) * inner;
+            let pitch = (nx.abs() + ny.abs()).max(0.001) / dip;
+            let reflection = gloss(d, ny.abs(), pitch);
             let z = (u * 9.).min(8.999);
             let k = z as usize;
             let wave = row[k] + z.fract() * (row[k + 1] - row[k]);
-            let light = (edge * (0.47 + 0.5 * focus)
-                + bevel * (0.08 + 0.22 * wave)
-                + local * (0.13 + 0.32 * edge)
-                + 0.12 * bevel * (-key).max(0.))
-            .min(1.);
-            let rim = 1. - 0.29 * (1. - (bevel - 0.55).abs() * 4.).max(0.);
-            // Preserve a readable center under the GDI label at both endpoints.
-            let veil = ((0.58 - 0.42 * t) * (1. - bevel))
-                .max(0.57 * (1. - (px.abs() / w - 0.059).max(0.) * 15.).max(0.) * (1. - bevel));
-            let coverage = (depth + 0.5).clamp(0., 1.);
+            let sheen = reflection * (0.90 + 0.10 * wave);
+            let light = contact * 0.14 + front * (0.29 * b2 * b2 + 0.23 * sheen);
+            let coverage = (0.5 + depth / (dip * pitch)).clamp(0., 1.);
             for k in 0..3 {
-                let f = (1. - t).clamp(0., 1.) * 0.74;
-                let shade = (sample[k] as f32 * (1. - f) + frost[k] as f32 * f) * rim;
-                let base = shade + (248. - shade) * veil;
-                let lit = base + (255. - base) * light;
-                let c = original[k] as f32 + (lit - original[k] as f32) * coverage;
-                *pixel |= (c.round() as u32) << (8 * k);
+                let c = level + (bg[k] - luma) * sat;
+                let exposed =
+                    c + sheen * (c * (-0.088 + 0.355 * clear) + 255. * (0.147 + 0.053 * clear));
+                let glint = (exposed / (0.60 - 0.30 * clear)).clamp(0., 306.);
+                let lit = (exposed + light * (glint - exposed)).clamp(0., 255.);
+                let color = original[k] as f32 + (lit - original[k] as f32) * coverage;
+                *pixel |= ((color + 0.5) as u32) << (8 * k);
             }
         }
         Frame {
@@ -143,27 +163,66 @@ impl Sample {
     }
 }
 
-// Two sliding sums, one per axis. This cost is paid when the dialog
-// loads the fixed-size gallery image, never on motion or redraw.
-fn frost(source: &[u8]) -> Vec<u8> {
-    fn pass(input: &[u8], width: usize, height: usize) -> Vec<u8> {
-        const R: usize = 10;
-        let mut dst = vec![0u8; input.len()];
-        for y in 0..height {
-            for k in 0..3 {
-                let at = |x: usize| input[4 * (width * y + x.min(width - 1)) + k] as i32;
-                let mut sum = (0..=2 * R).map(|i| at(i.saturating_sub(R))).sum::<i32>();
-                for x in 0..width {
-                    dst[4 * (height * x + y) + k] = (sum / 21) as u8;
-                    sum += at(x + R + 1) - at(x.saturating_sub(R));
+fn gloss(depth: f32, vertical: f32, pixel: f32) -> f32 {
+    if depth >= 8. {
+        return 0.;
+    }
+    let fall = (0.5 + (1. - depth) / pixel).clamp(0., 1.);
+    let direct = if depth < 1. {
+        fall * (1. - 0.75 * depth)
+    } else {
+        0.
+    };
+    let key = direct * ((vertical - 0.173648) / 0.826352).clamp(0., 1.);
+    let diffuse = ((vertical - 0.615661) / 0.384339).clamp(0., 1.) * (1. - depth * 0.125);
+    (key + diffuse / (1. + 11.333333 * (1. - diffuse))).min(1.)
+}
+
+// Texel centres and interpolation match the Android sampler. Avoid a
+// one-texel jitter when the pointer moves the highlight slowly.
+fn sample(src: &[u8], u: f32, v: f32) -> [f32; 3] {
+    let x = (u * WIDTH as f32 - 0.5).clamp(0., WIDTH as f32 - 1.);
+    let y = (v * HEIGHT as f32 - 0.5).clamp(0., HEIGHT as f32 - 1.);
+    let i = (x as usize).min(WIDTH - 2);
+    let j = (y as usize).min(HEIGHT - 2);
+    let dx = x - i as f32;
+    let dy = y - j as f32;
+    let at = (j * WIDTH + i) * 4;
+    let row = |n: usize| src[n] as f32 + dx * (src[n + 4] as f32 - src[n] as f32);
+    std::array::from_fn(|c| {
+        let a = row(at + c);
+        a + dy * (row(at + c + WIDTH * 4) - a)
+    })
+}
+
+// Three separable box passes approximate the two gallery diffusion
+// radii at the strip's 1.55 source pixels per DIP. Only paid at load.
+fn frost<const R: usize>(source: &[u8]) -> Vec<u8> {
+    fn blur<const R: usize>(src: &[u8], out: &mut [u8], w: usize, h: usize) {
+        for y in 0..h {
+            for c in 0..3 {
+                let get = |x: usize| src[4 * (w * y + x.min(w - 1)) + c] as i32;
+                let mut sum = (0..=2 * R).map(|i| get(i.saturating_sub(R))).sum::<i32>();
+                for x in 0..w {
+                    out[4 * (h * x + y) + c] = ((sum + R as i32) / (2 * R + 1) as i32) as u8;
+                    sum += get(x + R + 1) - get(x.saturating_sub(R));
                 }
             }
         }
-        dst
     }
-    pass(&pass(source, WIDTH, HEIGHT), HEIGHT, WIDTH)
+    let mut temp = vec![0; source.len()];
+    let mut result = vec![0; source.len()];
+    for i in 0..3 {
+        blur::<R>(
+            if i == 0 { source } else { &result },
+            &mut temp,
+            WIDTH,
+            HEIGHT,
+        );
+        blur::<R>(&temp, &mut result, HEIGHT, WIDTH);
+    }
+    result
 }
-
 fn stretch(velocity: f32) -> f32 {
     // At the peak of the toggle spring the back edge briefly sticks. Keep
     // the extension bounded even when the spring reverses before settling.
@@ -207,15 +266,22 @@ mod tests {
     }
     #[test]
     fn lens_bends_a_line_without_altering_the_uncovered_background() {
-        let sample = fixture();
+        let mut sample = fixture();
         let w = 600;
         let image = sample.paint(0., w, 100, false);
         assert_eq!(image.colors[2], 240);
         assert_eq!(image.colors[98 * w + 590], 240 << 16);
-        // On the upper bevel the bright blue stripe bends to the dark center.
-        let blue = |x: usize, y: usize| image.colors[y * w + x] & 255;
-        assert!(blue(220, 21) + 35 < blue(310, 21));
-        assert!(blue(220, 19) > blue(220, 21));
+        // Without refraction the blue stripe would dim monotonically
+        // towards the bottom. The upper rim brings the darker centre
+        // above the stripe. The probe stays outside the text mask.
+        for (clear, minimum) in [(false, 35), (true, 150)] {
+            sample.select(1., clear, false);
+            let frame = sample.paint(1., w, 100, false);
+            let blue = |y: usize| frame.colors[y * w + frame.label_x as usize + 58] & 255;
+            assert_eq!(blue(17), 240);
+            assert!(blue(19) + minimum < blue(26));
+            assert!(blue(35) < blue(26));
+        }
     }
     #[test]
     fn reversal_keeps_velocity_and_reduced_motion_settles_without_a_timer() {

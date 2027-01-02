@@ -12,24 +12,24 @@ BEGIN
     PUSHBUTTON "R&eplace taskbar…", 129, 116, 28, 99, 17
     PUSHBUTTON "Rest&ore Windows", 130, 220, 28, 100, 17
 
-    LTEXT "&Window", 125, 14, 60, 72, 11
-    COMBOBOX 110, 14, 74, 246, 125, CBS_DROPDOWNLIST | WS_VSCROLL | WS_TABSTOP
-    PUSHBUTTON "Re&fresh", 111, 266, 73, 62, 15
-    RTEXT "", 121, 89, 60, 239, 11, SS_NOPREFIX
+    LTEXT "LiquidDroid glass", 127, 14, 58, 106, 11
+    RTEXT "Sample only. Press to compare Regular and Clear.", -1, 120, 58, 208, 11
+    CONTROL "Regular glass sample", 119, "Button", BS_OWNERDRAW | WS_TABSTOP, 14, 72, 314, 46
 
-    LTEXT "Window backdrop", 126, 14, 99, 314, 11
-    AUTORADIOBUTTON "&Acrylic", 122, 14, 114, 96, 14, WS_GROUP | WS_TABSTOP
-    AUTORADIOBUTTON "&Mica", 123, 121, 114, 96, 14
-    AUTORADIOBUTTON "Mica A&lt", 124, 228, 114, 100, 14
-    LTEXT "", 112, 14, 133, 314, 12, SS_NOPREFIX | WS_GROUP
-    PUSHBUTTON "Try for &15 s", 120, 14, 150, 100, 21
-    CONTROL "A&pply", 113, "Button", BS_OWNERDRAW | WS_TABSTOP, 121, 150, 100, 21
-    PUSHBUTTON "&Restore", 114, 228, 150, 100, 21
-    LTEXT "", 115, 14, 178, 314, 21, SS_NOPREFIX
+    LTEXT "&Window", 125, 14, 129, 72, 11
+    COMBOBOX 110, 14, 143, 246, 125, CBS_DROPDOWNLIST | WS_VSCROLL | WS_TABSTOP
+    PUSHBUTTON "Re&fresh", 111, 266, 142, 62, 15
+    RTEXT "", 121, 89, 129, 239, 11, SS_NOPREFIX
 
-    LTEXT "LiquidDroid glass", 127, 14, 205, 106, 11
-    RTEXT "Sample only. Press to compare Regular and Clear.", -1, 120, 205, 208, 11
-    CONTROL "Regular glass sample", 119, "Button", BS_OWNERDRAW | WS_TABSTOP, 14, 219, 314, 46
+    LTEXT "Window backdrop", 126, 14, 168, 314, 11
+    AUTORADIOBUTTON "&Acrylic", 122, 14, 183, 96, 14, WS_GROUP | WS_TABSTOP
+    AUTORADIOBUTTON "&Mica", 123, 121, 183, 96, 14
+    AUTORADIOBUTTON "Mica A&lt", 124, 228, 183, 100, 14
+    LTEXT "", 112, 14, 202, 314, 12, SS_NOPREFIX | WS_GROUP
+    PUSHBUTTON "Try for &15 s", 120, 14, 219, 100, 21
+    CONTROL "A&pply", 113, "Button", BS_OWNERDRAW | WS_TABSTOP, 121, 219, 100, 21
+    PUSHBUTTON "&Restore", 114, 228, 219, 100, 21
+    LTEXT "", 115, 14, 247, 314, 21, SS_NOPREFIX
 
     GROUPBOX "Windows settings", -1, 14, 273, 314, 37
     PUSHBUTTON "&Transparency effects", 116, 22, 286, 122, 17
