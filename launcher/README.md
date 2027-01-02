@@ -139,13 +139,15 @@ Open **Wallpaper and clock**. Choose Classic for the analog clock and calendar, 
 
 Add **Files**, **Photos** or **Wallpaper** under **Control Center → Edit**. These route to installed apps through standard Android intents. Devices without a matching app show an unavailable message. Liquid Home never asks for file or photo access.
 
-### Notification shortcuts
+### Alerts and notification settings
 
-In Control Center choose **Notifications**, or add it under **Edit → Add a control**. Search by app name or package to open Android’s notification settings for that app. Holding an app on Home also offers **Notification settings**. The panel uses the existing launcher catalog and works without notification access. Reading alerts and changing the system notification shade are outside Liquid Home’s scope.
+Pull from the upper right *inside Home* or use the controls button, then choose **Notifications**. With access off you can still search apps and open per-app Android settings. To view alerts, tap **Connect Alerts → Open Android settings**, select **Liquid Home · Alerts** and confirm the Android warning. If Android restricts listener access or you decline, use the system shade. This grant is separate from **Liquid Home · Now Playing** and from permission to post notifications.
+
+The unlocked, foreground panel shows up to 40 recent current-user alerts, omitting secret entries and group summaries. Android can also redact sensitive content. **Open** sends the posting app’s activity intent if available. **Dismiss** asks Android to cancel a clearable, non-ongoing alert. Both recheck the live notification, access and keyguard. Replies, protected actions and the full shade stay in Android. Choose **Manage alert access** or Android’s **Special app access → Notification access** to revoke access. Device wording varies.
 
 ## Privacy and platform limits
 
-Android grants notification listeners broad access. Liquid Home observes active media sessions, requests no notification types on systems with filtering, and implements no notification processing. It stores no media history and fetches no external artwork. Layout and appearance stay in private app storage. The app requests normal audio adjustment permission. It has no network permission, overlay, accessibility service or privileged system settings write.
+Android grants notification listeners broad access. The media listener requests no notification types where filtering is supported. The separate alerts listener invalidates the visible list on changes, retains no history and reads active rows only for the open panel. Home clears its list when paused, locked or disconnected and protects that window from capture. Android owns sleep, wake, authentication and the secure lock screen. Home never requests keyguard dismissal or draws over it. On returning from sleep it closes controls and gently reveals Home after unlock unless motion is reduced. It stores no media history and fetches no external artwork. Layout and appearance stay in private app storage. The app requests normal audio adjustment permission. It has no network permission, overlay, accessibility service or privileged system settings write.
 
 Android owns the Home role, Quick Settings, Recents, status bar and final app launch transitions. The launcher supplies icon bounds for supported transitions and springs its own Home scene around the tapped icon. Launch requests go to Android immediately. Reduced motion and untouched Android icons skip the launcher effect. The catalog uses current-user `LauncherApps` activities and a scoped launcher query. The interface is in English. Work profiles, private space, notification badges, folders and third-party widgets are outside this version.
 

@@ -36,7 +36,7 @@ import kotlin.math.roundToLong
 internal fun MediaPermission(host: HomeActivity, visible: Boolean, close: () -> Unit) {
     HomeConfirmation(visible, "Show Now Playing",
         "Android requires notification access to find active players. This broad permission is optional. " +
-            "Liquid Home uses it for media sessions only. It does not read or save notification content. " +
+            "Choose Liquid Home · Now Playing for media sessions. Alerts has a separate permission. " +
             "You can revoke access in Android settings at any time.",
         "Open Android settings", "Not now", destructive = false, close = close) {
         close()

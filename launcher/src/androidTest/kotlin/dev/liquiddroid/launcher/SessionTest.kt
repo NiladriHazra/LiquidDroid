@@ -244,6 +244,11 @@ class SessionTest {
                 await("single notification shortcut") { node("Not Playing") == null && node("Internet") == null }
                 click("Notifications")
                 visible("System settings")
+                click("Connect Alerts")
+                visible("Show alerts in Home")
+                click("Not now")
+                visible("Connect Alerts")
+                assertFalse(host.alertsGranted())
                 visible("Done")
                 capture("notification-settings")
                 click("Done")

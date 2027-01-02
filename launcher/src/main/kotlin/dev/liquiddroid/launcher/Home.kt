@@ -237,6 +237,19 @@ internal fun LiquidHome(host: HomeActivity) {
         preview
     }
     val style = scene.style
+    // Only reveal Home after Android has dismissed its own keyguard.
+    val reveal = remember { Animatable(1f) }
+    LaunchedEffect(host.wake) {
+        if (host.wake > 0) {
+            home.showControls(false)
+            home.finishSettle()
+            if (!style.quiet) {
+                reveal.snapTo(0f)
+                reveal.animateTo(1f, tween(310, easing = HomeEase))
+            }
+        }
+    }
+    LaunchedEffect(style.quiet) { if (style.quiet) reveal.snapTo(1f) }
     val backdrop = if (PortableLenses) rememberRuneBackdrop() else null
     var window by remember { mutableStateOf(IntSize.Zero) }
     val photo = rememberPhoto(style.sky.file)
@@ -368,7 +381,7 @@ internal fun LiquidHome(host: HomeActivity) {
                             // Keep the actual Home scene faintly visible while the controls
                             // move in. Reuse a small quantized set of effects during the drag.
                             renderEffect = blur?.get((scene.controls * 8f).toInt().coerceIn(0, 8))
-                            alpha = 1f - scene.controls * (if (blur == null) 1f else .66f)
+                            alpha = (1f - scene.controls * (if (blur == null) 1f else .66f)) * (.55f + .45f * reveal.value)
                             if (!style.quiet) {
                                 if (launch != null) {
                                     transformOrigin = TransformOrigin(
@@ -376,7 +389,7 @@ internal fun LiquidHome(host: HomeActivity) {
                                         (launch.y / size.height.coerceAtLeast(1f)).coerceIn(0f, 1f)
                                     )
                                 } else transformOrigin = TransformOrigin.Center
-                                scaleX = 1f - scene.controls * .06f + zoom.value * .098f
+                                scaleX = 1f - scene.controls * .06f + zoom.value * .098f - .046f * (1f - reveal.value)
                                 scaleY = scaleX
                             }
                         }

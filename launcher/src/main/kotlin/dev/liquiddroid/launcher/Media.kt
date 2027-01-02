@@ -60,10 +60,16 @@ internal class Sessions(
     var granted by mutableStateOf(false)
         private set
     private val updates = MediaSessionManager.OnActiveSessionsChangedListener { list ->
-        if (listening) connect(list.orEmpty())
+        if (listening) {
+            if (hasAccess()) connect(list.orEmpty()) else {
+                stop()
+                granted = false
+            }
+        }
     }
 
-    private fun hasAccess() = runCatching {
+    private val appContext = context.applicationContext
+    private fun hasAccess() = appContext.unlocked() && runCatching {
         access.isNotificationListenerAccessGranted(component)
     }.getOrDefault(false)
 
