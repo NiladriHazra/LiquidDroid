@@ -348,6 +348,8 @@ impl Studio {
 #[wasm_bindgen]
 pub struct Surface {
     app: AppHandle<Studio>,
+    #[cfg(target_arch = "wasm32")]
+    island: rune::IslandHandle,
     stats: Rc<Stats>,
 }
 
@@ -486,6 +488,9 @@ impl Surface {
     }
     pub fn close(&self) {
         self.stats.panes.close();
+        #[cfg(target_arch = "wasm32")]
+        self.island.unmount();
+        #[cfg(not(target_arch = "wasm32"))]
         self.app.quit();
     }
 }
@@ -523,7 +528,6 @@ pub fn mount(
             stats: init,
             ..Studio::default()
         })
-        .canvas_id(canvas_id)
         .transparent(software)
         .cpu_first(if software {
             rune::CpuFirst::Only
@@ -551,7 +555,20 @@ pub fn mount(
         Some(url) => app.font_url(&url),
         None => app,
     };
-    let handle = app.handle();
-    app.try_run().map_err(|e| JsValue::from_str(&e))?;
-    Ok(Surface { app: handle, stats })
+    // No component owns the document's event loop. Closing the first
+    // canvas must leave siblings live and allow another mount on its node.
+    #[cfg(target_arch = "wasm32")]
+    {
+        let (app, island) =
+            rune::web::mount_island(canvas_id, app).map_err(|e| JsValue::from_str(&e))?;
+        Ok(Surface { app, island, stats })
+    }
+    #[cfg(not(target_arch = "wasm32"))]
+    {
+        let handle = app.handle();
+        app.canvas_id(canvas_id)
+            .try_run()
+            .map_err(|e| JsValue::from_str(&e))?;
+        Ok(Surface { app: handle, stats })
+    }
 }
