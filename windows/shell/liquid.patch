@@ -964,7 +964,9 @@
 +        Self { t3: false, claude: false, codex: false, sources: vec![], number: Number::Fullest, count: Count::Left, detail: Detail::Rings, warn: true, accounts: BTreeMap::new() }
 --- a/crates/core/src/lib.rs
 +++ b/crates/core/src/lib.rs
-@@ -28 +28 @@
+@@ -2,0 +3 @@
++pub mod appearance;
+@@ -28 +29 @@
 -pub const APP: &str = "Smooth";
 +pub const APP: &str = "LiquidDroid Shell";
 --- a/crates/motion/Cargo.toml
@@ -2004,6 +2006,9 @@
 +            Act::RestartExplorer => {}
 --- a/crates/shell/src/app.rs
 +++ b/crates/shell/src/app.rs
+@@ -14 +14 @@
+-use smooth_core::config::{Agents, Config, DiskShows, Edge, Glass, Hide, Island, MotionSpeed, MotionStyle, Seat, Theme};
++use smooth_core::config::{Agents, Config, DiskShows, Edge, Glass, Hide, Island, MotionSpeed, MotionStyle, Seat};
 @@ -169 +169,2 @@
 -    walls: HashMap<isize, Rc<Bitmap>>,
 +    walls: HashMap<isize, (Rc<Bitmap>, Option<smooth_compose::lens::Bands<Rc<Bitmap>>>)>,
@@ -2066,10 +2071,21 @@
 +                self.walls = blurred.into_iter().map(|(id, p, thin)| {
 +                    (id, (Bitmap::new(p.w,p.h,p.bgra),thin.map(|b|b.map(|t|Bitmap::new(t.w,t.h,t.bgra)))))
 +                }).collect();
-@@ -1207 +1240 @@
+@@ -1181,5 +1214 @@
+-        let dark = match cfg.look.theme {
+-            Theme::Dark => true,
+-            Theme::Light => false,
+-            Theme::Auto => sys.dark,
+-        };
++        let dark = smooth_core::appearance::dark(cfg.look.theme, sys.dark);
+@@ -1207 +1236 @@
 -        self.st.cfg.look.glass == Glass::Wallpaper || (self.st.cfg.look.glass == Glass::Live && !util::win11())
 +        matches!(self.st.cfg.look.glass, Glass::Wallpaper | Glass::Clear) || (self.st.cfg.look.glass == Glass::Live && !util::win11())
-@@ -1213,2 +1246,8 @@
+@@ -1209,0 +1239,3 @@
++        // A completed wallpaper job can beat the queued 25 ms refresh.
++        // This pass already uses the latest settings on every screen.
++        self.cancel(Tick::Restyle);
+@@ -1213,2 +1245,8 @@
 -            let wall = self.walls.get(&s.m.id).filter(|_| use_wall);
 -            let _ = s.restyle(&self.st, self.motion, solid, wall);
 +            let plates = self.walls.get(&s.m.id);
@@ -2080,22 +2096,22 @@
 +            // being decoded, including at startup and during a theme switch.
 +            let pending = use_wall && wall.is_none();
 +            let _ = s.restyle(&self.st, self.motion, solid || pending, wall, edge, thin);
-@@ -1219 +1258 @@
+@@ -1219 +1257 @@
 -        let v = if self.wallpaper_glass() { self.screens.iter().map(|s| (s.m.id, s.m.x, s.m.y, s.m.w, s.m.h)).collect() } else { vec![] };
 +        let v = if !self.solid() { self.screens.iter().map(|s| (s.m.id, s.m.x, s.m.y, s.m.w, s.m.h, s.scale)).collect() } else { vec![] };
-@@ -1221 +1260,3 @@
+@@ -1221 +1259,3 @@
 -        jobs::wallpaper(&self.link, main, v);
 +        use smooth_compose::material::Finish;
 +        let finish=if self.st.cfg.look.glass==Glass::Clear {Finish::Clear} else if self.wallpaper_glass() {Finish::Regular} else {Finish::Live};
 +        jobs::wallpaper(&self.link, main, v, finish, self.st.pal.dark, self.wall_epoch.clone());
-@@ -1258,0 +1300 @@
+@@ -1258,0 +1299 @@
 +            self.work_bounds();
-@@ -1312,0 +1355 @@
+@@ -1312,0 +1354 @@
 +        keys::TRAY.store(on && self.st.replacing, Relaxed);
-@@ -1315 +1358 @@
+@@ -1315 +1357 @@
 -        let alt_tab = !self.run.trial && g.alt_tab;
 +        let alt_tab = on && g.alt_tab;
-@@ -1327,0 +1371,31 @@
+@@ -1327,0 +1370,31 @@
 +    // Explorer owns the real notification area. Reveal it without capturing
 +    // other programs' icon messages, and without persisting any preference.
 +    pub fn toggle_taskbar(&mut self) {
@@ -2127,9 +2143,9 @@
 +        self.after(Tick::Display, 500);
 +        true
 +    }
-@@ -1330 +1403,0 @@
+@@ -1330 +1402,0 @@
 -        self.take_keys();
-@@ -1333,2 +1406,9 @@
+@@ -1333,2 +1405,9 @@
 -        if on && g.replace_taskbar {
 -            taskbar::hide();
 +        self.st.replacing = on && g.replace_taskbar;
@@ -2141,13 +2157,13 @@
 +                    "Windows could not hand over the taskbar. LiquidDroid is running in preview."));
 +                return;
 +            }
-@@ -1336,3 +1415,0 @@
+@@ -1336,3 +1414,0 @@
 -            // Better before there is a tray host of ours in between, but not at any price.
 -            taskbar::finish(Duration::from_millis(300));
 -            tray::start(self.link.post(Msg::Tray));
-@@ -1343,0 +1421 @@
+@@ -1343,0 +1420 @@
 +        self.take_keys();
-@@ -1344,0 +1423,13 @@
+@@ -1344,0 +1422,13 @@
 +    }
 +    // Preview occupies only the usable work area on each display. Its
 +    // invisible hit region must end before the native taskbar as well.
@@ -2161,16 +2177,16 @@
 +                self.dirty |= topic::ALL;
 +            }
 +        }
-@@ -1347,0 +1439 @@
+@@ -1347,0 +1438 @@
 +        self.work_bounds();
-@@ -1350 +1442 @@
+@@ -1350 +1441 @@
 -        let on = c.bar.reserve_space && c.bar.hide == Hide::Never && c.general.replace_taskbar && !self.run.trial;
 +        let on = c.bar.reserve_space && c.bar.hide == Hide::Never && self.st.replacing && !self.st.reveal_tray;
-@@ -1391,0 +1484,3 @@
+@@ -1391,0 +1483,3 @@
 +    pub fn current_window(&self,h:isize)->bool{
 +        self.st.wins.iter().find(|w|w.hwnd==h).is_some_and(|w|wins::current(h,w.pid))
 +    }
-@@ -1432,0 +1528,13 @@
+@@ -1432,0 +1527,13 @@
 +        if !self.switch_all.is_empty() && list!=st.wins {
 +            // Retain order and the user's selected owner when another
 +            // window closes. Do not adopt a different app's recycled HWND.
@@ -2184,14 +2200,19 @@
 +                .unwrap_or_else(||st.selected.min(st.switch.len().saturating_sub(1)));
 +            self.dirty|=topic::VIEW;
 +        }
-@@ -1559 +1667 @@
+@@ -1559 +1666 @@
 -        (util::monitor_at(x, y) == s.m.id).then_some(if self.st.cfg.bar.edge == Edge::Bottom { s.m.y + s.m.h - y } else { y - s.m.y })
 +        (util::monitor_at(x, y) == s.m.id).then_some(if self.st.cfg.bar.edge == Edge::Bottom { s.m.y + (s.ctx.h * s.scale).round() as i32 - y } else { y - s.m.y })
-@@ -1587,0 +1696 @@
+@@ -1587,0 +1695 @@
 +        if !self.st.cfg.bar.order.contains(&Island::ScreenTime) { return; }
-@@ -2122 +2231,2 @@
+@@ -2117 +2225,3 @@
+-        if was.look != now.look || was.general.language != now.general.language {
++        use smooth_core::appearance::{refresh, Refresh};
++        let appearance = refresh(&was.look, &now.look, self.st.look.dark);
++        if appearance != Refresh::Reuse || was.general.language != now.general.language {
+@@ -2122 +2232,2 @@
 -            if was.look.glass != now.look.glass {
-+            if was.look.glass != now.look.glass || was.look.theme != now.look.theme {
++            if appearance == Refresh::Wallpaper {
 +                self.walls.clear();
 --- a/crates/shell/src/guard.rs
 +++ b/crates/shell/src/guard.rs
@@ -3800,7 +3821,9 @@
 +++ b/crates/shell/src/views/mod.rs
 @@ -9,0 +10 @@
 +pub mod switch_layout;
-@@ -156,0 +158,9 @@
+@@ -100,0 +102 @@
++        What::Settings(Page::Look) => VIEW | EDIT | ICONS | UPDATE | WALL,
+@@ -156,0 +159,9 @@
 +/// Available space after reserving the actual bar when panels float.
 +/// Keep this in sync with layout::popover so both paint paths agree.
 +pub(super) fn room(st:&State,ctx:Ctx)->(f32,f32) {
@@ -3810,12 +3833,12 @@
 +    ((ctx.w-24.).max(1.),(ctx.h-inset).max(1.))
 +}
 +
-@@ -173,2 +183,2 @@
+@@ -173,2 +184,2 @@
 -        What::Settings(_) => (settings::W.min(ctx.w - 24.0), settings::H.min(ctx.h - 90.0)),
 -        What::Welcome(_) => welcome::SIZE,
 +        What::Settings(_) => { let r = settings::frame(st, ctx); (r.w, r.h) },
 +        What::Welcome(_) => (welcome::SIZE.0.min(ctx.w-24.),welcome::SIZE.1.min(ctx.h-24.)),
-@@ -195 +205 @@
+@@ -195 +206 @@
 -        _ => 28.0,
 +        _ => 32.0,
 --- a/crates/shell/src/views/quick.rs

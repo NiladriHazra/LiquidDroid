@@ -573,6 +573,7 @@ fn verify_appearance(
     scale: f32,
     report: &mut String,
 ) -> Result<()> {
+    use smooth_core::appearance::{dark, refresh, Refresh};
     use smooth_core::config::Theme;
     let (w, h) = if scale <= 1.25 {
         (984., 501.)
@@ -633,12 +634,11 @@ fn verify_appearance(
         let mapped = t.elapsed().as_nanos();
         assert_eq!(st.cfg.look.theme, values[index]);
         let t = Instant::now();
-        let dark = match st.cfg.look.theme {
-            Theme::Dark => true,
-            Theme::Light => false,
-            Theme::Auto => st.look.dark,
-        };
-        st.pal = Palette::new(dark, st.accent, st.cfg.look.tint);
+        st.pal = Palette::new(
+            dark(st.cfg.look.theme, st.look.dark),
+            st.accent,
+            st.cfg.look.tint,
+        );
         surface.glass.style(style, &st.pal)?;
         let styled = t.elapsed().as_nanos();
         surface.update(&cx!(), &panel, r, views::topic::ALL, None)?;
@@ -691,12 +691,7 @@ fn verify_appearance(
     for i in 0..36 {
         let theme = values[i % values.len()];
         st.cfg.look.theme = theme;
-        let dark = match theme {
-            Theme::Dark => true,
-            Theme::Light => false,
-            Theme::Auto => st.look.dark,
-        };
-        st.pal = Palette::new(dark, st.accent, st.cfg.look.tint);
+        st.pal = Palette::new(dark(theme, st.look.dark), st.accent, st.cfg.look.tint);
         let t = Instant::now();
         surface.redo(&cx!(), style)?;
         let elapsed = t.elapsed().as_nanos();
@@ -705,6 +700,34 @@ fn verify_appearance(
         }
     }
     sample(report, "theme_rebuild", scale, &mut rebuild);
+
+    // A change to or from Like Windows can leave the palette unchanged.
+    // It must still recheck the selected radio button.
+    assert_ne!(views::topics(&panel) & views::topic::WALL, 0);
+    let mut reuse = Vec::new();
+    for i in 0..36 {
+        let index = if i % 2 == 0 {
+            usize::from(!st.look.dark)
+        } else {
+            2
+        };
+        let before = st.cfg.look.clone();
+        st.cfg.look.theme = values[index];
+        assert_eq!(refresh(&before, &st.cfg.look, st.look.dark), Refresh::Reuse);
+        let t = Instant::now();
+        surface.update(&cx!(), &panel, r, views::topic::ALL, None)?;
+        let elapsed = t.elapsed().as_nanos();
+        if i >= 6 {
+            reuse.push(elapsed);
+        }
+        for (j, (place, _)) in choices.iter().enumerate() {
+            assert_eq!(
+                surface.page.spot(*place).unwrap().role,
+                Role::Radio(j == index)
+            );
+        }
+    }
+    sample(report, "theme_reuse", scale, &mut reuse);
 
     // Changing material keeps the same theme targets. No dead Tint
     // control should remain with Solid or reduced transparency.
