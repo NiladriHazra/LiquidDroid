@@ -98,17 +98,7 @@ internal fun AppIcon(
             art == null && result.second -> Text(app.name.take(1), color = Color.White,
                 fontSize = 22.sp, fontWeight = FontWeight.Medium)
             art == null -> Unit
-            glass -> {
-                // In a mixed grid the animated lens shares a render pass with
-                // stock drawables. Isolate only its foreground so changing
-                // motion policy cannot change their rounding or clip its rim.
-                val glyph = if (!PortableLenses && !style.styling.full) Modifier.graphicsLayer {
-                    compositingStrategy = CompositingStrategy.Offscreen
-                } else Modifier
-                Box(Modifier.fillMaxSize().then(glyph).clip(shape)) {
-                    GlyphLayer(art, treatment, Color(ink))
-                }
-            }
+            glass -> IconFace(shape, art, treatment) { GlyphLayer(art, treatment, Color(ink), it) }
             else -> Canvas(Modifier.fillMaxSize()) {
                 val side = this.size.width.roundToInt()
                 drawImage(art.full, dstSize = IntSize(side, side), filterQuality = FilterQuality.Medium)
@@ -123,26 +113,47 @@ internal fun AppIcon(
 }
 
 @Composable
-private fun GlyphLayer(art: Artwork, treatment: IconTreatment, accent: Color) {
+private fun GlyphLayer(art: Artwork, treatment: IconTreatment, accent: Color, dark: Boolean) {
     val light = LocalLight.current
     val color = treatment == IconTreatment.ColorGlass
     val tinted = treatment == IconTreatment.Tinted
     val symbol = art.symbol ?: art.full
     // Preserve interior detail in adaptive foregrounds without a dedicated monochrome resource.
-    val shade = remember(art, treatment, accent) {
+    val boost = art.symbol != null && !LocalStyle.current.solid && LocalWallpaperFrame.current != null
+    val shade = remember(art, treatment, accent, dark, boost) {
+        val ink = when {
+            !tinted -> Color.White
+            dark || !boost -> accent
+            else -> lerp(accent, Color.White, .30f)
+        }
         if (color) null
-        else if (art.monochrome) ColorFilter.tint(if (tinted) accent else Color.White)
+        else if (art.monochrome || art.levels.high - art.levels.low < 17) ColorFilter.tint(when {
+            !dark -> ink
+            !tinted -> Color(0xff10203b)
+            else -> Color(ink.red * .27f, ink.green * .22f, ink.blue * .31f)
+        })
         else ColorFilter.colorMatrix(ColorMatrix().apply {
             setToSaturation(0f)
             for (row in 0..2) {
-                for (col in 0..2) this[row, col] = this[row, col] * .59f
-                val hue = if (!tinted) 1f else when (row) {
-                    0 -> accent.red
-                    1 -> accent.green
-                    else -> accent.blue
+                val hue = when (row) {
+                    0 -> ink.red
+                    1 -> ink.green
+                    else -> ink.blue
                 }
-                this[row, 4] = 104f * hue
-                if (tinted) for (col in 0..2) this[row, col] = this[row, col] * hue
+                // Keep the original features of a layered icon when it
+                // lacks a monochrome drawable, including low-contrast rules
+                // in a memo or the hands of a clock. Reverse only the ink
+                // ramp on a light backing. Preserve the legacy tile path.
+                val levels = art.levels
+                val gain = (207f / (levels.high - levels.low)).coerceAtMost(3.8f)
+                val mid = (levels.high + levels.low) * .5f
+                // Put the dominant part of the mark on the contrasting
+                // end of the ramp, even for a dark logo with light detail.
+                val invert = dark == (levels.median >= mid)
+                val range = if (!boost) .59f else if (invert) -gain else gain
+                val base = if (!boost) 104f else (if (dark) 117f else 146f) - mid * range
+                for (col in 0..2) this[row, col] *= hue * range
+                this[row, 4] = base * hue
             }
         })
     }
@@ -150,7 +161,7 @@ private fun GlyphLayer(art: Artwork, treatment: IconTreatment, accent: Color) {
     val highlight = remember { ColorFilter.tint(Color.White) }
     val shine = remember { Brush.verticalGradient(
         0f to Color.White.copy(.98f), .25f to Color.White.copy(.98f),
-        .66f to Color.White.copy(.62f), 1f to Color.White.copy(.86f)
+        .66f to Color.White.copy(.86f), 1f to Color.White.copy(.95f)
     ) }
     Canvas(Modifier.fillMaxSize().then(if (color) Modifier else Modifier.graphicsLayer {
         compositingStrategy = CompositingStrategy.Offscreen
@@ -171,7 +182,7 @@ private fun GlyphLayer(art: Artwork, treatment: IconTreatment, accent: Color) {
             }
             if (!opaqueTile && !color) {
                 translate(-step * (.32f - tilt.x), -step) {
-                    drawImage(symbol, dstSize = target, colorFilter = highlight, alpha = .75f)
+                    drawImage(symbol, dstSize = target, colorFilter = highlight, alpha = if (dark) .33f else .75f)
                 }
             }
             drawImage(symbol, dstSize = target, colorFilter = shade, filterQuality = FilterQuality.Medium)
