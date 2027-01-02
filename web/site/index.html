@@ -7,11 +7,18 @@
   <title>Dock · LiquidDroid for Web</title>
   <meta name="description" content="Try LiquidDroid controls in a live Rune scene. Experiment with light, motion and refraction, then copy the code.">
   <link rel="icon" href="./mark.svg">
-  <link rel="modulepreload" href="./liquiddroid/rune.js">
+  <link rel="modulepreload" href="./liquiddroid/surface-core.js">
+  <link rel="modulepreload" href="./liquiddroid/surface-light.js">
+  <link rel="modulepreload" href="./liquiddroid/surface-lens.js">
+  <link rel="modulepreload" href="./live-glass.js">
+  <link rel="modulepreload" href="./snippets.js">
+  <link rel="modulepreload" href="./catalog.js">
   <link rel="preload" href="./type/DM-Sans.ttf" as="font" type="font/ttf" crossorigin>
   <link rel="preload" href="./liquiddroid/lagoon.svg" as="image" fetchpriority="high">
   <link rel="stylesheet" href="./style.css">
   <link rel="stylesheet" href="./workbench.css">
+  <link rel="stylesheet" href="./optical-bench.css">
+  <link rel="stylesheet" href="./live-glass.css">
   <script type="module" src="./studio.js"></script>
 </head>
 <body>
@@ -45,6 +52,7 @@
         <h1 aria-live="polite" aria-atomic="true">Dock</h1>
       </div>
       <div class="move">
+        <button type="button" id="catalog-trigger" aria-controls="sidebar" aria-expanded="false" aria-label="Browse components" data-icon="menu" class="icon-button"></button>
         <button id="prev" data-icon="left" class="icon-button" aria-label="Previous component"></button>
         <button id="next" data-icon="right" class="icon-button" aria-label="Next component"></button>
       </div>
@@ -74,7 +82,11 @@
           <div id="boot" role="status">Loading preview…</div>
           <span id="fps" aria-hidden="true" hidden>Idle</span>
           <div id="playground" hidden>
-            <div id="glass-bar" role="group" aria-label="Gallery wallpapers">
+            <button type="button" id="examples" aria-expanded="false" aria-controls="scenes"><span>Tab bar</span><svg aria-hidden="true" width="16" height="16" viewBox="0 0 16 16"><path d="m4 6 4 4 4-4" stroke="currentColor" stroke-width="1.6" fill="none" stroke-linecap="round" stroke-linejoin="round"/></svg></button>
+            <div role="group" aria-label="Example scenes" id="scenes" hidden></div>
+            <div id="live"></div>
+            <div id="quick-search" hidden><input type="search" autocomplete="off" placeholder="Find a tab" aria-label="Find a tab"><div></div></div>
+            <div id="glass-bar" hidden role="group" aria-label="Gallery wallpapers">
               <button data-icon="left" aria-label="Previous wallpaper"></button>
               <span aria-live="polite">Pearl</span>
               <button data-icon="right" aria-label="Next wallpaper"></button>
@@ -116,8 +128,9 @@
         </div>
         <div id="optical">
           <label class="dial color-dial">
-            <span>Tint</span><input type="color" id="tint" aria-label="Glass tint" value="#1a1a1b"><span id="tint-hex">#1a1a1b</span>
+            <span>Tint</span><input type="color" id="tint" aria-label="Glass tint" value="#1a1a1b"><span id="tint-hex">Auto</span>
           </label>
+          <button id="auto-tint" type="button" hidden>Use automatic tint</button>
           <div class="toggles">
             <label>Follow pointer<input type="checkbox" role="switch" id="follow"></label>
             <label>Show FPS<input type="checkbox" role="switch" id="show-fps" checked></label>

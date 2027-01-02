@@ -1,11 +1,11 @@
 import {download as saveFile} from './download.js'
 import {inspector,glassDefaults,drawMeter} from './controls.js'
-import {mountGlassSurface} from './liquiddroid/surface-core.js'
+import {liveGlass} from './live-glass.js'
 import {surfaceItem,artworkFiles,reactExample,domExample,aiExample} from './snippets.js'
-import {mount} from './liquiddroid/index.js'
 import {catalog} from './catalog.js'
 import {iconFor,glyph} from './glyphs.js'
 import {caption,highlight,htmlExample,instructions,rustFile,rustLine} from './examples.js'
+import {opticalBench} from './optical-bench.js'
 import {bench} from './timing.js'
 
 const $=selector=>document.querySelector(selector)
@@ -28,6 +28,16 @@ function applyTheme(theme) {
   $('#theme').setAttribute('aria-label',theme==='light'?'Use dark theme':'Use light theme')
 }
 if(embedded){
+  window.addEventListener('message',event=>{
+    if(event.origin!==location.origin||event.source!==parent||event.data?.type!=='liquiddroid-action')return
+    switch(event.data.action){
+      case 'components':if(narrow.matches)drawer(true);else finder.focus();break
+      case 'guide':$('#guide').click();break
+      case 'timing':
+        $('#bench-link').click()
+        break
+    }
+  })
   document.documentElement.classList.add('embedded')
   applyTheme(params.get('theme'))
   window.addEventListener('message',e=>{
@@ -47,14 +57,21 @@ let engine, current, artwork='lagoon', artUrl, update=0, pan=.5
 let sourceLang='react', sourceRevision=0, mounted=false, notification
 const jobs=bench(()=>engine,()=>({component:current.id,name:current.name,backdrop:artwork,...settings}))
 const defaultImage='./liquiddroid/lagoon.svg'
-let pendingArt=defaultImage, glass, started=false, configFrame=0
+let pendingArt=defaultImage, started=false, configFrame=0
 const meter=drawMeter($('#fps'),()=>engine?.metrics())
-const form=inspector(settings,adjust,visible=>meter(visible&&current!==surfaceItem))
+const glass=liveGlass($('#playground'),()=>{paintSurface(); if(!$('#code').hidden)writeCode()},value=>{$('.value').textContent=value})
+const optics=opticalBench($('#measure'),()=>({scene:glass.scene,settings,artwork,pan,
+  stage:$('#playground'),update:patch=>glass.update(patch)}))
+const form=inspector(settings,adjust,visible=>{
+  meter(visible&&current!==surfaceItem&&mounted)
+  if(current===surfaceItem)paintSurface()
+})
 
 function artworkName(){
   return {pearl:'Pearl',ink:'Pearl Dark',lagoon:'Lagoon',file:'Your photo'}[artwork]
 }
 function paintSurface(){
+  optics.reset()
   const container=$('#playground'),bar=$('#glass-bar')
   container.style.backgroundImage='url("'+pendingArt+'")'
   // Portrait art generally fits the stage horizontally. Move along the
@@ -64,18 +81,21 @@ function paintSurface(){
   bar.style.color=settings.appearance==='dark'?'white':'#111'
   bar.style.textShadow=settings.appearance==='dark'?'0 1px 4px #0007':'none'
   bar.querySelector('[aria-live]').textContent=artworkName()
-  const values={...settings,radius:37,backdrop:pendingArt,backdropRoot:container,backdropPosition:position}
-  if(glass)glass.update(values)
-  else glass=mountGlassSurface(bar,values)
-  $('.value').textContent=artworkName()
+  const rate=$('#fps')
+  rate.hidden=!$('#show-fps').checked
+  const onFrame=rate.hidden?undefined:fps=>{if(current===surfaceItem)rate.textContent=fps?fps+' fps':'Idle'}
+  if(!rate.textContent||!rate.hidden&&rate.dataset.view!=='surface')rate.textContent='Idle'
+  rate.dataset.view='surface'
+  glass.update({...settings,onFrame,backdrop:pendingArt,backdropRoot:container,backdropPosition:position})
 }
 function activeSurface(){
   const custom=current===surfaceItem
   $('#playground').hidden=!custom
   canvas.hidden=custom
-  $('#measure').hidden=$('#bench-link').hidden=custom
+  optics.select(custom)
+  $('#measure').hidden=custom
   $('#boot').hidden=custom||mounted
-  $('#show-fps').closest('label').hidden=custom
+  $('#show-fps').closest('label').hidden=false
   $('[data-quality]').closest('.pref').hidden=custom
   for(const key of ['rust','compose'])$('[data-lang='+key+']').hidden=custom
   if(custom&&['rust','compose'].includes(sourceLang)){
@@ -85,11 +105,10 @@ function activeSurface(){
   updateLensControls()
   meter($('#show-fps').checked&&!custom&&mounted)
   if(custom){
-    $('#engine').textContent='Glass Surface · DOM'
+    $('#engine').textContent='Glass Surface · React & JS'
     paintSurface()
   } else {
-    glass?.destroy()
-    glass=undefined
+    glass.destroy()
     $('#engine').textContent=mounted?(engine.metrics().fallback?'Rune · CPU':'Rune · WebGPU'):'Loading WebAssembly'
     if(engine){
       engine.show(current.id,settings)
@@ -165,6 +184,7 @@ function revealLink() {
   if(y<72||y+50>side.clientHeight) side.scrollTop+=y-side.clientHeight*.42
 }
 function drawer(open,returnFocus=true) {
+  $('#catalog-trigger').setAttribute('aria-expanded',open)
   const wasOpen=document.body.classList.contains('show-nav')
   document.body.classList.toggle('show-nav',open)
   $('.scrim').hidden=!open
@@ -172,10 +192,10 @@ function drawer(open,returnFocus=true) {
   $('main').inert=$('header').inert=open
   $('#sidebar').inert=narrow.matches&&!open
   if(open) {finder.focus({preventScroll:true});revealLink()}
-  else if(wasOpen && returnFocus) $('#open').focus({preventScroll:true})
+  else if(wasOpen && returnFocus) $(embedded?'#catalog-trigger':'#open').focus({preventScroll:true})
 }
 narrow.addEventListener('change',()=>drawer(false,false))
-$('#open').onclick=()=>drawer(true)
+$('#catalog-trigger').onclick=$('#open').onclick=()=>drawer(true)
 $('#close').onclick=$('.scrim').onclick=()=>drawer(false)
 finder.oninput=filter
 finder.onkeydown=e=>{
@@ -211,7 +231,7 @@ function neighbor(step) {
 }
 function route() {
   const id=location.hash.slice(2)
-  const item=tools.find(c=>c.id===id) || catalog.find(c=>c.id==='dock')
+  const item=tools.find(c=>c.id===id) || surfaceItem
   if(current && !location.hash.startsWith('#/')) return
   publish(item)
   jobs.select(item.id)
@@ -224,7 +244,7 @@ function route() {
   $('#group').textContent=item.group
   $('#number').textContent=item===surfaceItem?'React & JavaScript':(catalog.indexOf(item)+1)+' of '+catalog.length
   $('h1').textContent=item.name
-  $('#description').textContent=item===surfaceItem?'Wrap your own buttons, labels and menus in glass. Switch wallpapers to see the edges bend the image behind them.':instructions[item.id]
+  $('#description').textContent=item===surfaceItem?'Slide across the tabs to move the lens. Tune the glass, then copy the code.':instructions[item.id]
   $('.value').textContent=''
   canvas.setAttribute('aria-label','Live '+item.name)
   document.title=item.name+' · LiquidDroid for Web'
@@ -240,14 +260,14 @@ function route() {
   if(window.scrollY>0)window.scrollTo({top:0,behavior:'instant'})
 }
 window.addEventListener('hashchange',route)
-$('#reset').onclick=()=>{jobs.reset();if(current===surfaceItem)$('[data-art=lagoon]').click();else engine?.show(current.id);notify(current.name+' reset')}
+$('#reset').onclick=()=>{jobs.reset();if(current===surfaceItem){glass.reset();paintSurface();}else engine?.show(current.id);notify(current.name+' reset')}
 const componentURL=()=>new URL(embedded?'#/web/'+current.id:'#/'+current.id,embedded?parent.location.href:location.href).href
 $('#share').onclick=()=>copy(componentURL(),'Link copied')
 
 const installCommand=$('#install-copy code').textContent
 $('#install-copy').onclick=()=>copy(installCommand,'Install command copied')
 $('#prompt').onclick=()=>copy(aiExample(current,settings,artwork,pan,componentURL(),
-  new URL('./liquiddroid-web.tgz',location.href).href),'Instructions and React code copied')
+  new URL('./liquiddroid-web.tgz',location.href).href,glass.scene),'Instructions and React code copied')
 function saveExample(text,name){
   saveFile(new Blob([text],{type:'text/plain;charset=utf-8'}),name)
 }
@@ -261,11 +281,11 @@ async function writeCode() {
   $('#install').hidden=!['web','react'].includes(sourceLang)
   $('#install-copy').hidden=sourceLang!=='react'
   if(sourceLang==='react') {
-    text=reactExample(current,settings,artwork,pan)
+    text=reactExample(current,settings,artwork,pan,glass.scene)
     description='Save the package in your project root, install it, then use this JSX in a React 18+ app with asset imports.'
     if(artwork==='file')description+=' Replace /my-photo.jpg with your own local image.'
   } else if(sourceLang==='web') {
-    text=current===surfaceItem?domExample(settings,artwork,pan):htmlExample(current,{...settings,art:artwork,pan})
+    text=current===surfaceItem?domExample(settings,artwork,pan,glass.scene):htmlExample(current,{...settings,art:artwork,pan})
     description='Extract the downloaded archive. Rename the package directory to liquiddroid and place it next to this HTML file.'
     if(artwork==='file') description+=' Your photo stays on this device. Use a local URL for the backdrop in your own app.'
   } else if(sourceLang==='compose') {
@@ -291,7 +311,7 @@ async function writeCode() {
 }
 function chooseTab(name,focus=false) {
   const preview=name==='preview'
-  if(!preview)jobs.cancel()
+  if(!preview){jobs.cancel();optics.cancel()}
   for(const btn of all('[role=tab]')){
     const selected=btn.getAttribute('aria-controls')===name
     btn.setAttribute('aria-selected',selected)
@@ -300,6 +320,7 @@ function chooseTab(name,focus=false) {
   }
   $('#preview').hidden=!preview
   $('#code').hidden=preview
+  optics.element.hidden=!preview||current!==surfaceItem
   $('#sizes').hidden=$('#expand').hidden=$('#reset').hidden=!preview
   if(!preview)writeCode()
   else if(current===surfaceItem)paintSurface()
@@ -340,7 +361,13 @@ function expand(value) {
 }
 $('#expand').onclick=()=>expand(true)
 $('#shrink').onclick=()=>expand(false)
-$('#bench-link').onclick=e=>{e.preventDefault();chooseTab('preview');$('#measure').focus();$('#measure').scrollIntoView({block:'center'})}
+$('#bench-link').onclick=e=>{
+  e.preventDefault()
+  chooseTab('preview')
+  const results=current===surfaceItem?optics.element:$('#measure')
+  results.focus({preventScroll:true})
+  results.scrollIntoView({block:'center',behavior:settings.reducedMotion?'instant':'smooth'})
+}
 window.addEventListener('keydown',e=>{
   if(dialog.open||e.defaultPrevented||e.isComposing)return
   if(e.key==='Escape'){
@@ -459,6 +486,7 @@ async function start(renderer='auto') {
   boot.hidden=false
   const initial=current.id,initialImage=pendingArt
   try {
+    const {mount}=await import('./liquiddroid/index.js')
     engine=await mount(canvas,{
       renderer,component:initial,backdrop:initialImage,...settings,
       onChange(value,id) {if(id===current.id) $('.value').textContent=caption(value,id)},
@@ -485,10 +513,11 @@ async function start(renderer='auto') {
     engine?.close()
     engine=null
     started=false
+    boot.hidden=current===surfaceItem
     boot.className='error'
     boot.replaceChildren('Couldn’t start the preview. ',make('button','Retry'))
     boot.querySelector('button').onclick=()=>start()
-    $('#engine').textContent='Preview unavailable'
+    if(current!==surfaceItem)$('#engine').textContent='Preview unavailable'
     console.error(err)
   }
 }
@@ -496,5 +525,5 @@ drawer(false,false)
 route()
 preferences()
 window.addEventListener('pagehide',e=>{
-  if(!e.persisted) {cancelAnimationFrame(configFrame);glass?.destroy();jobs.cancel();engine?.close();if(artUrl)URL.revokeObjectURL(artUrl)}
+  if(!e.persisted) {cancelAnimationFrame(configFrame);optics.destroy();glass?.destroy();jobs.cancel();engine?.close();if(artUrl)URL.revokeObjectURL(artUrl)}
 })
