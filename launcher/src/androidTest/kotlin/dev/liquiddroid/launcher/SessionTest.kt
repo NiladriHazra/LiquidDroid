@@ -619,13 +619,19 @@ class SessionTest {
                 val done = actionBounds("Done")
                 assertFalse("Lock actions overlap", android.graphics.Rect.intersects(cancel, done))
                 click("Cancel")
-                visible("Lock preview")
+                visible("Plan Home")
                 assertEquals(initial, Store(host).lockStyle)
                 click("Lock preview")
+                actionBounds("Cancel")
+                // Do not wait for another frame or the Undo button. This
+                // pair must commit the final choice even on a busy renderer.
                 click("Serif")
                 click("Done")
                 val changed = initial.copy(font = ClockFont.Serif)
+                visible("Plan Home")
                 await("saved lock design") { host.store.lockStyle == changed }
+                assertEquals("Last clock choice before Done", changed, host.store.lockStyle)
+                assertEquals("Saved lock design", changed, Store(host).lockStyle)
                 scenario.recreate()
                 scenario.onActivity { host = it }
                 assertEquals(changed, host.store.lockStyle)

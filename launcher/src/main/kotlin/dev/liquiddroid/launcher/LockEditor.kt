@@ -30,10 +30,13 @@ internal fun LockEditor(home: Home, close: () -> Unit) {
     var expanded by rememberSaveable { mutableStateOf(false) }
     val draft = remember(raw) { LockStyle.restore(raw) }
     val source = lockPhoto(home, draft.sky)
-    fun change(value: LockStyle) {
-        if (value == draft) return
+    // Two input actions can arrive in one frame. Both the next change and
+    // Done must read the latest editable state, even before recomposition.
+    fun change(edit: LockStyle.() -> LockStyle) {
+        val next = LockStyle.restore(raw).edit().encode()
+        if (raw == next) return
         previous = raw
-        raw = value.encode()
+        raw = next
     }
     BackHandler { close() }
     Box(Modifier.fillMaxSize().blockBackground().background(Slate)) {
@@ -41,7 +44,7 @@ internal fun LockEditor(home: Home, close: () -> Unit) {
             .then(if (expanded) Modifier.clearAndSetSemantics {} else Modifier),
             horizontalAlignment = Alignment.CenterHorizontally) {
             LockActions(close) {
-                store.saveLock(draft)
+                store.saveLock(LockStyle.restore(raw))
                 close()
             }
             BoxWithConstraints(Modifier.widthIn(max = 860.dp).fillMaxWidth().weight(1f)
@@ -67,54 +70,53 @@ internal fun LockEditor(home: Home, close: () -> Unit) {
                         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween,
                             verticalAlignment = Alignment.CenterVertically) {
                             Pill("Preview") { expanded = true }
-                            val undo = previous
-                            if (undo != null) Pill("Undo") {
-                                raw = undo
+                            if (previous != null) Pill("Undo") {
+                                previous?.let { raw = it }
                                 previous = null
                             }
-                            Pill("Reset") { change(LockStyle()) }
+                            Pill("Reset") { change { LockStyle() } }
                         }
                         Text("Appears in Liquid Home after Android unlocks. Android keeps your lock screen and security settings.",
                             fontSize = 14.sp, color = Mist, lineHeight = 19.sp)
                         LockSection("Clock")
                         Choices("Clock face", ClockFont.entries, draft.font, { it.name }) {
-                            change(draft.copy(font = it))
+                            change { copy(font = it) }
                         }
                         Choices("Clock size", ClockSize.entries, draft.size, { it.name }) {
-                            change(draft.copy(size = it))
+                            change { copy(size = it) }
                         }
                         Choices("Clock weight", ClockWeight.entries, draft.weight, { it.name }) {
-                            change(draft.copy(weight = it))
+                            change { copy(weight = it) }
                         }
                         Choices("Clock color", ClockInk.entries, draft.ink, { it.name }) {
-                            change(draft.copy(ink = it))
+                            change { copy(ink = it) }
                         }
                         LockSection("Wallpaper")
                         Choices("Wallpaper", LockStyle.wallpapers, draft.sky, { it.name }) {
-                            change(draft.copy(sky = it))
+                            change { copy(sky = it) }
                         }
                         HomeGroup {
-                            Toggle("Increase contrast", draft.contrast) { change(draft.copy(contrast = it)) }
+                            Toggle("Increase contrast", draft.contrast) { change { copy(contrast = it) } }
                             if (draft.hasRidge && !draft.contrast && !home.style.solid) {
-                                Toggle("Depth behind Pearl", draft.depth) { change(draft.copy(depth = it)) }
+                                Toggle("Depth behind Pearl", draft.depth) { change { copy(depth = it) } }
                             }
                         }
                         LockSection("Widgets")
                         Choices("Widgets", GlanceWidget.entries, draft.widgets, { it.name }) {
-                            change(draft.copy(widgets = it))
+                            change { copy(widgets = it) }
                         }
                         LockSection("Left shortcut")
                         Choices("Left shortcut", LockStyle.leading, draft.left, { it.title }) {
-                            change(draft.copy(left = it))
+                            change { copy(left = it) }
                         }
                         LockSection("Right shortcut")
                         Choices("Right shortcut", LockStyle.trailing, draft.right, { it.title }) {
-                            change(draft.copy(right = it))
+                            change { copy(right = it) }
                         }
                         LockSection("Privacy")
                         HomeGroup {
-                            Toggle("Show notification count", draft.counts) { change(draft.copy(counts = it)) }
-                            Toggle("Show after unlock", draft.afterUnlock) { change(draft.copy(afterUnlock = it)) }
+                            Toggle("Show notification count", draft.counts) { change { copy(counts = it) } }
+                            Toggle("Show after unlock", draft.afterUnlock) { change { copy(afterUnlock = it) } }
                         }
                         Text("Only a count appears with Alerts access. Names and messages stay hidden. After unlock applies when Liquid Home is the default Home.",
                             fontSize = 14.sp, color = Mist, lineHeight = 19.sp)
