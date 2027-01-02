@@ -9,19 +9,20 @@ const report = (error: unknown) => errors.push(String(error))
 const stage = React.createRef<HTMLDivElement>()
 const pill = React.createRef<HTMLDivElement>()
 
-function Controls() {
+function Controls({follow = true, offset = 0}) {
   const names = ['Explore', 'Listen', 'Saved']
   const [index, setIndex] = React.useState(0)
   const [selection, select] = React.useState('Explore')
   const photo = {
     backdrop: './pearl.png', backdropRoot: stage, radius: 48, tint: '#172739',
-    tintOpacity: .55, saturation: 1.26, followPointer: true, refraction: 1,
+    tintOpacity: .55, saturation: 1.26, followPointer: follow, refraction: 1,
     shadow: .66, frost: 2.5, onError: report,
   }
-  return <div ref={stage} id="stage">
+  return <div ref={stage} id="stage" data-follow={String(follow)}>
     <GlassSurface className="plate" backdrop={stage} width={320} height={72} borderRadius={40}
       intro={false} style={{position:'absolute',bottom:8}}>Plate</GlassSurface>
-    <GlassGroup className="controls" {...photo} merge={18} intro={false}>
+    <GlassGroup className="controls" {...photo} merge={18} intro={false}
+      style={{ transform: offset ? 'translateX('+offset+'px)' : undefined }}>
       <GlassSurface ref={pill} role="group" aria-label="Library" className="tabs"
         width={360} height={64} borderRadius={32} intro={false}>
         <nav style={{display:'flex', gap:2}}>
@@ -64,5 +65,7 @@ function probe() {
   }
   return { host, lens, read, url }
 }
-Object.assign(window, { stage, pill, probe, errors, mountGlassSurface, mountGlassGroup, mountGlassLens, closeApp: () => root.unmount() })
-root.render(<React.StrictMode><Controls/></React.StrictMode>)
+const renderControls = (follow = true, offset = 0) =>
+  root.render(<React.StrictMode><Controls follow={follow} offset={offset}/></React.StrictMode>)
+Object.assign(window, { stage, pill, probe, errors, renderControls, mountGlassSurface, mountGlassGroup, mountGlassLens, closeApp: () => root.unmount() })
+renderControls()

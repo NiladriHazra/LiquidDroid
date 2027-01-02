@@ -28,7 +28,7 @@ export function projectContent(host, layer, foreground = false) {
   const near = ray('SourceAlpha','near'), far = ray('SourceAlpha','far')
   const color = (input, r,g,b) => svg('feColorMatrix',{in:input,result:input+'Tint',
     values:'0 0 0 0 '+r+'  0 0 0 0 '+g+'  0 0 0 0 '+b+'  0 0 0 .57 0'})
-  const merge = svg('feMerge')
+  const merge = svg('feMerge',{result:'projected'})
   merge.append(svg('feMergeNode',{in:'fringe'}),svg('feMergeNode',{in:'type'}))
   // A full-size foreground already has a colored optical layer behind
   // it. Avoid allocating intermediate full-viewport fringe textures.
@@ -44,7 +44,10 @@ export function projectContent(host, layer, foreground = false) {
     near,far,color('near',.11,.8,1),color('far',1,.38,.13),
     svg('feComposite',{in:'nearTint',in2:'farTint',operator:'over',result:'colors'}),
     svg('feComposite',{in:'colors',in2:'edge',operator:'in',result:'fringe'}),
-    warp,merge,svg('feGaussianBlur',{stdDeviation:.42,result:'smooth'}),
+    // Blend a narrow reconstruction footprint with the original rays.
+    // A full blur here washes out the strokes in a two-line tab.
+    warp,merge,svg('feGaussianBlur',{stdDeviation:.44,result:'soft'}),
+    svg('feComposite',{in:'soft',in2:'projected',operator:'arithmetic',k2:.35,k3:.65,result:'smooth'}),
     svg('feComposite',{in:'smooth',in2:'field',operator:'in',result:'inside'}),
     svg('feComposite',{in:'SourceGraphic',in2:'field',operator:'out',result:'outside'}),
     svg('feComposite',{in:'inside',in2:'outside',operator:'arithmetic',k2:1,k3:1}))
@@ -70,6 +73,11 @@ export function projectContent(host, layer, foreground = false) {
     const texture = ctx.createImageData(w,h)
     const data = texture.data
     const radius = Math.min(width,height)/2
+    // Short tabs have type almost all the way to the rounded ends. Ease
+    // the magnification back to unity there, before the returning ray
+    // can pull an outer letter into the lower corner a second time.
+    const room = unit((width/height-1.08)/.58)
+    const foldWidth = Math.min(foreground ? 9 : 1.2+9.6*room,radius*.55)
     for (let row=0, i=0; row<h; row++) {
       const y = ((row+.5)/h-.5)*height
       for (let col=0; col<w; col++,i+=4) {
@@ -82,13 +90,14 @@ export function projectContent(host, layer, foreground = false) {
         // The center enlarges type. The shoulder sweeps a strip back
         // across the tangent before the outer edge returns to unity.
         const t = unit(1-depth/Math.min(10,radius))
-        const fold = t*t * Math.min(foreground ? 9 : 13,radius*.55) / Math.max(1,r)
-        data[i] = 128 + 5.1*(-dx*fold - x*(foreground ? .092 : .116))
+        const fold = t*t * foldWidth/Math.max(1,r)
+        const focus = 1-t*t*(1-room*.36)
+        data[i] = 128 + 5.1*(-dx*fold - x*(foreground ? .092 : .16*focus))
         // Keep the reflection of a low caption at the long edge out of
         // the lettering. Most of the fold occurs on the rounded ends.
         const tangent = Math.abs(dx)/Math.max(1,r)
-        data[i+1] = 128 + 5.1*(-dy*fold*(foreground ? .05+.95*tangent : .3+.7*tangent) - y*.12)
-        data[i+2] = 255*unit(t*2)
+        data[i+1] = 128 + 5.1*(-dy*fold*(foreground ? .05+.95*tangent : .22+.78*tangent) - y*(foreground ? .12 : .18*focus))
+        data[i+2] = 255*unit(t*2)*(foreground ? 1 : room)
         data[i+3] = 255*unit(depth*1.3)
       }
     }

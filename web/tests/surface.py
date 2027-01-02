@@ -144,6 +144,65 @@ def moving_media_root(page):
     assert result["recovered"] == "refracted" and result["end"] > 170, result
 
 
+def controlled_rail(page):
+    # A React state change re-renders both the group and its members. A
+    # static photograph must not be traced again just to select a new tab.
+    js, wait = page.evaluate, page.wait_for_function
+    page.mouse.move(0, 0)
+    js("renderControls(false)")
+    wait("() => stage.current.dataset.follow==='false'")
+    js("""async () => {
+      const plate = dockCanvas.getContext('2d')
+      window.drawPlate = plate.putImageData
+      window.plateWrites = 0
+      plate.putImageData = function(...args) {
+        plateWrites++
+        return drawPlate.apply(this,args)
+      }
+      window.waitFrames = async n => {
+        while(n--) await new Promise(requestAnimationFrame)
+      }
+      window.row = pill.current.querySelector('nav')
+      window.lifted = pill.current.querySelector(':scope > canvas')
+      await waitFrames(5)
+    }""")
+    wait("() => !row.style.filter && !row.style.scale && !lifted.offsetWidth")
+    # The previous button can still be finishing its release animation.
+    assert js("""async () => {
+      let quiet=0
+      for (let i=0; i<120 && quiet<6; ++i) {
+        const before=plateWrites
+        await waitFrames(1)
+        quiet = plateWrites===before ? quiet+1 : 0
+      }
+      return quiet===6
+    }""")
+    first = page.get_by_role("button", name="Explore")
+    box = first.bounding_box()
+    js("plateWrites=0")
+    page.mouse.move(box["x"]+box["width"]/2,box["y"]+box["height"]/2)
+    page.mouse.down()
+    wait("() => lifted.offsetWidth && parseFloat(row.style.scale)>1.02")
+    assert js("lifted.inert && getComputedStyle(lifted).pointerEvents==='none'")
+    page.mouse.up()
+    wait("() => document.querySelector('.readout').textContent==='Explore'")
+    wait("() => !row.style.scale && !row.style.filter && !lifted.offsetWidth")
+    assert js("plateWrites") == 0, js("plateWrites")
+    # The same optical settings still need a new sample after a CSS move.
+    js("renderControls(false,12)")
+    wait("() => plateWrites>0")
+    # Author scale must survive a second hold and release.
+    js("row.style.scale='1.06'")
+    page.mouse.down()
+    wait("() => lifted.offsetWidth && row.style.filter")
+    assert js("row.style.scale") == "1.06"
+    page.mouse.up()
+    wait("() => !row.style.filter && !lifted.offsetWidth")
+    assert js("row.style.scale") == "1.06"
+    js("row.style.scale=''; dockCanvas.getContext('2d').putImageData=drawPlate; renderControls()")
+    wait("() => stage.current.dataset.follow==='true'")
+
+
 def check(page, address, picture):
     faults = []
     def failure(error):
@@ -286,6 +345,7 @@ def check(page, address, picture):
     page.get_by_role("button", name="Search").click()
     wait("""() => document.querySelector('.readout').textContent === 'Search'""")
     assert js("!errors.length"), js("errors")
+    controlled_rail(page)
     # Accessible sliders and switches use the same imperative lens controller
     # as React. A bare surface has no optical layer of its own.
     js("""() => {
