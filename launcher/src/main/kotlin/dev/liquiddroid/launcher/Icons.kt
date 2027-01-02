@@ -124,10 +124,10 @@ private fun GlyphLayer(art: Artwork, treatment: IconTreatment, accent: Color, da
         val ink = when {
             !tinted -> Color.White
             dark || !boost -> accent
-            else -> androidx.compose.ui.graphics.lerp(accent, Color.White, .18f)
+            else -> lerp(accent, Color.White, .30f)
         }
         if (color) null
-        else if (art.monochrome) ColorFilter.tint(when {
+        else if (art.monochrome || art.levels.high - art.levels.low < 17) ColorFilter.tint(when {
             !dark -> ink
             !tinted -> Color(0xff10203b)
             else -> Color(ink.red * .27f, ink.green * .22f, ink.blue * .31f)
@@ -140,8 +140,18 @@ private fun GlyphLayer(art: Artwork, treatment: IconTreatment, accent: Color, da
                     1 -> ink.green
                     else -> ink.blue
                 }
-                val range = if (dark) -.20f else if (boost) .30f else .38f
-                val base = if (dark) 70f else if (boost) 178f else 158f
+                // Keep the original features of a layered icon when it
+                // lacks a monochrome drawable, including low-contrast rules
+                // in a memo or the hands of a clock. Reverse only the ink
+                // ramp on a light backing. Preserve the legacy tile path.
+                val levels = art.levels
+                val gain = (207f / (levels.high - levels.low)).coerceAtMost(3.8f)
+                val mid = (levels.high + levels.low) * .5f
+                // Put the dominant part of the mark on the contrasting
+                // end of the ramp, even for a dark logo with light detail.
+                val invert = dark == (levels.median >= mid)
+                val range = if (!boost) .59f else if (invert) -gain else gain
+                val base = if (!boost) 104f else (if (dark) 117f else 146f) - mid * range
                 for (col in 0..2) this[row, col] *= hue * range
                 this[row, 4] = base * hue
             }
@@ -173,6 +183,18 @@ private fun GlyphLayer(art: Artwork, treatment: IconTreatment, accent: Color, da
             if (!opaqueTile && !color) {
                 translate(-step * (.32f - tilt.x), -step) {
                     drawImage(symbol, dstSize = target, colorFilter = highlight, alpha = if (dark) .33f else .75f)
+                }
+            }
+            if (color && boost && art.foreground != Foreground.Unknown) {
+                // A contact edge follows the artwork. It does not add a second
+                // tile or shade the inside of an opaque adaptive foreground.
+                val edge = if (art.foreground == Foreground.Bright) shadow else highlight
+                val over = .55.dp.toPx()
+                translate(-over, -over) {
+                    drawImage(symbol, dstSize = target, colorFilter = edge, alpha = .26f)
+                }
+                translate(over, over) {
+                    drawImage(symbol, dstSize = target, colorFilter = edge, alpha = .38f)
                 }
             }
             drawImage(symbol, dstSize = target, colorFilter = shade, filterQuality = FilterQuality.Medium)

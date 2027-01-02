@@ -1,16 +1,20 @@
 package dev.liquiddroid.launcher
 
 import android.graphics.Bitmap
-import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.padding
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.CompositingStrategy
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.unit.dp
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.positionInRoot
 import kotlin.math.pow
@@ -24,38 +28,54 @@ private val channel = DoubleArray(256) {
     if (c <= .04045) c / 12.92 else ((c + .055) / 1.055).pow(2.4)
 }
 
-internal fun foregroundTone(pixels: IntArray): Foreground {
+// Trim isolated shadow and antialias pixels. The color matrix below
+// operates on encoded RGB, while the ink vote uses linear luminance.
+internal data class IconLevels(
+    val tone: Foreground = Foreground.Unknown, val low: Int = 0, val high: Int = 255, val median: Int = 128
+)
+
+internal fun iconLevels(pixels: IntArray): IconLevels {
     var light = 0
     var dark = 0
+    val histogram = IntArray(256)
     for (p in pixels) {
         if (p ushr 24 < 176) continue
-        val y = .2126 * channel[p ushr 16 and 255] + .7152 * channel[p ushr 8 and 255] +
-            .0722 * channel[p and 255]
+        val r = p ushr 16 and 255
+        val g = p ushr 8 and 255
+        val b = p and 255
+        val y = .2126 * channel[r] + .7152 * channel[g] + .0722 * channel[b]
         if (y >= .179) light++ else dark++
+        histogram[(213 * r + 715 * g + 72 * b) / 1000]++
     }
-    return when {
-        light + dark == 0 -> Foreground.Unknown
-        light >= dark -> Foreground.Bright
-        else -> Foreground.Dark
+    if (light + dark == 0) return IconLevels()
+    fun limit(indices: IntProgression, fraction: Int = 32): Int {
+        var count = (light + dark) / fraction
+        for (i in indices) {
+            count -= histogram[i]
+            if (count < 0) return i
+        }
+        return indices.last
     }
+    return IconLevels(if (light >= dark) Foreground.Bright else Foreground.Dark,
+        limit(0..255), limit(255 downTo 0), limit(0..255, 2))
 }
 
-internal fun foregroundTone(bitmap: Bitmap): Foreground {
-    // Use a bounded thumbnail across densities, not a copy the size of
-    // the source drawable or a readback of the running display.
+internal fun iconLevels(bitmap: Bitmap): IconLevels {
+    // Bounded work across densities. This runs once on the icon worker.
     val sample = Bitmap.createScaledBitmap(bitmap, 24, 24, true)
     val pixels = IntArray(24 * 24)
     sample.getPixels(pixels, 0, 24, 0, 0, 24, 24)
     if (sample !== bitmap) sample.recycle()
-    return foregroundTone(pixels)
+    return iconLevels(pixels)
 }
 
 @Composable
 internal fun IconFace(
     shape: Shape, art: Artwork, treatment: IconTreatment, content: @Composable BoxScope.(Boolean) -> Unit
 ) {
+    val style = LocalStyle.current
     val frame = LocalWallpaperFrame.current
-    val adaptive = !LocalStyle.current.solid && frame != null && art.symbol != null
+    val adaptive = !style.solid && frame != null && art.symbol != null
     val original = treatment == IconTreatment.ColorGlass
     var bright by remember { mutableStateOf(false) }
     val location = if (!adaptive) Modifier else Modifier.onGloballyPositioned {
@@ -70,20 +90,24 @@ internal fun IconFace(
     val darkInk = adaptive && bright && !original
     val wash = when {
         !adaptive -> Color.Transparent
-        !original && bright -> Color(0x58F9FAFF)
-        !original -> Color(0x5A0A1830)
-        art.foreground == Foreground.Bright -> if (bright) Color(0xC9040E21) else Color(0x7D040E21)
-        art.foreground == Foreground.Dark -> if (bright) Color(0x7DFFFFFF) else Color(0xD1FFFFFF)
+        !original && bright -> Color(0x48F9FAFF)
+        !original -> Color(0x500A1830)
+        art.foreground == Foreground.Bright && bright -> Color(0x240A1D36)
+        art.foreground == Foreground.Dark && !bright -> Color(0x3AF9FCFF)
         else -> Color.Transparent
     }
-    Box(Modifier.fillMaxSize().then(location).clip(shape)) {
-        // Leave the curved rim, reflected source and press light untouched.
-        // Keep the core treatment below the symbol and fade into the lens.
+    // Preserve the mixed-grid isolation. Optical layers may share the
+    // render pass with stock drawables that use Android's native mask.
+    val glyph = if (!PortableLenses && !style.styling.full) Modifier.graphicsLayer {
+        compositingStrategy = CompositingStrategy.Offscreen
+    } else Modifier
+    Box(Modifier.fillMaxSize().then(location).then(glyph).clip(shape)) {
         if (wash.alpha > 0f) {
-            val lift = remember(wash) {
-                Brush.radialGradient(0f to wash, .68f to wash, 1f to wash.copy(alpha = 0f))
+            // A small inset keeps the optical rim and the touch light visible.
+            val tint = remember(wash) {
+                Brush.verticalGradient(listOf(wash.copy(alpha = wash.alpha * .86f), wash))
             }
-            Canvas(Modifier.fillMaxSize()) { drawCircle(lift) }
+            Box(Modifier.matchParentSize().padding(1.5.dp).background(tint, shape))
         }
         content(darkInk)
     }

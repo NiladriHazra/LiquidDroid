@@ -180,8 +180,9 @@ class IconContrastTest {
         val symbol = art.getValue(i)
         val mask = Bitmap.createScaledBitmap(symbol, width, width, true)
         val inside = pixels.indices.filter { mask.getPixel(it % width, it / width) ushr 24 >= 238 }
+        val alpha = if (inside.isEmpty()) pixels.indices.maxOf { mask.getPixel(it % width, it / width) ushr 24 } else 255
         if (mask !== symbol) mask.recycle()
-        if (inside.isEmpty()) return "empty"
+        if (inside.isEmpty()) return "maxAlpha=$alpha"
         fun range(colors: IntArray): String {
             val levels = inside.map { (luminance(colors[it]) * 100).roundToInt() }.sorted()
             return listOf(10,50,90).joinToString("/") { levels[it * levels.size / 100].toString() }

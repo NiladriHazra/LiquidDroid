@@ -86,8 +86,10 @@ internal fun initialLayout(apps: List<App>, pm: PackageManager): Layout {
 
 internal data class Artwork(
     val full: ImageBitmap, val symbol: ImageBitmap?, val monochrome: Boolean,
-    val foreground: Foreground = Foreground.Unknown
-)
+    val levels: IconLevels = IconLevels()
+) {
+    val foreground get() = levels.tone
+}
 
 internal data class IconBox(val left: Int, val top: Int, val width: Int, val height: Int)
 
@@ -195,8 +197,14 @@ internal class IconCache(private val pixels: Int) {
         } else {
             icon.paint(canvas, (pixels * .045f).toInt(), preserveAspect = true)
         }
-        Artwork(full.asImageBitmap(), symbol?.asImageBitmap(), monochrome,
-            if (color && symbol != null) foregroundTone(symbol) else Foreground.Unknown)
+        val levels = symbol?.let(::iconLevels) ?: IconLevels()
+        // An application can draw the complete logo in the background
+        // and supply an empty or shadow-only foreground. Keep its full art.
+        if (levels.tone == Foreground.Unknown) {
+            symbol = null
+            monochrome = false
+        }
+        Artwork(full.asImageBitmap(), symbol?.asImageBitmap(), monochrome, levels)
     }.getOrNull()
 
     private fun Drawable.paint(canvas: Canvas, inset: Int, preserveAspect: Boolean = false) {
