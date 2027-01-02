@@ -54,11 +54,7 @@ internal fun WarmIcons(home: Home, apps: Map<String, App>, hidden: Boolean) {
                     val app = apps[id] ?: continue
                     val treatment = style.styling.icon(app.installation, style.finish)
                     val native = treatment == IconTreatment.Android
-                    if (paintProbe == "allEmpty" || native && paintProbe == "nativeEmpty" || !native && paintProbe == "glassEmpty") {
-        Box(Modifier.size(size))
-        return
-    }
-    val color = treatment == IconTreatment.ColorGlass
+                    val color = treatment == IconTreatment.ColorGlass
                     val source = pack?.takeIf { !native && it.maps(id) }
                     val cache = home.host.icons
                     if (cache[app, native, color, source] == null) cache.load(app, native, color, source)
@@ -76,6 +72,10 @@ internal fun AppIcon(
     val treatment = style.styling.icon(app.installation, style.finish)
     val native = treatment == IconTreatment.Android
     val color = treatment == IconTreatment.ColorGlass
+    if (paintProbe == "allEmpty" || native && paintProbe == "nativeEmpty" || !native && paintProbe == "glassEmpty") {
+        Box(Modifier.size(size))
+        return
+    }
     // A package change can replace art without changing the activity id.
     // Recheck the cache when Android refreshes LauncherActivityInfo.
     val pack = LocalIconPack.current.artwork?.takeIf { !native && it.maps(app.id) }
