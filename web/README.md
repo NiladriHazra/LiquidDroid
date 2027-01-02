@@ -66,6 +66,7 @@ The generated `liquiddroid/index.d.ts` lists valid IDs, options and methods. Giv
 | --- | --- |
 | `show('calendar')` | Resets example state while preserving the renderer and backdrop |
 | `show('dock', {galleryStyle:'mobile'})` | Uses the phone example with Home, Saved, Audio and Settings |
+| `show('dock', {galleryStyle:'compact', merge:3})` | Places Search next to the four tabs when there is room for each touch target |
 | `configure({appearance:'light', reducedMotion:true})` | Updates settings on the next Rune frame |
 | `setValue(0.5)` | Updates the current example's supported value, such as a slider, text field or switch |
 | `setBackdrop(file)` | Accepts a Blob, local URL or CORS-enabled image |
@@ -76,6 +77,10 @@ The generated `liquiddroid/index.d.ts` lists valid IDs, options and methods. Giv
 | `close()` | Cancels measurement, detaches listeners and asks Rune to dispose of the instance |
 
 Use `galleryStyle: 'mobile'` for the interactive examples in the Mobile gallery, or `'compact'` for the default embed. Switching styles resets the example state. A portrait host of 420 × 910 CSS pixels matches the recording layout. To preview this layout in the standalone gallery, open [the Mobile example](http://127.0.0.1:4521/?example=mobile#/dock).
+
+The compact dock keeps a 12 px gap between the rail and Search. Try `configure({merge:16})` to join their glass, then `configure({merge:3})` to separate them. The same five hit targets stay in place. Search opens the text field. Type “pine” to filter the recordings and press Escape to close it.
+
+On WebGPU the raised lens samples the rail and its lettering in paint order. In CPU mode the backdrop comes from the supplied image, and an SVG filter projects the live labels. A filter you place on the canvas takes precedence over that projection. Reduced transparency keeps the selection solid. Reduced motion changes the active tab without the spring.
 
 The named module export `controlReplay(id, galleryStyle)` returns the available control test description or `null`. The optional style selects the correct replay for that example. In the Mobile layout the tab host has two players, the Library toolbar stays fixed as you scroll through 18 tracks and the adaptive slider has three stops.
 
@@ -129,7 +134,7 @@ python3 tests/stress.py --url http://127.0.0.1:4521/ --renderer cpu
 
 Studio covers six viewport widths in light, dark and reduced motion modes. With Pillow, `--check-labels` checks local luminance in the rendered Home and Profile captions during a hold. This catches washed-out lettering on the included backgrounds. Test your own content and contrast separately.
 
-The dock check needs Pillow. It counts changed pixels during press, drag and overtravel, cancels a second drag, moves focus by keyboard, and verifies idle and cleanup. Its `--renderer auto` mode fails on CPU fallback. On an isolated GPU-less test runner you can opt into Chrome’s software Vulkan with `LIQUIDDROID_WEBGPU=swiftshader` and pass `--renderer webgpu`. This exercises the WebGPU shaders. Keep these measurements separate from hardware runs.
+The dock check needs Pillow. It measures the Home glyph at rest and through the first 200 ms of a press. This catches a disappearing glyph or a lens that moves without magnifying the icon. It checks the search gap, touch targets, keyboard focus, cancellation, idle draws and cleanup. CPU mode also tracks 99 poses through a slow pull, a flick, overtravel, release and a second grab. Its `--renderer auto` mode fails on CPU fallback. On an isolated GPU-less test runner you can opt into Chrome’s software Vulkan with `LIQUIDDROID_WEBGPU=swiftshader` and pass `--renderer webgpu`. This exercises the WebGPU shaders. Keep these measurements separate from hardware runs.
 
 Pass `--pictures build/review` to `tests/smoke.py` for local captures. The interaction test uses real pointer, drag and keyboard input. The embed test checks clean startup, cancellation, disposal and reuse on the same canvas.
 

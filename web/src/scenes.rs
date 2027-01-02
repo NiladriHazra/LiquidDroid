@@ -178,10 +178,33 @@ impl Studio {
         let body = match id {
             "dock" | "tab-host" => {
                 let dw = (width - 28.).clamp(180., 460.);
-                let has_search = width >= 330.;
-                let gap = (13. - self.optics.merge).max(0.);
+                // The spacing and hit targets belong to layout. Merge changes
+                // the shared contour in the gap, never the width of a tab.
+                let gap = 12.;
+                let has_search = dw >= 4. * 44. + 12. + gap + 58.;
+                let mut dock = g;
+                let joined = has_search && dock.web.is_some_and(|m| m.samples_rail(g));
+                if joined && let Some(m) = &mut dock.web {
+                    m.search_gap = Some(gap);
+                }
                 let rail = dw - if has_search { 58. + gap } else { 0. };
+                // Leave the close target under the pointer. On short hosts
+                // the results scroll above the dock, clear of the keyboard.
+                let height = (height - cx.keyboard_inset()).max(1.);
+                let x = (width - dw) * 0.5;
+                let y = if id == "dock" && height > 600. && height > width * 1.25 {
+                    (height - 62.) * 0.5
+                } else {
+                    (height - 62. - (height * 0.095).clamp(16., 56.)).max(0.)
+                };
                 let mut area = base;
+                if d.on {
+                    area = area.on_escape(|s: &mut Studio, tx| {
+                        s.demo.on = false;
+                        tx.blur();
+                        tx.focus("search-open", false);
+                    });
+                }
                 if id == "tab-host" || d.on {
                     let title = [
                         "Explore the lake",
@@ -190,19 +213,13 @@ impl Studio {
                         "All recordings",
                     ][d.tabs.selected()];
                     let slot = if d.on {
-                        self.search_panel(g, w)
+                        self.search_panel(g, w, (y - 24.).max(0.))
                     } else {
                         self.playlist(g, w, title, d.tabs.selected())
                     };
-                    area = area.child(
-                        col()
-                            .absolute(0., 0.)
-                            .size(width, height - 100.)
-                            .center()
-                            .child(slot),
-                    );
+                    area = area.child(col().absolute(0., 0.).size(width, y).center().child(slot));
                 }
-                let bar = g.tab_bar(
+                let bar = dock.tab_bar(
                     "primary",
                     rail,
                     &TABS,
@@ -221,23 +238,25 @@ impl Studio {
                     } else {
                         "Search recordings"
                     };
+                    let button = el().size(58., 58.).center();
+                    let button = if joined {
+                        button
+                    } else {
+                        g.control_surface(button, 29., None)
+                    };
                     line = line.child(
-                        g.pressable(
-                            g.control_surface(el().size(58., 58.).center(), 29., None)
-                                .key("search-open")
-                                .role("button")
-                                .label(desc),
-                        )
-                        .on_press(|s: &mut Studio, _: &mut Tx| press(s))
-                        .child(icon(search, 24.).color(g.ink()).a11y_hidden()),
+                        g.pressable(button.key("search-open").role("button").label(desc))
+                            .on_press(|s: &mut Studio, tx: &mut Tx| {
+                                press(s);
+                                if s.demo.on {
+                                    tx.focus("filter", false);
+                                } else {
+                                    tx.blur();
+                                }
+                            })
+                            .child(icon(search, 24.).color(g.ink()).a11y_hidden()),
                     );
                 }
-                let x = (width - dw) * 0.5;
-                let y = if id == "dock" && !d.on && height > 600. && height > width * 1.25 {
-                    (height - 62.) * 0.5
-                } else {
-                    height - 62. - (height * 0.095).clamp(16., 56.)
-                };
                 return area.child(line.absolute(x, y));
             }
             "app" | "theme" => {

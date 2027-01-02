@@ -413,8 +413,11 @@ impl Surface {
     }
     /// All optical preferences arrive together, at most once per animation frame.
     /// No surface device or scene recreation for a slider drag.
-    pub fn optics(&self, values: Vec<f32>, follow: bool) -> Result<(), JsValue> {
-        if values.len() != 16 || !values.iter().all(|v| v.is_finite()) {
+    pub fn optics(&self, values: Vec<f32>, follow: bool, auto: Option<f32>) -> Result<(), JsValue> {
+        if values.len() != 16
+            || !values.iter().all(|v| v.is_finite())
+            || auto.is_some_and(|v| !v.is_finite())
+        {
             return Err(JsValue::from_str("Invalid glass settings"));
         }
         self.app.update_if(move |s, tx| {
@@ -422,6 +425,7 @@ impl Surface {
                 strength: values[0].clamp(0., 2.),
                 frost: values[1].clamp(0., 24.),
                 tint: [values[2], values[3], values[4], values[5]].map(|v| v.clamp(0., 1.)),
+                auto_opacity: auto.map(|v| v.clamp(0., 1.)),
                 bevel: values[6].clamp(0., 48.),
                 zoom: values[7].clamp(0.75, 1.5),
                 dispersion: values[8].clamp(0., 1.),

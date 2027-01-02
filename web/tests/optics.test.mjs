@@ -114,6 +114,27 @@ test('the lifted tab only splits light at the rim and clears on release',()=>{
   assert.ok(draw(1,0).every(d=>d===0))
 })
 
+test('a resting Rune lens does not split an already dispersed rail a second time',()=>{
+  const w=160,h=88
+  const image=()=>({width:w,height:h,data:new Uint8ClampedArray(w*h*4)})
+  const source=image()
+  for(let y=0,i=0;y<h;y++)for(let x=0;x<w;x++,i+=4)
+    source.data.set([(x%7)*37,(y%9)*31,(x+y)%2*215,255],i)
+  const paint=(press,refraction,dispersion)=>{
+    const settings={navigation:true,depth:16,zoom:1,merge:0,refraction,dispersion,
+      shine:0,shadow:0,frost:0,lightAngle:0}
+    const piece={x:0,y:0,w,h,r:h/2,color:[0,0,0],alpha:0}
+    const field=geometry(w,h,2,[piece],{...settings,refraction:press*refraction})
+    const chip=image()
+    illuminate(field,source,chip,settings,0,0,press,false,0,0,source)
+    return chip.data
+  }
+  const resting=paint(0,1,0)
+  assert.deepEqual(paint(0,1,.8),resting)
+  assert.deepEqual(paint(1,0,.8),resting)
+  assert.notDeepEqual(paint(1,1,.8),paint(1,1,0))
+})
+
 test('a sampled button scatters light like a group and keeps its label readable',()=>{
   const w=64,h=42
   const settings={tint:'auto',tintOpacity:.7,depth:16,zoom:1,merge:0,refraction:1,dispersion:0,

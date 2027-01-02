@@ -194,6 +194,11 @@ impl Lens {
             match self.profile {
                 LensProfile::Switch => self.center.integrate(dt, 0.30, 0.75, 0.022),
                 LensProfile::Slider => self.center.integrate(dt, 0.19869, 1., 0.001),
+                LensProfile::Tab if cfg!(target_arch = "wasm32") && !self.held => {
+                    // A cancelled tab may be returning across several cells.
+                    // Ease the return without slowing the captured pointer.
+                    self.center.integrate(dt, 0.435, 0.87, 0.05)
+                }
                 LensProfile::Segment | LensProfile::Tab => {
                     self.center
                         .integrate(dt, if self.held { 0.20 } else { 0.40 }, 0.85, 0.05)

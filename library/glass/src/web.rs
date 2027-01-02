@@ -65,10 +65,14 @@ pub struct WebOptics {
     /// Only an exposed rail can be flattened into the wallpaper layer.
     /// A rail inside a dialog or picker must remain above its parent.
     pub composite_rails: bool,
+    /// Gap from the tab bar to a paired, separately actionable search button.
+    pub search_gap: Option<f32>,
     /// Override the adaptive recipe for the launcher's icons and widgets.
     pub depth: Option<f32>,
     /// User-selectable transmission and optics, independent of the material preset.
     pub tint: [f32; 4],
+    /// An automatic color still has a user-adjustable density.
+    pub auto_opacity: Option<f32>,
     pub bevel: f32,
     pub zoom: f32,
     pub dispersion: f32,
@@ -91,8 +95,10 @@ impl Default for WebOptics {
             software: false,
             composite_panels: false,
             composite_rails: false,
+            search_gap: None,
             depth: None,
             tint: [0., 0., 0., 0.],
+            auto_opacity: None,
             bevel: 20.,
             zoom: 1.,
             dispersion: 0.16,
@@ -110,6 +116,24 @@ impl Default for WebOptics {
 }
 
 impl WebOptics {
+    // Match the Web-only record tags in web-light.wgsl and soft.js.
+    pub(crate) const RAIL: f32 = -1.375;
+    pub(crate) const PAIR: f32 = -1.4375;
+
+    /// Only exposed Web rails use the shared optical pass. Keep the
+    /// launcher and nested panes on their own material paths.
+    #[doc(hidden)]
+    pub fn samples_rail(self, glass: Glass) -> bool {
+        self.composite_rails
+            && self.depth.is_none()
+            && !glass.reduced_transparency
+            && if self.software {
+                self.composite_panels
+            } else {
+                glass.quality != Quality::Frosted
+            }
+    }
+
     pub(crate) fn software_surface(
         self,
         glass: Glass,
@@ -139,7 +163,9 @@ impl WebOptics {
             // A negative diffusion marks the raised lens and encodes its
             // pressure. The previous pane is the rail, already rasterized.
             let base = if self.software {
-                let geometry = Live::new([radius, 0., -lift, WebPane::UNLAID]);
+                // Keep the sign at rest as well. Zero diffusion belongs
+                // to a regular, optically clear pane in the flat buffer.
+                let geometry = Live::new([radius, 0., -lift.max(f32::EPSILON), WebPane::UNLAID]);
                 base.drawn_rect_into(&geometry)
             } else {
                 base
@@ -187,7 +213,7 @@ impl WebOptics {
         base.child(lens)
     }
 
-    pub(crate) fn settings(self) -> [[f32; 4]; 3] {
+    pub(crate) fn settings(self) -> [[f32; 4]; 4] {
         [
             self.tint,
             [self.bevel, self.zoom, self.dispersion, self.shine],
@@ -197,6 +223,7 @@ impl WebOptics {
                 self.saturation,
                 self.brightness,
             ],
+            [self.frost, self.auto_opacity.unwrap_or(-1.), self.merge, 0.],
         ]
     }
 
@@ -219,6 +246,9 @@ impl WebOptics {
         } else {
             (0.15 + 0.44 * depth + self.frost * 0.013 + amount * 0.21).min(0.90)
         };
+        let veil = self
+            .auto_opacity
+            .map_or(veil, |opacity| (veil * opacity / 0.7).min(0.9));
         let top = if glass.dark {
             Color::srgb(0x597899)
         } else {
@@ -232,7 +262,7 @@ impl WebOptics {
             [
                 (0., top.alpha(veil + 0.07)),
                 (if overlay { 0.21 } else { 0.33 }, body.alpha(veil)),
-                (0.87, body.alpha((veil - 0.06).max(0.12))),
+                (0.87, body.alpha((veil - 0.06).max(0.12_f32.min(veil)))),
                 (1., body.alpha(veil)),
             ],
         )
@@ -290,7 +320,11 @@ impl WebOptics {
             _ if thin => 0.50,
             _ => 0.78,
         });
-        let sigma = if clear {
+        let rail = self.depth.is_none() && self.composite_rails && style == Material::RegularSmall;
+        let pair = self.search_gap.filter(|_| rail);
+        let sigma = if rail {
+            self.frost * 0.086 * (0.25 + self.auto_opacity.unwrap_or(self.tint[3]))
+        } else if clear {
             self.frost * 0.18
         } else if style == Material::Panel {
             self.frost * 1.7
@@ -300,6 +334,16 @@ impl WebOptics {
             self.frost
         };
         if self.software {
+            // A paired rail carries its current gap in the diffusion slot.
+            // Both pieces share the same frost, light and shadow.
+            if let Some(gap) = pair {
+                return base.drawn_rect_into(&Live::new([
+                    radius,
+                    Self::PAIR,
+                    gap,
+                    WebPane::UNLAID,
+                ]));
+            }
             return self.software_surface(glass, base, radius, depth, sigma);
         }
         if glass.quality == Quality::Frosted {
@@ -321,7 +365,11 @@ impl WebOptics {
         };
         // -0.25 and -1.25 keep the same shadow ranges as 0 and -1.
         // Leave the separate launcher material presets on their own recipe.
-        let tag = if self.depth.is_none() {
+        let tag = if pair.is_some() {
+            Self::PAIR
+        } else if rail {
+            Self::RAIL
+        } else if self.depth.is_none() {
             tag - 0.25
         } else {
             tag
@@ -333,7 +381,12 @@ impl WebOptics {
             .radius(radius)
             .continuous_corners()
             .effect(LENS | 0x800)
-            .effect_data([depth, -1. - self.strength, f32::from(glass.dark), tag])
+            .effect_data([
+                pair.unwrap_or(depth),
+                -1. - self.strength,
+                f32::from(glass.dark),
+                tag,
+            ])
             .effect_bleed(if tag < -0.5 { 17. } else { 2. })
             .effect_backdrop(true)
             .effect_applies_opacity(true)
@@ -342,7 +395,7 @@ impl WebOptics {
             .effect_fallback(glass.body().alpha(0.40 + depth * 0.30))
             .effect_fallback_border(1., Color::WHITE.alpha(0.55))
             .a11y_hidden();
-        let base = if sigma > 0.1 {
+        let base = if sigma > 0.1 && pair.is_none() {
             base.backdrop_blur(BackdropBlur::new(sigma))
         } else {
             base

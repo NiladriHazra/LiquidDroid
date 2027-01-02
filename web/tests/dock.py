@@ -6,7 +6,7 @@ from io import BytesIO
 from PIL import Image, ImageChops
 from playwright.sync_api import expect, sync_playwright
 
-from render_checks import BROWSERS, launch, watch_renderer
+from render_checks import BROWSERS, launch, virtual_clock, watch_renderer
 
 
 def exercise(page, args):
@@ -172,6 +172,264 @@ def exercise(page, args):
           "press / drag / overtravel changed pixels", deltas, "cancel, keyboard and idle OK")
 
 
+def compact(page, args):
+    """Check the pair's optical bridge separately from the two hit areas."""
+    errors = watch_renderer(page)
+    page.set_default_timeout(25000)
+    page.route("**/pair.html", lambda route: route.fulfill(content_type="text/html", body="""<!doctype html>
+      <style>body{margin:0}canvas{display:block;width:100vw;height:100vh}</style>
+      <canvas aria-label="Navigation"></canvas>"""))
+    page.goto(args.url.rstrip("/") + "/pair.html")
+    page.evaluate("""async renderer=>{
+      const {mount}=await import('./liquiddroid/index.js')
+      const {glassDefaults}=await import('./controls.js')
+      window.dock=await mount(document.querySelector('canvas'),{
+        ...glassDefaults,renderer,component:'dock',galleryStyle:'compact',appearance:'light',
+        backdrop:'./liquiddroid/pearl.png',merge:0})
+    }""", args.renderer)
+    assert page.evaluate("dock.metrics().fallback") == (args.renderer == "cpu")
+    tabs = page.get_by_role("tab")
+    expect(tabs).to_have_count(4)
+    opener = page.get_by_role("button", name="Search recordings", exact=True)
+    close = page.get_by_role("button", name="Close search", exact=True)
+    field = page.locator('textarea[aria-label="Search recordings"],input[aria-label="Search recordings"]')
+
+    def pose():
+        page.evaluate("window.last = window.still = 0")
+        page.wait_for_function("""()=>{
+          const {draws}=dock.metrics()
+          still=draws&&draws===last?still+1:0
+          last=draws
+          return still>=8
+        }""")
+        cells = [tabs.nth(i).bounding_box() for i in range(4)]
+        for box in cells:
+            assert min(box["width"], box["height"]) >= 44, box
+        button = opener.bounding_box()
+        assert button and min(button["width"], button["height"]) >= 44
+        edge = cells[-1]["x"] + cells[-1]["width"] + 6
+        assert abs(button["x"] - edge - 12) < 1, (button, edge)
+        center = (round(edge+6), round(button["y"]+button["height"]/2))
+        image = Image.open(BytesIO(page.screenshot(scale="css"))).convert("RGB")
+        x, y = center
+        return (cells, button), image.crop((x-4, y-8, x+4, y+8))
+
+    def configure(merge):
+        page.evaluate("merge=>dock.configure({merge})", merge)
+        return pose()
+
+    def tap(rect):
+        page.touchscreen.tap(rect["x"]+rect["width"]/2, rect["y"]+rect["height"]/2)
+
+    for width, height in [(320, 310), (390, 360)]:
+        page.set_viewport_size({"width": width, "height": height})
+        # The radius of the shared field can change without moving any target.
+        slots, apart = configure(0)
+        narrow, natural = configure(3)
+        joined, bridge = configure(16)
+        assert slots == narrow == joined
+        def delta(a, b):
+            return max(high for _, high in ImageChops.difference(a, b).getextrema())
+
+        assert delta(apart, natural) <= 4 and delta(apart, bridge) > 10, (delta(apart, natural), delta(apart, bridge))
+        configure(3)
+        # Pull the last tab toward Search. A real stretch reaches into
+        # the gap. Its cached image must clear completely on the way back.
+        first, *_, last = slots[0]
+        x, y = first["x"] + first["width"]/2, first["y"] + first["height"]/2
+        travel = last["x"] + last["width"]/2 - x
+        page.mouse.move(x, y)
+        page.mouse.down()
+        page.mouse.move(x + travel * 1.21, y, steps=5)
+        stretched, held = pose()
+        assert stretched == slots and delta(held, natural) > 10, (stretched, delta(held, natural))
+        page.mouse.move(x, y, steps=5)
+        page.mouse.up()
+        settled, cleared = pose()
+        assert settled == slots and delta(cleared, natural) <= 4, (settled, delta(cleared, natural))
+        tap(slots[1])
+        expect(close).to_have_count(1)
+        expect(field).to_be_focused()
+        assert close.bounding_box() == slots[1]
+        last_name = "Evening tide" if width == 320 else "Daybreak"
+        row = page.get_by_role("button", name=last_name).first
+        expect(row).to_have_count(1)
+        bounds = row.bounding_box()
+        assert bounds["y"] + bounds["height"] < slots[1]["y"], bounds
+        page.keyboard.type("pine", delay=50)
+        expect(page.get_by_role("button", name="Pine forest")).to_have_count(1)
+        expect(row).to_have_count(0)
+        page.keyboard.press("Escape")
+        # Rune's focus proxy may arrive after the first frame of the dock.
+        # Check the actual active descendant before counting the buttons.
+        page.wait_for_function("""() => {
+          const canvas=document.querySelector('canvas')
+          const target=document.getElementById(canvas.getAttribute('aria-activedescendant'))
+          const mirror=target?.closest('[data-rune-a11y]')
+          return document.activeElement===canvas && mirror &&
+            (canvas.getAttribute('aria-owns')||'').split(' ').includes(mirror.id) &&
+            (target.getAttribute('aria-label')||target.textContent)==='Search recordings'
+        }""", timeout=8000)
+        expect(opener).to_have_count(1)
+        expect(close).to_have_count(0)
+        page.keyboard.press("Enter")
+        expect(close).to_have_count(1)
+        expect(field).to_be_focused()
+        # The compact dock keeps its query on dismissal. Check it before
+        # clearing so the next viewport starts with the full list again.
+        expect(page.get_by_role("button", name="Pine forest")).to_have_count(1)
+        page.keyboard.press("ControlOrMeta+a")
+        page.keyboard.press("Backspace")
+        expect(row).to_have_count(1)
+        tap(close.bounding_box())
+        expect(opener).to_have_count(1)
+        expect(page.get_by_role("textbox", name="Search recordings")).to_have_count(0)
+    page.evaluate("dock.close()")
+    assert not errors, errors
+    print(args.browser, args.renderer, "fixed search gap, merging, stretch, return, touch, filtering and keyboard OK")
+
+
+def gesture(page, args):
+    """Measure the projected lens as it travels over the real, focusable tabs."""
+    errors = watch_renderer(page)
+    page.route("**/trajectory.html", lambda r: r.fulfill(content_type="text/html", body="""<!doctype html>
+      <style>body{margin:0}canvas{width:100%;height:360px;display:block}</style>
+      <canvas aria-label="Navigation"></canvas>"""))
+    virtual_clock(page, args.url.rstrip("/") + "/trajectory.html")
+    page.evaluate("""async renderer => {
+        const {mount}=await import('./liquiddroid/index.js')
+        const {glassDefaults}=await import('./controls.js')
+        const canvas=window.rail=document.querySelector('canvas')
+        canvas.addEventListener('pointerdown',e=>window.pointer=e.pointerId,true)
+        window.values=[]
+        window.dock=await mount(canvas,{...glassDefaults,component:'dock',renderer,
+            appearance:'dark',galleryStyle:'mobile',backdrop:'./liquiddroid/ink.png',
+            onChange:value=>values.push(value)})
+        window.pose=()=>{
+          const projection=document.querySelector('filter feImage')
+          if(!rail.style.filter||!projection)return null
+          const [x,w,h]=['x','width','height'].map(k=>Number(projection.getAttribute(k)))
+          return [x+w/2,w,h]
+        }
+        window.pixel=()=>{
+          const field=document.querySelector('[data-liquiddroid-optics]').shadowRoot.querySelector('canvas')
+          const point=field.getContext('2d').getImageData(Math.round(field.width*.66),field.height/2,1,1).data
+          return Array.from(point)
+        }
+    }""", args.renderer)
+    tabs = page.get_by_role("tab")
+    for _ in range(24):
+        page.clock.run_for(150)
+        if tabs.count() == 4 and page.evaluate("dock.metrics().draws"):
+            break
+        page.wait_for_timeout(100)
+    page.clock.run_for(1200)
+    assert tabs.count() == 4
+    cpu = page.evaluate("dock.metrics().fallback")
+    assert cpu == (args.renderer == "cpu")
+    tab = tabs.first.bounding_box()
+    assert tab and tab["width"] >= 44
+    step = tab["width"]
+    start, y = tab["x"]+step/2, tab["y"]+tab["height"]/2
+    stop = start+3*step
+    edge = page.viewport_size["width"] - 1
+    if cpu:
+        original = page.evaluate("pixel()")
+        assert original[3] == 255, original
+        # A rejected update must leave the current scene and settings usable.
+        rejected = page.evaluate('''()=>{
+          const invalid=[()=>dock.show('switch',{tintOpacity:NaN}),
+                         ()=>dock.configure({galleryStyle:'compact',refraction:Infinity}),
+                         ()=>dock.configure({value:[],tintOpacity:0})]
+          return invalid.every(f=>{try{f()}catch(e){return e instanceof TypeError}return false})
+        }''')
+        assert rejected
+        page.clock.run_for(140)
+        assert tabs.count() == 4 and tabs.first.bounding_box() == tab and page.evaluate("pixel()") == original
+        page.evaluate("dock.configure({tintOpacity:0})")
+        page.clock.run_for(160)
+        clear = page.evaluate("pixel()")
+        assert max(abs(a-b) for a, b in zip(clear, original)) > 6, (clear, original)
+        page.evaluate("dock.configure({tintOpacity:.7})")
+        page.clock.run_for(160)
+        assert page.evaluate("pixel()") == original
+
+    def icon_ink():
+        # Only the white Home icon on the dark photograph. A moving
+        # perimeter with no live magnification also changes many pixels,
+        # but it cannot increase the amount of light in this crop.
+        image = Image.open(BytesIO(page.screenshot())).convert("L")
+        scale = image.width / page.viewport_size["width"]
+        rect = tuple(round(p*scale) for p in (start-25, y-28, start+20, y+5))
+        histogram = image.crop(rect).histogram()
+        return round(sum(n*min(1, max(0, (i-165)/75))
+                         for i, n in enumerate(histogram)) / scale**2)
+
+    ink = {}
+    page.mouse.move(start, y)
+    poses, elapsed = {}, 0
+    for k in range(99 if cpu else 9):
+        if k == 3:
+            page.mouse.down()
+        slow = start+1.45*step
+        if 9 <= k <= 26:
+            page.mouse.move(start+(slow-start)*(k-9)/17, y-8*(k-9)/17)
+        if 31 <= k <= 34:
+            page.mouse.move(slow+(edge-slow)*(k-31)/3, y-8+15*(k-31)/3)
+        if k in (41, 76):
+            page.mouse.up()
+        if k in (44, 70):
+            page.mouse.move(stop, y)
+            page.mouse.down()
+        if 45 <= k <= 52:
+            page.mouse.move(stop+(start+.74*step-stop)*(k-44)/8, y+2)
+        if k == 55:
+            page.evaluate("""rail.dispatchEvent(new PointerEvent('pointercancel',
+                {pointerId:pointer,bubbles:true,isPrimary:true}))""")
+            page.mouse.up()
+        if 72 <= k <= 75:
+            page.mouse.move(stop+(start+step-stop)*(k-72)/3, y)
+        target = round((k+1)*1000/30)
+        page.clock.run_for(target-elapsed)
+        elapsed = target
+        if k in (0, 3, 5, 8):
+            ink[k] = icon_ink()
+        poses[k] = page.evaluate("pose()")
+        if poses[k]:
+            center, w, h = poses[k]
+            assert start-17 <= center <= stop+17 and w <= step*1.5 and h <= 90, (k, poses[k])
+    # The first pressed frame used to double-paint the selection. The
+    # isolated layer that followed it then sampled an empty backdrop.
+    assert 175 < ink[0] < 310 and min(ink[3], ink[5]) >= ink[0]*.92, ink
+    assert ink[8] > ink[0]*1.16, ink
+    print(args.browser, args.renderer, "Home coverage in CSS square pixels", ink)
+    if not cpu:
+        page.mouse.up()
+        page.evaluate("dock.close()")
+        assert not errors, errors
+        return
+    # The target stays put until release. The rim first resists a flick,
+    # then expands horizontally. A re-grab never falls through to rest.
+    assert page.evaluate("values") == [0, 3, 1]
+    assert all(poses[k] for k in range(3, 61))
+    assert poses[3][2] > 52 and 70 < poses[8][2] < 76, poses[8]
+    assert 1.22 < poses[8][1]/step < 1.32
+    assert abs(poses[26][0]-slow) < 19
+    assert max(poses[k][2] for k in (32, 33)) > poses[8][2]+1
+    assert stop < poses[39][0] <= stop+17
+    assert poses[39][1] > poses[33][1] > poses[44][1]
+    assert poses[47][0] < poses[44][0]
+    assert abs(poses[55][0]-poses[54][0]) < .35*step, poses[55]
+    assert poses[58][0] > poses[55][0]
+    assert not poses[98]
+    draws = page.evaluate("dock.metrics().draws")
+    page.clock.run_for(900)
+    assert draws == page.evaluate("dock.metrics().draws")
+    page.evaluate("dock.close()")
+    assert not errors, errors
+    print(args.browser, "99 dock poses, automatic tint, cancel, re-grab and idle OK")
+
+
 def siblings(page, args):
     """Keep each mounted dock's focus, redraws and lifecycle independent."""
     errors = watch_renderer(page)
@@ -286,6 +544,13 @@ if __name__ == "__main__":
                                     device_scale_factor=options.dpr)
             exercise(page, options)
             page.close()
+            pair = browser.new_page(viewport={"width": 320, "height": 310},
+                                    device_scale_factor=2, has_touch=True)
+            compact(pair, options)
+            pair.close()
+            trace = browser.new_page(viewport={"width": 420, "height": 360}, device_scale_factor=2)
+            gesture(trace, options)
+            trace.close()
             siblings(browser.new_page(viewport={"width": options.width, "height": 500},
                                       device_scale_factor=options.dpr), options)
         finally:

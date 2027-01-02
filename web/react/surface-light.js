@@ -198,9 +198,11 @@ function incident(source, pitch) {
 export function illuminate(field, source, frame, settings, x, y, pressure, opaque, left = 0, top = 0, plate = null, region, sourceScale = 1) {
   const { scale, rays, distances, owner, pieces } = field
   const { width, height, data } = frame
-  const keyAngle = settings.lightAngle * Math.PI/180 - .47
+  const keyAngle = settings.lightAngle * Math.PI/180 - (settings.navigation ? .12 : .47)
   const shift = settings.refraction * Math.min(3.5, settings.depth*.14) * scale
-  const split = settings.dispersion * scale * sourceScale * 5.2 / (1 + .08*settings.frost)
+  const dispersion = settings.navigation && plate
+    ? settings.dispersion * unit(pressure) * unit(settings.refraction) : settings.dispersion
+  const split = dispersion * scale * sourceScale * 5.2 / (1 + .08*settings.frost)
   const src = source?.data, detail = source?.detail, w = source?.width, h = source?.height
   // Preserve pixel centers when sampling a higher resolution backdrop.
   const originX = left - ((width-1)*sourceScale+1)/2
@@ -211,7 +213,10 @@ export function illuminate(field, source, frame, settings, x, y, pressure, opaqu
     ? incident(source,Math.max(5,Math.round(Math.min(16,settings.frost ?? 10)*scale))) : null
   const focus = Math.min(1, settings.shine)
   const base = plate?.data, bw = plate?.width, bh = plate?.height
-  const bx = bw/2 + originX, by = bh/2 + originY
+  // A stretched parent can reuse its settled plate. Map the returning
+  // ray back into that texture, independently of the sharp backdrop.
+  const scaleX = plate?.scaleX ?? 1, scaleY = plate?.scaleY ?? 1
+  const bx = bw/2 + originX*scaleX, by = bh/2 + originY*scaleY
   // A raised selection lens also looks through the glass beneath it. Bend
   // that boundary outwards to reveal a thin, inverted sliver of its rim.
   const lift = base ? unit(pressure) * unit(settings.refraction) : 0
@@ -251,13 +256,22 @@ export function illuminate(field, source, frame, settings, x, y, pressure, opaqu
         const rim = lip*(.025 + .6*fleck + glow*.46)*focus*(1-.75*lift)
         highlight = unit(rim + (inner*(.032 + .08*fleck + .04*force + glow*.21) + .082*bounce)*settings.shine)
         shade = ((.018 + .084*(1-gleam))*inner + lip*(.076+.76*(1-gleam)) + lift*(curve*.14+lip*1.1))*settings.shadow
+        if (settings.navigation && !base) {
+          // A narrow rail returns light on both long edges. As its normal
+          // turns away the glint fades into the curvature of the end cap.
+          const energy = gleam*(.68-.15*along*incidence+.012*incidence)
+          const key = lip*energy*(settings.dark ? .315 : .59)*focus
+          highlight = unit(key + (inner*(.028+.086*energy+glow*.3)+.046*bounce)*settings.shine)
+          shade = (1-gleam)*(.064*inner+.17*lip)*settings.shadow
+        }
       }
       const color = piece.color, tint = opaque ? 1 : piece.alpha
       let r = color[0], g = color[1], b = color[2], a = 1
       if (src && !opaque) {
+        const impulse = settings.navigation ? force*unit(settings.refraction) : force
         const offset = shift*(.15+.85*curve)
-        const sx = clamp(ox+(rays[j] + offset*dx + (px-rays[j])*.024*force)*sourceScale, 0, w-1.001)
-        const sy = clamp(oy+(rays[j+1] + offset*dy + (py-rays[j+1])*.024*force)*sourceScale, 0, h-1.001)
+        const sx = clamp(ox+(rays[j] + offset*dx + (px-rays[j])*.024*impulse)*sourceScale, 0, w-1.001)
+        const sy = clamp(oy+(rays[j+1] + offset*dy + (py-rays[j+1])*.024*impulse)*sourceScale, 0, h-1.001)
         const rx = split*curve*nx, ry = split*curve*ny
         const redX = clamp(sx+rx,0,w-1.001), redY = clamp(sy+ry,0,h-1.001)
         const blueX = clamp(sx-rx,0,w-1.001), blueY = clamp(sy-ry,0,h-1.001)
@@ -278,28 +292,63 @@ export function illuminate(field, source, frame, settings, x, y, pressure, opaqu
           const slope = Math.sqrt(curve)
           // The ends of a capsule return the rail obliquely. Keep the
           // trough shallow on the long edge and widen it around each bend.
-          const fold = flare*slope*(.92+.08*ny*ny)
+          const fold = flare*slope*(settings.navigation ? .80 : .92+.08*ny*ny)
+          const span = (col+.5)/width-.5
+          const sag = settings.navigation ? .89*unit(1-27*sq(span*span)) : 1
           // The lift reveals a reflected line at the critical angle.
           // Each color meets it at a slightly different distance.
           const horizon = slope-.46+.11*nx*nx
-          const spread = lift * (.002+.033*settings.dispersion)
+          const spread = lift * ((settings.navigation ? .018 : .002)+.033*settings.dispersion)
           const weight = lift*unit(1-(slope-.71)*3.8)*(.46+.54*ny*ny)
           const returned = (.08+.44*unit(settings.dispersion))*weight*settings.shadow
           const red = unit((horizon-spread)*32)
           const green = unit(horizon*32)
           const blue = unit((horizon+spread)*32)
-          highlight += lift*.1*settings.shine*ny*ny*unit(1-Math.abs(horizon)*37)
-          const u = bx + (rays[j] + nx*fold)*sourceScale
-          const v = by + (rays[j+1] + ny*fold)*sourceScale
+          highlight += lift*(settings.navigation ? .04 : .1)*settings.shine*ny*ny*unit(1-Math.abs(horizon)*37)
+          const u = bx + (rays[j] + nx*fold)*sourceScale*scaleX
+          const v = by + (rays[j+1] + ny*fold*sag)*sourceScale*scaleY
+          let coverage = 0
           if (u >= 0 && u < bw-1 && v >= 0 && v < bh-1) {
-            const coverage = sample(base,bw,u,v,3)/255
-            if (coverage > 0) {
-              const amount = coverage*(.94 + .06*lift)
-              const fringe = (split + lift*1.05*scale*sourceScale)*curve
-              r += (sample(base,bw,clamp(u+nx*fringe,0,bw-1.001),clamp(v+ny*fringe,0,bh-1.001),0)-r)*amount
-              g += (sample(base,bw,u,v,1)-g)*amount
-              b += (sample(base,bw,clamp(u-nx*fringe,0,bw-1.001),clamp(v-ny*fringe,0,bh-1.001),2)-b)*amount
+            coverage = sample(base,bw,u,v,3)/255
+            if (settings.navigation && lift>0) {
+              // The lens compresses several source rows into a pixel at
+              // grazing incidence. Approximate that footprint on the plate,
+              // including the clear area just outside its straight edge.
+              const inset = Math.min(v,bh-1-v)
+              coverage *= 1-lift+lift*unit((inset+.25)/(1+1.35*scale))
             }
+            if (coverage > 0) {
+              const amount = settings.navigation ? coverage : coverage*(.94 + .06*lift)
+              const fringe = (split + lift*1.05*scale*sourceScale)*(settings.navigation ? slope : curve)
+              const bias = settings.navigation ? coverage*(1-coverage)*lift*(.56+nx*nx) : 0
+              r += (sample(base,bw,clamp(u+nx*fringe,0,bw-1.001),clamp(v+ny*fringe,0,bh-1.001),0)-r)*unit(amount-bias)
+              g += (sample(base,bw,u,v,1)-g)*amount
+              b += (sample(base,bw,clamp(u-nx*fringe,0,bw-1.001),clamp(v-ny*fringe,0,bh-1.001),2)-b)*unit(amount+bias)
+            }
+          }
+          if (settings.navigation && coverage<1) {
+            // The ray has missed part of the bright rail. Lose the
+            // reflected light of that surface in the exposed sliver.
+            const energy = 1-lift*(1-coverage)*(settings.dark ? .18 : .095)
+            r *= energy
+            g *= energy
+            b *= energy
+          }
+          if (settings.navigation && inner>.04) {
+            // A narrow dark lip precedes the bright return. Trace the
+            // separation in CSS points, independent of the tile density.
+            const at = d/scale, side = nx*nx
+            const crest = at - (1.48 + .09*side)
+            const width = .42 + .31/scale
+            const split = .21+.11*side+.36*settings.dispersion
+            const light = lift*settings.shine*(settings.dark ? 68 : 54)*
+              (1-.19*side-.64*Math.max(0,nx))
+            const dark = (settings.dark ? 1.42 : .77) + side*.35
+            shade = Math.min(.87, lift*settings.shadow*dark*unit((1.36-at)*2))
+            highlight *= lift*(1-lift*.97)
+            r += light*unit(1-Math.abs(crest+split)/width)
+            g += light*unit(1-Math.abs(crest)/width)
+            b += light*unit(1-Math.abs(crest-split)/width)
           }
           r *= 1-.92*returned*red
           g *= 1-.92*returned*green

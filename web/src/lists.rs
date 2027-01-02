@@ -54,7 +54,7 @@ impl Studio {
             )),
         )
     }
-    pub(super) fn search_panel(&self, g: Glass, w: f32) -> El {
+    pub(super) fn search_panel(&self, g: Glass, w: f32, available: f32) -> El {
         const LIMIT: usize = 3;
         let needle = self.demo.search.text.trim().to_lowercase();
         let field = g.field(
@@ -85,14 +85,44 @@ impl Studio {
         };
         // Center the full search panel once. Reserve any unused rows outside
         // the glass so the input stays under the pointer as results narrow.
-        // Field and gap, three ListRows with hairlines, group and card insets.
-        let rows = LIMIT as f32;
-        let group = rows * 54. + (rows - 1.) * 0.5 + 4.;
-        col().w(w).min_h(52. + 14. + group + 36.).child(card(
-            g,
-            w,
-            stack(w).child(field).child(matches),
-        ))
+        // Give space to complete rows first. At 360 px tall, fixed card
+        // insets would cut the last title in half. Allow the field to scroll
+        // along with the results if the keyboard leaves less than one row.
+        let rows = |n: usize| n as f32 * 54. + (n - 1) as f32 * 0.5 + 4.;
+        let group = rows(LIMIT);
+        let field_h = 52.;
+        let minimum = field_h + 18.;
+        let height = (1..=LIMIT)
+            .rev()
+            .map(rows)
+            .find(|h| h + minimum <= available);
+        let Some(height) = height else {
+            return col()
+                .key("search-viewport")
+                .size(w, available.max(1.))
+                .clip_rounded(22.)
+                .scroll(rune::ScrollSpec::default())
+                .child(card(g, w, stack(w).child(field).child(matches)));
+        };
+        let space = (available - field_h - height).min(50.);
+        let gap = (space * 0.28).max(6.);
+        let pad = (space - gap) * 0.5;
+        let matches = if height < group {
+            col()
+                .key("tracks-viewport")
+                .size(w, height)
+                .clip_rounded(21.)
+                .scroll(rune::ScrollSpec::default())
+                .child(matches)
+        } else {
+            matches
+        };
+        let panel = col().w(w).items_center().py(pad).gap(gap);
+        col().w(w).min_h(field_h + space + height).child(
+            g.material(panel, 28., Material::RegularLarge)
+                .child(field)
+                .child(matches),
+        )
     }
     fn swipe_track(
         &self,
@@ -370,7 +400,7 @@ impl Studio {
                     ));
                 card(g, w, content)
             }
-            "search" => self.search_panel(g, w),
+            "search" => self.search_panel(g, w, f32::INFINITY),
             "swipe" => {
                 let inner = w - 20.;
                 let motion = !g.reduced_motion && self.optics.elasticity > 0.;
