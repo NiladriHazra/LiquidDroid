@@ -125,7 +125,12 @@ impl Probe<'_> {
         writeln!(self.log,"size={size:?} scale={scale} targets={} apps={apps} groups={} expanded={} compact={} reduced={}",cells.len(),row.len(),opened.len(),st.cfg.bar.meters==smooth_core::config::Meters::Compact,motion.reduced).unwrap();
         let (session, pool, copy) = self.start(gfx, root, size.0 as u32, size.1 as u32)?;
         self.stage = "Status interaction";
-        let mut times = String::from("phase,elapsed_us,system_100ns\n");
+        let mut times = String::from("phase,elapsed_us,system_100ns,coverage\n");
+        // Measure the middle of the moving panel, away from displaced
+        // neighbors. A buffered frame from the previous commit must not
+        // be mistaken for motion just because its timestamp is recent.
+        let panel = px(at, scale);
+        let probe = rect(panel.x + panel.w * 0.20, panel.y, panel.w * 0.60, panel.h);
         let mut shots = vec![];
         for (phase, ms) in [
             ("wall", 370),
@@ -152,6 +157,8 @@ impl Probe<'_> {
                 "expanded" | "restored" => {
                     let opening = phase == "expanded";
                     let active = if opening { &opened } else { &row };
+                    let fades =
+                        crate::bar_spacing::Fades::bar(&bars, active, scale, opening, motion);
                     let cx = Cx {
                         gfx,
                         st,
@@ -167,7 +174,11 @@ impl Probe<'_> {
                     }
                     for (i, b) in &mut bars {
                         let Some((_, r)) = active.iter().find(|p| p.0 == *i) else {
-                            b.glass.pop_out(motion.popover())?;
+                            let duration = fades.out(*i, motion);
+                            writeln!(self.log, "{i:?} leaves in {} us", duration.as_micros())
+                                .unwrap();
+                            assert!(motion.reduced || duration < motion.popover());
+                            b.glass.pop_out(duration)?;
                             continue;
                         };
                         let what = if opening && *i == Island::Status {
@@ -182,8 +193,17 @@ impl Probe<'_> {
                         };
                         b.update(&cx, &what, *r, views::topic::ALL, spring)?;
                         if !opening && !opened.iter().any(|p| p.0 == *i) {
-                            b.glass
-                                .pop_in(px(*r, scale).center_point(), motion.popover())?;
+                            let delay = fades.after(*i);
+                            writeln!(self.log, "{i:?} returns after {} us", delay.as_micros())
+                                .unwrap();
+                            b.glass.pop_in_after(
+                                px(*r, scale).center_point(),
+                                motion.popover(),
+                                delay,
+                            )?;
+                            assert_eq!(delay.is_zero(), motion.reduced);
+                            assert_eq!(b.glass.waiting(), !delay.is_zero());
+                            assert_eq!(b.local(r.cx(), r.cy()).is_none(), !delay.is_zero());
                         }
                         assert_eq!(b.glass.target().rect, px(*r, scale));
                     }
@@ -212,19 +232,28 @@ impl Probe<'_> {
                     let offset = stamp - *first.get_or_insert(stamp);
                     let image = copy.read(&frame)?;
                     frame.Close()?;
-                    writeln!(times, "{phase},{},{stamp}", start.elapsed().as_micros()).unwrap();
-                    if matches!(phase, "expanded" | "restored")
-                        && !motion.reduced
-                        && offset >= 1_100_000
-                        && mid.is_none()
-                    {
-                        mid = Some((offset, image.clone()));
+                    let coverage = if matches!(phase, "expanded" | "restored") {
+                        changed(&shots[0], &image, probe).0 as f32 / (probe.w * probe.h)
+                    } else {
+                        0.
+                    };
+                    writeln!(
+                        times,
+                        "{phase},{},{stamp},{coverage:.4}",
+                        start.elapsed().as_micros()
+                    )
+                    .unwrap();
+                    if !motion.reduced && (0.25..0.85).contains(&coverage) {
+                        let score = (coverage - 0.55).abs();
+                        if mid.as_ref().is_none_or(|(best, _, _)| score < *best) {
+                            mid = Some((score, offset, image.clone()));
+                        }
                     }
                     final_frame = Some(image);
                 }
                 std::thread::sleep(Duration::from_millis(2));
             }
-            if let Some((offset, image)) = mid {
+            if let Some((_, offset, image)) = mid {
                 os::image::save_png(&self.folder.join(format!("bar-{phase}-mid.png")), &image)?;
                 writeln!(self.log, "{phase} mid offset_100ns={offset}").unwrap();
             }
@@ -243,6 +272,9 @@ impl Probe<'_> {
             if phase != "wall" {
                 os::image::save_png(&self.folder.join(format!("bar-{phase}.png")), image)?;
             }
+        }
+        for (_, b) in &bars {
+            assert!(b.glass.visible() && !b.glass.waiting());
         }
         let hover = changed(&shots[1], &shots[2], roi);
         let press = changed(&shots[2], &shots[3], roi);
