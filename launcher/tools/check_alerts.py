@@ -40,7 +40,8 @@ def check_restored(device, before, original):
 def temporary_access(device, before, original):
     if listeners(device) != before or any(row.partition("/")[0] == PACKAGE for row in before):
         raise Blocked("Expected no previous Liquid Home listener grant.")
-    role = home_role(device) if device.avd in ("LiquidHomeCompat29", "LiquidHomeCompat30") else None
+    legacy = getattr(device, "avd", None) in ("LiquidHomeCompat29", "LiquidHomeCompat30")
+    role = home_role(device) if legacy else None
     device.focus()
     try:
         device.identify()
@@ -54,7 +55,7 @@ def temporary_access(device, before, original):
             device.shell("cmd", "notification", "disallow_listener", COMPONENT, "0")
         finally:
             check_restored(device, before, original)
-            if role is not None and home_role(device) != role:
+            if legacy and home_role(device) != role:
                 raise AssertionError("HOME changed during the temporary grant.")
 
 
