@@ -3,6 +3,37 @@
 //! largest notification have been reserved. Dimensions are in DIPs.
 pub const WIDTH: f32 = 880.;
 pub const HEIGHT: f32 = 620.;
+pub const INSET: f32 = 16.;
+pub const TITLE: f32 = 42.;
+pub const GAP: f32 = 8.;
+pub const SECTION: f32 = 28.;
+pub const DETAIL: f32 = 62.;
+pub const SINGLE: f32 = 50.;
+pub const PAD: f32 = 3.;
+
+/// Give a near-fitting row the extra room it needs on first open.
+/// Only the sample picture flexes. Keep text, targets, scroll range
+/// calculation and the position of Glass independent of the selected finish.
+pub fn theme_height(panel: f32) -> f32 {
+    let mut available = panel - (2. * INSET + TITLE + GAP);
+    // Glass, tint, accent, typeface, motion heading with its first choice,
+    // speed, visualizer. Hiding Tint leaves the first three stops intact.
+    for stride in [
+        DETAIL,
+        DETAIL,
+        DETAIL,
+        DETAIL,
+        GAP + SECTION + SINGLE,
+        SINGLE,
+        DETAIL,
+    ] {
+        available -= stride;
+        if (88. - PAD..=112.).contains(&available) {
+            return available.max(88.);
+        }
+    }
+    104.
+}
 
 pub fn bounds(
     (width, height): (f32, f32),
@@ -46,6 +77,27 @@ mod tests {
                     assert!((if lower { bottom } else { top }) >= 77.99);
                 }
             }
+        }
+    }
+
+    #[test]
+    fn appearance_starts_on_complete_rows() {
+        for (height, scale, rows) in [
+            (501., 1., 4. * DETAIL),
+            (501., 1.25, 2. * DETAIL),
+            (501., 1.5, DETAIL),
+            (900., 1., 5. * DETAIL + GAP + SECTION + 2. * SINGLE),
+            (900., 1.5, 4. * DETAIL + GAP + SECTION + SINGLE),
+        ] {
+            let panel = bounds((960., height / scale), true, 8., 62., 8.).3;
+            let visible = panel - 2. * INSET - TITLE - GAP;
+            let end = theme_height(panel) + rows;
+            assert!(end - PAD <= visible + 0.01 && end + PAD >= visible - 0.01);
+        }
+        for step in 0..=4000 {
+            let stride = theme_height(step as f32 * 0.25);
+            assert!((88.0..=112.0).contains(&stride));
+            assert!(stride - 8. >= 80.);
         }
     }
 

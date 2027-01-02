@@ -21,7 +21,12 @@ cargo test --locked
 if ($LASTEXITCODE -ne 0) { throw "cargo test failed with exit $LASTEXITCODE." }
 # The test-only dialog renders its own client area into a memory DC.
 Add-Type -AssemblyName System.Drawing
-foreach ($state in @('system','regular','dark','clear','drag','compact','expanded','effects-off')) {
+Copy-Item 'target/dialog/scroll.csv' "$proof/dialog-scroll.csv"
+foreach ($state in @(
+    'system','regular','dark','clear','contact','drag','peak','reverse','cancel',
+    'compact','expanded','short','short-scroll','short-close','short-hover','short-press',
+    'narrow-close','effects-off'
+)) {
     $image = [System.Drawing.Image]::FromFile((Resolve-Path "target/dialog/$state.bmp").Path)
     try {
         $image.Save("$proof/dialog-$state.png", [System.Drawing.Imaging.ImageFormat]::Png)
@@ -29,6 +34,10 @@ foreach ($state in @('system','regular','dark','clear','drag','compact','expande
 }
 cargo test --locked --release trace_lens -- --ignored --nocapture | Tee-Object "$proof/lens-timing.txt"
 if ($LASTEXITCODE -ne 0) { throw "cargo test failed with exit $LASTEXITCODE." }
+# Record optimized dispatch and repaint separately from the debug probe.
+cargo test --locked --release print_only_the_native_dialog_and_its_controls
+if ($LASTEXITCODE -ne 0) { throw "Release dialog test failed with exit $LASTEXITCODE." }
+Copy-Item 'target/dialog/scroll-release.csv' "$proof/dialog-scroll-release.csv"
 cargo test --locked --features blood
 if ($LASTEXITCODE -ne 0) { throw "cargo test failed with exit $LASTEXITCODE." }
 cargo build --locked --release --features blood

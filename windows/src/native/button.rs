@@ -111,7 +111,16 @@ pub(super) fn paint(item: &DRAWITEMSTRUCT, dialog: Option<&super::Dialog>) {
     let disabled = item.itemState.0 & ODS_DISABLED.0 != 0;
     // The dialog owns the HDC for the duration of WM_DRAWITEM.
     unsafe {
+        use windows::Win32::UI::WindowsAndMessaging::{
+            SendMessageW, UISF_HIDEFOCUS, WM_QUERYUISTATE,
+        };
         let old = SaveDC(dc);
+        let focus = !disabled
+            && item.itemState.0 & ODS_NOFOCUSRECT.0 == 0
+            && (item.itemState.0 & ODS_FOCUS.0 != 0 || super::GetFocus() == item.hwndItem)
+            && SendMessageW(item.hwndItem, WM_QUERYUISTATE, None, None).0 as u32 & UISF_HIDEFOCUS
+                == 0;
+        let mut ring = false;
         if effects
             && (1..=4096).contains(&w)
             && (1..=1024).contains(&h)
@@ -128,6 +137,7 @@ pub(super) fn paint(item: &DRAWITEMSTRUCT, dialog: Option<&super::Dialog>) {
                 round_artwork(&mut pixels, w as usize, h as usize, dpi, colors.face);
                 pixels
             } else {
+                ring = focus;
                 Button {
                     width: w as usize,
                     height: h as usize,
@@ -137,6 +147,7 @@ pub(super) fn paint(item: &DRAWITEMSTRUCT, dialog: Option<&super::Dialog>) {
                     pressed: selected,
                     hovered: hover && !disabled,
                     primary: checked || (!disabled && matches!(id, super::PREVIEW | super::APPLY)),
+                    focus: focus.then_some(colors.ink),
                 }
                 .paint(&d.light, time)
             };
@@ -225,7 +236,7 @@ pub(super) fn paint(item: &DRAWITEMSTRUCT, dialog: Option<&super::Dialog>) {
                     DT_LEFT
                 },
         );
-        if item.itemState.0 & ODS_FOCUS.0 != 0 && item.itemState.0 & ODS_NOFOCUSRECT.0 == 0 {
+        if focus && !ring {
             let _ = InflateRect(&mut r, -3, -3);
             let _ = DrawFocusRect(dc, &r);
         }

@@ -10,6 +10,8 @@ mod native;
 mod session;
 #[cfg(windows)]
 mod smoke;
+#[cfg(any(windows, test))]
+mod work_area;
 
 fn main() -> Result<(), String> {
     let mut args = std::env::args().skip(1).peekable();

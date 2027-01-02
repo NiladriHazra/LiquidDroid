@@ -19,7 +19,7 @@ rustc --edition 2024 --test crates/shell/src/views/switch_layout.rs -o SwitchLay
 if ($LASTEXITCODE -ne 0) { throw "Switch layout compilation failed with exit $LASTEXITCODE." }
 ./SwitchLayout.exe
 if ($LASTEXITCODE -ne 0) { throw "./SwitchLayout.exe failed with exit $LASTEXITCODE." }
-cargo test --locked --release -p smooth-motion -p smooth-shapes
+cargo test --locked --release -p smooth-motion -p smooth-shapes -p smooth-core | Tee-Object "$proof/core-tests.txt"
 if ($LASTEXITCODE -ne 0) { throw "cargo test failed with exit $LASTEXITCODE." }
 $env:LIQUID_FILTER_REPORT = Join-Path (Resolve-Path $proof) 'diffusion.csv'
 try {
@@ -36,6 +36,7 @@ Copy-Item 'target/release/liquiddroid-shell.exe' $exe
 Copy-Item "$Distribution/liquid_motion.dll" $shell
 Copy-Item 'COPYING','README.md','NOTICES.txt','LICENSE-APACHE' $shell
 # Render only app-owned fixtures. User windows never enter these images.
+"stage,elapsed_ms" | Set-Content "$proof/render-stages.csv"
 function Invoke-ShellFrame {
     param([string]$View, [string]$Name, [string]$Theme, [string]$Wall, [string]$Scale, [string[]]$Options)
     $file = "$proof/shell-$Name.png"
@@ -44,13 +45,25 @@ function Invoke-ShellFrame {
     if ($Lagoon) { $arguments += "`"cover=$Lagoon`"" }
     $arguments += $Options
     $trace = Join-Path ([IO.Path]::GetTempPath()) ([IO.Path]::GetRandomFileName())
-    $p = Start-Process -PassThru -FilePath $exe -ArgumentList $arguments -RedirectStandardError $trace
-    if (!$p.WaitForExit(60000)) { $p.Kill(); throw "Shell view timeout $Name" }
-    if ($p.ExitCode -ne 0 -or !(Test-Path $file) -or (Get-Item $file).Length -lt 2048) {
+    $timer = [Diagnostics.Stopwatch]::StartNew()
+    try {
+        $p = Start-Process -PassThru -FilePath $exe -ArgumentList $arguments -RedirectStandardError $trace
+        if (!$p.WaitForExit(60000)) {
+            $p.Kill()
+            [void]$p.WaitForExit(2000)
+            throw "Shell view timeout $Name"
+        }
+        if ($p.ExitCode -ne 0 -or !(Test-Path $file) -or (Get-Item $file).Length -lt 2048) {
+            throw "Cannot render $Name with exit code $($p.ExitCode)"
+        }
+        "$Name,$($timer.ElapsedMilliseconds)" | Add-Content "$proof/render-stages.csv"
+        Write-Host "Verified $Name in $($timer.ElapsedMilliseconds) ms"
+    } catch {
         if (Test-Path $trace) { Get-Content $trace -Tail 12 }
-        throw "Cannot render $Name with exit code $($p.ExitCode)"
+        throw
+    } finally {
+        Remove-Item -LiteralPath $trace -ErrorAction SilentlyContinue
     }
-    Remove-Item -LiteralPath $trace -ErrorAction SilentlyContinue
 }
 foreach ($view in @('bar','home','quick','start','switcher')) {
     $theme = if ($view -in @('start','quick')) { 'light' } else { 'dark' }
@@ -61,7 +74,30 @@ foreach ($view in @('bar','home','quick','start','switcher')) {
 if ($Night -and $Lagoon -and $Reference) {
     Invoke-ShellFrame scene desktop dark $Night 1.25 @('regular')
     Invoke-ShellFrame scene day light $Lagoon 1.25 @('regular')
-    Invoke-ShellFrame quick control dark $Night 2 @('regular',"`"exercise=$proof/interaction.csv`"","`"visual=$proof`"")
+    # Isolate the readback, timed input and navigation suites. Each has
+    # its own compositor, 60-second deadline and failure diagnostics.
+    Invoke-ShellFrame quick composition dark $Night 2 @('regular',"`"visual=$proof`"")
+    # Keep the high-DPI run independent. A delay in the 100% and 125%
+    # samples must not consume the time budget for 150% and 200%.
+    foreach ($grid in @('base','large')) {
+        $folder = Join-Path $proof $grid
+        New-Item -ItemType Directory -Path $folder -Force | Out-Null
+        Invoke-ShellFrame quick "control-$grid" dark $Night 2 @('regular',"grid=$grid","`"exercise=$folder/interaction.csv`"")
+    }
+    foreach ($table in @('interaction.csv','bar-hit.csv')) {
+        Get-Content "$proof/base/$table" | Set-Content "$proof/$table"
+        Get-Content "$proof/large/$table" | Select-Object -Skip 1 | Add-Content "$proof/$table"
+    }
+    $inputRows = @(Import-Csv "$proof/interaction.csv")
+    foreach ($dpi in @('1.00','1.25','1.50','2.00')) {
+        $operations = @($inputRows | Where-Object scale -eq $dpi | Group-Object operation)
+        if ($operations.Count -ne 14 -or @($operations | Where-Object Count -ne 1).Count) {
+            throw "Incomplete interaction samples at ${dpi}x"
+        }
+    }
+    Invoke-ShellFrame settings-look navigation dark $Night 2 @('regular',"`"navigation=$proof/navigation.csv`"")
+    if (@(Import-Csv "$proof/navigation.csv").Count -ne 540) { throw 'Incomplete navigation grid' }
+    if (@(Import-Csv "$proof/bar-hit.csv").Count -ne 146) { throw 'Incomplete bar targets' }
     Get-Content "$proof/interaction.csv"
     if (Test-Path "$proof/visual-proof.txt") { Get-Content "$proof/visual-proof.txt" }
     if (Test-Path visual.bgra) {
@@ -91,10 +127,18 @@ if ($Night -and $Lagoon -and $Reference) {
     Invoke-ShellFrame settings-look proof-look-984 light $Lagoon 1 @('regular','desktop','viewport=984x501')
     Invoke-ShellFrame settings-look proof-look-984-125 dark $Night 1.25 @('regular','desktop','viewport=787.2x400.8')
     Invoke-ShellFrame settings-look proof-opaque-984 light $Lagoon 1.25 @('opaque','still','desktop','viewport=787.2x400.8')
+    Invoke-ShellFrame settings-look proof-top-984 light $Lagoon 1.5 @('regular','desktop','top','fixed-theme','viewport=656x334')
+    Invoke-ShellFrame settings-look proof-top-1440 dark $Night 1.5 @('clear','desktop','top','fixed-theme','viewport=960x600')
     Invoke-ShellFrame settings-look proof-look-1440 dark $Night 1 @('regular','desktop','viewport=1440x900')
     Invoke-ShellFrame settings-look proof-look-1440-150 light $Lagoon 1.5 @('regular','desktop','viewport=960x600')
     Invoke-ShellFrame start proof-start-1440 light $Lagoon 1 @('regular','desktop','viewport=1440x900')
     Invoke-ShellFrame home proof-home-1440 dark $Night 1.5 @('regular','desktop','viewport=960x600')
+    # Invert the usual theme and wallpaper pairing at minimum tint. These
+    # are the steepest contrast changes under the text and focus marks.
+    foreach ($finish in @('regular','clear')) {
+        Invoke-ShellFrame settings-look "proof-$finish-984" dark $Lagoon 1 @($finish,'min-tint','desktop','viewport=984x501')
+        Invoke-ShellFrame settings-look "proof-$finish-1440" light $Night 1.5 @($finish,'min-tint','desktop','viewport=960x600')
+    }
     foreach ($frame in Get-ChildItem "$proof/shell-proof-*.png") {
         $png = [IO.File]::ReadAllBytes($frame.FullName)
         $w = [Net.IPAddress]::NetworkToHostOrder([BitConverter]::ToInt32($png, 16))

@@ -36,6 +36,8 @@ pub struct Button {
     pub pressed: bool,
     pub hovered: bool,
     pub primary: bool,
+    /// COLORREF. Windows controls whether keyboard cues are visible.
+    pub focus: Option<u32>,
 }
 impl Button {
     // COLORREF inputs, opaque BGRA output. Never read a window's pixels.
@@ -80,11 +82,20 @@ impl Button {
                 0.05 + wave * 0.035 + lip * 0.15
             };
             let tint = tint + if self.hovered { 0.09 } else { 0. };
+            // Keep the two-DIP keyline entirely inside the glass. It must
+            // remain distinct from hover without displacing the caption.
+            let focus = self.focus.map(|ink| {
+                let coverage = (0.5 + (1. - (d - 2.5).abs()) * scale).clamp(0., 1.);
+                (ink, coverage)
+            });
             for n in 0..3 {
                 let face = ((self.face >> (n * 8)) & 255) as f32;
                 let accent = ((self.accent >> (n * 8)) & 255) as f32;
                 let c = (face + (accent - face) * tint) * (1. - shade);
-                let c = face + (c + (255. - c) * shine - face) * surface;
+                let mut c = face + (c + (255. - c) * shine - face) * surface;
+                if let Some((ink, alpha)) = focus {
+                    c += (((ink >> (n * 8)) & 255) as f32 - c) * alpha;
+                }
                 *pixel |= (c.round().clamp(0., 255.) as u32) << (16 - n * 8);
             }
         }
@@ -119,6 +130,7 @@ mod tests {
                 pressed: false,
                 hovered: false,
                 primary: true,
+                focus: None,
             };
             let l = Light::default();
             let image = b.paint(&l, 0.);
@@ -130,6 +142,48 @@ mod tests {
             assert!(green(b.height / 2 * b.width + mid) >= 180);
             let pressed = Button { pressed: true, ..b };
             assert_ne!(image, pressed.paint(&l, 0.));
+        }
+    }
+
+    #[test]
+    fn focus_ring_follows_the_curve_without_changing_captions() {
+        for dpi in [96, 120, 144, 168, 192, 240, 288] {
+            for (face, accent, ink) in [
+                (0xfaf7f5, 0xda6900, 0x241d16u32),
+                (0x251f1c, 0xffaf59, 0xfaf8f6),
+            ] {
+                let b = Button {
+                    width: 120 * dpi / 96,
+                    height: 32 * dpi / 96,
+                    dpi: dpi as u32,
+                    face,
+                    accent,
+                    pressed: false,
+                    hovered: true,
+                    primary: false,
+                    focus: None,
+                };
+                let light = Light::default();
+                let idle = b.paint(&light, 0.);
+                let cue = Button {
+                    focus: Some(ink),
+                    ..b
+                };
+                let focused = cue.paint(&light, 0.);
+                let (w, h) = (cue.width, cue.height);
+                let center = w / 2;
+                let d = (5 * dpi / 192).min(h / 2);
+                for i in [
+                    d * w + center,
+                    (h - 1 - d) * w + center,
+                    h / 2 * w + d,
+                    h / 2 * w + w - 1 - d,
+                ] {
+                    assert_eq!(focused[i], ink.swap_bytes() >> 8);
+                }
+                assert_eq!(focused[0], idle[0]);
+                assert_eq!(focused[h / 2 * w + center], idle[h / 2 * w + center]);
+            }
         }
     }
 
@@ -162,6 +216,7 @@ mod tests {
                         hovered,
                         pressed,
                         primary,
+                        focus: None,
                     };
                     let pixels = b.paint(&Light::default(), 0.);
                     let ink = luma(text);

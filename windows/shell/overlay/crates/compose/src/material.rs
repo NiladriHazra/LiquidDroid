@@ -28,16 +28,19 @@ impl Finish {
         }
     }
 
-    /// Surface dye is independent of the incoming rays. In wallpaper
-    /// modes the transmission pass has already compressed the luminance.
+    /// Surface dye is independent of the edge rays. Map the whole Tint
+    /// range without clipping its low end. Live needs more protection
+    /// because the incoming compositor image can be pure white or black.
+    /// The wallpaper modes already compress highlights in grade().
     pub fn tint(self, p: &Palette) -> (Color, Color) {
         let v = p.tint.0.a;
         let a = match (self, p.dark) {
-            (Self::Live, _) => return p.tint,
-            (Self::Regular, true) => ((v - 0.46) * 1.21).clamp(0.07, 0.92),
-            (Self::Regular, false) => ((v - 0.71) * 1.42).clamp(0., 0.86),
-            (Self::Clear, true) => (v - 0.07).max(0.38),
-            (Self::Clear, false) => (v - 0.27).max(0.25),
+            (Self::Live, true) => 0.737 + 0.24 * v,
+            (Self::Live, false) => 0.120 + 0.87 * v,
+            (Self::Regular, true) => v - 0.24,
+            (Self::Regular, false) => 0.70 * v - 0.30,
+            (Self::Clear, true) => 0.245 + 0.72 * v,
+            (Self::Clear, false) => 0.25 + 0.53 * v,
         };
         (p.tint.0.alpha(a), p.tint.1.alpha((a + 0.058).min(0.97)))
     }
@@ -51,11 +54,17 @@ impl Finish {
             let (level, saturation) = match (self, dark) {
                 (Self::Live, true) => (y, 1.68),
                 (Self::Live, false) => (y, 1.49),
-                (Self::Clear, _) => (0.125 + y * 0.955, 1.06),
+                (Self::Clear, false) => (0.125 + y * 0.955, 1.06),
+                // Preserve local contrast in Clear, then soften the broad
+                // highlight in Regular. Both curves have a positive slope
+                // even on white. The specular lip is added after this pass.
+                (Self::Clear, true) => {
+                    let gain = 0.49 - 0.12 * y;
+                    (0.083 + y * gain, 1.46 * gain)
+                }
                 (Self::Regular, true) => {
-                    let reduce = 0.65 * y;
-                    let gain = 1. - reduce;
-                    (0.116 + y * gain, gain * (1.3 + 0.39 * reduce))
+                    let gain = 0.305 / (0.53 + y);
+                    (0.088 + y * gain, 1.45 * gain)
                 }
                 (Self::Regular, false) => (0.550 + y * 0.472, 0.928),
             };
@@ -425,6 +434,71 @@ fn liquid_grade_preserves_color_and_opaque_alpha() {
             assert!(px[0] < px[1] && px[1] < px[2]);
             assert_eq!(px[3], 255);
             assert!(px[4..7].windows(2).all(|pair| pair[0] == pair[1]));
+        }
+    }
+}
+
+#[test]
+fn liquid_desktop_labels_keep_contrast_at_minimum_tint() {
+    use smooth_shapes::color::rgb;
+    let over = |base: Color, top: Color| base.mix(top, top.a).alpha(1.);
+    // Flat parts of the surface only. The lit perimeter contains no text.
+    // For Live, feed the full possible compositor range without grading.
+    for dark in [false, true] {
+        for finish in [Finish::Live, Finish::Regular, Finish::Clear] {
+            for accent in [0x146de6, 0x00ffc8, 0xffcc00, 0xc252ff, 0x808080] {
+                let p = Palette::new(dark, rgb(accent), 0.30);
+                let (top, bottom) = finish.tint(&p);
+                let samples = [0, 32, 64, 96, 128, 160, 192, 224, 255];
+                for r in samples {
+                    for g in samples {
+                        for b in samples {
+                            let mut pixel = [b, g, r, 255];
+                            if finish != Finish::Live {
+                                finish.grade(&mut pixel, dark);
+                            }
+                            let source = rgb(u32::from_le_bytes(pixel));
+                            for tint in [top, bottom] {
+                                let face = over(source, tint);
+                                let card = over(face, p.card);
+                                let raised = over(face, p.raised);
+                                for (surface, ink) in
+                                    [(face, p.faint), (card, p.faint), (raised, p.text)]
+                                {
+                                    let ratio = surface.contrast(over(surface, ink));
+                                    assert!(
+                                        ratio >= 4.5,
+                                        "{finish:?} dark={dark}, {r} {g} {b}, ratio={ratio}"
+                                    );
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+#[test]
+fn liquid_tint_slider_has_no_dead_zone_and_light_stays_ordered() {
+    use smooth_shapes::color::rgb;
+    for dark in [false, true] {
+        for finish in [Finish::Live, Finish::Regular, Finish::Clear] {
+            let mut previous = 0.;
+            for n in 30..=95 {
+                let p = Palette::new(dark, rgb(0x146de6), n as f32 / 100.);
+                let (a, b) = finish.tint(&p);
+                assert!(previous < a.a && a.a <= b.a && b.a <= 1.);
+                previous = a.a;
+            }
+            let mut last = 0;
+            for y in 0..=255 {
+                let mut px = [y, y, y, 255];
+                finish.grade(&mut px, dark);
+                assert!(px[0] >= last);
+                last = px[0];
+            }
         }
     }
 }

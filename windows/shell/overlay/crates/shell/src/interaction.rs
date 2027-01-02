@@ -23,7 +23,7 @@ fn sample(out: &mut String, phase: &str, scale: f32, values: &mut [u128]) {
     .unwrap();
 }
 
-pub(super) fn exercise(gfx: &Rc<Gfx>, st: &mut State, file: &str) -> Result<()> {
+pub(super) fn exercise(gfx: &Rc<Gfx>, st: &mut State, file: &str, scales: &[f32]) -> Result<()> {
     let ctx = Ctx {
         apps: 10,
         monitor: 1,
@@ -31,12 +31,15 @@ pub(super) fn exercise(gfx: &Rc<Gfx>, st: &mut State, file: &str) -> Result<()> 
         h: 1024.,
     };
     let mut report = String::from("operation,scale,samples,p50_ns,p95_ns,p99_ns,max_ns\n");
+    let mut targets =
+        String::from("width,height,dpi,edge,island,index,width_dip,height_dip,dx_dip,dy_dip\n");
     let lens = Lens::new(gfx)?;
     let panel = What::Quick(Quick::Main);
     let (w, h) = views::size(st, &gfx.shared, ctx, &panel);
     let start = st.sound.volume;
     let rect = rect(80., 100., w, h);
-    for scale in [1., 1.25, 1.5, 2.] {
+    for &scale in scales {
+        eprintln!("Interaction at {scale}x");
         let wall = st.wallpaper.as_ref().expect("test image");
         let finish = smooth_compose::material::Finish::Regular;
         let specimen::Films {
@@ -289,6 +292,8 @@ pub(super) fn exercise(gfx: &Rc<Gfx>, st: &mut State, file: &str) -> Result<()> 
             assert!(surface.page.meter(&context!(), place, &kind, 1., None)?);
         }
         assert_eq!(surface.glass.left(Instant::now()), Duration::ZERO);
+        verify_appearance(gfx, st, &style, &lens, scale, &mut report)?;
+        verify_bar(gfx, st, &style, &lens, scale, &mut targets)?;
     }
     let seek = crate::rail::Contact::begin(st, &Slide::Seek, 0.);
     assert!(seek.current(st, &Slide::Seek));
@@ -301,18 +306,18 @@ pub(super) fn exercise(gfx: &Rc<Gfx>, st: &mut State, file: &str) -> Result<()> 
     assert!(!tint.current(st, &Slide::Tint));
     st.cfg.look.tint = old;
     std::fs::write(file, report).expect("native interaction report");
-    navigation(
-        gfx,
-        st,
-        std::path::Path::new(file).with_file_name("navigation.csv"),
-    )?;
+    std::fs::write(
+        std::path::Path::new(file).with_file_name("bar-hit.csv"),
+        targets,
+    )
+    .expect("bar hit regions");
 
     Ok(())
 }
 
 /// Exercise actual WinRT controls, including virtual strips and hit
 /// testing, without dispatching any keyboard input or system action.
-fn navigation(gfx: &Rc<Gfx>, st: &mut State, dest: std::path::PathBuf) -> Result<()> {
+pub(super) fn navigation(gfx: &Rc<Gfx>, st: &mut State, dest: std::path::PathBuf) -> Result<()> {
     use smooth_core::config::Glass;
     let mut log = String::from(
         "width,height,dpi,layout,page,panel_w,panel_h,controls,hit_centers,editor_reachable\n",
@@ -374,6 +379,7 @@ fn navigation(gfx: &Rc<Gfx>, st: &mut State, dest: std::path::PathBuf) -> Result
             w: width as f32 / scale,
             h: height as f32 / scale,
         };
+        eprintln!("Navigation at {width}x{height}, {scale}x");
         verify_sheet(gfx, st, ctx);
         let style = GlassStyle::new(gfx, Backdrop::Solid, scale, 0.7)?;
         for float in [false, true] {
@@ -552,4 +558,328 @@ fn verify_sheet(gfx: &Rc<Gfx>, st: &mut State, mut ctx: Ctx) {
         }
     }
     st.cfg.bar.edge = old;
+}
+
+/// Drive only the theme actions from the accessible tree. This uses an
+/// isolated Config, never the normal user settings file.
+fn verify_appearance(
+    gfx: &Rc<Gfx>,
+    st: &mut State,
+    style: &GlassStyle,
+    lens: &Lens,
+    scale: f32,
+    report: &mut String,
+) -> Result<()> {
+    use smooth_core::appearance::{dark, refresh, Refresh};
+    use smooth_core::config::Theme;
+    let (w, h) = if scale <= 1.25 {
+        (984., 501.)
+    } else {
+        (1440., 900.)
+    };
+    let ctx = Ctx {
+        apps: 8,
+        monitor: 1,
+        w: w / scale,
+        h: h / scale,
+    };
+    let old = (st.cfg.clone(), st.pal);
+    let panel = What::Settings(Page::Look);
+    let r = views::settings::frame(st, ctx);
+    let motion = Motion {
+        reduced: true,
+        ..Default::default()
+    };
+    macro_rules! cx {
+        () => {
+            Cx {
+                gfx,
+                st: &*st,
+                motion,
+                ctx,
+                scale,
+                lens,
+            }
+        };
+    }
+    let mut surface = Surface::new(&cx!(), style, (w, h), &panel, r, (0.5, 0.5))?;
+    let choices: Vec<_> = surface
+        .page
+        .order()
+        .into_iter()
+        .filter_map(|p| {
+            let spot = surface.page.spot(p)?;
+            (spot.detail == tr("Theme")).then(|| (p, spot.clone()))
+        })
+        .collect();
+    assert_eq!(choices.len(), 3);
+    if scale == 1. {
+        let (viewport, _) = surface.page.out.body.expect("Settings viewport");
+        let field = surface
+            .page
+            .order()
+            .into_iter()
+            .find(|&p| matches!(surface.page.spot(p).unwrap().act, Act::Field(Field::Font)))
+            .expect("Typeface action");
+        let entry = surface.page.place(field).unwrap();
+        // Both lines and the control must fit on first open at 984 x 501,
+        // before focus reveal or scrolling can mask an incomplete row.
+        assert!(
+            entry.cy() + 28. <= viewport.bottom() + 0.01,
+            "{entry:?} vs {viewport:?}"
+        );
+        assert_eq!(surface.page.hit(entry.cx(), entry.cy()), Some(field));
+    }
+    let mut input = Vec::new();
+    let mut render = Vec::new();
+    let mut glass = Vec::new();
+    let mut content = Vec::new();
+    let values = [Theme::Dark, Theme::Light, Theme::Auto];
+    // Six warmups followed by ten full reversals through the three themes.
+    for i in 0..36 {
+        let index = i % values.len();
+        let (place, spot) = &choices[index];
+        let Act::Set(change) = &spot.act else {
+            panic!("missing theme action")
+        };
+        assert!(spot.r.h >= 80. && !spot.label.is_empty());
+        let t = Instant::now();
+        change(&mut st.cfg);
+        let mapped = t.elapsed().as_nanos();
+        assert_eq!(st.cfg.look.theme, values[index]);
+        let t = Instant::now();
+        st.pal = Palette::new(
+            dark(st.cfg.look.theme, st.look.dark),
+            st.accent,
+            st.cfg.look.tint,
+        );
+        surface.glass.style(style, &st.pal)?;
+        let styled = t.elapsed().as_nanos();
+        surface.update(&cx!(), &panel, r, views::topic::ALL, None)?;
+        let submitted = t.elapsed().as_nanos();
+        if i >= 6 {
+            input.push(mapped);
+            glass.push(styled);
+            content.push(submitted - styled);
+            render.push(submitted);
+        }
+        for (j, (pos, _)) in choices.iter().enumerate() {
+            assert_eq!(
+                surface.page.spot(*pos).unwrap().role,
+                Role::Radio(j == index)
+            );
+        }
+        surface.page.focus(&cx!(), &panel, Some(*place))?;
+        let hit = surface.page.place(*place).unwrap();
+        assert_eq!(surface.page.hit(hit.cx(), hit.cy()), Some(*place));
+        if i < 3 {
+            let mut expected = old.0.clone();
+            expected.look.theme = values[index];
+            assert_eq!(st.cfg, expected);
+            let dir = std::env::temp_dir().join(format!(
+                "LiquidDroid-theme-{}-{}-{index}",
+                std::process::id(),
+                scale
+            ));
+            std::fs::create_dir(&dir).expect("fresh temporary directory");
+            let path = dir.join("preferences.toml");
+            st.cfg.save(&path).expect("write fixture preferences");
+            let loaded = Config::load(&path);
+            assert_eq!(loaded.look, expected.look);
+            assert_eq!(
+                loaded.general.replace_taskbar,
+                old.0.general.replace_taskbar
+            );
+            std::fs::remove_file(path).unwrap();
+            std::fs::remove_dir(dir).unwrap();
+        }
+    }
+    sample(report, "theme_input", scale, &mut input);
+    sample(report, "theme_glass", scale, &mut glass);
+    sample(report, "theme_content", scale, &mut content);
+    sample(report, "theme_submit", scale, &mut render);
+
+    // The live overlay rebuilds the page on restyle, not just the contents.
+    // Isolate that cost on the same detached surface and cached wallpaper.
+    let mut rebuild = Vec::new();
+    for i in 0..36 {
+        let theme = values[i % values.len()];
+        st.cfg.look.theme = theme;
+        st.pal = Palette::new(dark(theme, st.look.dark), st.accent, st.cfg.look.tint);
+        let t = Instant::now();
+        surface.redo(&cx!(), style)?;
+        let elapsed = t.elapsed().as_nanos();
+        if i >= 6 {
+            rebuild.push(elapsed);
+        }
+    }
+    sample(report, "theme_rebuild", scale, &mut rebuild);
+
+    // A change to or from Like Windows can leave the palette unchanged.
+    // It must still recheck the selected radio button.
+    assert_ne!(views::topics(&panel) & views::topic::WALL, 0);
+    let mut reuse = Vec::new();
+    for i in 0..36 {
+        let index = if i % 2 == 0 {
+            usize::from(!st.look.dark)
+        } else {
+            2
+        };
+        let before = st.cfg.look.clone();
+        st.cfg.look.theme = values[index];
+        assert_eq!(refresh(&before, &st.cfg.look, st.look.dark), Refresh::Reuse);
+        let t = Instant::now();
+        surface.update(&cx!(), &panel, r, views::topic::ALL, None)?;
+        let elapsed = t.elapsed().as_nanos();
+        if i >= 6 {
+            reuse.push(elapsed);
+        }
+        for (j, (place, _)) in choices.iter().enumerate() {
+            assert_eq!(
+                surface.page.spot(*place).unwrap().role,
+                Role::Radio(j == index)
+            );
+        }
+    }
+    sample(report, "theme_reuse", scale, &mut reuse);
+
+    // Changing material keeps the same theme targets. No dead Tint
+    // control should remain with Solid or reduced transparency.
+    let transparency = st.look.transparency;
+    for (allowed, glass) in [
+        (true, smooth_core::config::Glass::Solid),
+        (false, smooth_core::config::Glass::Wallpaper),
+        (true, smooth_core::config::Glass::Wallpaper),
+    ] {
+        st.look.transparency = allowed;
+        st.cfg.look.glass = glass;
+        surface.update(&cx!(), &panel, r, views::topic::ALL, None)?;
+        let mut count = 0;
+        let mut tint = false;
+        for p in surface.page.order() {
+            let spot = surface.page.spot(p).unwrap();
+            tint |= matches!(spot.act, Act::Slide(Slide::Tint));
+            if spot.detail == tr("Theme") {
+                assert_eq!(spot.r.h >= 80., allowed);
+                count += 1;
+            }
+        }
+        assert_eq!(count, 3);
+        assert_eq!(tint, allowed && glass != smooth_core::config::Glass::Solid);
+    }
+    st.look.transparency = transparency;
+    (st.cfg, st.pal) = old;
+    Ok(())
+}
+
+/// Use the real strip geometry. A misplaced glyph or a neighboring target
+/// swallowing a pointer must fail even when the total bar width still fits.
+fn verify_bar(
+    gfx: &Rc<Gfx>,
+    st: &mut State,
+    style: &GlassStyle,
+    lens: &Lens,
+    scale: f32,
+    targets: &mut String,
+) -> Result<()> {
+    use smooth_core::config::Edge;
+    let old = st.cfg.bar.edge;
+    let mut overflow = false;
+    for (width, height) in [(984., 501.), (1440., 900.)] {
+        // Match the work-area proofs down to 656 logical pixels.
+        if width / scale < 650. {
+            continue;
+        }
+        for edge in [Edge::Top, Edge::Bottom] {
+            st.cfg.bar.edge = edge;
+            let mut ctx = Ctx {
+                apps: 0,
+                monitor: 1,
+                w: width / scale,
+                h: height / scale,
+            };
+            let row = layout::islands(st, &gfx.shared, &mut ctx, None);
+            let cx = Cx {
+                gfx,
+                st,
+                ctx,
+                scale,
+                lens,
+                motion: Motion {
+                    reduced: true,
+                    ..Default::default()
+                },
+            };
+            for island in [Island::Apps, Island::Status] {
+                let at = row
+                    .iter()
+                    .find(|(i, _)| *i == island)
+                    .expect("bar island")
+                    .1;
+                assert!(
+                    at.x >= 0.
+                        && at.right() <= ctx.w + 0.01
+                        && at.y >= 0.
+                        && at.bottom() <= ctx.h + 0.01
+                );
+                let what = What::Island(island);
+                let mut surface = Surface::new(&cx, style, (width, height), &what, at, (0.5, 1.))?;
+                let order = surface.page.order();
+                assert!(order.len() >= 2);
+                for (i, &p) in order.iter().enumerate() {
+                    let s = surface.page.spot(p).unwrap();
+                    let r = s.r;
+                    assert!(r.w >= 40. && r.h >= 39.99, "{island:?} {r:?}");
+                    assert!(r.y >= -0.01 && r.bottom() <= at.h + 0.01 && r.right() <= at.w + 0.01);
+                    assert!(!s.label.is_empty());
+                    assert!(s.feedback_inset >= 2.);
+                    for (x, y) in [
+                        (r.cx(), r.cy()),
+                        (r.cx(), r.y + 1.),
+                        (r.cx(), r.bottom() - 1.),
+                        (r.x + 1., r.cy()),
+                        (r.right() - 1., r.cy()),
+                    ] {
+                        assert_eq!(surface.page.hit(x, y), Some(p));
+                    }
+                    let (mut dx, mut dy) = (String::new(), String::new());
+                    if let Some(key) = &s.pic {
+                        let icon = surface
+                            .page
+                            .out
+                            .sprites
+                            .iter()
+                            .find(|a| &a.key == key)
+                            .unwrap()
+                            .r;
+                        let (x, y) = (icon.cx() - r.cx(), icon.cy() - r.cy());
+                        assert!(x.abs() <= 0.5 && y.abs() <= 1.5);
+                        dx = format!("{x:.2}");
+                        dy = format!("{y:.2}");
+                    } else if island == Island::Apps {
+                        assert!(matches!(s.act, Act::Toggle(What::Widget(Island::Apps))));
+                        overflow = true;
+                    }
+                    writeln!(
+                        targets,
+                        "{width},{height},{scale:.2},{edge:?},{island:?},{i},{:.2},{:.2},{dx},{dy}",
+                        r.w, r.h
+                    )
+                    .unwrap();
+                    let page = &mut surface.page;
+                    page.hover(&cx, Some(p))?;
+                    page.focus(&cx, &what, Some(p))?;
+                    page.press(&cx, p, Some(r.center_point()))?;
+                    page.press(&cx, p, None)?;
+                    page.hover(&cx, None)?;
+                    page.focus(&cx, &what, None)?;
+                }
+            }
+        }
+    }
+    if scale == 1.25 {
+        assert!(overflow);
+    }
+    st.cfg.bar.edge = old;
+    Ok(())
 }

@@ -8,6 +8,18 @@ use windows::Win32::UI::{
 };
 
 pub(super) fn attach(h: HWND) {
+    // Track only this dialog's focusable controls. Wait until the dialog
+    // manager has finished Tab or radio-group navigation before scrolling.
+    for id in (110..=136).chain([2]) {
+        if let Ok(child) = unsafe { GetDlgItem(Some(h), id) }
+            && (unsafe { GetWindowLongW(child, GWL_STYLE) } as u32 & WS_TABSTOP.0 != 0
+                || (FIRST..=LAST).contains(&id))
+        {
+            unsafe {
+                let _ = SetWindowSubclass(child, Some(focus), 2, 0);
+            }
+        }
+    }
     for id in [
         2, REFRESH, APPLY, RESTORE, 116, 117, 118, TRIAL, PREVIEW, REPLACE, EXIT_SHELL, 136,
     ] {
@@ -23,6 +35,40 @@ pub(super) fn attach(h: HWND) {
         }
     }
 }
+unsafe extern "system" fn focus(
+    h: HWND,
+    msg: u32,
+    w: WPARAM,
+    l: LPARAM,
+    id: usize,
+    _: usize,
+) -> LRESULT {
+    unsafe {
+        if msg == WM_SETFOCUS
+            && let Ok(dialog) = GetParent(h)
+        {
+            let _ = PostMessageW(Some(dialog), layout::REVEAL, WPARAM(0), LPARAM(0));
+        } else if msg == WM_NCDESTROY {
+            let _ = RemoveWindowSubclass(h, Some(focus), id);
+        }
+        DefSubclassProc(h, msg, w, l)
+    }
+}
+
+pub(super) fn cancel_drag(dialog: HWND) {
+    use windows::Win32::UI::Input::KeyboardAndMouse::{GetCapture, ReleaseCapture};
+    unsafe {
+        if let Ok(child) = GetDlgItem(Some(dialog), SAMPLE)
+            && GetCapture() == child
+        {
+            SendMessageW(child, WM_CANCELMODE, None, None);
+            if GetCapture() == child {
+                let _ = ReleaseCapture();
+            }
+        }
+    }
+}
+
 unsafe extern "system" fn input(
     h: HWND,
     msg: u32,

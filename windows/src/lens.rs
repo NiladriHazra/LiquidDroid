@@ -122,6 +122,10 @@ impl Sample {
         } else {
             stem + 3.2 * radius
         };
+        let dip = h / 87.;
+        let span = (0.5 * radius / dip).min(20.);
+        let reach = (1.5 * radius).min(80. * dip) * (1. + 1.5 * push);
+        let clear = t.clamp(0., 1.);
         for (j, line) in colors.chunks_exact_mut(width).enumerate() {
             let y = j as f32 + 0.5;
             let py = y - h * 0.5;
@@ -146,14 +150,11 @@ impl Sample {
                 // Display-space port of library/glass/src/lens.wgsl. A ray
                 // inside the bevel moves *towards* the centre of the source.
                 // Dividing by 1 + sqrt avoids cancellation on the flat face.
-                let dip = h / 87.;
                 let d = depth.max(0.) / dip;
-                let span = (0.5 * radius / dip).min(20.);
                 let bevel = 1. - (d / span).clamp(0., 1.);
                 let b2 = bevel * bevel;
                 let sag = b2 / (1. + (1. - b2).sqrt());
                 let (dx, dy) = ((self.point.0 - u) * w, (self.point.1 - v) * h);
-                let reach = (1.5 * radius).min(80. * dip) * (1. + 1.5 * push);
                 let distance = (dx * dx + dy * dy) / reach.powi(2);
                 let contact = if hot > 0. && distance < 5. {
                     let t = ((5. - distance) / 1.5).clamp(0., 1.);
@@ -165,21 +166,21 @@ impl Sample {
                 let offset = sag * radius * (1. + front * 0.17);
                 let sx = u - nx * offset / w;
                 let sy = v - ny * offset / h;
-                let clear = t.clamp(0., 1.);
                 let split = b2 * dip * 0.60;
                 let delta = (
                     nx * split * WIDTH as f32 / w,
                     ny * split * HEIGHT as f32 / h,
                 );
+                let sampler = Sampler::at(sx, sy, delta);
                 let a = if clear == 1. {
                     [0.; 3]
                 } else {
-                    sample(&self.frost, sx, sy, delta)
+                    sampler.color(&self.frost)
                 };
                 let b = if clear == 0. {
                     a
                 } else {
-                    sample(&self.thin, sx, sy, delta)
+                    sampler.color(&self.thin)
                 };
                 let bg: [f32; 3] = std::array::from_fn(|k| a[k] + (b[k] - a[k]) * clear);
                 let luma = bg[0] * 0.0722 + bg[1] * 0.7152 + bg[2] * 0.2126;
@@ -232,26 +233,46 @@ fn gloss(depth: f32, vertical: f32, pixel: f32) -> f32 {
 }
 
 // Texel centres and interpolation match the Android sampler. Avoid a
-// one-texel jitter when the pointer moves the highlight slowly.
-fn sample(src: &[u8], u: f32, v: f32, delta: (f32, f32)) -> [f32; 3] {
-    let x = (u * WIDTH as f32 - 0.5).clamp(0., WIDTH as f32 - 1.);
-    let y = (v * HEIGHT as f32 - 0.5).clamp(0., HEIGHT as f32 - 1.);
-    let i = (x as usize).min(WIDTH - 2);
-    let j = (y as usize).min(HEIGHT - 2);
-    let dx = x - i as f32;
-    let dy = y - j as f32;
-    let at = (j * WIDTH + i) * 4;
-    std::array::from_fn(|c| {
-        let top = src[at + c] as f32;
-        let lower = at + c + WIDTH * 4;
-        let bottom = src[lower] as f32;
-        let da = src[at + c + 4] as f32 - top;
-        let db = src[lower + 4] as f32 - bottom;
-        let a = top + dx * da;
-        let b = bottom + dx * db;
-        let slope = (da + dy * (db - da)) * delta.0 + (b - a) * delta.1;
-        a + dy * (b - a) + (c as f32 - 1.) * slope.clamp(-9., 9.)
-    })
+// one-texel jitter when the pointer moves the highlight slowly. Both
+// diffusion layers share coordinates and weights while the lens moves.
+struct Sampler {
+    at: usize,
+    dx: f32,
+    dy: f32,
+    delta: (f32, f32),
+}
+impl Sampler {
+    fn at(u: f32, v: f32, delta: (f32, f32)) -> Self {
+        let x = (u * WIDTH as f32 - 0.5).clamp(0., WIDTH as f32 - 1.);
+        let y = (v * HEIGHT as f32 - 0.5).clamp(0., HEIGHT as f32 - 1.);
+        let i = (x as usize).min(WIDTH - 2);
+        let j = (y as usize).min(HEIGHT - 2);
+        let dx = x - i as f32;
+        let dy = y - j as f32;
+        Self {
+            at: (j * WIDTH + i) * 4,
+            dx,
+            dy,
+            delta,
+        }
+    }
+    fn color(&self, src: &[u8]) -> [f32; 3] {
+        let Self { at, dx, dy, delta } = *self;
+        std::array::from_fn(|c| {
+            let top = src[at + c] as f32;
+            let lower = at + c + WIDTH * 4;
+            let bottom = src[lower] as f32;
+            let da = src[at + c + 4] as f32 - top;
+            let db = src[lower + 4] as f32 - bottom;
+            let a = top + dx * da;
+            let b = bottom + dx * db;
+            if delta == (0., 0.) {
+                return a + dy * (b - a);
+            }
+            let slope = (da + dy * (db - da)) * delta.0 + (b - a) * delta.1;
+            a + dy * (b - a) + (c as f32 - 1.) * slope.clamp(-9., 9.)
+        })
+    }
 }
 
 // Three separable box passes approximate the two gallery diffusion
@@ -291,6 +312,9 @@ fn stretch(velocity: f32) -> f32 {
 // Smooth union of the main capsule and a trailing droplet. Both the distance
 // and surface normal use the same blend, so the highlight crosses the neck.
 fn profile(x: f32, y: f32, radius: f32, stem: f32, stretch: f32) -> (f32, f32, f32) {
+    if stretch.abs() < 0.001 && x.abs() <= stem && y.abs() >= 0.0001 {
+        return (radius - y.abs(), 0., y.signum());
+    }
     let dx = x - x.clamp(-stem, stem);
     let a = (dx * dx + y * y).sqrt().max(0.0001);
     let front = radius - a;
@@ -298,6 +322,11 @@ fn profile(x: f32, y: f32, radius: f32, stem: f32, stretch: f32) -> (f32, f32, f
         return (front, dx / a, y / a);
     }
     let tail = x + stretch * (stem + 1.72 * radius);
+    // When even the horizontal distance puts the trail outside the
+    // smooth-union band, it cannot affect depth or the surface normal.
+    if tail.abs() >= radius * (0.69 * stretch.abs() + 0.88) - front {
+        return (front, dx / a, y / a);
+    }
     let b = (tail * tail + y * y).sqrt().max(0.0001);
     let rear = radius * 0.69 * stretch.abs() - b;
     let softness = radius * 0.88;
@@ -389,6 +418,36 @@ mod tests {
         assert!(!lens.moving(3.));
         assert_eq!(rest.colors, lens.paint(3., 550, 84, false).colors);
     }
+    #[test]
+    fn sampling_uses_the_same_bilinear_weights_and_opposing_dispersion() {
+        let mut art = vec![0u8; WIDTH * HEIGHT * 4];
+        for (i, level) in [(0, 20u8), (1, 60), (WIDTH, 100), (WIDTH + 1, 140)] {
+            art[4 * i..4 * i + 3].fill(level);
+        }
+        let (u, v) = (1. / WIDTH as f32, 1. / HEIGHT as f32);
+        let center = Sampler::at(u, v, (0., 0.));
+        assert_eq!(center.color(&art), [80.; 3]);
+        let bevel = Sampler::at(u, v, (0.05, 0.));
+        assert_eq!(bevel.color(&art), [78., 80., 82.]);
+        assert_eq!(Sampler::at(u, v, (1., 1.)).color(&art), [71., 80., 89.]);
+        assert_eq!(Sampler::at(-0.1, -0.1, (0., 0.)).color(&art), [20.; 3]);
+    }
+
+    #[test]
+    fn trail_outside_the_union_leaves_the_front_normal_unchanged() {
+        for x in [50., 65., 84., 98., 115.] {
+            for y in [-31., -0.5, 0.5, 5., 12., 39.] {
+                for sign in [-1., 1.] {
+                    let rest = profile(x * sign, y, 24., 78., 0.);
+                    let moving = profile(x * sign, y, 24., 78., sign);
+                    assert_eq!(rest, moving);
+                    let (_, nx, ny) = moving;
+                    assert!((nx.hypot(ny) - 1.).abs() < 1e-5);
+                }
+            }
+        }
+    }
+
     #[test]
     fn only_the_trailing_edge_stretches() {
         let mut sample = fixture();
