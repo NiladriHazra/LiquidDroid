@@ -100,10 +100,10 @@ internal fun MusicPanel(home: Home) {
                 Cover(track, Modifier.artworkSwipe(track, sessions, quiet)
                     .graphicsLayer { scaleX = scale; scaleY = scale }
                     .semantics { contentDescription = if (expanded) "Open music app" else "Expand Now Playing" }
-                    .press { if (expanded) sessions.openPlayer(home.host) else expand() })
+                    .press { if (expanded) sessions.openPlayer(home.host, track) else expand() })
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Column(Modifier.weight(1f).heightIn(min = 48.dp).press {
-                        sessions.openPlayer(home.host)
+                        sessions.openPlayer(home.host, track)
                     }, verticalArrangement = Arrangement.Center) {
                         Crossfade(title, animationSpec = tween(if (quiet) 0 else 165), label = "Track title") {
                             Text(it, fontSize = 19.sp, lineHeight = 22.sp, fontWeight = FontWeight.SemiBold,
@@ -185,7 +185,7 @@ private fun Modifier.artworkSwipe(track: Track?, sessions: Sessions, quiet: Bool
 }
 
 @Composable
-private fun Cover(track: Track?, modifier: Modifier) {
+internal fun Cover(track: Track?, modifier: Modifier) {
     val bitmap = track?.cover?.takeUnless { track.transport.stopped || track.transport.failed || it.isRecycled }
     val shape = RoundedCornerShape(19)
     Box(modifier.clip(shape).background(Frost), Alignment.Center) {

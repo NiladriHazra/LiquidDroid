@@ -35,7 +35,7 @@ internal fun AlertPreferences(home: Home, back: () -> Unit) {
     val grant = remember(host.interactive, AlertAccess.connected) {
         host.interactive && host.alertsGranted()
     }
-    val player = remember(host.interactive) { host.interactive && host.sessions.hasAccess() }
+    val player = remember(host.interactive, MusicAccess.generation) { host.interactive && host.sessions.hasAccess() }
     BackHandler { back() }
     AskForAlerts(host, ask) { ask = false }
     MediaPermission(host, media) { media = false }
@@ -54,8 +54,10 @@ internal fun AlertPreferences(home: Home, back: () -> Unit) {
             if (query.isBlank()) item {
                 HomeGroup {
                     Toggle("Compact alerts", policy.compact) { save(policy.copy(compact = it)) }
+                    Toggle("Show ongoing activities", policy.activities) { save(policy.copy(activities = it)) }
+                    Toggle("Show Now Playing on Home", policy.playback) { save(policy.copy(playback = it)) }
                 }
-                Detail("Only on unlocked Home. Alert access and Now Playing access are separate.")
+                Detail("On unlocked Home, Alerts can show timers, progress, calls and navigation. Playback uses separate Now Playing access.")
                 HomeGroup {
                     MenuItem(if (grant) "Manage alert access" else "Connect Alerts", Glyph.Notifications) {
                         if (grant) host.alertSettings() else ask = true
@@ -64,7 +66,7 @@ internal fun AlertPreferences(home: Home, back: () -> Unit) {
                         if (player) host.sessions.settings(host) else media = true
                     }
                 }
-                Detail("Filter Home alerts and counts together. This changes what Home displays. Android still grants listener access to all apps.")
+                Detail("Filter alerts, counts, players and activities together. This changes what Home displays. Android still grants listener access to all apps.")
                 HomeGroup {
                     Toggle("Selected apps only", policy.selectedOnly) { save(policy.copy(selectedOnly = it)) }
                 }

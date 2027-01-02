@@ -103,7 +103,8 @@ class AlertAccess : NotificationListenerService() {
             Build.VERSION.SDK_INT >= 36 && notification.flags and Notification.FLAG_PROMOTED_ONGOING != 0)
         return Alert(key, postTime, packageName, text(Notification.EXTRA_TITLE),
             text(Notification.EXTRA_TEXT), notification.contentIntent?.isActivity == true,
-            isClearable && !isOngoing, activity, replyAction() != null)
+            isClearable && !isOngoing, activity, replyAction() != null,
+            extras.containsKey(Notification.EXTRA_MEDIA_SESSION))
     }
 
     // A notification can be replaced between pointer down and release. Recheck
@@ -156,7 +157,8 @@ class AlertAccess : NotificationListenerService() {
 
 internal data class Alert(
     val key: String, val posted: Long, val source: String, val title: String, val body: String,
-    val openable: Boolean, val clearable: Boolean, val ongoing: Ongoing? = null, val reply: Boolean = false
+    val openable: Boolean, val clearable: Boolean, val ongoing: Ongoing? = null, val reply: Boolean = false,
+    val media: Boolean = false
 )
 
 internal fun Context.unlocked() = runCatching {

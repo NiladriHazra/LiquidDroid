@@ -788,6 +788,45 @@ class SessionTest {
         }
     }
 
+    private fun expandActivity(name: String) {
+        val activity = actionOwner("Live activity, $name") { it.isLongClickable && it.isVisibleToUser }
+        assertTrue("Expand activity", activity.performAction(AccessibilityNodeInfo.ACTION_LONG_CLICK))
+        visible("Collapse activity")
+    }
+
+    // AlertTest supplies two real posted rows. All input is scoped to this
+    // focused Home window. The ongoing sources must survive a cancelled swipe.
+    internal fun postedActivities(host: HomeActivity) {
+        val clock = "Live activity, HomeOpened"
+        val progress = "Live activity, HomeProgress"
+        val area = bounds(clock)
+        val x = area.exactCenterX()
+        val y = area.exactCenterY()
+        val left = x - area.width() * .55f
+        swipe(host, x, y, left, y, cancel = true)
+        visible(clock)
+        swipe(host, x, y, left, y, reverse = true)
+        visible(clock)
+        swipe(host, x, y, left, y)
+        visible(progress)
+        expandActivity("HomeProgress")
+        visible("42%")
+        click("Next activity")
+        visible("HomeOpened")
+        device.runOnMainSync { host.onBackPressedDispatcher.onBackPressed() }
+        visible(clock)
+        assertNull(node("Collapse activity"))
+        report("two posted activities, cancelled and reversed swipes, progress, switching and Back passed")
+    }
+
+    internal fun postedActivitiesGone() {
+        await("cleared activity after access revocation", ui = true) {
+            node("Search App Library") != null && node("Live activity, HomeOpened") == null &&
+                node("Live activity, HomeProgress") == null && node("Collapse activity") == null
+        }
+        report("activity capsule cleared on revocation")
+    }
+
     @Test fun controllerCallbacks() = exercise(ui = false)
     @Test fun silentSession() = exercise(ui = true)
 
@@ -883,10 +922,34 @@ class SessionTest {
             .putLong(MediaMetadata.METADATA_KEY_DURATION, 180000L)
             .putBitmap(MediaMetadata.METADATA_KEY_ALBUM_ART, artwork).build())
         update(PlaybackState.STATE_PAUSED, 18000)
+        val saved = Store(device.targetContext).alertPolicy
         try {
+            if (ui) Store(device.targetContext).configureAlerts(AlertPolicy(playback = true))
             val activity = if (ui) ActivityScenario.launch(HomeActivity::class.java) else null
             activity.use { scenario ->
                 if (ui) {
+                    // Only this in-process silent MediaSession is provided. No
+                    // MediaSessionManager grant or external media key is used.
+                    visible("Search App Library")
+                    val host = requireNotNull(scenario)
+                    update(PlaybackState.STATE_PLAYING, 18000)
+                    host.onActivity { it.sessions.connect(listOf(session.controller)) }
+                    expandActivity("Glass Current")
+                    click("Pause")
+                    visible("Play")
+                    click("Play")
+                    visible("Pause")
+                    click("Collapse activity")
+                    visible("Live activity, Glass Current")
+                    update(PlaybackState.STATE_PAUSED, 18000)
+                    host.onActivity {
+                        it.sessions.stop()
+                        it.store.configureAlerts(saved)
+                    }
+                    await("quiet Home after session", ui = true) {
+                        node("Search App Library") != null && node("Live activity, Glass Current") == null
+                    }
+                    report("live media capsule, expansion, play, pause, collapse and release passed")
                     val search = actionOwner("Search App Library") { node ->
                         node.actionList.any { it.label?.toString() == "Control Center" }
                     }
@@ -980,6 +1043,7 @@ class SessionTest {
                 }
             }
         } finally {
+            if (ui) Store(device.targetContext).configureAlerts(saved)
             session.release()
         }
     }

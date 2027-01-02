@@ -68,6 +68,15 @@ class AlertTest {
                 await("the posted activity intent") {
                     fixture("HomeOpened")?.key == item.key && fixture("HomeLaunch") == null
                 }
+                val session = SessionTest()
+                lateinit var desktop: HomeActivity
+                scenario.onActivity { host ->
+                    desktop = host
+                    check(fixture("HomeOpened")?.ongoing is Ongoing.Clock)
+                    check(fixture("HomeProgress")?.ongoing == Ongoing.Progress(42, 100))
+                    host.store.configureAlerts(AlertPolicy(activities = true))
+                }
+                session.postedActivities(desktop)
                 val reply = checkNotNull(fixture("HomeDismiss"))
                 scenario.onActivity { host ->
                     check(host.hasWindowFocus())
@@ -92,6 +101,7 @@ class AlertTest {
                 check(acted.createNewFile())
                 await("revoked access") { !it.alertsGranted() }
                 check(listener.read() == null)
+                session.postedActivitiesGone()
                 scenario.onActivity { host ->
                     assertFalse(listener.act(host, item, false))
                     assertFalse(listener.reply(host, reply, "Received"))

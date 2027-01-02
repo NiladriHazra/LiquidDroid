@@ -104,7 +104,7 @@ def main():
             test = pool.submit(device.test, "postedAlerts", False, "AlertTest")
 
             def wait_for(stage):
-                deadline = time.monotonic() + 75
+                deadline = time.monotonic() + (120 if stage == "acted" else 75)
                 while not test.done() and time.monotonic() < deadline:
                     device.identify()
                     if device.shell("run-as", PACKAGE, "ls", "cache").splitlines().count("alert-" + stage):

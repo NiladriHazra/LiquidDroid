@@ -152,9 +152,17 @@ Open **Wallpaper and clock**. Choose Classic for the analog clock and calendar, 
 
 Add **Files**, **Photos** or **Wallpaper** under **Control Center → Edit**. These route to installed apps through standard Android intents. Devices without a matching app show an unavailable message. Liquid Home never asks for file or photo access.
 
+### Activities on Home
+
+Open **Home settings → Alerts and activities**. Turn on **Show ongoing activities** and connect **Liquid Home · Alerts** to see eligible timers, progress, navigation and calls. For music, enable **Show Now Playing on Home** and grant **Liquid Home · Now Playing**. Both switches start off. With no live source the space returns to the app grid.
+
+Tap a capsule to open its app or expand an event without an open action. Hold or pull down for details. Swipe across events or use **Next activity**. Swipe up, use **Collapse activity** or press Back to return. A keyboard can expand with Down and change compact activities with Left or Right. Escape closes the details. Collapsing the card leaves the source running. On short screens scroll the expanded card and use its collapse button.
+
+Home reads standard fields from up to eight eligible ongoing notifications and up to four active media sessions. A chronometer uses the time an app supplies. Unknown progress stays indeterminate. Home neither parses app text for timers nor reproduces custom notification layouts. A paused player remains available briefly after playing. Secret notifications, summaries, other profiles, expired countdowns and completed progress are omitted. Coverage depends on what each app publishes. Another app’s content appears only in unlocked Home. Home never reposts it to Android.
+
 ### Alerts and notification settings
 
-**Home settings → Alerts and activities** controls compact rows and a local **Selected apps only** filter. An empty selection hides all alerts, including counts. Choose from current-profile launchable apps. Reinstalling an app requires selecting it again. This changes what Home shows, while Android still grants broad listener access.
+**Home settings → Alerts and activities** controls compact rows and a local **Selected apps only** filter shared by alerts, activities and the player. An empty selection hides all alerts, including counts. Choose from current-profile launchable apps. Reinstalling an app requires selecting it again. This changes what Home shows, while Android still grants broad listener access.
 
 Pull from the upper right *inside Home* or use the controls button, then choose **Notifications**. With access off you can still search apps and open per-app Android settings. To view alerts, tap **Connect Alerts → Open Android settings**, select **Liquid Home · Alerts** and confirm the Android warning. If Android restricts listener access or you decline, use the system shade. This grant is separate from **Liquid Home · Now Playing** and from permission to post notifications.
 
@@ -162,7 +170,7 @@ The unlocked, foreground panel shows up to 40 recent current-user alerts, omitti
 
 ## Privacy and platform limits
 
-Android grants notification listeners broad access. The media listener requests no notification types where filtering is supported. The separate alerts listener invalidates the visible list on changes, retains no history and reads active rows for the open panel or an explicitly enabled count after unlock. Home clears its list when paused, locked or disconnected and protects that window from capture. Android owns sleep, wake, authentication and the secure lock screen. Home never requests keyguard dismissal or draws over it. On returning from sleep it closes controls and gently reveals Home after unlock unless motion is reduced. It stores no media history and fetches no external artwork. Layout and appearance stay in private app storage. The app requests normal audio adjustment permission. It has no network permission, overlay, accessibility service or privileged system settings write.
+Android grants notification listeners broad access. The media listener requests no notification types where filtering is supported. The separate alerts listener invalidates the visible list on changes, retains no history and reads active rows for the open panel, an enabled count after unlock or opted-in activities. Home clears its list when paused, locked or disconnected and protects that window from capture. Android owns sleep, wake, authentication and the secure lock screen. Home never requests keyguard dismissal or draws over it. On returning from sleep it closes controls and gently reveals Home after unlock unless motion is reduced. It stores no media history and fetches no external artwork. Layout and appearance stay in private app storage. The app requests normal audio adjustment permission. It has no network permission, overlay, accessibility service or privileged system settings write.
 
 Android owns the Home role, Quick Settings, Recents, status bar and final app launch transitions. The launcher supplies icon bounds for supported transitions and springs its own Home scene around the tapped icon. Launch requests go to Android immediately. Reduced motion and untouched Android icons skip the launcher effect. The catalog uses current-user `LauncherApps` activities and a scoped launcher query. The interface is in English. Work profiles, private space, notification badges and third-party widgets are outside this version.
 
@@ -221,7 +229,7 @@ For the optional cross-app check, use a fresh disposable AVD after the smoke sui
 python3 -B launcher/verify_appearance.py --serial emulator-5584 --avd LiquidHomeTest
 ```
 
-On the fresh GitHub-hosted phone only, `tools/check_alerts.py` first checks that the full listener set, default resolver and Home role survive a deliberate interruption immediately after grant. It then installs an additional test APK with a separate UID. The probe confirms four posts. The harness waits for Home to have focus, grants access to the Alerts component, exercises a real activity intent, a separate private reply receiver and dismissal, and checks that secret, stale and ongoing rows are protected. It revokes access before finishing, removes the probe and checks the original Home. The ordinary launcher does not ask to post alerts.
+On the fresh GitHub-hosted phone only, `tools/check_alerts.py` first checks that the full listener set, default resolver and Home role survive a deliberate interruption immediately after grant. It then installs an additional test APK with a separate UID. The probe confirms four posts. The harness waits for Home to have focus, grants access to the Alerts component, exercises a real activity intent, a separate private reply receiver, a real progress notification, a countdown and dismissal, and checks that secret, stale and ongoing rows are protected. It revokes access before finishing, removes the probe and checks the original Home. The ordinary launcher does not ask to post alerts.
 
 The smoke test covers editing, search, empty results and settings persistence through a restart. Foreground checks stop input if another window takes focus. Resolve system dialogs on the disposable device before retrying. Emulator tests cannot establish real-device fluidity, battery use or media compatibility across players.
 
