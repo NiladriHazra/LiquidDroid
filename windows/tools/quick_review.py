@@ -91,8 +91,10 @@ def blue_error(panel, theme):
 
 def measure(root, scene, theme, wallpaper):
     group = root / f"quick-{scene}-{theme}-984"
-    fields = (group / "quick-proof.txt").read_text().splitlines()[0].split()
-    if tuple(float(pair.split("=")[1]) for pair in fields) != POSE:
+    first = (group / "quick-proof.txt").read_text().splitlines()[0]
+    fields = dict(pair.split("=") for pair in first.split())
+    keys = "width height scale left top panel_width panel_height targets".split()
+    if tuple(float(fields[key]) for key in keys) != POSE:
         raise ValueError(f"Unexpected geometry in {group.name}. Check the sample regions.")
     with Image.open(group / "quick-rest.png") as image, Image.open(root / f"shell-{group.name}.png") as other:
         if image.size != POSE[:2] or other.size != image.size:
@@ -146,4 +148,3 @@ def main():
 
 if __name__ == "__main__":
     main()
-
