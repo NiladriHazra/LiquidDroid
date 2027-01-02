@@ -94,7 +94,14 @@ impl Studio {
             stack(w).child(field).child(matches),
         ))
     }
-    fn swipe_track(&self, g: Glass, w: f32, id: usize, spring: rune::Spring) -> El {
+    fn swipe_track(
+        &self,
+        g: Glass,
+        w: f32,
+        id: usize,
+        spring: rune::Spring,
+        layout: rune::Spring,
+    ) -> El {
         use ld::rune_kit::{SwipeEffect, SwipeEvent, SwipeRowBounds, SwipeSide};
         use rune::{Key, Phase};
 
@@ -154,6 +161,7 @@ impl Studio {
         };
         let face = row()
             .key(format!("track-{id}"))
+            .drawn_rect_into(&self.stats.events.row_rect(id))
             .size(w, 56.)
             .px(16.)
             .center_y()
@@ -262,6 +270,7 @@ impl Studio {
             let open = swipe.is_open(&id);
             let tray = el()
                 .key(format!("action-{id}"))
+                .transition(rune::Transition::none())
                 .absolute(if offset > 0. { 0. } else { w - offset.abs() }, 0.)
                 .size(offset.abs(), 56.)
                 .clip_soft(0.)
@@ -286,8 +295,15 @@ impl Studio {
         if spring == rune::Spring::NONE {
             line
         } else {
-            line.motion(spring)
-                .transition(rune::Transition::opacity().hold_layout())
+            let mut presence = rune::Transition::opacity().hold_layout();
+            presence.insertion.opacity_window = (0., 0.58);
+            // Clear the retiring red action before the next subtitle
+            // crosses its old slot. The surrounding rows keep travelling.
+            presence.removal.opacity_window = (0.62, 1.);
+            line.motion(layout)
+                .frame_motion(layout)
+                .transition(presence)
+                .transition_motion(spring, spring)
         }
     }
 
@@ -363,10 +379,15 @@ impl Studio {
                 } else {
                     rune::Spring::NONE
                 };
+                // Return each restored row and its hit box to the same slot
+                // before a second swipe. Animate the new face separately.
+                let total = if d.mobile { STOPS.len() } else { 3 };
+                let full = d.rows.len() == total;
+                let layout = if full { rune::Spring::NONE } else { spring };
                 let rows = d
                     .rows
                     .iter()
-                    .map(|&i| self.swipe_track(g, inner, i, spring));
+                    .map(|&i| self.swipe_track(g, inner, i, spring, layout));
                 let mut area = g.material(
                     col().w(w).items_center().py(10.).gap(10.),
                     30.,
@@ -382,24 +403,32 @@ impl Studio {
                         },
                     ));
                 } else {
-                    area = area.child(inset_group(g, "swipe", inner, rows).clip_rounded(21.));
+                    area = area.child(
+                        inset_group(g, "swipe", inner, rows)
+                            .clip_rounded(21.)
+                            .frame_motion(layout),
+                    );
                 }
-                if d.rows.len() != if d.mobile { STOPS.len() } else { 3 } {
+                if !full {
                     let restore = g.button(
                         "restore",
                         "Restore all",
                         inner.min(160.),
                         Emphasis::Regular,
-                        |s: &mut Studio| {
-                            s.demo.rows =
-                                (0..if s.demo.mobile { STOPS.len() } else { 3 }).collect();
+                        move |s: &mut Studio| {
+                            s.demo.rows = (0..total).collect();
                             s.demo.swipe = SwipeState::new();
                         },
                     );
                     area = area.child(if motion {
+                        // Keep one stable button target. Let the last row
+                        // clear this space before the button fades up.
+                        let mut fade = rune::Transition::opacity();
+                        fade.insertion.opacity_window = (0.66, 1.);
                         restore
                             .motion(spring)
-                            .transition(rune::Transition::opacity())
+                            .transition(fade)
+                            .transition_motion(spring, rune::Anim::INSTANT)
                     } else {
                         restore
                     });
@@ -413,6 +442,7 @@ impl Studio {
                         tracks[i],
                         tracks[i],
                         row()
+                            .drawn_rect_into(&self.stats.events.row_rect(i))
                             .w_full()
                             .h(54.)
                             .center_y()

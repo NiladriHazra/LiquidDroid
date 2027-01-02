@@ -1,7 +1,7 @@
 """Send actual pointer and keyboard input, using Rune's semantics for geometry."""
 from argparse import ArgumentParser
 from base64 import b64encode
-from render_checks import BROWSERS, launch, watch_renderer
+from render_checks import BROWSERS, launch, virtual_clock, watch_renderer
 from playwright.sync_api import sync_playwright, expect
 from re import compile, I
 from calendar import month_name
@@ -192,8 +192,16 @@ def controls(page, url):
         page.keyboard.press("Tab")
         page.keyboard.press("Enter")
         check("Evening tide · Daybreak")
-        tap("button", "^Restore all$")
-        check("Alpine lake · Evening tide · Daybreak")
+
+        def restore():
+            tap("button", "^Restore all$")
+            check("Alpine lake · Evening tide · Daybreak")
+            # No pointer movement to refresh a stale tree. All three rows
+            # must be available as soon as the restoration completes.
+            expect(stage.get_by_role("button", name="Restore all", exact=True)).to_have_count(0)
+            expect(stage.get_by_role("button", name="Alpine lake", exact=True)).to_have_count(1)
+
+        restore()
         # The kit's default swipe is touch-only. Exercise the full mouse
         # path, including the separate action button and full-swipe commit.
         start = point("button", "^Alpine lake$", .8)
@@ -206,13 +214,17 @@ def controls(page, url):
             .some(b => (b.ariaLabel || b.textContent) === 'Remove' && b.getBoundingClientRect().width > 40)""")
         page.mouse.click(right[0] - 38, right[1])
         check("Evening tide · Daybreak")
-        tap("button", "^Restore all$")
-        check("Alpine lake · Evening tide · Daybreak")
+        restore()
+        # A partial swipe and restore can finish before the prior removal
+        # has settled. Get the restored row's own position for both ends.
+        start = point("button", "^Alpine lake$", .8)
+        end = point("button", "^Alpine lake$", .05)
         page.mouse.move(*start)
         page.mouse.down()
-        page.mouse.move(*point("button", "^Alpine lake$", .05), steps=14)
+        page.mouse.move(*end, steps=14)
         page.mouse.up()
         check("Evening tide · Daybreak")
+        restore()
         select("alert")
         tap("button", "^Delete photo$")
         page.wait_for_timeout(450)
@@ -346,6 +358,76 @@ def controls(page, url):
         raise
 
 
+def restore_during_removal(page, url):
+    """A returning row must own the same swipe even during the previous exit."""
+    errors = watch_renderer(page)
+    address = url.rstrip("/") + "/swipe-restore.html"
+    page.route(address, lambda r: r.fulfill(content_type="text/html", body="""<!doctype html>
+      <meta charset="utf-8"><style>body{margin:0}canvas{display:block;width:420px;height:520px}</style>
+      <canvas aria-label="Tracks"></canvas>"""))
+    virtual_clock(page, address)
+    page.evaluate("""async () => {
+      const { mount } = await import('./liquiddroid/index.js')
+      const { glassDefaults } = await import('./controls.js')
+      window.ctrl = await mount(document.querySelector('canvas'), {
+        ...glassDefaults, component:'swipe', renderer:'cpu',
+        backdrop:'./liquiddroid/pearl.png', appearance:'light', onChange:v=>window.order=v
+      })
+    }""")
+    stage = page.locator("[data-rune-a11y]")
+
+    def center(name):
+        # Each row also exposes a 1 px assistive action named Remove.
+        # The revealed tray alone has a painted hit target.
+        boxes = stage.get_by_role("button", name=name, exact=True).evaluate_all("""nodes => nodes
+            .map(node => node.getBoundingClientRect().toJSON())
+            .filter(r => Math.min(r.width, r.height) >= 40)""")
+        assert len(boxes) == 1, (name, boxes)
+        box = boxes[0]
+        return box["x"] + box["width"] / 2, box["y"] + box["height"] / 2
+
+    def drag(x, y, travel):
+        page.mouse.move(x, y)
+        page.mouse.down()
+        page.clock.run_for(16)
+        for step in range(1, 15):
+            page.mouse.move(x - travel * step / 14, y)
+            page.clock.run_for(8)
+        page.mouse.up()
+        page.clock.run_for(24)
+
+    page.clock.run_for(800)
+    for remove_ms, restore_ms in [(90, 16), (150, 32), (180, 90), (340, 20)]:
+        page.evaluate("ctrl.show('swipe')")
+        page.mouse.move(2, 2)
+        page.clock.run_for(790)
+        cx, y = center("Alpine lake")
+        x = cx + 102
+        drag(x, y, 110)
+        page.clock.run_for(140)
+        page.mouse.click(*center("Remove"))
+        page.clock.run_for(remove_ms)
+        assert page.evaluate("order") == "1,2"
+        if remove_ms >= 300:
+            # The other rows have moved. Their published targets must
+            # follow them without waiting for another pointer or key.
+            assert abs(center("Evening tide")[1] - y) < 5
+        page.mouse.click(*center("Restore all"))
+        page.clock.run_for(restore_ms)
+        assert page.evaluate("order") == "0,1,2"
+        assert abs(center("Alpine lake")[1] - y) < 5
+        drag(x, y, 266)
+        page.clock.run_for(100)
+        assert page.evaluate("order") == "1,2", (remove_ms, restore_ms, page.evaluate("order"))
+    page.clock.run_for(1200)
+    draws = page.evaluate("ctrl.metrics().draws")
+    page.clock.run_for(800)
+    assert page.evaluate("ctrl.metrics().draws") == draws
+    page.evaluate("ctrl.close()")
+    assert not errors, errors
+    print("OK repeated swipes throughout removal and restore, then idle", flush=True)
+
+
 if __name__ == "__main__":
     parser = ArgumentParser(description=__doc__)
     parser.add_argument("--browser", choices=BROWSERS, default="chromium")
@@ -354,6 +436,10 @@ if __name__ == "__main__":
     with sync_playwright() as pw:
         browser = launch(pw, args.browser)
         try:
-            controls(browser.new_page(viewport={"width": 1330, "height": 955}), args.url)
+            page = browser.new_page(viewport={"width": 1330, "height": 955})
+            controls(page, args.url)
+            page.close()
+            restore_during_removal(browser.new_page(viewport={"width": 420, "height": 520},
+                                                    device_scale_factor=1.6), args.url)
         finally:
             browser.close()

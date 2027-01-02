@@ -19,11 +19,18 @@ struct CalendarLayout {
     position: u8,
 }
 
+struct RowPosition {
+    rect: rune::Live<[f32; 4]>,
+    reported_y: f32,
+}
+
 #[derive(Default)]
 pub(super) struct Binding {
     handler: RefCell<Option<Change>>,
     last: RefCell<Option<Value>>,
     calendar: Cell<Option<CalendarLayout>>,
+    tray: Cell<Option<(usize, ld::rune_kit::SwipeSide)>>,
+    rows: RefCell<Vec<RowPosition>>,
 }
 #[derive(PartialEq)]
 enum Value {
@@ -254,7 +261,41 @@ impl Binding {
     pub(super) fn reset(&self) {
         self.last.replace(None);
         self.calendar.set(None);
+        self.tray.set(None);
+        self.rows.borrow_mut().clear();
     }
+
+    pub(super) fn row_rect(&self, id: usize) -> rune::Live<[f32; 4]> {
+        let mut rows = self.rows.borrow_mut();
+        if id >= rows.len() {
+            rows.resize_with(id + 1, || RowPosition {
+                rect: rune::Live::new([0.; 4]),
+                reported_y: 0.,
+            });
+        }
+        rows[id].rect.clone()
+    }
+
+    // Rune can animate a reflow without rebuilding the view. Follow real
+    // paints, even if the list value has already reached its final state.
+    // Bound the mirror's lag to a few points without waking idle canvases.
+    pub(super) fn rows_drawn(&self) {
+        let mut moved = false;
+        for row in self.rows.borrow_mut().iter_mut() {
+            let [_, y, _, h] = row.rect.get();
+            if h > 0. && (row.reported_y - y).abs() >= 3. {
+                row.reported_y = y;
+                moved = true;
+            }
+        }
+        if moved
+            && let (Some(handler), Some(value)) =
+                (self.handler.borrow().as_ref(), self.last.borrow().as_ref())
+        {
+            handler.report(&JsValue::NULL, &value.js(), false, true);
+        }
+    }
+
     pub(super) fn notify(&self, d: &Demo, home: Option<&launcher::Home>) {
         if let Some(handler) = self.handler.borrow().as_ref() {
             let value = match home {
@@ -272,9 +313,17 @@ impl Binding {
                 // without publishing all 42 cells on every animation frame.
                 position: (d.modal.progress() * 5.).round() as u8,
             });
-            let layout = self.calendar.replace(calendar) != calendar;
+            // Revealing an action changes hit targets but not the list
+            // value. Refresh once on open or close, never on each drag.
+            let tray = d.swipe.open_row().map(|(&id, side)| (id, side));
+            let changed_calendar = self.calendar.replace(calendar) != calendar;
+            let changed_tray = self.tray.replace(tray) != tray;
             let mut prev = self.last.borrow_mut();
-            if layout || prev.as_ref() != Some(&value) {
+            let changed = prev.as_ref() != Some(&value);
+            let layout = changed_calendar
+                || changed_tray
+                || changed && matches!(d.id.as_str(), "swipe" | "reorder");
+            if layout || changed {
                 handler.report(&JsValue::NULL, &value.js(), prev.is_none(), layout);
                 *prev = Some(value);
             }

@@ -542,6 +542,7 @@ pub fn mount(
             if matches!(f.outcome(), rune::FrameOutcome::Drawn) {
                 frame.draws.set(frame.draws.get().wrapping_add(1));
                 frame.panes.notify();
+                frame.events.rows_drawn();
                 if let (Some(update), Some(encode)) = (f.update_ms(), f.encode_ms()) {
                     frame.samples.set(frame.samples.get().wrapping_add(1));
                     frame.cpu.set(frame.cpu.get() + (update + encode) as f64);

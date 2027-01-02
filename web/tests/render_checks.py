@@ -1,6 +1,7 @@
 """Browser launch options and renderer errors missed by frame counts."""
 
 import os
+from datetime import datetime, timedelta, timezone
 
 BROWSERS = ("chrome", "chromium", "firefox", "webkit")
 
@@ -32,3 +33,27 @@ def watch_renderer(page):
     page.on("console", check)
     page.on("pageerror", lambda error: errors.append(str(error)[:240]))
     return errors
+
+
+def virtual_clock(page, address):
+    now = datetime(2026, 12, 29, 12, tzinfo=timezone.utc)
+    page.clock.install(time=now)
+    page.goto(address)
+    page.clock.pause_at(now + timedelta(minutes=5))
+    # Map Playwright's large virtual timer IDs into the signed WebIDL range
+    # used by requestAnimationFrame in the Wasm bindings.
+    page.evaluate("""() => {
+        let serial = 0
+        for (const [start,end] of [['requestAnimationFrame','cancelAnimationFrame'],['setTimeout','clearTimeout']]) {
+            const set = window[start].bind(window), clear = window[end].bind(window)
+            const handles = new Map()
+            window[start] = (callback,...args) => {
+                const id = ++serial
+                handles.set(id,set((...params) => { handles.delete(id); callback(...params) },...args))
+                return id
+            }
+            window[end] = id => {
+                if (handles.has(id)) { clear(handles.get(id)); handles.delete(id) }
+            }
+        }
+    }""")
