@@ -387,8 +387,54 @@ fn scroll_probe(h: HWND) -> Result<(), String> {
     if rect(lens)? != top {
         return Err("Scroll drift".into());
     }
+    // Direct focus messages don't turn on Tab cues. Request them on
+    // our own dialog and verify the painted ring as well as GetFocus().
+    let cues = |action: u32| unsafe {
+        SendMessageW(
+            h,
+            WM_CHANGEUISTATE,
+            Some(WPARAM(((UISF_HIDEFOCUS << 16) | action) as usize)),
+            None,
+        );
+    };
+    let hidden = unsafe { SendMessageW(h, WM_QUERYUISTATE, None, None).0 as u32 & UISF_HIDEFOCUS };
+    cues(UIS_CLEAR);
     focus(2)?;
     print_client(h, "short-close")?;
+    let close = unsafe { GetDlgItem(Some(h), 2) }.map_err(|e| e.to_string())?;
+    let r = rect(close)?;
+    let mut client = RECT::default();
+    let mut origin = POINT::default();
+    unsafe {
+        GetClientRect(h, &mut client).map_err(|e| e.to_string())?;
+        ClientToScreen(h, &mut origin)
+            .ok()
+            .map_err(|e| e.to_string())?;
+    }
+    let y = r.top - origin.y + 5 * dpi / 192;
+    let x = (r.left + r.right) / 2 - origin.x;
+    let offset = 54 + 4 * (y * client.right + x) as usize;
+    let bytes = std::fs::read("target/dialog/short-close.bmp").map_err(|e| e.to_string())?;
+    let color = DIALOG.with(|c| theme::Palette::resolve(c.borrow().as_ref().unwrap().access).ink);
+    let [red, green, blue, _] = color.to_le_bytes();
+    if bytes.get(offset..offset + 3) != Some(&[blue, green, red][..]) {
+        return Err("The keyboard focus ring is missing from Close".into());
+    }
+    // Only the control's hover and down states change. Never dispatch
+    // a command, move the pointer or disturb another application.
+    unsafe {
+        SendMessageW(close, WM_MOUSEMOVE, None, Some(LPARAM(8 | (8 << 16))));
+        print_client(h, "short-hover")?;
+        SendMessageW(close, BM_SETSTATE, Some(WPARAM(1)), None);
+        print_client(h, "short-press")?;
+        SendMessageW(close, BM_SETSTATE, Some(WPARAM(0)), None);
+        SendMessageW(
+            close,
+            windows::Win32::UI::Controls::WM_MOUSELEAVE,
+            None,
+            None,
+        );
+    }
     resize(440 * dpi / 96, 335 * dpi / 96)?;
     if bars() != (WS_HSCROLL.0 | WS_VSCROLL.0) {
         return Err("Expected both scrollbars".into());
@@ -397,6 +443,9 @@ fn scroll_probe(h: HWND) -> Result<(), String> {
         focus(id)?;
     }
     print_client(h, "narrow-close")?;
+    if hidden != 0 {
+        cues(UIS_SET);
+    }
     resize(width, outer.bottom - outer.top)?;
     if bars() != 0 || rect(lens)? != start {
         return Err("Restoring left the client scrolled".into());

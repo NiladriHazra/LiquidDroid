@@ -24,7 +24,8 @@ Add-Type -AssemblyName System.Drawing
 Copy-Item 'target/dialog/scroll.csv' "$proof/dialog-scroll.csv"
 foreach ($state in @(
     'system','regular','dark','clear','contact','drag','peak','reverse','cancel',
-    'compact','expanded','short','short-scroll','short-close','narrow-close','effects-off'
+    'compact','expanded','short','short-scroll','short-close','short-hover','short-press',
+    'narrow-close','effects-off'
 )) {
     $image = [System.Drawing.Image]::FromFile((Resolve-Path "target/dialog/$state.bmp").Path)
     try {
