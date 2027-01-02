@@ -815,37 +815,7 @@ impl Studio {
                 }
                 card(g, w, content.child(face).child(buttons))
             }
-            "month-year" => {
-                let months: Vec<_> = MONTHS
-                    .iter()
-                    .enumerate()
-                    .map(|(i, v)| WheelOption::new(i, *v))
-                    .collect();
-                let years: Vec<_> = (2000usize..=2100)
-                    .map(|y| WheelOption::new(y, y.to_string()))
-                    .collect();
-                let month = wheel.column(
-                    "month",
-                    "Month",
-                    inner * 0.6,
-                    &months,
-                    d.selected,
-                    &d.wheel,
-                    |s: &mut Studio| &mut s.demo.wheel,
-                    |s: &mut Studio, i| s.demo.selected = i,
-                );
-                let year = wheel.column(
-                    "year",
-                    "Year",
-                    inner * 0.4,
-                    &years,
-                    d.year_value,
-                    &d.year,
-                    |s: &mut Studio| &mut s.demo.year,
-                    |s: &mut Studio, i| s.demo.year_value = i,
-                );
-                wheel_panel(wheel.band(row().w(inner).center().child(month).child(year)))
-            }
+            "month-year" => wheel_panel(wheel.months(d)),
             "wheel" => {
                 let options: Vec<_> = CITIES
                     .iter()

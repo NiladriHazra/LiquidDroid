@@ -1,7 +1,10 @@
 """Test the public API in a clean page without the studio's own UI or event handling."""
 from argparse import ArgumentParser
+from io import BytesIO
+
+from PIL import Image
 from playwright.sync_api import sync_playwright
-from render_checks import BROWSERS, launch
+from render_checks import BROWSERS, launch, virtual_clock, watch_renderer
 
 
 def exercise(page, url):
@@ -37,6 +40,7 @@ def exercise(page, url):
       const config=window.config={component:'switch',renderer:'cpu',value:true,
         onChange:(value,id)=>changes.push([value,id])}
       window.control=await mount(el,config)
+      assert(el.getBoundingClientRect().width===360,'Replaced the inline embed width')
       await shouldFail(()=>mount(el),'already in use')
       await shouldFail(()=>control.show('invalid'),'Unknown')
       await shouldFail(()=>control.pan(NaN),'finite')
@@ -122,6 +126,19 @@ def exercise(page, url):
     ]:
         page.evaluate("([calendarSelection,value])=>control.configure({calendarSelection,value})", [kind, initial])
         wait_value(expected, "calendar")
+        if kind == "multiple":
+            # The dark accent is pale blue. The selected digit must resolve
+            # to dark ink in the actual paint, including in multiple mode.
+            date = page.get_by_role("gridcell", name="Tuesday, February 29, 2028")
+            page.wait_for_function("""() => document.querySelectorAll(
+                '[role=gridcell][aria-selected=true]').length===2""")
+            box = date.bounding_box()
+            x, y = box["x"]+box["width"]/2, box["y"]+box["height"]/2
+            sample = page.screenshot(scale="css", clip={"x": x-8, "y": y-6, "width": 16, "height": 12})
+            pixels = Image.open(BytesIO(sample)).convert("RGB")
+            colors = pixels.getcolors()
+            assert colors and max(colors)[1] == (120, 189, 255), colors
+            assert min(max(rgb) for _, rgb in colors) < 64, "Pale date ink on the dark-mode accent"
         page.evaluate("control.setValue('')")
         wait_value("", "calendar")
     page.evaluate("control.show('search', {value:'Alpine'})")
@@ -164,9 +181,13 @@ def exercise(page, url):
           Object.defineProperty(navigator,'gpu',{configurable:true,
             value:{async requestAdapter(){requests++;return adapter}}})
           const node=document.createElement('canvas')
-          node.style.cssText='width:320px;height:240px;display:block'
+          node.style.cssText='height:240px;display:block'
+          if(adapter)node.style.width='320px'
           document.body.append(node)
           const auto=await mount(node,{component:'switch'})
+          await new Promise(resolve=>requestAnimationFrame(resolve))
+          const width=adapter?320:document.body.clientWidth
+          expectTrue(node.clientWidth===width,'Unexpected fallback canvas width '+node.clientWidth)
           results.push([requests,auto.metrics().fallback,node.style.backgroundImage.includes('pearl.png')])
           auto.close()
           node.remove()
@@ -183,6 +204,64 @@ def exercise(page, url):
     print("Passed mount, binding, cancellation, validation and remount")
 
 
+def paired_controls(page, url):
+    """A second copy of the same component must own a separate semantic tree."""
+    address = url.rstrip("/") + "/paired.html"
+    page.route(address, lambda r: r.fulfill(content_type="text/html", body="""<!doctype html>
+      <meta charset=utf-8><style>
+      body{margin:0;display:flex} canvas{display:block;width:422px;height:640px}
+      @media(max-width:800px){canvas{width:50vw}}
+      </style>
+      <section><canvas aria-label="North"></canvas></section>
+      <section><canvas aria-label="South"></canvas></section>"""))
+    errors = watch_renderer(page)
+    virtual_clock(page, address)
+    ids = page.evaluate("""async () => {
+      const {mount}=await import('./liquiddroid/index.js')
+      const {catalog}=await import('./catalog.js')
+      window.nodes=Array.from(document.querySelectorAll('section>canvas'))
+      window.controls=await Promise.all(nodes.map(c=>mount(c, {
+        component:'dock', reducedMotion:true, renderer:'cpu', galleryStyle:'mobile'
+      })))
+      window.check=()=>{
+        const ids=Array.from(document.querySelectorAll('[id]'),n=>n.id)
+        const duplicate=ids.find((id,i)=>ids.indexOf(id)!==i)
+        if(duplicate)throw Error('Duplicate id '+duplicate)
+        for(const section of document.querySelectorAll('section')) {
+          const canvas=section.querySelector('canvas')
+          if(canvas.getBoundingClientRect().width!==innerWidth/2)
+            throw Error('Mount replaced the page width on '+canvas.id)
+          const mirror=section.querySelector('[data-rune-a11y]')
+          if(mirror?.dataset.runeCanvasId!==canvas.id || !mirror.childElementCount)
+            throw Error('Missing control tree on '+canvas.id)
+          for(const attr of ['aria-owns','aria-controls','aria-activedescendant']) {
+            for(const owner of section.querySelectorAll('['+attr+']')) {
+              for(const ref of owner.getAttribute(attr).split(' ').filter(Boolean)) {
+                if(!section.contains(document.getElementById(ref)))throw Error(attr+' missing target '+ref)
+              }
+            }
+          }
+        }
+        return controls.map(c=>c.metrics().draws)
+      }
+      return catalog.map(item=>item.id)
+    }""")
+    page.clock.run_for(650)
+    last = page.evaluate("check()")
+    for component in ids:
+        page.evaluate("id=>controls.forEach(c=>c.show(id))", component)
+        page.clock.run_for(320)
+        current = page.evaluate("check()")
+        assert all(b > a for a, b in zip(last, current)), (component, last, current)
+        last = current
+    page.set_viewport_size({"width": 720, "height": 640})
+    page.clock.run_for(320)
+    page.evaluate("check()")
+    page.evaluate("controls.forEach(c=>c.close())")
+    assert not errors, errors
+    print("Independent semantic trees for", len(ids), "pairs of mounted controls")
+
+
 if __name__ == "__main__":
     parser = ArgumentParser(description=__doc__)
     parser.add_argument("--browser", choices=BROWSERS, default="chromium")
@@ -191,6 +270,9 @@ if __name__ == "__main__":
     with sync_playwright() as pw:
         browser = launch(pw, args.browser)
         try:
-            exercise(browser.new_page(viewport={"width": 420, "height": 720}), args.url)
+            page = browser.new_page(viewport={"width": 420, "height": 720})
+            exercise(page, args.url)
+            page.close()
+            paired_controls(browser.new_page(viewport={"width": 844, "height": 640}), args.url)
         finally:
             browser.close()

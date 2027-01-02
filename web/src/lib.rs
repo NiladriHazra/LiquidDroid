@@ -58,6 +58,7 @@ struct Demo {
     on: bool,
     picked: bool,
     date: DatePickerState,
+    displayed_month: Cell<Option<i32>>,
     extra_dates: Vec<DateValue>,
     wheel_date: DateWheelState,
     appointment_days: Rc<[WheelOption<DateValue>]>,
@@ -120,6 +121,7 @@ impl Demo {
             on: matches!(id, "switch" | "app" | "material" | "portable"),
             picked: false,
             date: DatePickerState::new(Some(today)),
+            displayed_month: Cell::default(),
             extra_dates: Vec::new(),
             wheel_date: DateWheelState::new(today),
             appointment_days: Rc::from([]),
@@ -540,6 +542,7 @@ pub fn mount(
             if matches!(f.outcome(), rune::FrameOutcome::Drawn) {
                 frame.draws.set(frame.draws.get().wrapping_add(1));
                 frame.panes.notify();
+                frame.events.rows_drawn();
                 if let (Some(update), Some(encode)) = (f.update_ms(), f.encode_ms()) {
                     frame.samples.set(frame.samples.get().wrapping_add(1));
                     frame.cpu.set(frame.cpu.get() + (update + encode) as f64);

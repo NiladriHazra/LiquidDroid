@@ -5,16 +5,32 @@ use std::cell::RefCell;
 #[wasm_bindgen]
 extern "C" {
     #[wasm_bindgen(
-        typescript_type = "(value: number | boolean | string, snapshot: boolean) => void"
+        typescript_type = "(value: number | boolean | string, snapshot: boolean, layout: boolean) => void"
     )]
     pub type Change;
     #[wasm_bindgen(method, js_name = call)]
-    fn report(this: &Change, ctx: &JsValue, value: &JsValue, snapshot: bool);
+    fn report(this: &Change, ctx: &JsValue, value: &JsValue, snapshot: bool, layout: bool);
 }
+#[derive(PartialEq, Eq, Copy, Clone)]
+struct CalendarLayout {
+    year: i32,
+    month: u8,
+    wheels: bool,
+    position: u8,
+}
+
+struct RowPosition {
+    rect: rune::Live<[f32; 4]>,
+    reported_y: f32,
+}
+
 #[derive(Default)]
 pub(super) struct Binding {
     handler: RefCell<Option<Change>>,
     last: RefCell<Option<Value>>,
+    calendar: Cell<Option<CalendarLayout>>,
+    tray: Cell<Option<(usize, ld::rune_kit::SwipeSide)>>,
+    rows: RefCell<Vec<RowPosition>>,
 }
 #[derive(PartialEq)]
 enum Value {
@@ -88,6 +104,7 @@ impl Demo {
 
     fn set_calendar(&mut self, text: &str) {
         use ld::rune_kit::headless::{DatePickerEvent, DateRange, Weekday};
+        let previous = self.date.view_month();
         if text.is_empty() {
             self.date.set_selected(None);
             self.date.set_selected_range(None);
@@ -114,6 +131,9 @@ impl Demo {
             }
         } else if let Some(date) = date_input(text) {
             self.set_date(date);
+        }
+        if self.modal.is_visible() && self.date.view_month() != previous {
+            self.align_month_chooser();
         }
     }
 
@@ -240,16 +260,71 @@ impl Demo {
 impl Binding {
     pub(super) fn reset(&self) {
         self.last.replace(None);
+        self.calendar.set(None);
+        self.tray.set(None);
+        self.rows.borrow_mut().clear();
     }
+
+    pub(super) fn row_rect(&self, id: usize) -> rune::Live<[f32; 4]> {
+        let mut rows = self.rows.borrow_mut();
+        if id >= rows.len() {
+            rows.resize_with(id + 1, || RowPosition {
+                rect: rune::Live::new([0.; 4]),
+                reported_y: 0.,
+            });
+        }
+        rows[id].rect.clone()
+    }
+
+    // Rune can animate a reflow without rebuilding the view. Follow real
+    // paints, even if the list value has already reached its final state.
+    // Bound the mirror's lag to a few points without waking idle canvases.
+    pub(super) fn rows_drawn(&self) {
+        let mut moved = false;
+        for row in self.rows.borrow_mut().iter_mut() {
+            let [_, y, _, h] = row.rect.get();
+            if h > 0. && (row.reported_y - y).abs() >= 3. {
+                row.reported_y = y;
+                moved = true;
+            }
+        }
+        if moved
+            && let (Some(handler), Some(value)) =
+                (self.handler.borrow().as_ref(), self.last.borrow().as_ref())
+        {
+            handler.report(&JsValue::NULL, &value.js(), false, true);
+        }
+    }
+
     pub(super) fn notify(&self, d: &Demo, home: Option<&launcher::Home>) {
         if let Some(handler) = self.handler.borrow().as_ref() {
             let value = match home {
                 Some(h) => Value::Text(h.page.title().to_owned()),
                 None => d.current(),
             };
+            // Paging or changing between the grid and wheels replaces the
+            // accessible controls without committing a new selection.
+            let calendar = (d.id == "calendar").then(|| CalendarLayout {
+                year: d.date.year(),
+                month: d.date.month(),
+                wheels: d.modal.is_visible(),
+                // The centered panel travels up to 39 px. Refresh in steps
+                // so a tap during the spring hits the right 32 px wheel row
+                // without publishing all 42 cells on every animation frame.
+                position: (d.modal.progress() * 5.).round() as u8,
+            });
+            // Revealing an action changes hit targets but not the list
+            // value. Refresh once on open or close, never on each drag.
+            let tray = d.swipe.open_row().map(|(&id, side)| (id, side));
+            let changed_calendar = self.calendar.replace(calendar) != calendar;
+            let changed_tray = self.tray.replace(tray) != tray;
             let mut prev = self.last.borrow_mut();
-            if prev.as_ref() != Some(&value) {
-                handler.report(&JsValue::NULL, &value.js(), prev.is_none());
+            let changed = prev.as_ref() != Some(&value);
+            let layout = changed_calendar
+                || changed_tray
+                || changed && matches!(d.id.as_str(), "swipe" | "reorder");
+            if layout || changed {
+                handler.report(&JsValue::NULL, &value.js(), prev.is_none(), layout);
                 *prev = Some(value);
             }
         }

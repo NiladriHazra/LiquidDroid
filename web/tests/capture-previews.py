@@ -6,7 +6,6 @@ browser input, collect frame intervals and skip screenshots and encoding.
 """
 
 import argparse
-from datetime import datetime, timedelta, timezone
 import json
 import math
 import re
@@ -15,37 +14,13 @@ import subprocess
 from tempfile import TemporaryDirectory
 
 from playwright.sync_api import sync_playwright
-from render_checks import BROWSERS, launch, watch_renderer
+from render_checks import BROWSERS, launch, virtual_clock, watch_renderer
 
 VIEW = {"width": 420, "height": 910}
 FPS = 60  # Gestures are expressed in 30 Hz ticks. Capture both animation frames per tick.
 FRAMES = 78 * FPS // 30
 MODALS = {"menu", "menu-item", "menu-separator", "actions", "popover", "sheet", "select", "alert", "color-well"}
 FIXTURE = '<body style="margin:0"><canvas style="display:block;width:420px;height:910px"></canvas></body>'
-
-
-def virtual_clock(page, address):
-    now = datetime(2026, 12, 29, 12, tzinfo=timezone.utc)
-    page.clock.install(time=now)
-    page.goto(address)
-    page.clock.pause_at(now + timedelta(minutes=5))
-    # Map Playwright's large virtual timer IDs into the signed WebIDL range
-    # used by requestAnimationFrame in the Wasm bindings.
-    page.evaluate("""() => {
-        let serial = 0
-        for (const [start,end] of [['requestAnimationFrame','cancelAnimationFrame'],['setTimeout','clearTimeout']]) {
-            const set = window[start].bind(window), clear = window[end].bind(window)
-            const handles = new Map()
-            window[start] = (callback,...args) => {
-                const id = ++serial
-                handles.set(id,set((...params) => { handles.delete(id); callback(...params) },...args))
-                return id
-            }
-            window[end] = id => {
-                if (handles.has(id)) { clear(handles.get(id)); handles.delete(id) }
-            }
-        }
-    }""")
 
 
 def prepare(page, args, html):
@@ -207,9 +182,13 @@ def events(p, key):
             yield from drag(302, 774, -87, 0, at=55, n=10)
             yield from click(359, 866, 69, 4)
         elif k == 'calendar':
-            yield from click(158, 211)
-            yield from click(328, 56, 33, 6)
-            yield from click(92, 56, 56, 5)
+            yield from click(*point('Tuesday, June 15, 2027', role='gridcell'), 4, 4)
+            yield from click(*point('Next month'), 13, 4)
+            yield from tap_when_visible('July 2027', 23, 4)
+            yield from tap_when_visible('Month', 39, 3, role='spinbutton')
+            yield (44, lambda: p.keyboard.press('ArrowDown'))
+            yield (54, lambda: p.keyboard.press('Escape'))
+            yield from tap_when_visible('Wednesday, August 11, 2027', 69, 4, role='gridcell')
         elif k == 'dock':
             x, y = point('Home', role='tab')
             yield from drag(x, y, point('Settings', role='tab')[0]-x, 0, n=30)
