@@ -23,7 +23,7 @@ export function optics(s={}) {
 
 // Rune sends focus to a small proxy right away and refreshes the full
 // accessibility tree independently. Point at the matching control in
-// this canvas's own mirror to avoid an extra selected tab, date or wheel.
+// this canvas's own mirror to avoid exposing the focused control twice.
 // Preserve the proxy for ambiguous names and editable fields.
 function connectControlFocus(canvas, scene) {
   const root=canvas.getRootNode()
@@ -43,7 +43,10 @@ function connectControlFocus(canvas, scene) {
     if(current && current.control===proxy)return
     reset()
     const role=proxy?.getAttribute('role')
-    if(role!=='tab' && !(scene()==='calendar' && ['button','spinbutton','gridcell'].includes(role)))return
+    const component=scene()
+    const navigationButton=role==='button' && (component==='dock' || component==='tab-host')
+    const calendarCell=component==='calendar' && ['button','spinbutton','gridcell'].includes(role)
+    if(role!=='tab' && !navigationButton && !calendarCell)return
     const container=proxy.closest('[data-rune-focus-container]')
     const label=proxy.getAttribute('aria-label')
     if(!container?.id || !label)return

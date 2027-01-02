@@ -192,6 +192,7 @@ def compact(page, args):
     expect(tabs).to_have_count(4)
     opener = page.get_by_role("button", name="Search recordings", exact=True)
     close = page.get_by_role("button", name="Close search", exact=True)
+    field = page.locator('textarea[aria-label="Search recordings"],input[aria-label="Search recordings"]')
 
     def pose():
         page.evaluate("window.last = window.still = 0")
@@ -248,8 +249,7 @@ def compact(page, args):
         assert settled == slots and delta(cleared, natural) <= 4, (settled, delta(cleared, natural))
         tap(slots[1])
         expect(close).to_have_count(1)
-        page.wait_for_function("""()=>document.activeElement?.matches(
-          'textarea[aria-label="Search recordings"],input[aria-label="Search recordings"]')""")
+        expect(field).to_be_focused()
         assert close.bounding_box() == slots[1]
         last_name = "Evening tide" if width == 320 else "Daybreak"
         row = page.get_by_role("button", name=last_name).first
@@ -260,10 +260,21 @@ def compact(page, args):
         expect(page.get_by_role("button", name="Pine forest")).to_have_count(1)
         expect(row).to_have_count(0)
         page.keyboard.press("Escape")
+        # Rune's focus proxy may arrive after the first frame of the dock.
+        # Check the actual active descendant before counting the buttons.
+        page.wait_for_function("""() => {
+          const canvas=document.querySelector('canvas')
+          const target=document.getElementById(canvas.getAttribute('aria-activedescendant'))
+          const mirror=target?.closest('[data-rune-a11y]')
+          return document.activeElement===canvas && mirror &&
+            (canvas.getAttribute('aria-owns')||'').split(' ').includes(mirror.id) &&
+            (target.getAttribute('aria-label')||target.textContent)==='Search recordings'
+        }""", timeout=8000)
         expect(opener).to_have_count(1)
         expect(close).to_have_count(0)
         page.keyboard.press("Enter")
         expect(close).to_have_count(1)
+        expect(field).to_be_focused()
         # The compact dock keeps its query on dismissal. Check it before
         # clearing so the next viewport starts with the full list again.
         expect(page.get_by_role("button", name="Pine forest")).to_have_count(1)
