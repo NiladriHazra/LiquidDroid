@@ -3057,6 +3057,12 @@
 +            Place::Chrome(i) => self.pieces.press(cx,i,at.is_some())?,
 +            Place::Body(i) => if let Some(b)=&mut self.body {b.parts.press(cx,i,at.is_some())?;},
 +        }
+@@ -672 +730 @@
+-        let glow = p.and_then(|p| self.spot(p).and_then(|s| Some((p, s.r, s.glow?))));
++        let glow = p.and_then(|p| self.spot(p).and_then(|s| Some((p, s.r.inset(s.feedback_inset,s.feedback_inset), s.glow?))));
+@@ -719 +777 @@
+-        let Some((p, r, q)) = p.and_then(|p| self.spot(p).map(|s| (p, s.r, s.glow.unwrap_or(10.0)))) else { return Ok(()) };
++        let Some((p, r, q)) = p.and_then(|p| self.spot(p).map(|s| (p, s.r.inset(s.feedback_inset,s.feedback_inset), s.glow.unwrap_or(10.0)))) else { return Ok(()) };
 @@ -759,0 +818,9 @@
 +    fn project(&mut self,glass:&Glass) -> Result<()> {
 +        glass.project(&self.root)?;
@@ -3189,11 +3195,14 @@
 +use crate::controls::{Piece,Part,Tile};
 @@ -112,0 +114 @@
 +    pub is_switch:bool,
-@@ -160,0 +163 @@
+@@ -114,0 +117,2 @@
++    /// Inset hover and focus paint without shrinking pointer targets.
++    pub feedback_inset: f32,
+@@ -160,0 +165 @@
 +    pub parts: Vec<Part>,
-@@ -180,0 +184 @@
+@@ -180,0 +186 @@
 +    pub retained: bool,
-@@ -202 +206,35 @@
+@@ -202 +208,35 @@
 -        Ui { p, st, c: st.pal, out: Out::default(), ctx }
 +        Ui { p, st, c: st.pal, out: Out::default(), ctx, retained:false }
 +    }
@@ -3230,16 +3239,24 @@
 +        } else {
 +            self.p.fill(r,q,color);
 +        }
-@@ -223 +261,2 @@
+@@ -223 +263,2 @@
 -        self.p.fill(r, 16.0, self.c.card);
 +        self.p.fill(r, 18.0, self.c.card);
 +        if self.glass() {self.p.relief(r,18.,smooth_compose::lens::Kind::Bed);}
-@@ -233,0 +273 @@
+@@ -233,0 +275 @@
 +            is_switch:false,
-@@ -244 +284 @@
+@@ -234,0 +277 @@
++            feedback_inset: 0.,
+@@ -242,0 +286,5 @@
++    pub fn bar_button(&mut self, r:Rect, label:&str, radius:f32, act:Act) -> &mut Spot {
++        let s = self.spot(r, label, radius, act);
++        s.feedback_inset = 2.;
++        s
++    }
+@@ -244 +292 @@
 -        self.p.icon(glyph, r, 15.0, self.c.dim);
 +        self.p.icon(glyph, r, 16.0, self.c.dim);
-@@ -247,0 +288,11 @@
+@@ -247,0 +296,11 @@
 +        // Large app lists remain tiled. Keep a bounded collection of
 +        // independently pressed controls on interactive panels.
 +        if self.retained && kind!=Kind::Quiet && self.out.parts.len()<32 {
@@ -3251,7 +3268,7 @@
 +        self.spot(r,label,r.h*0.5,act)
 +    }
 +    pub fn paint_button(&self,r:Rect,glyph:Option<char>,label:&str,kind:Kind) {
-@@ -253,2 +304,7 @@
+@@ -253,2 +312,7 @@
 -        let q = (r.h / 2.0).min(14.0);
 -        self.p.fill(r, q, bg);
 +        let q = r.h / 2.0;
@@ -3261,19 +3278,19 @@
 +        // Match the optical size of large controls while leaving room
 +        // for localized text on small timer and confirmation chips.
 +        let (size,weight)=if r.h>=48. {(17.,500)}else if r.h>=38. {(15.,500)}else{(13.,600)};
-@@ -258 +314 @@
+@@ -258 +322 @@
 -                let w = self.p.measure(label, 13.0, 600) + 22.0;
 +                let w = self.p.measure(label, size, weight) + 22.0;
-@@ -262 +318 @@
+@@ -262 +326 @@
 -                self.text(label, row, 13.0, 600, fg);
 +                self.text(label, row, size, weight, fg);
-@@ -264,3 +320,2 @@
+@@ -264,3 +328,2 @@
 -            None => self.center(label, r.inset(8.0, 0.0), 13.0, 600, fg),
 -        }
 -        self.spot(r, label, q, act)
 +            None => self.center(label, r.inset(8.0, 0.0), size, weight, fg),
 +        }
-@@ -271,9 +326,57 @@
+@@ -271,9 +334,57 @@
 -        self.spot(r, label, radius, act).role = Role::Toggle(on);
 -    }
 -    fn draw_toggle(&self, r: Rect, pad: f32, on: bool) {
@@ -3340,7 +3357,7 @@
 +            self.p.unclip();
 +        }
 +    }
-@@ -281,12 +384,24 @@
+@@ -281,12 +392,24 @@
 -        let v = value.clamp(0.0, 1.0);
 -        let q = r.h / 2.0;
 -        self.p.fill(r, q, self.c.track);
@@ -3377,7 +3394,7 @@
 +    }
 +    pub fn tab_caption(&self,cell:Rect,label:&str,on:bool) {
 +        self.center(label,cell.inset(3.,0.),13.,if on {600}else{500},if on {self.c.text}else{self.c.dim});
-@@ -295,5 +410,12 @@
+@@ -295,5 +418,12 @@
 -        self.p.fill(r, 12.0, self.c.well);
 -        let cells = r.inset(3.0, 3.0).columns(items.len(), 3.0);
 -        for ((label, on, act), cell) in items.iter().zip(cells) {
@@ -3395,18 +3412,18 @@
 +            if !self.retained {
 +                if *on {self.selection(cell);}
 +                self.tab_caption(cell,label,*on);
-@@ -301,2 +423 @@
+@@ -301,2 +431 @@
 -            self.center(label, cell.inset(4.0, 0.0), 12.5, if *on { 600 } else { 400 }, if *on { self.c.text } else { self.c.dim });
 -            let s = self.spot(cell, label, 9.5, act.clone());
 +            let s = self.spot(hit, label, cell.h*0.5, act.clone());
-@@ -308 +429,2 @@
+@@ -308 +437,2 @@
 -        self.p.fill(r, (r.h / 2.0).min(14.0), if on { self.c.raised } else { self.c.well });
 +        self.well(r, r.h*0.5, self.c.well);
 +        if on { self.p.stroke(r,r.h*0.5,1.5,self.c.accent); }
-@@ -314 +436 @@
+@@ -314 +444 @@
 -        let s = self.spot(r, placeholder, 14.0, Act::Field(f));
 +        let s = self.spot(r, placeholder, r.h*0.5, Act::Field(f));
-@@ -397,0 +520,14 @@
+@@ -397,0 +528,14 @@
 +    // Keep the actual application icon whenever Windows supplies one.
 +    // Known app roles get distinct system glyphs on minimal installs.
 +    let fallback=match name {
@@ -3421,6 +3438,9 @@
 +        p.icon(glyph,r,r.h*0.58,Color::WHITE);
 +        return;
 +    }
+@@ -411 +555 @@
+-                let s = r.h * 0.285;
++                let s = r.h * 0.365;
 --- a/crates/shell/src/views/bar.rs
 +++ b/crates/shell/src/views/bar.rs
 @@ -15,0 +16 @@
@@ -3428,6 +3448,30 @@
 @@ -65 +66 @@
 -        Pill::Toast => 62.0,
 +        Pill::Toast => TOAST_H,
+@@ -279 +280 @@
+-                let r = rect(from, 4.0, f.x - from, f.h - 8.0);
++                let r = rect(from, 0., f.x - from, f.h);
+@@ -281 +282 @@
+-                    let s = ui.spot(r, label, 16.0, act);
++                    let s = ui.bar_button(r, label, 18., act);
+@@ -303 +304 @@
+-                f.icon(net_glyph(st), 15.0, if st.net.online { c.text } else { c.dim });
++                f.icon(net_glyph(st), 16.0, if st.net.online { c.text } else { c.dim });
+@@ -305 +306 @@
+-                f.icon(volume_glyph(st), 15.0, if st.sound.muted { c.dim } else { c.text });
++                f.icon(volume_glyph(st), 16.0, if st.sound.muted { c.dim } else { c.text });
+@@ -464 +465 @@
+-        let a = r.center(36.0, 32.0);
++        let a = r.center(H, H);
+@@ -466 +467 @@
+-        let s = ui.spot(a, tr("Start"), 11.0, Act::Toggle(What::Start));
++        let s = ui.bar_button(a, tr("Start"), 12., Act::Toggle(What::Start));
+@@ -478 +479 @@
+-            let s = ui.spot(r.center(38.0, 34.0), &format!("{name}{open}"), 11.0, Act::App(t.id.clone()));
++            let s = ui.bar_button(r.center(H, H), &format!("{name}{open}"), 12., Act::App(t.id.clone()));
+@@ -513 +514 @@
+-            ui.spot(r.center(36.0, 32.0), tr("More apps"), 11.0, Act::Toggle(What::Widget(Island::Apps)));
++            ui.bar_button(r.center(H, H), tr("More apps"), 12., Act::Toggle(What::Widget(Island::Apps)));
 --- a/crates/shell/src/views/home.rs
 +++ b/crates/shell/src/views/home.rs
 @@ -11,3 +11,3 @@
@@ -4232,26 +4276,36 @@
 @@ -69 +72 @@
 -    ui.p.fill(pic, 15.0, c.accent);
 +    ui.lens(pic, 15.0, c.accent);
-@@ -104,0 +108,2 @@
+@@ -96 +99,5 @@
+-    ui.spot(q, &name, 16.0, Act::Launch(id.into())).alt = Act::Open(What::Menu(Menu::StartApp(id.into())));
++    let caption = rect(q.x + 5., q.bottom() - 28., q.w - 10., 20.);
++    let clipped = ui.p.measure(&name, 13., 400) > caption.w;
++    let spot = ui.spot(q, &name, 16.0, Act::Launch(id.into()));
++    spot.alt = Act::Open(What::Menu(Menu::StartApp(id.into())));
++    if clipped { spot.tip = Some(name.clone()); }
+@@ -99 +106 @@
+-    ui.center(&name, rect(q.x + 5.0, q.bottom() - 28.0, q.w - 10.0, 20.0), 12.0, 400, ui.c.text);
++    ui.center(&name, caption, 13., 400, ui.c.text);
+@@ -104,0 +112,2 @@
 +    let cols=columns(a.w);
 +    if searching(st) {return result_rows(ui,a);}
-@@ -110,2 +115,2 @@
+@@ -110,2 +119,2 @@
 -    for row in pins.chunks(COLS) {
 -        for (id, r) in row.iter().zip(a.cut_top(TILE).columns(COLS, 0.0)) {
 +    for row in pins.chunks(cols) {
 +        for (id, r) in row.iter().zip(a.cut_top(TILE).columns(cols, 0.0)) {
-@@ -132,2 +137,2 @@
+@@ -132,2 +141,2 @@
 -    for row in listed(st).chunks(COLS) {
 -        for (app, r) in row.iter().zip(a.cut_top(TILE).columns(COLS, 0.0)) {
 +    for row in listed(st).chunks(cols) {
 +        for (app, r) in row.iter().zip(a.cut_top(TILE).columns(cols, 0.0)) {
-@@ -142 +147 @@
+@@ -142 +151 @@
 -    for (key, what) in [("Enter", tr("Open")), ("Ctrl + Enter", tr("As administrator")), ("↑ ↓", tr("Choose")), ("Esc", tr("Close"))] {
 +    for (key, what) in [("Enter", tr("Open")), ("↑ ↓", tr("Choose")), ("Esc", tr("Close"))] {
-@@ -152,2 +156,0 @@
+@@ -152,2 +160,0 @@
 -    let mut side = a.cut_right(a.w * 0.4);
 -    a.cut_right(14.0);
-@@ -157,0 +161,39 @@
+@@ -157,0 +165,39 @@
 +    let total = st.results.len().min(ROWS) as f32 * ROW;
 +    if a.h<222. || a.w<530. {
 +        ui.out.body=Some((a,total));
@@ -4291,7 +4345,7 @@
 +
 +fn result_rows(ui: &mut Ui,mut a:Rect){
 +    let (st,c)=(ui.st,ui.c);
-@@ -184,28 +226,2 @@
+@@ -184,28 +230,2 @@
 -    let Some(h) = st.results.get(st.selected) else { return };
 -    ui.card(side);
 -    side = side.inset(14.0, 16.0);

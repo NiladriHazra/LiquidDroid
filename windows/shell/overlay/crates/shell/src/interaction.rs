@@ -31,6 +31,8 @@ pub(super) fn exercise(gfx: &Rc<Gfx>, st: &mut State, file: &str) -> Result<()> 
         h: 1024.,
     };
     let mut report = String::from("operation,scale,samples,p50_ns,p95_ns,p99_ns,max_ns\n");
+    let mut targets =
+        String::from("width,height,dpi,edge,island,index,width_dip,height_dip,dx_dip,dy_dip\n");
     let lens = Lens::new(gfx)?;
     let panel = What::Quick(Quick::Main);
     let (w, h) = views::size(st, &gfx.shared, ctx, &panel);
@@ -290,6 +292,7 @@ pub(super) fn exercise(gfx: &Rc<Gfx>, st: &mut State, file: &str) -> Result<()> 
         }
         assert_eq!(surface.glass.left(Instant::now()), Duration::ZERO);
         verify_appearance(gfx, st, &style, &lens, scale, &mut report)?;
+        verify_bar(gfx, st, &style, &lens, scale, &mut targets)?;
     }
     let seek = crate::rail::Contact::begin(st, &Slide::Seek, 0.);
     assert!(seek.current(st, &Slide::Seek));
@@ -302,6 +305,11 @@ pub(super) fn exercise(gfx: &Rc<Gfx>, st: &mut State, file: &str) -> Result<()> 
     assert!(!tint.current(st, &Slide::Tint));
     st.cfg.look.tint = old;
     std::fs::write(file, report).expect("native interaction report");
+    std::fs::write(
+        std::path::Path::new(file).with_file_name("bar-hit.csv"),
+        targets,
+    )
+    .expect("bar hit regions");
     navigation(
         gfx,
         st,
@@ -696,5 +704,117 @@ fn verify_appearance(
     }
     st.look.transparency = transparency;
     (st.cfg, st.pal) = old;
+    Ok(())
+}
+
+/// Use the real strip geometry. A misplaced glyph or a neighboring target
+/// swallowing a pointer must fail even when the total bar width still fits.
+fn verify_bar(
+    gfx: &Rc<Gfx>,
+    st: &mut State,
+    style: &GlassStyle,
+    lens: &Lens,
+    scale: f32,
+    targets: &mut String,
+) -> Result<()> {
+    use smooth_core::config::Edge;
+    let old = st.cfg.bar.edge;
+    let mut overflow = false;
+    for (width, height) in [(984., 501.), (1440., 900.)] {
+        // Match the work-area proofs down to 656 logical pixels.
+        if width / scale < 650. {
+            continue;
+        }
+        for edge in [Edge::Top, Edge::Bottom] {
+            st.cfg.bar.edge = edge;
+            let mut ctx = Ctx {
+                apps: 0,
+                monitor: 1,
+                w: width / scale,
+                h: height / scale,
+            };
+            let row = layout::islands(st, &gfx.shared, &mut ctx, None);
+            let cx = Cx {
+                gfx,
+                st,
+                ctx,
+                scale,
+                lens,
+                motion: Motion {
+                    reduced: true,
+                    ..Default::default()
+                },
+            };
+            for island in [Island::Apps, Island::Status] {
+                let at = row
+                    .iter()
+                    .find(|(i, _)| *i == island)
+                    .expect("bar island")
+                    .1;
+                assert!(
+                    at.x >= 0.
+                        && at.right() <= ctx.w + 0.01
+                        && at.y >= 0.
+                        && at.bottom() <= ctx.h + 0.01
+                );
+                let what = What::Island(island);
+                let mut surface = Surface::new(&cx, style, (width, height), &what, at, (0.5, 1.))?;
+                let order = surface.page.order();
+                assert!(order.len() >= 2);
+                for (i, &p) in order.iter().enumerate() {
+                    let s = surface.page.spot(p).unwrap();
+                    let r = s.r;
+                    assert!(r.w >= 40. && r.h >= 39.99, "{island:?} {r:?}");
+                    assert!(r.y >= -0.01 && r.bottom() <= at.h + 0.01 && r.right() <= at.w + 0.01);
+                    assert!(!s.label.is_empty());
+                    assert!(s.feedback_inset >= 2.);
+                    for (x, y) in [
+                        (r.cx(), r.cy()),
+                        (r.cx(), r.y + 1.),
+                        (r.cx(), r.bottom() - 1.),
+                        (r.x + 1., r.cy()),
+                        (r.right() - 1., r.cy()),
+                    ] {
+                        assert_eq!(surface.page.hit(x, y), Some(p));
+                    }
+                    let (mut dx, mut dy) = (String::new(), String::new());
+                    if let Some(key) = &s.pic {
+                        let icon = surface
+                            .page
+                            .out
+                            .sprites
+                            .iter()
+                            .find(|a| &a.key == key)
+                            .unwrap()
+                            .r;
+                        let (x, y) = (icon.cx() - r.cx(), icon.cy() - r.cy());
+                        assert!(x.abs() <= 0.5 && y.abs() <= 1.5);
+                        dx = format!("{x:.2}");
+                        dy = format!("{y:.2}");
+                    } else if island == Island::Apps {
+                        assert!(matches!(s.act, Act::Toggle(What::Widget(Island::Apps))));
+                        overflow = true;
+                    }
+                    writeln!(
+                        targets,
+                        "{width},{height},{scale:.2},{edge:?},{island:?},{i},{:.2},{:.2},{dx},{dy}",
+                        r.w, r.h
+                    )
+                    .unwrap();
+                    let page = &mut surface.page;
+                    page.hover(&cx, Some(p))?;
+                    page.focus(&cx, &what, Some(p))?;
+                    page.press(&cx, p, Some(r.center_point()))?;
+                    page.press(&cx, p, None)?;
+                    page.hover(&cx, None)?;
+                    page.focus(&cx, &what, None)?;
+                }
+            }
+        }
+    }
+    if scale == 1.25 {
+        assert!(overflow);
+    }
+    st.cfg.bar.edge = old;
     Ok(())
 }
