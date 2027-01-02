@@ -147,10 +147,10 @@ test('ink hysteresis and overrides clear stale light on a reused plate',()=>{
     {tint:'auto',tintOpacity:.7,...settings},previous)
   assert.equal(update(120,true),true)
   assert.equal(update(120,false),false)
-  assert.equal(update(55,false),true)
-  assert.ok(p.sky>0)
-  assert.ok(p.reflection)
   for(const mode of [{adaptive:false},{tintOpacity:0},{tint:'#884411'}]){
+    assert.equal(update(55,false),true)
+    assert.ok(p.sky>0)
+    assert.ok(p.reflection)
     update(50,false,mode)
     assert.equal(p.sky,0)
     assert.equal(p.reflection,null)
