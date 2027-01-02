@@ -104,6 +104,7 @@ internal fun BoxScope.ActivityCapsule(home: Home, items: List<LiveItem>) {
         }, shape) {
         val readout = readout(item)
         val ink = when (item) {
+            is LiveItem.Timer -> Color(0xffffc068)
             is LiveItem.Player -> Color(0xffffa8be)
             is LiveItem.Posted -> if (item.row.ongoing is Ongoing.Clock) Color(0xffffc068) else Color(0xff82d7ff)
         }
@@ -153,6 +154,7 @@ internal fun BoxScope.ActivityCapsule(home: Home, items: List<LiveItem>) {
 @Composable
 private fun ActivityArt(host: HomeActivity, item: LiveItem, size: Dp, ink: Color) {
     when (item) {
+        is LiveItem.Timer -> Symbol(Glyph.Alarm, size * .84f, ink)
         is LiveItem.Player -> Cover(item.track, Modifier.size(size))
         is LiveItem.Posted -> if (item.app != null) AppIcon(item.app, size, host.icons, preview = true)
         else Symbol(when (item.row.ongoing) {
@@ -241,6 +243,9 @@ private fun ExpandedFace(
                         home.host.sessions.toggle(item.track)
                     }
                 }
+            }
+            if (item is LiveItem.Timer) Pill("Stop countdown") {
+                if (open) home.host.stopCountdown(item.timer)
             }
             if (item.canOpen) Pill("Open") { if (open) item.open(home.host) }
             if (count > 1) {

@@ -102,7 +102,7 @@ class DeviceTests(unittest.TestCase):
         device.test.side_effect = fail_first_and_third
         with self.assertRaisesRegex(AssertionError, "silentSession, styleChoices"):
             exercise_windows(device, False)
-        self.assertEqual(device.start.call_count, 7)
+        self.assertEqual(device.start.call_count, 8)
         device = Mock()
         device.start.side_effect = [None, Blocked("unexpected dialog")]
         with self.assertRaises(Blocked):
@@ -221,6 +221,42 @@ class AlertFixtureTests(unittest.TestCase):
         with patch.object(self.fixture.time, "monotonic", side_effect=[0, 16]):
             with self.assertRaisesRegex(AssertionError, "listener access and the original Home role"):
                 self.fixture.check_restored(self.device, self.before, self.original)
+
+    def test_countdown_permission_is_scoped_to_one_test_even_on_failure(self):
+        def shell(*parts):
+            if parts[0] == "pm":
+                self.assertEqual(parts[2:], ("--user", "0", PACKAGE, "android.permission.POST_NOTIFICATIONS"))
+                self.grants.append(parts[1])
+                if parts[1] == "grant" and timeout:
+                    raise TimeoutError()
+                return ""
+            return self.shell(*parts)
+
+        self.device.shell.side_effect = shell
+        for timeout, error in ((False, None), (False, AssertionError()), (True, None)):
+            with self.subTest(timeout=timeout, error=error):
+                self.grants.clear()
+                self.device.test.side_effect = [None, None] if timeout else [None, error, None]
+                try:
+                    self.fixture.check_countdown(self.device, self.before, self.original)
+                    self.assertFalse(timeout or error is not None)
+                except TimeoutError:
+                    self.assertTrue(timeout)
+                except AssertionError as raised:
+                    self.assertIs(raised, error)
+                self.assertEqual(["grant", "revoke"], self.grants)
+                self.device.test.assert_called_with("countdownPostingOff")
+                self.assertEqual(self.rows, self.before)
+        self.assertEqual(6, self.device.home_identity.call_count)
+
+    def test_countdown_refuses_a_preexisting_grant_or_lost_focus(self):
+        self.device.test.side_effect = [AssertionError("already allowed"), None]
+        with self.assertRaisesRegex(AssertionError, "already allowed"):
+            self.fixture.check_countdown(self.device, self.before, self.original)
+        self.device.focus.side_effect = Blocked("no focus")
+        with self.assertRaises(Blocked):
+            self.fixture.check_countdown(self.device, self.before, self.original)
+        self.assertFalse(self.grants)
 
     def test_deliberate_interruption_does_not_swallow_other_failures(self):
         self.fixture.check_interruption(self.device, self.before, self.original)

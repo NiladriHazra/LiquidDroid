@@ -268,6 +268,7 @@ internal fun LiquidHome(host: HomeActivity) {
         preview
     }
     val style = scene.style
+    ObserveCountdown(host)
     // The player and activity capsule share a single set of controller callbacks.
     // No subscription while covered, backgrounded, or displaying a proposed layout.
     if (host.interactive && !home.glance && !home.settings && !scene.inspecting) {
@@ -588,7 +589,7 @@ private fun Pages(home: Home, apps: Map<String, App>) {
             }
         }
         if (items.isNotEmpty()) {
-            SecureSurface(home.host)
+            if (items.any { it !is LiveItem.Timer }) SecureSurface(home.host)
             if (!home.controlsVisible && !pager.isScrollInProgress) ActivityCapsule(home, items)
         }
     }
