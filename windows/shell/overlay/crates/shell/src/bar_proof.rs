@@ -139,6 +139,9 @@ impl Probe<'_> {
             ("held", 260),
             ("expanded", 1020),
             ("restored", 1010),
+            // Close a second time while the first spring is still moving.
+            ("interrupt", 96),
+            ("reversed", 950),
         ] {
             match phase {
                 "rest" => {
@@ -154,11 +157,9 @@ impl Probe<'_> {
                     bars[status].1.page.hover(&cx, Some(place))?;
                 }
                 "held" => bars[status].1.page.press(&cx, place, Some(point))?,
-                "expanded" | "restored" => {
-                    let opening = phase == "expanded";
+                "expanded" | "restored" | "interrupt" | "reversed" => {
+                    let opening = matches!(phase, "expanded" | "interrupt");
                     let active = if opening { &opened } else { &row };
-                    let fades =
-                        crate::bar_spacing::Fades::bar(&bars, active, scale, opening, motion);
                     let cx = Cx {
                         gfx,
                         st,
@@ -174,11 +175,6 @@ impl Probe<'_> {
                     }
                     for (i, b) in &mut bars {
                         let Some((_, r)) = active.iter().find(|p| p.0 == *i) else {
-                            let duration = fades.out(*i, motion);
-                            writeln!(self.log, "{i:?} leaves in {} us", duration.as_micros())
-                                .unwrap();
-                            assert!(motion.reduced || duration < motion.popover());
-                            b.glass.pop_out(duration)?;
                             continue;
                         };
                         let what = if opening && *i == Island::Status {
@@ -192,20 +188,61 @@ impl Probe<'_> {
                             motion.panel()
                         };
                         b.update(&cx, &what, *r, views::topic::ALL, spring)?;
-                        if !opening && !opened.iter().any(|p| p.0 == *i) {
-                            let delay = fades.after(*i);
+                        assert_eq!(b.glass.target().rect, px(*r, scale));
+                    }
+                    for (i, b) in &bars {
+                        if !active.iter().any(|p| p.0 == *i) {
+                            let duration = crate::bar_spacing::timing(
+                                &bars,
+                                *i,
+                                b.glass.shape(Instant::now()).rect,
+                                scale,
+                                false,
+                                motion,
+                            );
+                            writeln!(self.log, "{i:?} leaves in {} us", duration.as_micros())
+                                .unwrap();
+                            assert!(motion.reduced || duration < motion.popover());
+                            b.glass.pop_out(duration)?;
+                        } else if !opening && !opened.iter().any(|p| p.0 == *i) {
+                            let r = b.rect;
+                            let delay = crate::bar_spacing::timing(
+                                &bars,
+                                *i,
+                                px(r, scale),
+                                scale,
+                                true,
+                                motion,
+                            );
+                            let now = Instant::now();
+                            let eligible = now + delay;
+                            let target = px(r, scale);
+                            // Even if arrival falls between two captured frames, check
+                            // the same CPU-side shape used for pointer hit testing.
+                            let mut min_gap = f32::INFINITY;
+                            for (_, peer) in bars.iter().filter(|(other, _)| *other != *i) {
+                                for sample in 0..=400 {
+                                    let t = eligible + Duration::from_millis(2 * sample);
+                                    let at = peer.glass.shape(t).rect;
+                                    min_gap = min_gap
+                                        .min((at.x - target.right()).max(target.x - at.right()));
+                                }
+                            }
+                            writeln!(self.log, "{phase} {i:?} min_gap_px={min_gap:.3}").unwrap();
+                            assert!(min_gap >= 3.9 * scale, "{i:?} eligible too early");
                             writeln!(self.log, "{i:?} returns after {} us", delay.as_micros())
                                 .unwrap();
                             b.glass.pop_in_after(
-                                px(*r, scale).center_point(),
+                                px(r, scale).center_point(),
                                 motion.popover(),
                                 delay,
                             )?;
-                            assert_eq!(delay.is_zero(), motion.reduced);
+                            if phase == "restored" || motion.reduced {
+                                assert_eq!(delay.is_zero(), motion.reduced);
+                            }
                             assert_eq!(b.glass.waiting(), !delay.is_zero());
                             assert_eq!(b.local(r.cx(), r.cy()).is_none(), !delay.is_zero());
                         }
-                        assert_eq!(b.glass.target().rect, px(*r, scale));
                     }
                     if opening {
                         let v = &bars[status].1.glass.root;
@@ -232,11 +269,12 @@ impl Probe<'_> {
                     let offset = stamp - *first.get_or_insert(stamp);
                     let image = copy.read(&frame)?;
                     frame.Close()?;
-                    let coverage = if matches!(phase, "expanded" | "restored") {
-                        changed(&shots[0], &image, probe).0 as f32 / (probe.w * probe.h)
-                    } else {
-                        0.
-                    };
+                    let coverage =
+                        if matches!(phase, "expanded" | "restored" | "interrupt" | "reversed") {
+                            changed(&shots[0], &image, probe).0 as f32 / (probe.w * probe.h)
+                        } else {
+                            0.
+                        };
                     writeln!(
                         times,
                         "{phase},{},{stamp},{coverage:.4}",
@@ -265,10 +303,16 @@ impl Probe<'_> {
         pool.Close()?;
         self.stage = "validate Status target";
         std::fs::write(self.folder.join("bar-times.csv"), times).expect("timestamps");
-        for (image, phase) in shots
-            .iter()
-            .zip(["wall", "rest", "hover", "held", "expanded", "restored"])
-        {
+        for (image, phase) in shots.iter().zip([
+            "wall",
+            "rest",
+            "hover",
+            "held",
+            "expanded",
+            "restored",
+            "interrupt",
+            "reversed",
+        ]) {
             if phase != "wall" {
                 os::image::save_png(&self.folder.join(format!("bar-{phase}.png")), image)?;
             }
@@ -279,9 +323,10 @@ impl Probe<'_> {
         let hover = changed(&shots[1], &shots[2], roi);
         let press = changed(&shots[2], &shots[3], roi);
         let restore = changed(&shots[1], &shots[5], rect(0., 0., size.0, size.1));
+        let reversal = changed(&shots[1], &shots[7], rect(0., 0., size.0, size.1));
         writeln!(
             self.log,
-            "hover={hover:?} press={press:?} restore={restore:?}"
+            "hover={hover:?} press={press:?} restore={restore:?} reversed={reversal:?}"
         )
         .unwrap();
         for r in cells {
@@ -290,7 +335,7 @@ impl Probe<'_> {
                 "hidden target {r:?}"
             );
         }
-        assert!(hover.0 > 10 && press.0 > 10 && restore.1 < 1.5);
+        assert!(hover.0 > 10 && press.0 > 10 && restore.1 < 1.5 && reversal.1 < 1.5);
         Ok(())
     }
 }

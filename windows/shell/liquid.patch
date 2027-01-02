@@ -535,18 +535,25 @@
 +    }
 +
 +    fn position(&self, s: Shape, spring: Option<Spring>) -> Result<()> {
-@@ -366,0 +591 @@
+@@ -340,0 +565,6 @@
++    /// The bar must use the width's velocity as well as the pivot's,
++    /// including an interrupted spring whose target did not change.
++    pub fn horizontal(&self) -> smooth_motion::spacing::Span {
++        let v = self.values.borrow();
++        smooth_motion::spacing::Span { pivot: v[0], width: v[2], anchor: self.anchor.get().0 }
++    }
+@@ -366,0 +597 @@
 +        self.waiting.set(None);
-@@ -373,0 +599 @@
+@@ -373,0 +605 @@
 +        self.waiting.set(None);
-@@ -386 +612 @@
+@@ -386 +618 @@
 -        let parts: [Visual; 4] = [self.shadow.cast()?, self.backdrop.cast()?, self.tint.cast()?, self.rim.cast()?];
 +        let parts: [Visual; 3] = [self.shadow.cast()?, self.optics.cast()?, self.rim.cast()?];
-@@ -398,0 +625,3 @@
+@@ -398,0 +631,3 @@
 +        if self.active.get() && self.last_light.get().is_some() {
 +            go(&self.glint,h!("Opacity"),None,if down{1.0}else{0.72},on,Duration::ZERO)?;
 +        }
-@@ -423,0 +653,10 @@
+@@ -423,0 +659,10 @@
 +        self.pop_in_after(from, time, Duration::ZERO)
 +    }
 +    /// An island with no room on the bar yet must not accept a pointer.
@@ -557,23 +564,23 @@
 +        self.waiting.set((!after.is_zero()).then(|| Instant::now() + after));
 +    }
 +    pub fn pop_in_after(&self, from: (f32, f32), time: Duration, after: Duration) -> Result<()> {
-@@ -429,2 +668,3 @@
+@@ -429,2 +674,3 @@
 -        fade(&self.root, Some(0.0), 1.0, time, Duration::ZERO)?;
 -        zoom(&self.root, Some(0.93), 1.0, time)
 +        self.wait_for_space(after);
 +        fade(&self.root, Some(0.0), 1.0, time, after)?;
 +        zoom_after(&self.root, Some(0.93), 1.0, time, after)
-@@ -433 +673 @@
+@@ -433 +679 @@
 -        if time.is_zero() || !self.visible() {
 +        if time.is_zero() || !self.visible() || self.waiting() {
-@@ -443,0 +684 @@
+@@ -443,0 +690 @@
 +        self.waiting.set(None);
-@@ -516,0 +758,4 @@
+@@ -516,0 +764,4 @@
 +    zoom_after(v, from, to, time, Duration::ZERO)
 +}
 +
 +fn zoom_after(v: &impl Interface, from: Option<f32>, to: f32, time: Duration, after: Duration) -> Result<()> {
-@@ -524,0 +770,4 @@
+@@ -524,0 +776,4 @@
 +    if !after.is_zero() {
 +        a.SetDelayTime(span(after))?;
 +        a.SetDelayBehavior(AnimationDelayBehavior::SetInitialValueBeforeDelay)?;
@@ -3045,38 +3052,78 @@
 +        }
 +        self.style.wall_origin = bounds(&self.m).offset_from(bounds(&self.display));
 +        self.style.wall_size = Some((self.display.w as f32,self.display.h as f32));
-@@ -654,0 +694,3 @@
-+        let fades = if held.is_none() && !unseen && !edge.upright() {
-+            crate::bar_spacing::Fades::bar(&self.bar, &places, scale, panel.is_some(), motion)
-+        } else { Default::default() };
-@@ -703 +745,3 @@
+@@ -654,0 +694,2 @@
++        let spaced = held.is_none() && !unseen && !edge.upright() && !motion.reduced;
++        let mut arrivals = Vec::new();
+@@ -690,2 +730,0 @@
+-                    // Over the edge, as when it comes alone, once the others have begun to make room.
+-                    let slides = *i == Island::Pill && what == What::Island(*i);
+@@ -698,12 +736,0 @@
+-                    let enter = |s: &Surface, c: &Carrier| -> Result<()> {
+-                        if first || slides || !self.side.shows(*i) {
+-                            c.stow()?;
+-                            s.glass.show()?;
+-                            if !first && self.side.shows(*i) {
 -                                c.enter(self.away(st, *r, 0.0, 0.5), motion.emerge(0.4), motion.content_out(), motion.content_out())?;
-+                                let after = motion.content_out().max(fades.after(*i));
-+                                s.glass.wait_for_space(after);
-+                                c.enter(self.away(st, *r, 0.0, 0.5), motion.emerge(0.4), after, motion.content_out())?;
-@@ -708 +752 @@
+-                            }
+-                            return Ok(());
+-                        }
+-                        let from = if *i == Island::Pill { (foot(*r).0 * self.scale, foot(*r).1 * self.scale) } else { px(*r, self.scale).center_point() };
 -                        s.glass.pop_in(from, motion.popover())
-+                        s.glass.pop_in_after(from, motion.popover(), fades.after(*i))
-@@ -725 +769 @@
+-                    };
+@@ -712 +739 @@
+-                            note(enter(&s, &c));
++                            arrivals.push((self.bar.len(), self.carriers.len()));
+@@ -720,0 +748,26 @@
++        // Every retained group now has its actual spring, start time and
++        // velocity. New visuals are hidden until this second pass.
++        for (index, carrier) in arrivals {
++            let (i, s) = &self.bar[index];
++            let c = &self.carriers[carrier].1;
++            let r = s.rect;
++            let slides = *i == Island::Pill && s.what == What::Island(*i);
++            let wait = if spaced && !first && self.side.shows(*i) {
++                crate::bar_spacing::timing(&self.bar, *i, px(r, scale), scale, true, motion)
++            } else { Duration::ZERO };
++            let enter = || -> Result<()> {
++                if first || slides || !self.side.shows(*i) {
++                    c.stow()?;
++                    s.glass.show()?;
++                    if !first && self.side.shows(*i) {
++                        let after = motion.content_out().max(wait);
++                        s.glass.wait_for_space(after);
++                        c.enter(self.away(st, r, 0.0, 0.5), motion.emerge(0.4), after, motion.content_out())?;
++                    }
++                    return Ok(());
++                }
++                let from = if *i == Island::Pill { (foot(r).0 * scale, foot(r).1 * scale) } else { px(r, scale).center_point() };
++                s.glass.pop_in_after(from, motion.popover(), wait)
++            };
++            note(enter());
++        }
+@@ -725 +778,4 @@
 -            note(s.glass.pop_out(motion.popover()));
-+            note(s.glass.pop_out(fades.out(i, motion)));
-@@ -863 +907 @@
++            let fade = if spaced {
++                crate::bar_spacing::timing(&self.bar, i, s.glass.shape(Instant::now()).rect, scale, false, motion)
++            } else { motion.popover() };
++            note(s.glass.pop_out(fade));
+@@ -863 +919 @@
 -        let (r, by) = layout::aside(self.ctx, (s.rect.w, s.rect.h), by);
 +        let (r, by) = layout::settings(st, self.ctx, by);
-@@ -865 +908,0 @@
+@@ -865 +920,0 @@
 -            let what = s.what.clone();
-@@ -867 +910,3 @@
+@@ -867 +922,3 @@
 -            let _ = s.update(&cx, &what, r, 0, None);
 +            if s.drag_to(&cx, r).is_err() {
 +                return layout::settings(st, self.ctx, st.settings_at).1;
 +            }
-@@ -1033 +1078,2 @@
+@@ -1033 +1090,2 @@
 -            let r = strip_rect(&Monitor { x: 0, y: 0, ..self.m.clone() }, self.edge, self.strip());
 +            let (left,top,right,bottom,_) = bounds(&self.m).strip(k,self.edge);
 +            let r = RECT { left, top, right, bottom };
-@@ -1156,0 +1203 @@
+@@ -1156,0 +1215 @@
 +            if f.glass.waiting() { return None; }
-@@ -1211,0 +1259,4 @@
+@@ -1211,0 +1271,4 @@
 +    }
 +    pub fn trim_lenses(&self) {
 +        for (_,s) in &self.bar { s.glass.trim(); }
