@@ -28,15 +28,20 @@ impl Finish {
     /// The wallpaper modes already compress highlights in grade().
     pub fn tint(self, p: &Palette) -> (Color, Color) {
         let v = p.tint.0.a;
+        // Undo Smooth's opaque-panel floor before mapping the slider.
+        // Wallpaper already has bounded luminance. A second deep wash
+        // here used to hide almost all contrast on a dark desktop.
+        let t = ((v - 0.531) / 0.4355).clamp(0., 1.);
         let a = match (self, p.dark) {
-            (Self::Live, true) => 0.737 + 0.24 * v,
+            (Self::Live, true) => 0.66 + 0.18 * v,
             (Self::Live, false) => 0.120 + 0.87 * v,
-            (Self::Regular, true) => v - 0.24,
+            (Self::Regular, true) => 0.055 + t * (0.17 + 0.47 * t),
             (Self::Regular, false) => 0.70 * v - 0.30,
-            (Self::Clear, true) => 0.245 + 0.72 * v,
+            (Self::Clear, true) => 0.042 + t * (0.11 + 0.37 * t),
             (Self::Clear, false) => 0.25 + 0.53 * v,
         };
-        (p.tint.0.alpha(a), p.tint.1.alpha((a + 0.058).min(0.97)))
+        let depth = if p.dark { 0.032 } else { 0.058 };
+        (p.tint.0.alpha(a), p.tint.1.alpha((a + depth).min(0.97)))
     }
 
     /// BGRA, sRGB display space. Separate chroma from luminance before
@@ -49,16 +54,26 @@ impl Finish {
                 (Self::Live, true) => (y, 1.68),
                 (Self::Live, false) => (y, 1.49),
                 (Self::Clear, false) => (0.125 + y * 0.955, 1.06),
-                // Preserve local contrast in Clear, then soften the broad
-                // highlight in Regular. Both curves have a positive slope
-                // even on white. The specular lip is added after this pass.
-                (Self::Clear, true) => {
-                    let gain = 0.49 - 0.12 * y;
-                    (0.083 + y * gain, 1.46 * gain)
-                }
-                (Self::Regular, true) => {
-                    let gain = 0.305 / (0.53 + y);
-                    (0.088 + y * gain, 1.45 * gain)
+                // Preserve the slope of the incident field on a dark
+                // desktop. Only compress the highlights. Limit saturation
+                // along the ray from grey, preserving the hue of neon
+                // backgrounds without clipping individual primaries.
+                (Self::Clear | Self::Regular, true) => {
+                    let (toe, slope, knee, ceiling) = if self == Self::Clear {
+                        (0.032, 1.15, 0.142, 0.329)
+                    } else {
+                        (0.046, 1.06, 0.148, 0.327)
+                    };
+                    let low = toe + slope * y.min(knee);
+                    let x = (y - knee).max(0.) * slope;
+                    let span = ceiling - toe - slope * knee;
+                    let level = low + span * x / (span + x);
+                    let positive = (r.max(g).max(b) - y).max(0.001);
+                    let negative = (y - r.min(g).min(b)).max(0.001);
+                    let sat = 1.22_f32
+                        .min((0.49 - level) / positive)
+                        .min(level / negative);
+                    (level, sat)
                 }
                 (Self::Regular, false) => (0.550 + y * 0.472, 0.928),
             };
@@ -148,6 +163,26 @@ fn liquid_tint_slider_has_no_dead_zone_and_light_stays_ordered() {
                 assert!(px[0] >= last);
                 last = px[0];
             }
+        }
+    }
+}
+
+#[test]
+fn liquid_regular_keeps_dark_wallpaper_detail_at_default_tint() {
+    use smooth_shapes::color::rgb;
+    let p = Palette::new(true, rgb(0x146de6), 0.48);
+    for finish in [Finish::Regular, Finish::Clear] {
+        let (top, bottom) = finish.tint(&p);
+        for dye in [top, bottom] {
+            let display = |input| {
+                let mut px = [input, input, input, 255];
+                finish.grade(&mut px, true);
+                px[0] as f32 * (1. - dye.a) + 255. * dye.r * dye.a
+            };
+            // Two neighbouring dark bands must survive both grade and tint.
+            let span = display(60) - display(20);
+            assert!(span >= 23., "{finish:?} span {span}");
+            assert!(display(245) < 86.);
         }
     }
 }

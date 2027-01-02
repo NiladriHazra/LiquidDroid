@@ -1908,13 +1908,13 @@
 -                faint: Color::WHITE.alpha(0.48),
 -                card: Color::WHITE.alpha(0.065),
 +                dim: Color::WHITE.alpha(0.90),
-+                faint: Color::WHITE.alpha(0.71),
-+                card: Color::WHITE.alpha(0.085),
++                faint: Color::WHITE.alpha(0.84),
++                card: Color::WHITE.alpha(0.055),
 @@ -187,2 +188,2 @@
 -                well: Color::WHITE.alpha(0.065),
 -                raised: Color::WHITE.alpha(0.17),
 +                well: Color::BLACK.alpha(0.235),
-+                raised: Color::WHITE.alpha(0.21),
++                raised: Color::WHITE.alpha(0.135),
 @@ -203 +204 @@
 -            let strength = 1.0 - (1.0 - strength) * 0.62;
 +            let strength = 1.0 - (1.0 - strength) * 0.56;

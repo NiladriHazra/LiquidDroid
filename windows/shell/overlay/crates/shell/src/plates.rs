@@ -83,6 +83,16 @@ impl Plan {
             thin,
             broad: clear.unwrap_or_else(|| broad(&pixels)),
         });
+        // Return a little of the compact lens's light to the wide
+        // reading surface. Both inputs are diffused wallpaper, aligned
+        // on the same display grid. Never blend with captured windows.
+        if dark && self.finish == Finish::Regular {
+            if let Some(bands) = &controls {
+                for (broad, thin) in pixels.bgra.iter_mut().zip(&bands.thin.bgra) {
+                    *broad = ((5 * *broad as u16 + 3 * *thin as u16 + 4) / 8) as u8;
+                }
+            }
+        }
         self.finish.grade(&mut pixels.bgra, dark);
         (!stale()).then_some((pixels, controls))
     }
