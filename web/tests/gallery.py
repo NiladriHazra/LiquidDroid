@@ -76,8 +76,28 @@ def check(page, url):
       document.querySelector('#auto-tint').hidden,el.closest('.dial').classList.contains('automatic')]"""
     auto = ["#1a1a1b", "Auto", True, True]
     assert tint.evaluate(state) == auto
+    for width in (320, 390, 844, 1280, 1440, 1920):
+        page.set_viewport_size({"width":width, "height":820})
+        metrics = page.evaluate("""() => {
+          const prefs=document.querySelector('#prefs')
+          const optical=document.querySelector('#optical')
+          return [prefs.offsetHeight, optical.scrollWidth-optical.clientWidth,
+            document.documentElement.scrollWidth-innerWidth]
+        }""")
+        assert metrics[0] <= 175 and max(metrics[1:]) <= 1, (width, metrics)
+        dials = page.locator('[data-knob]:visible')
+        positions = "nodes=>nodes.map(el=>[el.dataset.knob,el.offsetLeft,el.offsetTop])"
+        automatic = dials.evaluate_all(positions)
+        assert len(automatic) > 10
+        tint.fill("#e1a607")
+        assert tint.evaluate(state) == ["#e1a607", "#e1a607", False, False]
+        assert dials.evaluate_all(positions) == automatic
+        page.locator("#auto-tint").click()
+        assert tint.evaluate(state) == auto
+        assert tint.evaluate("el=>document.activeElement===el")
+        assert dials.evaluate_all(positions) == automatic
+    page.set_viewport_size({"width":1360, "height":820})
     tint.fill("#e1a607")
-    assert tint.evaluate(state) == ["#e1a607", "#e1a607", False, False]
     page.locator("#defaults").click()
     assert tint.evaluate(state) == auto
     page.locator("#tune").click()

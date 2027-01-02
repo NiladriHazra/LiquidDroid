@@ -329,7 +329,11 @@ impl Studio {
         self.stats.panes.begin(self.demo.host_shift().unwrap_or(0.));
         let tree = match &self.home {
             Some(home) => self.launcher(home, g, cx, base, w, h),
-            None => self.scene(g, cx, base, w, h),
+            None => {
+                let mut scene = self.scene(g, cx, base, w, h);
+                Glass::mobile_typography(&mut scene);
+                scene
+            }
         };
         if self.stats.css_backdrop.get() {
             self.stats.panes.collect(&tree);
@@ -344,6 +348,8 @@ impl Studio {
 #[wasm_bindgen]
 pub struct Surface {
     app: AppHandle<Studio>,
+    #[cfg(target_arch = "wasm32")]
+    island: rune::IslandHandle,
     stats: Rc<Stats>,
 }
 
@@ -482,6 +488,9 @@ impl Surface {
     }
     pub fn close(&self) {
         self.stats.panes.close();
+        #[cfg(target_arch = "wasm32")]
+        self.island.unmount();
+        #[cfg(not(target_arch = "wasm32"))]
         self.app.quit();
     }
 }
@@ -494,6 +503,7 @@ pub fn mount(
     month: u8,
     day: u8,
     software: bool,
+    typeface: Option<String>,
 ) -> Result<Surface, JsValue> {
     if !scenes::known(&id) {
         return Err(JsValue::from_str("Unknown LiquidDroid component"));
@@ -509,6 +519,7 @@ pub fn mount(
         poll: Some(Studio::poll),
         ..AppSpec::new("LiquidDroid", (720., 440.), Studio::default, Studio::view)
     };
+    let launcher = id == "launcher";
     let app = App::new(spec)
         .init(move || Studio {
             demo: Demo::new(&id, today),
@@ -517,7 +528,6 @@ pub fn mount(
             stats: init,
             ..Studio::default()
         })
-        .canvas_id(canvas_id)
         .transparent(software)
         .cpu_first(if software {
             rune::CpuFirst::Only
@@ -537,7 +547,28 @@ pub fn mount(
             }
         })
         .compositor(GlassCompositor::default().web(stats.optics.clone()));
-    let handle = app.handle();
-    app.try_run().map_err(|e| JsValue::from_str(&e))?;
-    Ok(Surface { app: handle, stats })
+    let app = match typeface {
+        // An isolated launcher never uses Roboto. A host can still reuse
+        // that canvas for the gallery via show(). Let Rune register the
+        // family now and request it on the first run of Mobile text.
+        Some(url) if launcher => app.font_url_on_demand("Roboto", &url),
+        Some(url) => app.font_url(&url),
+        None => app,
+    };
+    // No component owns the document's event loop. Closing the first
+    // canvas must leave siblings live and allow another mount on its node.
+    #[cfg(target_arch = "wasm32")]
+    {
+        let (app, island) =
+            rune::web::mount_island(canvas_id, app).map_err(|e| JsValue::from_str(&e))?;
+        Ok(Surface { app, island, stats })
+    }
+    #[cfg(not(target_arch = "wasm32"))]
+    {
+        let handle = app.handle();
+        app.canvas_id(canvas_id)
+            .try_run()
+            .map_err(|e| JsValue::from_str(&e))?;
+        Ok(Surface { app: handle, stats })
+    }
 }

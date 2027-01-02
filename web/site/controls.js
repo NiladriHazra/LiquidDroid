@@ -96,7 +96,7 @@ export function inspector(settings,change,displayRate) {
   fps.onchange=()=>displayRate(fps.checked)
   list.querySelector('.toggles').before(...controls.map(c=>c.root))
   function refresh(id) {
-    tint.disabled=settings.opaque
+    auto.disabled=tint.disabled=settings.opaque
     showTint(settings.tint)
     follow.disabled=settings.reducedMotion||settings.opaque
     follow.checked=!follow.disabled&&settings.followPointer

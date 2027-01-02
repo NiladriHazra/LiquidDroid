@@ -15,6 +15,30 @@ from render_checks import BROWSERS, launch, watch_renderer
 HEIGHT = {320: 680, 390: 844, 844: 1050, 1280: 800, 1440: 960, 1920: 1080}
 
 
+def check_caption(page, label, light):
+    # Measure the rendered glyphs, including displacement and the current
+    # plate. This is a pixel regression for the two shipped backgrounds, not
+    # a substitute for accessibility checks on arbitrary application images.
+    import io
+    from PIL import Image
+
+    box = label.bounding_box()
+    assert box
+    pixels = Image.open(io.BytesIO(page.screenshot(clip=box))).convert("RGB")
+    def linear(c):
+        c /= 255
+        return c / 12.92 if c <= .04045 else ((c + .055) / 1.055) ** 2.4
+
+    table = [linear(c) for c in range(256)]
+    colors = pixels.get_flattened_data() if hasattr(pixels, 'get_flattened_data') else pixels.getdata()
+    levels = sorted(.2126 * table[r] + .7152 * table[g] + .0722 * table[b] for r, g, b in colors)
+    lower, upper = (.02, .90) if light else (.10, .98)
+    lo, hi = (levels[round((len(levels)-1)*p)] for p in (lower, upper))
+    ratio = (hi + .05) / (lo + .05)
+    assert ratio >= 4.5, (label.text_content(), box, ratio)
+    return round(ratio, 2)
+
+
 def exercise(browser, options, width, light, reduced):
     height = HEIGHT.get(width, 920)
     mode = ("light" if light else "dark") + ("-reduced" if reduced else "")
@@ -66,12 +90,17 @@ def exercise(browser, options, width, light, reduced):
     page.mouse.down()
     page.wait_for_timeout(185)
     snap("press")
+    if options.check_labels:
+        home = check_caption(page, tabs.first.locator("span"), light)
     page.mouse.move((first + last) / 2, y - 4, steps=9)
     page.wait_for_timeout(86)
     snap("mid")
     page.mouse.move(last, y, steps=6)
     page.wait_for_timeout(350)
     snap("join")
+    if options.check_labels:
+        profile = check_caption(page, tabs.last.locator("span"), light)
+        print(width, mode, "local caption ratios", home, profile, flush=True)
     page.mouse.up()
     expect(tabs.last).to_have_attribute("aria-pressed", "true")
     page.wait_for_timeout(600)
@@ -98,6 +127,8 @@ if __name__ == "__main__":
     parser.add_argument("--browser", choices=BROWSERS, default="chrome")
     parser.add_argument("--pictures", type=Path)
     parser.add_argument("--dpr", type=float, default=1)
+    parser.add_argument("--check-labels", action="store_true",
+                        help="Check rendered Home and Profile captions with Pillow (use --dpr 2)")
     parser.add_argument("--widths", type=int, nargs="+", default=list(HEIGHT))
     parser.add_argument("--modes", nargs="+", choices=["dark", "light", "reduced"],
                         default=["dark", "light", "reduced"])

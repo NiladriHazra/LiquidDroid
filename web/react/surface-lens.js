@@ -7,7 +7,7 @@ const clamp = (n, low, high) => Math.min(high, Math.max(low, n))
 const unit = n => clamp(n, 0, 1)
 const px = x => Math.round(x*100)/100 + 'px'
 
-export function spring(now, target, velocity, elapsed, bounce, tracking) {
+export function spring(now, target, velocity, elapsed, bounce, tracking, rate = 1) {
   // Semi-implicit integration in bounded substeps keeps a delayed frame from
   // kicking the lens off its track. The damping ratio depends on elasticity.
   const dt = Math.min(elapsed, .05)
@@ -15,7 +15,10 @@ export function spring(now, target, velocity, elapsed, bounce, tracking) {
   const h = dt / steps
   // The thumb stays close to a captured finger. On release keep its current
   // velocity but give it a softer spring for the return to a stop.
-  const k = tracking ? 5200 : 820, drag = tracking ? 121 : 51 - bounce*13
+  // Scale both frequency and friction. Slowing only stiffness would
+  // overdamp the final approach and leave the lens moving indefinitely.
+  const k = (tracking ? 5200 : 820) * rate * rate
+  const drag = (tracking ? 121 : 51 - bounce*13) * rate
   for (let i=0; i<steps; i++) {
     velocity += (k*(target-now) - drag*velocity)*h
     now += velocity*h
@@ -66,6 +69,22 @@ export function createLens(host, initial, surface) {
   body.append(lens,tint)
   // Insert immediately above the glass but below the native item labels.
   host.append(body)
+  const tabLens = () => !state.control || state.control === 'tabs'
+  let rail, validRail = false
+  // A switch or slider needs the native fill immediately below the
+  // thumb. Only tab rows use a separate pressure layer.
+  function syncRail() {
+    if (tabLens() && !rail) {
+      rail = doc.createElement('canvas')
+      rail.style.cssText = 'position:absolute;inset:0;z-index:-1;pointer-events:none;width:100%;height:100%;display:none'
+      rail.setAttribute('aria-hidden','true')
+      rail.inert = true
+      host.insertBefore(rail,body)
+    } else if (!tabLens() && rail) {
+      rail.remove()
+      rail = null
+    }
+  }
   let projection, labelLayer, labelOrigin, scaleX = 1, scaleY = 1
   const remove = []
   const changed = new Map()
@@ -115,7 +134,8 @@ export function createLens(host, initial, surface) {
   let closed = false, frame = 0, lastTime = 0, selected = state.value ?? 0
   let pointer, dragged = false, downX = 0, dragX = 0, preview = null, suppressClick = false
   let model, items = [], direction = 1, box, values, extents, field, chip, signature
-  let position = [], velocity = [0,0,0,0,0], held = false
+  let position = [], velocity = [0,0,0,0,0], held = false, returning = false
+  let lastSpeed = 0, squeeze = 0, squeezeRate = 0
   let sourceListener
   const tabs = () => !['slider','switch'].includes(state.control)
   const inset = () => Math.max(0,state.inset || 0)
@@ -129,6 +149,7 @@ export function createLens(host, initial, surface) {
       box.left !== r.left || box.top !== r.top
   }
   function sourceChanged() {
+    validRail = false
     // A draggable host can move without resizing. Sample the new plate
     // with the corresponding host rectangle, including CSS transforms.
     if (moved()) updateLayout()
@@ -175,8 +196,18 @@ export function createLens(host, initial, surface) {
     })
   }
 
+  // Expand the real row about its center. Keep the layout used for hit
+  // tests and spring targets independent of the current animated pose.
+  let canStretch, ownedScale, pivotX = 0, pivotY = 0
+  function releaseRow() {
+    if (ownedScale && labelLayer?.style.scale === ownedScale) labelLayer.style.scale = ''
+    ownedScale = null
+  }
   function updateLayout() {
     if (closed) return
+    releaseRow()
+    syncRail()
+    validRail = false
     model = surface()
     box = host.getBoundingClientRect()
     // Pointer coordinates, optical samples and spring state use viewport
@@ -201,7 +232,18 @@ export function createLens(host, initial, surface) {
     labelLayer = parent && parent !== host && items.every(el=>el.parentElement===parent)
       ? parent : null
     if (labelLayer) {
+      const style = win.getComputedStyle(labelLayer)
       const rect = labelLayer.getBoundingClientRect()
+      // Individual CSS scale acts about the row's own transform origin.
+      // Measure it in viewport pixels alongside the unscaled button boxes.
+      // An author transform may rotate the axes or shift the reference box.
+      const [ox,oy] = style.transformOrigin.split(/\s+/).map(parseFloat)
+      canStretch = !labelLayer.style.scale && style.scale === 'none' && style.transform === 'none' &&
+        style.rotate === 'none' && Number.isFinite(ox) && Number.isFinite(oy)
+      if (canStretch) {
+        pivotX = rect.left-box.left + ox*scaleX
+        pivotY = rect.top-box.top + oy*scaleY
+      }
       labelOrigin = {x:(rect.left-box.left)/scaleX, y:(rect.top-box.top)/scaleY}
       projection ??= projectContent(host,body)
     } else projection?.clear()
@@ -229,7 +271,7 @@ export function createLens(host, initial, surface) {
       // to match the pointer's distance outside the track.
       if (dragged && (index === 0 || index === items.length-1) &&
           !state.reducedMotion && !motion.matches && !transparency.matches && !model?.settings().reducedMotion && !model?.settings().opaque) {
-        const reach = Math.min(12,w*.14)*(model?.settings().elasticity ?? 1)
+        const reach = Math.min(20,w*.22)*(model?.settings().elasticity ?? 1)
         center += reach*Math.tanh((dragX-box.left-center)/Math.max(w*.6,1))
       }
       return [center,between('y')+inset()+h/2,w,h,Number(held)]
@@ -275,9 +317,34 @@ export function createLens(host, initial, surface) {
     if (!frame && !closed) frame = win.requestAnimationFrame(paint)
   }
 
+  // Lift only the pressed member of a group. Reuse the last optically
+  // resolved plate so a stationary rail needs no per-frame ray tracing.
+  function raiseRail(optics, options, lift, strain, dark) {
+    if (!rail) return
+    if (!lift || !optics?.source || options.bare || options.shape || options.opaque) {
+      rail.style.display = 'none'
+      return
+    }
+    const {canvas, rootFrame:root, density, settings} = optics
+    if (!validRail) {
+      const width = box.width*density, height = box.height*density
+      rail.width = Math.max(1,Math.round(width))
+      rail.height = Math.max(1,Math.round(height))
+      rail.getContext('2d').drawImage(canvas,(box.left-root.left)*density,
+        (box.top-root.top)*density,width,height,0,0,rail.width,rail.height)
+      rail.style.borderRadius = px(options.radius)
+      validRail = true
+    }
+    rail.style.display = 'block'
+    rail.style.transform = 'scale('+(1+strain)+')'
+    rail.style.filter = 'saturate('+settings.saturation+') brightness('+
+      settings.brightness*(1+lift*(dark ? .16 : .051))+')'
+    rail.style.opacity = String(unit(lift*4))
+  }
+
   function glassAt(x, y, w, h, pressure, optics, vx, moving) {
     const source = optics?.source
-    const refractBar = state.control === 'tabs' || !state.control
+    const refractBar = tabLens()
     if (!source || (!pressure && !refractBar) || optics.settings.opaque) {
       lens.style.display = 'none'
       return
@@ -309,7 +376,8 @@ export function createLens(host, initial, surface) {
     lens.style.display = 'block'
     // The parent texture is pre-filter. Carry its color response into the
     // lens so a lifted selection does not desaturate the plate beneath it.
-    lens.style.filter = 'saturate('+settings.saturation+') brightness('+settings.brightness+')'
+    const light = refractBar ? 1+pressure*(model.ink() ? .31 : .076) : 1
+    lens.style.filter = 'saturate('+settings.saturation+') brightness('+settings.brightness*light+')'
     lens.style.opacity = String(refractBar ? .42+.58*pressure : pressure*.85)
   }
 
@@ -326,7 +394,9 @@ export function createLens(host, initial, surface) {
     const options = model?.settings() || {}
     const desired = target()
     if (!desired || !box.width || !box.height) {
+      releaseRow()
       projection?.clear()
+      if (rail) rail.style.display = 'none'
       body.style.display = 'none'
       return
     }
@@ -342,33 +412,75 @@ export function createLens(host, initial, surface) {
     const impulse = elasticity > 0 && now < liftUntil
     if (impulse && !held) desired[4] = .73
     if (dragged && tabs()) desired[1] += 4 * Math.tanh((dragY-downY)/44)*elasticity
+    const tab = tabLens()
     let moving = impulse
     for (let i=0; i<desired.length; i++) {
       if (position[i] === undefined || !elasticity) {
         position[i] = desired[i]
         velocity[i] = 0
       } else {
-        ;[position[i],velocity[i]] = spring(position[i],desired[i],velocity[i],dt,elasticity,dragged && i<2)
+        // A thumb tracks a scalar value tightly. A tab has more visible
+        // mass and keeps its raised shoulder while the center returns.
+        const tracking = dragged && i<2
+        let rate = 1, elapsed = dt, bounce = elasticity
+        if (tab) {
+          rate = tracking ? .31 : .76
+          if (i === 4) {
+            rate = held || impulse ? .63 : returning ? .25 : .48
+            if (held && position[i] <= .14) elapsed = Math.min(.016,dt)
+          } else if (returning && i === 0) {
+            rate = .42
+            bounce *= .55
+          }
+        }
+        ;[position[i],velocity[i]] = spring(position[i],desired[i],velocity[i],elapsed,bounce,tracking,rate)
+        // Compression stops at full contact or separation. The position
+        // and aspect springs can continue without a second flash of light.
+        if (i === 4 && (position[i] >= 1 && desired[i] === 1 || position[i] <= 0 && !desired[i])) {
+          position[i] = desired[i]
+          velocity[i] = 0
+        }
         if (position[i] !== desired[i]) moving = true
       }
     }
-    const y = position[1], w = Math.max(1,position[2]), h = Math.max(1,position[3])
+    const w = Math.max(1,position[2]), h = Math.max(1,position[3])
     const pressure = options.interactive === false || calm ? 0 : unit(position[4])
-    const tab = state.control === 'tabs' || !state.control
     const stretch = Math.min(1,elasticity) + Math.max(0,elasticity-1)*.22
     const first = tabs() ? extents[0].x+extents[0].w/2 : w/2+inset()
     const last = tabs() ? extents.at(-1).x+extents.at(-1).w/2 : Math.max(first,box.width-first)
-    const reach = Math.min(tabs() ? 14 : 7,w*.16)*stretch
-    const [x,vx] = constrainLens(position,velocity,first,last,reach)
+    const reach = (tab ? Math.min(20,w*.23) : Math.min(tabs() ? 14 : 7,w*.16))*stretch
+    const [center,vx] = constrainLens(position,velocity,first,last,reach)
+    if (ownedScale && labelLayer?.style.scale !== ownedScale) canStretch = false
+    const strain = tab && labelLayer && canStretch && !state.copy?.childElementCount
+      ? pressure*stretch*Math.min(.04,16/box.width) : 0
+    if (strain) {
+      labelLayer.style.scale = String(1+strain)
+      ownedScale = labelLayer.style.scale
+    } else releaseRow()
+    const x = center + (center - pivotX)*strain
+    const y = position[1] + (position[1] - pivotY)*strain
     const speed = unit(Math.abs(vx) / Math.max(500,w*10))
-    const pull = speed*(tab ? .16 : .115)*stretch
+    // Acceleration compresses the leading edge. On braking, the rim
+    // carries on briefly before the face recovers its resting aspect.
+    if (tab && stretch && options.interactive !== false) {
+      const kick = (lastSpeed-speed)*w*4.9
+      ;[squeeze,squeezeRate] = spring(squeeze,0,squeezeRate+kick,dt,2,false,.83)
+      lastSpeed = speed
+      moving ||= squeeze !== 0 || squeezeRate !== 0
+    } else squeeze = squeezeRate = lastSpeed = 0
+    // Once the center meets an end stop, carry a small part of the
+    // remaining travel in the width, even while the finger is still.
+    const excess = center - clamp(center,Math.min(first,last),Math.max(first,last))
+    const tension = reach ? .056*pressure*unit(Math.abs(excess)/reach) : 0
+    const pull = (tab ? clamp(squeeze/w+.011*speed+tension,-.14,.14) : speed*.115)*stretch
     const sx = 1 + pull + pressure*(tab ? .246 : .095)*stretch
-    const sy = 1 - pull*.53 + pressure*(tab ? .39 : .22)*stretch
+    const sy = 1 - pull*(tab ? .87 : .53) + pressure*(tab ? .375 : .22)*stretch
     const dark = model?.ink() ?? true
+    raiseRail(optics,options,tab ? pressure : 0,strain,dark)
     const custom = state.tint && state.tint !== 'auto'
     const color = custom ? state.tint : '#ffffff'
     const selectedAlpha = state.control === 'segments' ? .54 : optics?.source ? .06 : dark ? .22 : .46
-    const alpha = tabs() ? selectedAlpha*(1-.72*pressure) : 1-pressure*.79
+    const alpha = tabs() ? selectedAlpha*(1-.84*pressure) : 1-pressure*.79
     // Grouped controls can approach the lens at the end of a drag. Keep
     // the state on the inert lens so the host's attributes stay untouched.
     const edge = tab && stretch && pressure>.12
@@ -385,16 +497,17 @@ export function createLens(host, initial, surface) {
     const shine = optics?.settings.shine ?? 1
     const clearTab = tab && optics?.source
     const raised = clearTab ? pressure : 1
-    body.style.boxShadow = '0 '+px(1+pressure*3)+' '+px(4+8*pressure)+' rgba(0,8,24,'+(.12+pressure*.21)*shadow*raised+')'
+    body.style.boxShadow = '0 '+px(1+pressure*3)+' '+px(4+8*pressure)+' rgba(0,8,24,'+(.085+pressure*.135)*shadow*raised+')'
     tint.style.boxShadow = 'inset 0 0 '+px(2+pressure*4)+' rgba(5,14,37,'+(.1+.22*pressure)*shadow*raised+'),'+
       'inset .5px 1px 1px rgba(255,255,255,'+(.01+.02*pressure)*shine*raised+'),'+
       'inset -.5px -1px 1px rgba(255,255,255,'+(.01+.03*pressure)*shine*raised+')'
     // A neutral optical density leaves the hue and detail of the rail
     // visible. Fade the coat as the air gap opens above it.
-    const wash = custom ? color : dark ? '#070728' : '#723600'
+    const wash = custom ? color : dark ? '#000051' : '#813500'
     const coat = clearTab ? wash + Math.round((custom ? .3 : dark ? .34 : .145)*(1-pressure)*255).toString(16).padStart(2,'0') : 'transparent'
-    tint.style.background = 'linear-gradient(148deg,rgba(255,255,255,'+(.022+.045*pressure)*shine+'),transparent 57%),'+coat
-    projection?.draw(labelLayer,labelOrigin,x/scaleX,y/scaleY,w/scaleX,h/scaleY,sx,sy,
+    tint.style.background = 'linear-gradient(148deg,rgba(255,255,255,'+(.022+.018*pressure)*shine+'),transparent 57%),'+coat
+    projection?.draw(labelLayer,labelOrigin,center/scaleX,position[1]/scaleY,w/scaleX,h/scaleY,
+      sx/(1+strain),sy/(1+strain),
       tab && !state.copy?.childElementCount ? pressure*unit(options.refraction ?? 1) : 0)
     glassAt(x,y,w,h,pressure,optics,vx,moving)
     if (!tabs()) host.style.setProperty('--glass-fill',px((direction > 0 ? x : box.width-x)/scaleX))
@@ -404,7 +517,7 @@ export function createLens(host, initial, surface) {
       // can opt in with CSS, without duplicating glyphs or changing hit areas.
       for (let i=0; i<items.length; i++) {
         const item = items[i], rect = extents[i]
-        const amount = unit(1-Math.abs(rect.x+rect.w/2-x)/Math.max(1,w*.72))
+        const amount = unit(1-Math.abs(rect.x+rect.w/2-center)/Math.max(1,w*.72))
         if (!previousFocus.has(item)) previousFocus.set(item,{
           coverage:item.style.getPropertyValue('--glass-coverage'),
           lift:item.style.getPropertyValue('--glass-lift'),
@@ -419,6 +532,7 @@ export function createLens(host, initial, surface) {
       state.copy.style.clipPath = 'inset('+px((y-high)/scaleY)+' '+px((box.width-x-half)/scaleX)+' '+px((box.height-y-high)/scaleY)+' '+px((x-half)/scaleX)+' round 999px)'
       state.copy.style.mixBlendMode = state.vibrant ? 'plus-lighter' : 'normal'
     }
+    if (!moving) returning = false
     if (moving) {
       model?.recordDraw(now)
       request()
@@ -429,7 +543,8 @@ export function createLens(host, initial, surface) {
     node.addEventListener(type,fn,capture)
     remove.push(() => node.removeEventListener(type,fn,capture))
   }
-  function cancel(tap = false) {
+  function cancel(tap = false, committed = false) {
+    returning = dragged && !committed
     liftUntil = tap === true ? -1 : 0
     const id = pointer
     pointer = null
@@ -459,8 +574,9 @@ export function createLens(host, initial, surface) {
     downX = dragX = event.clientX
     // Give even the first frame of a new contact visible pressure. If
     // the lens is returning, keep its current position and velocity.
-    if (position[4] < .14) position[4] = .14
+    position[4] = Math.max(position[4] || 0, tabs() ? .06 : .14)
     held = true
+    returning = false
     suppressClick = false
     preview = state.control === 'switch' ? selected : tabs() ? Math.round(at(downX)) : at(downX)
     if (state.control === 'slider') commit(preview)
@@ -485,7 +601,7 @@ export function createLens(host, initial, surface) {
     if (state.control === 'switch') commit(dragged ? Math.round(next) : 1-selected)
     else commit(next)
     suppressClick = true
-    cancel(!dragged && position[4] < .65)
+    cancel(!dragged && position[4] < .65,true)
   })
   on(host,'click',event => {
     if (disabled()) return
@@ -514,6 +630,7 @@ export function createLens(host, initial, surface) {
       while (items[next]?.matches(':disabled,[aria-disabled=true]')) next += step
       if (!items[next]) return
     }
+    returning = false
     if (next !== selected) liftUntil = -1
     commit(next)
     if (tabs()) items[selected]?.focus({ preventScroll:true })
@@ -556,7 +673,9 @@ export function createLens(host, initial, surface) {
       resetControl()
       if (ownedTouch && host.style.touchAction === ownedTouch) host.style.touchAction = oldTouch
       if (!oldSelect && host.style.userSelect === 'none') host.style.userSelect = ''
+      releaseRow()
       projection?.clear()
+      rail?.remove()
       body.remove()
       bound.delete(host)
     },

@@ -1,7 +1,6 @@
-@font-face{font-family:Inter;src:url(./liquiddroid/Inter-Regular.ttf);font-weight:400;font-display:swap}
-@font-face{font-family:Inter;src:url(./liquiddroid/Inter-SemiBold.ttf);font-weight:580 900;font-display:swap}
+@font-face{font-family:Roboto;src:url(./liquiddroid/Roboto.ttf) format("truetype");font-weight:100 900;font-display:swap}
 *{box-sizing:border-box}
-:root{background:#eceff3;font:16px/1.33 Inter,system-ui,sans-serif;letter-spacing:-.024em}
+:root{background:#eceff3;font:16px/1.33 Roboto,system-ui,sans-serif;letter-spacing:-.019em}
 body,h1,h2,p,figure{margin:0}
 body{display:grid;place-items:center;min-height:100svh}
 button,a,input,select,textarea{color:inherit;font:inherit;letter-spacing:inherit;touch-action:manipulation;-webkit-tap-highlight-color:transparent}
@@ -39,8 +38,8 @@ main[data-scene] .round{background:var(--light);backdrop-filter:blur(20px)}
 .action.medium{width:70%;min-height:45px}
 .page{flex:1;min-height:0;overflow:auto;overscroll-behavior:contain;scrollbar-width:none;padding:14px 17px 128px;scroll-padding:12px}
 .page::-webkit-scrollbar{display:none}
-h1{font-size:clamp(30px,8.8vw,37px);font-weight:670;letter-spacing:-.045em;line-height:1.15;padding:3px 1px 25px}
-h2{font-size:19px;font-weight:600;letter-spacing:-.04em}
+h1{font-size:clamp(30px,8.8vw,37px);font-weight:700;letter-spacing:.011em;line-height:1.15;padding:3px 1px 25px}
+h2{font-size:19px;font-weight:590;letter-spacing:-.023em}
 .caption,.note{display:block;color:var(--muted);font-size:14px;font-variant-numeric:tabular-nums}
 .note{margin:10px 12px}
 .stack{display:grid;gap:15px}

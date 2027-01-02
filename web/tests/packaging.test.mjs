@@ -15,7 +15,7 @@ test('validate the npm download before switching the served site', {skip:process
     mkdirSync(dirname(path),{recursive:true})
     writeFileSync(path,data,{mode})
   }
-  for(const name of ['static/Inter-Regular.ttf','static/Inter-Medium.ttf','static/Inter-SemiBold.ttf','site/index.html','site/mark.svg','static/lagoon.svg','static/glacier.webp','static/grouped.svg','../gallery/art/rune_pearl_light.png',
+  for(const name of ['static/Roboto.ttf','static/Roboto-OFL.txt','static/Inter-Regular.ttf','static/Inter-Medium.ttf','static/Inter-SemiBold.ttf','site/index.html','site/mark.svg','static/lagoon.svg','static/glacier.webp','static/grouped.svg','../gallery/art/rune_pearl_light.png',
     '../gallery/art/rune_pearl_dark.png','../docs/licenses/LICENSE','../LICENSE','NOTICES.md',
     'soft.js','spectrum.js','index.js','index.d.ts','src/lib.rs','src/lists.rs','src/pickers.rs','src/overlays.rs',
     'src/binding.rs','react/react.js','react/react.d.ts','react/surface.js','react/surface.d.ts',
@@ -38,7 +38,11 @@ if [ "$1" = --version ]; then echo 'wasm-bindgen 0.2.130'; exit 0; fi
 while [ "$1" != --out-dir ]; do shift; done
 cd "$2"
 mkdir -p snippets/rune-ab/src/platform/web
-echo "listen(a11y, 'focusin', flushA11y);" >snippets/rune-ab/src/platform/web/bridge.js
+cat >snippets/rune-ab/src/platform/web/bridge.js <<'BRIDGE'
+const instanceId = nextBridgeId++;
+listen(a11y, 'focusin', flushA11y);
+if (item.i) semEl.id = item.i; else semEl.removeAttribute('id');
+BRIDGE
 echo "$REPORT" >rune_bg.wasm
 echo 'export function resolveUrl(url, base) { return new URL(url, base).href; }' >snippets/rune-ab/src/platform/web/platform.js
 echo fixture >rune.js
@@ -50,7 +54,7 @@ const filename='package.tgz'
 const out=process.argv[process.argv.indexOf('--pack-destination')+1]
 fs.writeFileSync(require('node:path').join(out,filename),mode)
 if(mode==='fail')process.exit(1)
-const files=fs.readdirSync('.').filter(path=>!path.match(/\\.(gz|br)$/)).map(path=>({path}))
+const files=fs.readdirSync('.',{recursive:true}).filter(path=>!path.match(/\\.(gz|br)$/)).map(path=>({path}))
 const record={filename,files:mode==='missing'?[]:files}
 console.log(JSON.stringify(mode==='array'?[record]:{'liquiddroid-web':record}))
 `,0o755)
@@ -84,6 +88,11 @@ console.log(JSON.stringify(mode==='array'?[record]:{'liquiddroid-web':record}))
   assert.equal(read('liquiddroid/surface-light.js'),'fixture')
   assert.equal(read('liquiddroid/surface-lens.js'),'fixture')
   assert.equal(read('liquiddroid/projection.js'),'fixture')
+  assert.equal(read('liquiddroid/Roboto.ttf'),'fixture')
+  assert.equal(read('liquiddroid/licenses/Roboto-OFL.txt'),'fixture')
+  const bridge=read('liquiddroid/snippets/rune-ab/src/platform/web/bridge.js')
+  assert.equal(bridge.split("'ld-tab-' + h.instanceId").length,2)
+  assert.equal(bridge.split("'liquiddroid-scene'").length,2)
   const resolver=read('liquiddroid/snippets/rune-ab/src/platform/web/platform.js')
   for (const weight of ['Regular','Medium','SemiBold']){
     const font='Inter-'+weight+'.ttf'

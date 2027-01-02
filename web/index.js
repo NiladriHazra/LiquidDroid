@@ -19,6 +19,52 @@ export function optics(s={}) {
   return new Float32Array(values)
 }
 
+// Rune sends focus to a small proxy right away and refreshes the full
+// accessibility tree independently. With a tablist on the page this can
+// expose a fifth tab and two different selections. Point at the real tab
+// in this canvas's tree. Arrow focus and selection need not be the same.
+function connectTabFocus(canvas) {
+  const root=canvas.getRootNode()
+  let current
+  function reset() {
+    if (!current) return
+    const {container,mirror}=current
+    container.hidden=false
+    const owns=(canvas.getAttribute('aria-owns')||'').split(/\s+/).filter(id=>id && id!==mirror.id)
+    if(owns.length)canvas.setAttribute('aria-owns',owns.join(' '))
+    else canvas.removeAttribute('aria-owns')
+    current=undefined
+  }
+  function update() {
+    const id=canvas.getAttribute('aria-activedescendant')
+    const proxy=id ? root.getElementById(id) : null
+    if(current && current.tab===proxy)return
+    reset()
+    if(proxy?.getAttribute('role')!=='tab')return
+    const container=proxy.closest('[data-rune-focus-container]')
+    const label=proxy.getAttribute('aria-label')
+    if(!container?.id || !label)return
+    canvas.dispatchEvent(new Event('liquiddroid-scene'))
+    if(canvas.getAttribute('aria-activedescendant')!==id || !proxy.isConnected)return
+    const mirror=root.querySelector('[data-rune-a11y][data-rune-canvas-id="'+CSS.escape(canvas.id)+'"]')
+    if(!mirror)return
+    const tabs=Array.from(mirror.querySelectorAll('[role="tab"]'))
+    const matches=tabs.filter(tab=>(tab.getAttribute('aria-label')||tab.textContent)===label)
+    if(matches.length!==1)return
+    const [tab]=matches
+    mirror.id ||= container.id+'-mirror'
+    if(!tab.id || root.getElementById(tab.id)!==tab || root.getElementById(mirror.id)!==mirror)return
+    current={container,mirror,tab}
+    const owns=(canvas.getAttribute('aria-owns')||'').split(/\s+/).filter(id=>id && id!==container.id)
+    canvas.setAttribute('aria-owns',[...owns,mirror.id].join(' '))
+    canvas.setAttribute('aria-activedescendant',tab.id)
+    container.hidden=true
+  }
+  const observer=new MutationObserver(update)
+  observer.observe(canvas,{attributes:true,attributeFilter:['aria-activedescendant']})
+  return ()=>{observer.disconnect();reset()}
+}
+
 // Rune's accessible mirror has the actual post-layout control bounds. Resolve
 // cursor and illumination together, at most once per frame with a moving mouse.
 // Never add an input layer over controls or interfere with native touch capture.
@@ -69,12 +115,17 @@ function installPointer(canvas, surface, enabled, scene) {
 }
 
 
-// An inline Rune canvas starts on the GPU by default. Select the 2D pipeline
-// before claiming the canvas when WebGPU is missing, disabled or unavailable.
+// A fallback WebGPU adapter may run the entire shader pipeline on the CPU.
+// Decide before claiming the canvas so the 2D path can composite its glass.
 async function softwareRenderer(renderer) {
   if (renderer==='cpu' || globalThis.RUNE_CPU_FIRST==='only' || !navigator.gpu) return true
-  try { return !(await navigator.gpu.requestAdapter()) }
-  catch { return true }
+  try {
+    const adapter=await navigator.gpu.requestAdapter()
+    if(!adapter)return true
+    // Older implementations exposed the flag directly on GPUAdapter.
+    const fallback=adapter.info?.isFallbackAdapter ?? adapter.isFallbackAdapter
+    return renderer!=='webgpu' && fallback===true
+  } catch { return true }
 }
 
 async function photoUrl(source) {
@@ -183,7 +234,7 @@ export async function mount(canvas, options={}) {
   }
   active.add(canvas)
   let surface, layer, sceneShift=.62, closed=false, imageRequest=0, isMeasuring=false, replaying=false, cancelRun
-  let detach, lastConfig, lastLens, lastFollow, layout, resizeFrame, galleryStyle, dateStyle, calendarSelection, colorStyle, durationStyle
+  let detach, disconnectFocus, lastConfig, lastLens, lastFollow, layout, resizeFrame, galleryStyle, dateStyle, calendarSelection, colorStyle, durationStyle
   let settings={appearance:'dark',opaque:false,reducedMotion:false,quality:'auto',...options}
   let last=Symbol(), current=component, panning=.5, pendingScene=false
   const media=['(prefers-reduced-motion: reduce)','(prefers-reduced-transparency: reduce)',
@@ -271,6 +322,7 @@ export async function mount(canvas, options={}) {
     cancelRun?.()
     for (const m of media)m.removeEventListener('change',sync)
     detach?.()
+    disconnectFocus?.()
     layout?.disconnect()
     cancelAnimationFrame(resizeFrame)
     if(surface) {surface.close();surface.free()}
@@ -380,8 +432,10 @@ export async function mount(canvas, options={}) {
     const [,software]=await Promise.all([preload(),softwareRenderer(renderer)])
     if(!canvas.isConnected) throw new Error('Canvas removed before mount')
     const t=new Date()
-    surface=run(canvas.id,component,t.getFullYear(),t.getMonth()+1,t.getDate(),software)
+    const typeface=new URL('./Roboto.ttf',import.meta.url).href
+    surface=run(canvas.id,component,t.getFullYear(),t.getMonth()+1,t.getDate(),software,typeface)
     detach=installPointer(canvas,surface,()=>lastFollow,()=>current)
+    if(component!=='launcher')disconnectFocus=connectTabFocus(canvas)
     // A scene change and its CSS resize can land in different frames.
     // Refresh Rune's accessibility bounds once the new size has painted.
     // Coalesce continuous resizes and never dispatch inside a Wasm callback.
@@ -426,7 +480,7 @@ export async function mount(canvas, options={}) {
         if(closed || id!==current)return
         // Run after Rune commits the new tree, outside the Wasm borrow. No
         // synthetic keyboard or focus events and no polling between clicks.
-        if (pendingScene || id==='launcher') {
+        if (pendingScene || id==='launcher' || id==='dock' || id==='tab-host' || id==='scaffold') {
           pendingScene=false
           canvas.dispatchEvent(new Event('liquiddroid-scene'))
         }
@@ -448,6 +502,7 @@ export async function mount(canvas, options={}) {
         cancelRun?.()
         surface.show(id)
         current=id
+        if (!disconnectFocus && id!=='launcher') disconnectFocus=connectTabFocus(canvas)
         galleryStyle=calendarSelection=dateStyle=colorStyle=durationStyle=undefined
         pendingScene=true
         sceneShift=.62

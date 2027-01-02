@@ -79,7 +79,7 @@ function sample(doc, image, rect, target, scale, w, h, thickness, options) {
   // keeps more of the scene than a large panel at the same frost setting.
   // Empty space between rows of buttons is not part of their thickness.
   const coverage = Math.min(1, thickness / 140)
-  const blur = options.frost * (.054 + coverage * coverage * .95) * (.25 + options.tintOpacity)
+  const blur = options.frost * (.024 + coverage * coverage * (.25+.7*coverage*coverage)) * (.25 + options.tintOpacity)
   // Downsample before applying the soft footprint, then reconstruct at
   // display density. A single coarse resample makes diagonal edges jagged.
   const diffuse = image.tagName === 'IMG' && blur * scale > 2 && 'filter' in buffer
@@ -599,7 +599,7 @@ export function mountGlassSurface(element, initial = {}) {
       ...pieces.flatMap(p => [p.x,p.y,p.w,p.h,p.r].map(n => Math.round(n*32)))].join()
     // A new texture, layout or theme always forces a complete paint.
     // Only change the affected region for a spring on a stationary image.
-    const incremental = motionOnly && group && !shape && !settings.followPointer &&
+    const incremental = motionOnly && (group || hasLens(element)) && !shape && !settings.followPointer &&
       source && image?.tagName === 'IMG' && field?.pieces.length === pieces.length &&
       w === canvas.width && h === canvas.height && field.scale === density
     const region = incremental ? affectedArea(w,h,field.pieces,pieces,merge*density) : undefined
@@ -685,10 +685,10 @@ export function mountGlassSurface(element, initial = {}) {
       maskKey = null
     }
     if (!group && !shape && photo && field) {
-      const { color, alpha, reflection } = field.pieces[0]
+      const { color, alpha, reflection, sky } = field.pieces[0]
       veil.style.backgroundColor = reflection ? '' : 'rgba('+color.join(',')+','+alpha+')'
       veil.style.backgroundImage = 'radial-gradient(ellipse 88% 120% at '+(42+x*25)+'% '+
-        (-37+y*55)+'%, rgba(255,255,255,'+shine*(.13+.1*press)+'), transparent 83%)'
+        (-37+y*55)+'%, rgba(255,255,255,'+shine*((sky ? .04 : .115)+.1*press)+'), transparent 83%)'
       veil.style.display = 'block'
     } else veil.style.display = 'none'
     if (group || staticGlass()) layer.style.transform = ''
@@ -738,13 +738,16 @@ export function mountGlassSurface(element, initial = {}) {
         speed[i] = 0
       }
     }
-    const [x,y,pressure] = position
+    const [x,y] = position
+    // A damped spring can briefly overshoot its stop. Negative contact
+    // pressure would cut a dent in the rail after the finger leaves.
+    const pressure = clamp(position[2],0,1)
     const press = elasticity*pressure
     const updated = x !== paintedX || y !== paintedY || press !== paintedPress
     usePose.x = x
     usePose.y = y
     usePose.pressure = pressure
-    if (!group && updated) apply('--glass-press', String(clamp(pressure,0,1)))
+    if (!group && updated) apply('--glass-press', String(pressure))
     let region
     const invalidated = dirty || poseChanged
     if (invalidated) {
@@ -909,6 +912,13 @@ export function mountGlassSurface(element, initial = {}) {
       // failed() must not continuously retry an unreadable source.
       if (!image && previousSource instanceof win.HTMLCanvasElement) previousSource = undefined
       if (!arguments.length) return reposition()
+      // A controlled selection normally re-renders its React ancestors
+      // with the same glass props. Still check positions, the media root
+      // and every group member, but keep the resolved plate if unchanged.
+      // An explicit update({}) continues to request a full refresh.
+      const keys = Object.keys(patch)
+      const layoutOnly = keys.length && (parent || group || hasLens(element)) &&
+        keys.every(key => Object.is(raw[key],patch[key]))
       const next = { ...raw, ...patch }
       const before = settings
       settings = resolve(next)
@@ -918,7 +928,8 @@ export function mountGlassSurface(element, initial = {}) {
       if (before.shape !== settings.shape) shapeFrom(settings.shape)
       if (staticGlass() || settings.intro === false) stopIntro?.cancel()
       syncSize()
-      refresh()
+      if (layoutOnly) (parent || runtime).repose()
+      else refresh()
     },
     destroy() {
       if (closed) return

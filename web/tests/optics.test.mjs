@@ -141,6 +141,62 @@ test('a sampled button scatters light like a group and keeps its label readable'
   }
 })
 
+test('a translucent perimeter stays continuous as the stroke fades and keeps holes clear',()=>{
+  const w=80,h=60
+  const data=new Uint8ClampedArray(w*h*4)
+  for (let y=4;y<h-4;y++) for (let x=4;x<w-4;x++) {
+    if (x>=34 && x<=46 && y>=23 && y<=37) continue
+    data[(y*w+x)*4+3]=y<10 ? 20+3*x : 255
+  }
+  const ctx={drawImage(){}, getImageData:()=>({data})}
+  const doc={createElement:()=>({getContext:()=>ctx})}
+  const mask={naturalWidth:w,naturalHeight:h}
+  const piece={x:0,y:0,w,h,r:18}
+  const field=geometry(w,h,1,[piece],{depth:20,zoom:1,refraction:1},mask,doc)
+  const at=(x,y)=>field.distances[y*w+x]
+  assert.ok(at(40,30)<0 && at(25,25)>0)
+  for(let x=12;x<68;x++){
+    assert.ok(at(x,3)<0)
+    assert.ok(at(x,4)>.38 && at(x,4)<.55, [x,at(x,4)].join())
+    assert.ok(at(x,7)>2)
+  }
+})
+
+test('light from adjacent colors stays local without covering an untinted or clear surface',()=>{
+  const w=320,h=72
+  const settings={tint:'auto',tintOpacity:.7,depth:20,zoom:1,merge:0,refraction:1,dispersion:0,
+    shine:1,shadow:.5,frost:10,lightAngle:0,followPointer:false}
+  const plane=()=>({width:w,height:h,data:new Uint8ClampedArray(w*h*4)})
+  const source=plane(),face=plane()
+  const piece={x:0,y:0,w,h,r:36}
+  // Two identical dark bands. The left one borders warm light, the
+  // right one cool light. A global average makes both samples identical.
+  for (let y=0;y<h;y++) for (let x=0;x<w;x++) {
+    const light = x<160 ? [255,193,120] : [126,211,255]
+    const rgb = Math.abs(x%160-80)<24 ? [20,26,40] : light
+    source.data.set([...rgb,255],4*(x+y*w))
+  }
+  const field=geometry(w,h,1,[piece],settings)
+  function render(patch){
+    const options={...settings,...patch}
+    finishSurface(source,piece,w,h,options,false)
+    illuminate(field,source,face,options,0,0,0,false)
+    return [80,240].map(x=>{
+      const i=4*(x+h/2*w)
+      return face.data.slice(i,i+3)
+    })
+  }
+  const [left,right]=render({})
+  assert.ok(left[0]>right[0]+20 && right[2]>left[2]+20,[left,right].join())
+  for(const patch of [{tintOpacity:0},{frost:0},{adaptive:false},{tint:'#123456'}]){
+    const [a,b]=render(patch)
+    assert.deepEqual(a,b)
+    assert.equal(piece.scatter,0)
+    assert.equal(piece.diffusion,0)
+  }
+  assert.deepEqual(render({}),[left,right])
+})
+
 test('ink hysteresis and overrides clear stale light on a reused plate',()=>{
   const p={x:0,y:0,w:1,h:1}
   const update=(v,previous,settings={})=>finishSurface({width:1,height:1,data:[v,v,v,255]},p,1,1,

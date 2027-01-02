@@ -30,9 +30,6 @@
 .readout #fps{position:static;flex:none;color:var(--sub);background:var(--panel);padding:2px 6px;font-size:11px}
 .readout #engine{flex:none}
 @media(max-width:380px){.readout{gap:5px;flex-wrap:wrap}}
-#auto-tint{padding:0 9px;color:var(--blue);font-size:14px}
-.color-dial.automatic #tint{position:relative}
-.color-dial.automatic #tint:after{position:absolute;content:'';inset:2px;background:conic-gradient(#ff522e,#ffdd2d,#22c785,#60cffe,#0a62ee,#ff3592,#ff522e);pointer-events:none;border-radius:50%}
 @media(prefers-reduced-motion:no-preference){
  #quick-search{animation:pop-in .21s var(--ease)}
  #live>*{animation:land .31s var(--ease)}

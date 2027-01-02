@@ -149,7 +149,6 @@ header .wordmark img{display:none}
 #content #tune[aria-expanded=true]{background:var(--paper);color:var(--pill-ink)}
 #content #prompt{background:transparent;color:inherit;padding:0;min-width:32px;width:32px}
 #settings{padding:18px 0 0;margin:16px auto 0;border:0;box-shadow:none}
-#prefs{grid-template-columns:1fr 1fr 1.45fr;gap:18px}
 .backdrops{flex-wrap:wrap}
 #content #optical{margin:22px 0}
 .source-mode :is(.intro,.device-tools,.toolbar-end){display:none}
@@ -167,8 +166,6 @@ body:not([data-page=benchmarks]) :is(#measure,#optical-measure){display:none}
  .page-links a{padding:0 10px;font-size:14px}
  .web-grid{grid-template-columns:repeat(3,minmax(0,1fr))}
  .chapters .web-grid{grid-template-columns:repeat(2,minmax(0,1fr))}
- #prefs{display:flex;flex-wrap:wrap}
- .pref{flex:1 0 200px}
 }
 @media(max-width:768px){
  :root:not(.embedded){--head:106px}

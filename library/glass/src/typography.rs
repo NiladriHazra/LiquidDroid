@@ -16,7 +16,7 @@ pub(crate) fn platform_style(size: f32, weight: f32) -> TextStyle {
 
 // Spacing is specified in logical points. Preserve space for small
 // captions while tightening body text and opening large display titles.
-#[cfg(target_os = "android")]
+#[cfg(any(target_os = "android", target_arch = "wasm32"))]
 fn tracking(size: f32) -> f32 {
     match size.round() as i32 {
         ..=11 => 0.06,
@@ -65,6 +65,26 @@ impl TextRole {
     }
 }
 impl Glass {
+    /// Use the Android label metrics on a Web control tree before Rune
+    /// measures it. Keep the change local to these nodes. Another canvas
+    /// on the same page can still use its own faces and text scales.
+    #[cfg(target_arch = "wasm32")]
+    pub fn mobile_typography(node: &mut El) {
+        if let Some(text) = node.text.as_deref() {
+            let style = text.style;
+            if style.family == rune::Family::Sans {
+                node.set_font(
+                    style
+                        .family(rune::Family::Named("Roboto"))
+                        .tracking(tracking(style.size)),
+                );
+            }
+        }
+        for child in &mut node.children {
+            Self::mobile_typography(child);
+        }
+    }
+
     pub fn type_size(self, size: f32) -> f32 {
         let factor = if self.text_scale.is_finite() {
             self.text_scale.clamp(0.8, 2.5)

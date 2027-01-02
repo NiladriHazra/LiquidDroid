@@ -120,6 +120,8 @@ The tabs lens updates three CSS properties as it moves. Use the accent from the 
 
 The raised lens samples the original image and the illuminated rail. It reuses a stationary rail while you drag. A new image, geometry, explicit pointer lighting or a change in optical settings can redraw the rail. Reduced motion removes the lift and selects immediately.
 
+The tab lens lifts the real row about its center. An existing CSS `scale` on the row takes priority. The raised lens preserves native buttons, click targets and focus. A canceled drag returns to the selected value and a new contact can interrupt that return. Use `reducedMotion` to stop the lift and spring.
+
 ## Tune the glass
 
 Set shared optics and the backdrop on the group. Set size, radius, tint and elasticity on each piece. The group draws a single silhouette through the space between pieces. A gap larger than `merge` separates them.

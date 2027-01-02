@@ -144,6 +144,108 @@ def moving_media_root(page):
     assert result["recovered"] == "refracted" and result["end"] > 170, result
 
 
+def offset_rail(page):
+    # The row, not its wider plate, is the object under CSS scale.
+    # Verify the real lens box after pressure, including an authored origin.
+    for direction, left, origin, scale in (("ltr", 0, "center", 1), ("rtl", 153, "20% 100%", .85)):
+        page.evaluate("""([direction,left,origin,scale]) => {
+          const host = document.createElement('div')
+          host.dir = direction
+          host.style.cssText = 'position:fixed;left:24px;top:32px;width:400px;height:94px;z-index:1000;transform-origin:0 0;transform:scale('+scale+')'
+          const row = document.createElement('nav')
+          row.style.cssText = 'position:absolute;left:'+left+'px;top:7px;display:flex;width:200px;height:54px;transform-origin:'+origin
+          for (const title of ['Home','Listen']) {
+            const button = document.createElement('button')
+            button.textContent = title
+            button.style.cssText = 'box-sizing:border-box;flex:none;width:100px;height:54px;font:500 16px system-ui;border:0;background:none;color:inherit'
+            row.append(button)
+          }
+          host.append(row)
+          document.body.append(host)
+          const surface = mountGlassSurface(host, {backdrop:'./pearl.png', intro:false, radius:36})
+          const lens = mountGlassLens(host, {control:'tabs',value:0})
+          const rect = node => {
+            const r=node.getBoundingClientRect()
+            return [r.left+r.width/2, r.top+r.height/2]
+          }
+          window.offsetTest = {
+            point:()=>rect(row.firstElementChild),
+            lens:()=>rect(host.querySelector('[data-glass-lens]')),
+            scale:()=>parseFloat(row.style.scale),
+            close:()=>{ lens.destroy(); surface.destroy(); host.remove() },
+          }
+        }""", [direction, left, origin, scale])
+        page.wait_for_function("() => offsetTest.lens()[0] > 40")
+        page.mouse.move(*page.evaluate("offsetTest.point()"))
+        page.mouse.down()
+        try:
+            page.wait_for_function("() => offsetTest.scale() > 1.03")
+            point, lens = page.evaluate("() => [offsetTest.point(),offsetTest.lens()]")
+            assert max(abs(x-y) for x, y in zip(point, lens)) < .5, (direction, point, lens)
+        finally:
+            page.mouse.up()
+            page.evaluate("offsetTest.close(); delete window.offsetTest")
+
+
+def controlled_rail(page):
+    # A React state change re-renders both the group and its members. A
+    # static photograph must not be traced again just to select a new tab.
+    js, wait = page.evaluate, page.wait_for_function
+    page.mouse.move(0, 0)
+    js("renderControls(false)")
+    wait("() => stage.current.dataset.follow==='false'")
+    js("""async () => {
+      const plate = dockCanvas.getContext('2d')
+      window.drawPlate = plate.putImageData
+      window.plateWrites = 0
+      plate.putImageData = function(...args) {
+        plateWrites++
+        return drawPlate.apply(this,args)
+      }
+      window.waitFrames = async n => {
+        while(n--) await new Promise(requestAnimationFrame)
+      }
+      window.row = pill.current.querySelector('nav')
+      window.lifted = pill.current.querySelector(':scope > canvas')
+      await waitFrames(5)
+    }""")
+    wait("() => !row.style.filter && !row.style.scale && !lifted.offsetWidth")
+    # The previous button can still be finishing its release animation.
+    assert js("""async () => {
+      let quiet=0
+      for (let i=0; i<120 && quiet<6; ++i) {
+        const before=plateWrites
+        await waitFrames(1)
+        quiet = plateWrites===before ? quiet+1 : 0
+      }
+      return quiet===6
+    }""")
+    first = page.get_by_role("button", name="Explore")
+    box = first.bounding_box()
+    js("plateWrites=0")
+    page.mouse.move(box["x"]+box["width"]/2,box["y"]+box["height"]/2)
+    page.mouse.down()
+    wait("() => lifted.offsetWidth && parseFloat(row.style.scale)>1.02")
+    assert js("lifted.inert && getComputedStyle(lifted).pointerEvents==='none'")
+    page.mouse.up()
+    wait("() => document.querySelector('.readout').textContent==='Explore'")
+    wait("() => !row.style.scale && !row.style.filter && !lifted.offsetWidth")
+    assert js("plateWrites") == 0, js("plateWrites")
+    # The same optical settings still need a new sample after a CSS move.
+    js("renderControls(false,12)")
+    wait("() => plateWrites>0")
+    # Author scale must survive a second hold and release.
+    js("row.style.scale='1.06'")
+    page.mouse.down()
+    wait("() => lifted.offsetWidth && row.style.filter")
+    assert js("row.style.scale") == "1.06"
+    page.mouse.up()
+    wait("() => !row.style.filter && !lifted.offsetWidth")
+    assert js("row.style.scale") == "1.06"
+    js("row.style.scale=''; dockCanvas.getContext('2d').putImageData=drawPlate; renderControls()")
+    wait("() => stage.current.dataset.follow==='true'")
+
+
 def check(page, address, picture):
     faults = []
     def failure(error):
@@ -286,6 +388,8 @@ def check(page, address, picture):
     page.get_by_role("button", name="Search").click()
     wait("""() => document.querySelector('.readout').textContent === 'Search'""")
     assert js("!errors.length"), js("errors")
+    controlled_rail(page)
+    offset_rail(page)
     # Accessible sliders and switches use the same imperative lens controller
     # as React. A bare surface has no optical layer of its own.
     js("""() => {
@@ -364,7 +468,12 @@ def check(page, address, picture):
     first.press("ArrowRight")
     assert first.get_attribute("aria-selected") == "false"
     assert third.get_attribute("aria-selected") == "true"
-    js("toggle.update({value:0}); toggle.destroy(); control.destroy()")
+    assert js("track.querySelectorAll(':scope > canvas').length") == 0
+    js("toggle.update({control:'tabs', value:0})")
+    assert js("track.querySelectorAll(':scope > canvas').length") == 1
+    js("toggle.update({control:'switch', value:0})")
+    assert js("track.querySelectorAll(':scope > canvas').length") == 0
+    js("toggle.destroy(); control.destroy()")
     assert not first.get_attribute("aria-selected")
     ownership = js("""() => {
       return ['','pan-y'].map(initial => {

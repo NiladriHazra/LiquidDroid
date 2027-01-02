@@ -132,10 +132,12 @@
           </div>
         </div>
         <div id="optical">
-          <label class="dial color-dial">
-            <span>Tint</span><input type="color" id="tint" aria-label="Glass tint" value="#1a1a1b"><span id="tint-hex">Auto</span>
-          </label>
-          <button id="auto-tint" type="button" hidden>Use automatic tint</button>
+          <div class="dial color-dial">
+            <label for="tint">Tint</label>
+            <button id="auto-tint" type="button" aria-label="Use automatic tint" hidden>Auto</button>
+            <span class="tint-swatch"><input type="color" id="tint" aria-label="Glass tint" aria-describedby="tint-hex" value="#1a1a1b"></span>
+            <span id="tint-hex">Auto</span>
+          </div>
           <div class="toggles">
             <label>Follow pointer<input type="checkbox" role="switch" id="follow"></label>
             <label>Show FPS<input type="checkbox" role="switch" id="show-fps"></label>

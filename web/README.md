@@ -77,7 +77,7 @@ Use `galleryStyle: 'mobile'` for the interactive examples in the Mobile gallery,
 
 The named module export `controlReplay(id, galleryStyle)` returns the available control test description or `null`. The optional style selects the correct replay for that example. In the Mobile layout the tab host has two players, the Library toolbar stays fixed as you scroll through 18 tracks and the adaptive slider has three stops.
 
-The examples have opinionated data and layouts. Actions such as saving a favorite change in-memory state. Bind the change callback to your own app to persist data. The canvas samples its supplied image. It cannot read arbitrary browser windows or the page behind it. WebGPU runs the optical compositor in supported browsers. A software path uses solid controls and a browser-composited image when no adapter is available. To force it, pass `renderer:'cpu'` on mount. Reduced motion, reduced transparency and higher contrast settings take precedence over presentation preferences.
+The examples have opinionated data and layouts. Actions such as saving a favorite change in-memory state. Bind the change callback to your own app to persist data. The canvas samples its supplied image. It cannot read arbitrary browser windows or the page behind it. Auto uses WebGPU when the browser supplies an adapter that does not report fallback rendering. With a fallback adapter or no WebGPU, Rune draws to a 2D canvas and the browser composites sampled panes over the image. Pass `renderer:'cpu'` on mount to select that path directly. Use `renderer:'webgpu'` to request the shader path even with a software adapter. Check `metrics().fallback` for the path that ran. Reduced motion, reduced transparency and higher contrast settings take precedence over presentation preferences.
 
 ## Measure a specific device
 
@@ -118,13 +118,16 @@ python3 tests/embed.py --browser webkit
 python3 tests/mobile.py --url http://127.0.0.1:4521/ --browser chrome
 python3 tests/mobile.py --url http://127.0.0.1:4521/ --browser webkit
 python3 tests/mobile.py --url http://127.0.0.1:4521/ --browser firefox
+python3 tests/studio-visuals.py --browser chrome --dpr 2 --check-labels --pictures build/studio
 python3 tests/dock.py --url http://127.0.0.1:4521/ --browser chromium --width 320 --dpr 2
 python3 tests/dock.py --url http://127.0.0.1:4521/ --browser chrome --renderer auto
 python3 tests/stress.py --url http://127.0.0.1:4521/
 python3 tests/stress.py --url http://127.0.0.1:4521/ --renderer cpu
 ```
 
-The dock check needs Pillow. It counts changed pixels during press, drag and overtravel, cancels a second drag, moves focus by keyboard, and verifies idle and cleanup. Its `--renderer auto` mode fails on CPU fallback. On an isolated GPU-less test runner you can opt into Chrome’s software Vulkan with `LIQUIDDROID_WEBGPU=swiftshader`. This exercises the WebGPU shaders. Keep these measurements separate from hardware runs.
+Studio covers six viewport widths in light, dark and reduced motion modes. With Pillow, `--check-labels` checks local luminance in the rendered Home and Profile captions during a hold. This catches washed-out lettering on the included backgrounds. Test your own content and contrast separately.
+
+The dock check needs Pillow. It counts changed pixels during press, drag and overtravel, cancels a second drag, moves focus by keyboard, and verifies idle and cleanup. Its `--renderer auto` mode fails on CPU fallback. On an isolated GPU-less test runner you can opt into Chrome’s software Vulkan with `LIQUIDDROID_WEBGPU=swiftshader` and pass `--renderer webgpu`. This exercises the WebGPU shaders. Keep these measurements separate from hardware runs.
 
 Pass `--pictures build/review` to `tests/smoke.py` for local captures. The interaction test uses real pointer, drag and keyboard input. The embed test checks clean startup, cancellation, disposal and reuse on the same canvas.
 
