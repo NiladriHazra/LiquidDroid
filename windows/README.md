@@ -1,6 +1,6 @@
 # LiquidDroid for Windows
 
-Extract the full unsigned x64 package on Windows 11 build 22621 or newer and open `liquiddroid-glass.exe` without elevation. The Apache-licensed window picker works alone. The optional [LiquidDroid Shell](shell/README.md) is a separate GPL-3.0-only executable. In an extracted package see `Shell/README.md` and the accompanying `Shell/Source.zip`.
+Extract the full unsigned x64 package on Windows 11 build 22621 or newer and open `liquiddroid-glass.exe` without elevation. The Apache-licensed window picker works alone. The optional [LiquidDroid Shell](shell/README.md) is a separate GPL-3.0-only executable based on [Smooth 0.7.2](https://github.com/fursonek/smooth/tree/ab01cff09f4b0603bb0640538bc5282001fb2d7b). In an extracted package see `Shell/README.md` and the accompanying `Shell/Source.zip`.
 
 ## Try the shell
 
@@ -8,6 +8,8 @@ Extract the full unsigned x64 package on Windows 11 build 22621 or newer and ope
 2. **Replace taskbar** asks for confirmation. The session hides Explorer’s taskbar, reserves space according to your settings and can handle Start, Alt+Tab and volume keys. Win+B or the bar menu reveals the real taskbar for tray access. The same action returns to the floating bar. Explorer stays running. No login entry, patch, injection, service or installer is required.
 3. **Preview shell** returns a running replacement session to preview. **Restore Windows** quits either shell session. Right-click the bar and choose **Quit**, or press **Ctrl+Alt+Q** during replacement. Closing the picker restores its own window request and leaves the separate shell running.
 4. If the shell stops responding, use Ctrl+Shift+Esc to end the unresponsive shell process. Its guard attempts recovery. Reopen the picker and choose **Restore Windows** to retry. If Explorer itself has stopped responding, save work and sign out and back in. The utility never restarts Explorer.
+
+In the shell, use **Settings → Appearance** for theme, background, tint and animation. **Wallpaper** with **Clear** off gives the regular LiquidDroid finish. **Live** uses Windows Composition where available. **Solid** turns transparency off. See [feature coverage and limitations](shell/README.md#smooth-072-coverage) for the differences from upstream.
 
 ## Window picker
 
