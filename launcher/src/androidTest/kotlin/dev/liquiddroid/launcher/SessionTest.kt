@@ -480,7 +480,7 @@ class SessionTest {
 
     // Target the launcher's editable accessibility node, never an IME or
     // system window. Write text without sending Enter or launching any app.
-    private fun searchLibrary(term: String) {
+    private fun setSearchText(term: String) {
         fun field(n: AccessibilityNodeInfo): AccessibilityNodeInfo? {
             if (n.isVisibleToUser && n.isEnabled && n.isEditable &&
                 n.actionList.any { it.id == AccessibilityNodeInfo.ACTION_SET_TEXT }) return n
@@ -490,12 +490,28 @@ class SessionTest {
         val args = android.os.Bundle().apply {
             putCharSequence(AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE, term)
         }
-        await("edit library search", ui = true) {
+        await("edit search", ui = true) {
             val automation = device.uiAutomation
             if (Build.VERSION.SDK_INT >= 34) automation.clearCache()
             val root = automation.rootInActiveWindow?.takeIf { it.packageName == device.targetContext.packageName }
             root?.let(::field)?.performAction(AccessibilityNodeInfo.ACTION_SET_TEXT, args) == true
         }
+    }
+
+    // Called only by the hosted posting fixture. Never click a generic
+    // Dismiss button. The test dismisses the probe's verified key directly.
+    internal fun compatibilityAlertRow() {
+        click("Control Center")
+        click("Notifications")
+        visible("Open alerts from the Android notification shade.")
+        setSearchText("HomeLaunch")
+        visible("HomeLaunch")
+        visible("LiquidHomeFixture")
+        visible("Dismiss")
+        assertNull("Unverifiable action exposed on older Android", node("Open"))
+        click("Done")
+        visible("Close Control Center")
+        report("API ${Build.VERSION.SDK_INT} retained a posted activity row with Dismiss and delegated opening")
     }
 
     @Test fun pageNavigation() {
@@ -534,10 +550,10 @@ class SessionTest {
                 assertTrue(Store(host).style.pageDots)
                 click("Search App Library")
                 visible("App Library")
-                searchLibrary("no.such.app.liquid.home.search")
+                setSearchText("no.such.app.liquid.home.search")
                 visible("No matching apps")
                 val app = requireNotNull(host.apps).first()
-                searchLibrary(app.packageName)
+                setSearchText(app.packageName)
                 visible("Options for ${app.name}")
                 click("Home settings")
                 visible("Plan Home")
