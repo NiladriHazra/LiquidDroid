@@ -17,11 +17,15 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.unit.dp
@@ -31,7 +35,7 @@ import dev.liquiddroid.compose.LiquidButton
 import dev.liquiddroid.compose.LiquidDroidApp
 import dev.liquiddroid.compose.LiquidGlassHost
 import dev.liquiddroid.liquid.GlassAppearance
-import dev.liquiddroid.compose.material3.Switch as GlassSwitch
+import dev.liquiddroid.compose.LiquidSwitch
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -43,7 +47,7 @@ class MainActivity : ComponentActivity() {
 
 private val Pine = Color(0xFF185745)
 private val Paper = Color(0xFFF7F7F0)
-private val Daylight = GlassSettings(appearance = GlassAppearance.Light)
+private val Daylight = GlassSettings(appearance = GlassAppearance.Light, diffusion = .28f, adaptiveColor = true)
 
 @Composable
 internal fun Daypack(glass: Boolean) {
@@ -67,21 +71,16 @@ internal fun Daypack(glass: Boolean) {
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
             Column(Modifier.widthIn(max = 520.dp).fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(16.dp)) {
-                Text("DAYPACK", color = Pine, fontWeight = FontWeight.Bold, letterSpacing = 3.sp,
-                    style = MaterialTheme.typography.labelLarge)
-                val action = if (reviewing) "Edit trip" else "View list"
-                val navigate = { reviewing = !reviewing }
-                val frame = Modifier.fillMaxWidth().height(186.dp).clip(RoundedCornerShape(28.dp))
-                if (glass) {
-                    LiquidGlassHost(frame, settings = Daylight, backdrop = { Landscape(late) }) {
-                        LiquidButton(action, navigate, Modifier.align(Alignment.BottomEnd).padding(14.dp))
-                    }
-                } else {
-                    Box(frame) {
-                        Landscape(late)
-                        Button(navigate, Modifier.align(Alignment.BottomEnd).padding(14.dp)) { Text(action) }
-                    }
+                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                    Icon(painterResource(R.drawable.daypack_symbol), contentDescription = null,
+                        modifier = Modifier.size(42.dp), tint = Pine)
+                    Text("DAYPACK", color = Pine, fontWeight = FontWeight.Bold, letterSpacing = 3.sp,
+                        style = MaterialTheme.typography.labelLarge)
+                    Spacer(Modifier.weight(1f))
+                    Text(if (glass) "Liquid Glass" else "Material", color = Pine,
+                        style = MaterialTheme.typography.labelLarge, modifier = Modifier.padding(start = 8.dp))
                 }
+                TripHero(glass, reviewing, late, rain) { reviewing = !reviewing }
                 Text(
                     if (reviewing) name.text.trim().ifEmpty { "Day trip" } else "Plan a day out",
                     Modifier.semantics { heading() }, color = Color(0xFF132E28),
@@ -99,7 +98,10 @@ internal fun Daypack(glass: Boolean) {
                 val choices: @Composable () -> Unit = {
                     if (reviewing) {
                         val items = listOfNotNull(water, jacket.takeIf { rain }, lamp.takeIf { late })
-                        Text("${items.count { it }} of ${items.size} packed", color = Pine)
+                        val packed = items.count { it }
+                        Text("$packed of ${items.size} packed", color = Pine)
+                        LinearProgressIndicator(progress = { packed.toFloat() / items.size },
+                            modifier = Modifier.fillMaxWidth().clearAndSetSemantics {}, color = Pine)
                         Choice("Water bottle", water, glass) { water = it }
                         if (rain) Choice("Rain jacket", jacket, glass) { jacket = it }
                         if (late) Choice("Headlamp", lamp, glass) { lamp = it }
@@ -115,6 +117,25 @@ internal fun Daypack(glass: Boolean) {
 }
 
 @Composable
+private fun TripHero(glass: Boolean, reviewing: Boolean, late: Boolean, rain: Boolean, navigate: () -> Unit) {
+    val action = if (reviewing) "Edit trip" else "View list"
+    val frame = Modifier.fillMaxWidth().height(186.dp).clip(RoundedCornerShape(28.dp)).testTag("lake")
+    val scene: @Composable BoxScope.() -> Unit = { Landscape(late, rain) }
+    val control: @Composable BoxScope.() -> Unit = {
+        Box(Modifier.align(Alignment.BottomEnd).padding(14.dp)) {
+            val target = Modifier.heightIn(min = 50.dp).testTag("tripAction")
+            if (glass) LiquidButton(action, navigate, target)
+            else Button(navigate, target) { Text(action) }
+        }
+    }
+    if (glass) LiquidGlassHost(frame, settings = Daylight, backdrop = scene, content = control)
+    else Box(frame) {
+        scene()
+        control()
+    }
+}
+
+@Composable
 private fun Choice(title: String, checked: Boolean, glass: Boolean, change: (Boolean) -> Unit) {
     Row(
         Modifier.fillMaxWidth().heightIn(min = 52.dp)
@@ -123,6 +144,12 @@ private fun Choice(title: String, checked: Boolean, glass: Boolean, change: (Boo
     ) {
         Text(title, Modifier.weight(1f).padding(end = 12.dp), color = Color(0xFF132E28),
             style = MaterialTheme.typography.titleMedium)
-        if (glass) GlassSwitch(checked, null) else Switch(checked, null)
+        // The whole row owns TalkBack and keyboard activation. Pointer input on the
+        // thumb reaches the real switch so a drag can reverse or cancel before release.
+        if (glass) {
+            Box(Modifier.clearAndSetSemantics { testTag = "thumb:$title" }) {
+                LiquidSwitch(checked, change, Modifier.focusProperties { canFocus = false })
+            }
+        } else Switch(checked, null)
     }
 }

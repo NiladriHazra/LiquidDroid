@@ -41,6 +41,60 @@ class HomeStyleTest {
         }
     }
 
+    @Test fun installedActivityProvidesSafeAdaptiveAndMonochromeLayers() {
+        assertLauncherIcon()
+    }
+
+    @Test fun sunsetReachesTheInsideOfGlassButNotTheOpaqueAction() {
+        val useGlass = androidx.compose.runtime.mutableStateOf(false)
+        ui.setContent { Daypack(useGlass.value) }
+        fun action() = ui.onNodeWithTag("tripAction", useUnmergedTree = true)
+            .performScrollTo().captureToImage().asAndroidBitmap()
+        fun toggle() = ui.onNodeWithText("Return after sunset").performScrollTo().performClick()
+        val material = action()
+        toggle()
+        val opaque = interiorDelta(material, action())
+        toggle()
+        ui.runOnIdle { useGlass.value = true }
+        awaitMode("glass")
+        val glass = action()
+        toggle()
+        val response = interiorDelta(glass, action())
+        report("mean absolute RGB change in button interior material=$opaque glass=$response")
+        assertTrue("The opaque control changed with the lake", opaque < 1.0)
+        assertTrue("Glass lost its live backdrop", response > opaque + 2.0)
+    }
+
+    @Test fun directThumbDragCanReverseOrCancelWithoutDoubleTogglingTheRow() {
+        ui.setContent { Daypack(true) }
+        val row = ui.onNodeWithText("Expect rain").performScrollTo()
+        val thumb = ui.onNodeWithTag("thumb:Expect rain", useUnmergedTree = true)
+        ui.onAllNodes(isToggleable()).assertCountEquals(2)
+        row.assertIsOff()
+        thumb.performTouchInput {
+            down(centerLeft)
+            moveTo(centerRight, 90)
+            moveTo(centerLeft, 90)
+            up()
+        }
+        row.assertIsOff()
+        thumb.performTouchInput {
+            down(centerLeft)
+            moveTo(centerRight, 90)
+            cancel()
+        }
+        row.assertIsOff()
+        repeat(4) {
+            thumb.performTouchInput { swipeRight(durationMillis = 180) }
+            row.assertIsOn()
+            thumb.performTouchInput { swipeLeft(durationMillis = 180) }
+            row.assertIsOff()
+        }
+        row.performClick().assertIsOn()
+        ui.onNodeWithText("View list").performScrollTo().performClick()
+        ui.onNodeWithText("Rain jacket").assertExists()
+    }
+
     @Test fun releaseContractRejectsMissingAndMistypedReplies() {
         val context = ui.activity.applicationContext
         val info = context.packageManager.getApplicationInfo(context.packageName, PackageManager.GET_META_DATA)

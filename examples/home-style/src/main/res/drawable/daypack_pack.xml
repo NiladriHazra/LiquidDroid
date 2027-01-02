@@ -1,0 +1,27 @@
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:aapt="http://schemas.android.com/aapt"
+    android:width="108dp" android:height="108dp"
+    android:viewportWidth="108" android:viewportHeight="108">
+    <!-- Top loop, side gussets and a deep pine body inside the adaptive safe zone. -->
+    <path android:pathData="M45,37 V35 C45,23 63,23 63,35 V37"
+        android:fillColor="#00000000" android:strokeWidth="4.5" android:strokeColor="#113F39" />
+    <path android:fillColor="#174E44" android:pathData="M35,55 C29,55 29,58 29,65 Q29,72 36,72 H72 Q79,72 79,65 C79,58 79,55 73,55 Z" />
+    <path android:pathData="M35,48 Q35,34 50,34 H58 Q73,34 73,48 L75,67 Q75,78 64,78 H44 Q33,78 33,67 Z">
+        <aapt:attr name="android:fillColor">
+            <gradient android:startX="37" android:startY="42" android:endX="65" android:endY="77"
+                android:startColor="#25866F" android:endColor="#0B3836" />
+        </aapt:attr>
+    </path>
+    <path android:fillColor="#142F31" android:pathData="M34,44 Q34,35 48,35 H60 Q74,35 74,44 V47 Q74,55 54,55 Q34,55 34,47 Z" />
+    <path android:pathData="M33,43 C33,35 41,32 54,32 C67,32 75,35 75,43 V44 C75,53 33,53 33,44 Z">
+        <aapt:attr name="android:fillColor">
+            <gradient android:startX="47" android:startY="32" android:endX="53" android:endY="51"
+                android:startColor="#74D8A6" android:endColor="#279980" />
+        </aapt:attr>
+    </path>
+    <path android:fillColor="#FFDF93" android:pathData="M49,44 Q49,42 51,42 H57 Q59,42 59,44 V52 A5,5 0,0 1,49 52 Z" />
+    <path android:fillColor="#144942" android:pathData="M52,51 A2,2 0,1 1,56 51 A2,2 0,1 1,52 51 Z" />
+    <path android:fillColor="#328F78" android:pathData="M39,65 Q39,60 44,60 H64 Q69,60 69,65 V68 Q69,73 64,73 H44 Q39,73 39,68 Z" />
+    <path android:pathData="M44,64 H64 V68" android:strokeLineCap="round" android:strokeLineJoin="round"
+        android:strokeColor="#FFE7A9" android:strokeWidth="2.6" android:fillColor="#00000000" />
+</vector>
