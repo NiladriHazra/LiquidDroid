@@ -145,6 +145,33 @@ mod tests {
         }
     }
     #[test]
+    fn a_late_restore_cannot_overwrite_an_apps_choice_or_a_new_marker() {
+        // The guard may see the same HWND and material again after the picker
+        // already restored a non-default backdrop, or a second trial started.
+        for original in 0..=4 {
+            for applied in (2..=4).filter(|v| *v != original) {
+                let request = Change {
+                    original,
+                    applied,
+                    ..C
+                };
+                let pending = Change::parse(&request.encode()).unwrap();
+                for observed in 0..=4 {
+                    let expected = if observed == applied {
+                        Restore::Write(original)
+                    } else {
+                        Restore::Leave
+                    };
+                    assert_eq!(pending.restore(Some(T), C.owner, observed), expected);
+                    for marker in [0, C.owner + 1] {
+                        assert_eq!(pending.restore(Some(T), marker, observed), Restore::Gone);
+                    }
+                }
+            }
+        }
+    }
+
+    #[test]
     fn only_supported_materials_cross_the_recovery_pipe() {
         for original in 0..=4 {
             for applied in 2..=4 {
