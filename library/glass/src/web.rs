@@ -151,8 +151,8 @@ impl WebOptics {
             }
             // The software tile sits beneath Rune's translucent rail coat.
             // Return a little of the lost contrast on the front face.
-            let sky = accent.alpha(if glass.dark { 0.17 } else { 0.45 });
-            let shade = Color::srgb(0x03091c).alpha(0.74 * lift * self.shadow);
+            let sky = accent.alpha(if glass.dark { 0.12 } else { 0.21 });
+            let shade = Color::srgb(0x03091c).alpha(0.43 * lift * self.shadow);
             return base
                 .linear_gradient(
                     std::f32::consts::PI,
@@ -213,9 +213,9 @@ impl WebOptics {
         } else {
             Color::srgb(0xf8fbff)
         };
-        let overlay = self.software && self.depth.is_none();
+        let overlay = self.depth.is_none();
         let veil = if overlay {
-            (0.105 + 0.44 * depth + self.frost * 0.010 + amount * 0.21).min(0.90)
+            (0.064 + 0.36 * depth + self.frost * 0.008 + amount * 0.21).min(0.90)
         } else {
             (0.15 + 0.44 * depth + self.frost * 0.013 + amount * 0.21).min(0.90)
         };
@@ -295,7 +295,7 @@ impl WebOptics {
         } else if style == Material::Panel {
             self.frost * 1.7
         } else if self.depth.is_none() && (style == Material::RegularSmall || thin) {
-            self.frost * 0.68
+            self.frost * 0.34
         } else {
             self.frost
         };

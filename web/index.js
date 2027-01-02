@@ -1,5 +1,6 @@
 import init, {mount as run, spectrum_pixels} from './rune.js'
 import {createLayer} from './soft.js'
+import {projectContent} from './projection.js'
 
 let startup, serial=0
 const active=new WeakSet()
@@ -398,7 +399,7 @@ export async function mount(canvas, options={}) {
       // panel backgrounds. Leave the current Wasm callback before updating.
       layer=createLayer(canvas, available=>queueMicrotask(()=>{
         if(!closed) surface.composite_panels(available)
-      }))
+      }),projectContent)
       surface.observe_panes((panes,dim,shift,colors)=>{
         if (closed) return
         layer.layout(panes,dim,shift)

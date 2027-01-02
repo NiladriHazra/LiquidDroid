@@ -211,7 +211,7 @@ function shade(tile, src, image, x0, y0, w, h, radius, depth, scale, optics, dar
   const body = dark ? .08 + .35*depth : 0
   // A negative depth delegates the foreground coat from WebOptics to the
   // cached tile. Match the four color stops in WebOptics::coat per scanline.
-  const veil = Math.min(.90, .105 + .44 * depth + frost * .010 + amount * .21)
+  const veil = Math.min(.90, .064 + .36 * depth + frost * .008 + amount * .21)
   const cr = amount ? 255*red : dark ? 16 : 248
   const cg = amount ? 255*green : dark ? 33 : 251
   const cb = amount ? 255*blue : dark ? 57 : 255
@@ -226,13 +226,14 @@ function shade(tile, src, image, x0, y0, w, h, radius, depth, scale, optics, dar
     const reflect = coat * sky * .56
     // When the entire rail is already in the sample the lens needs
     // only its front reflection. Leave the two folded edges transparent.
-    const face = raised ? (dark ? .16 : .40) * clamp((Math.min(falloff, 1 - falloff) - .055) / .115, 0, 1) : 0
-    const rr = cr*coat + ((dark ? 89 : 255)-cr)*reflect + face*(dark ? 129 : 255)
-    const gg = cg*coat + ((dark ? 120 : 255)-cg)*reflect + face*(dark ? 186 : 255)
-    const bb = cb*coat + ((dark ? 153 : 255)-cb)*reflect + face*255
+    const face = raised ? (dark ? .055 : .085) * clamp((Math.min(falloff, 1 - falloff) - .055) / .115, 0, 1) : 0
+    const density = raised ? (dark ? .32 : .14)*(1-lift) : 0
+    const rr = cr*coat + ((dark ? 89 : 255)-cr)*reflect + face*(dark ? 129 : 255) + density*(dark ? 5 : 89)
+    const gg = cg*coat + ((dark ? 120 : 255)-cg)*reflect + face*(dark ? 186 : 255) + density*(dark ? 8 : 46)
+    const bb = cb*coat + ((dark ? 153 : 255)-cb)*reflect + face*255 + density*(dark ? 35 : 18)
     // The photo is behind the dimmer. The reflected light, surface
     // color and text are in front of it.
-    const through = (1-coat-face) * (1-dim)
+    const through = (1-coat-face-density) * (1-dim)
     const skip = (ring || scan) && y >= cap && y < h - cap
     if (skip && !ring) {
       const mul = (1-mist)*gain*(1-film)*through
@@ -297,21 +298,21 @@ function shade(tile, src, image, x0, y0, w, h, radius, depth, scale, optics, dar
           if (control) {
             const key = clamp(.63 - .38 * dx / halfW * light + .10 * light, 0, 1)
             clarity = transmission * clamp((lip - .04) * 2.35, 0, 1)
-            const glint = (.08 + .55 * spec * key) * focus
-            const depthLight = (.035 + .09 * spec * key) * rim + lip * .07 * Math.max(-light, 0)
+            const glint = (.032 + .42 * spec * key) * focus
+            const depthLight = (.024 + .083 * spec * key) * rim + lip * .066 * Math.max(-light, 0)
             reflection = Math.min(.87, shine * (glint + depthLight + rim * touch * .36))
           }
           shade = lip * (.08 + power * .1) * (1 - spec)
-          let bend = lip * (travel + touch * scale)
+          let bend = (control ? .24*u*u + .62*lip : lip) * travel + lip * touch * scale
           dispersion = lip * 4.5 * scale * split
           if (lift) {
             const slope = Math.sqrt(lip), vertical = ny * ny
-            const fold = lift * Math.min(28 * scale, short * .94) * slope * (.30 + .70 * vertical)
+            const fold = lift * Math.min(26 * scale, short * .86) * slope * (.3 + .7 * vertical)
             const inward = .2 * Math.min(lipWidth * 1.56, short * 1.12) * (.18 * u * u + .82 * lip)
             bend = clamp((inward - fold) * power, -16 * scale, 16 * scale)
-            dispersion = lip * (2.15 * lift + 4.5 * split) * power * scale
+            dispersion = lip * (1.8 * lift + 4.5 * split) * power * scale
             const band = clamp((slope - .32 - .06 * vertical) * 8, 0, 1) * clamp((1 - slope) * 4, 0, 1)
-            shade = Math.min(.82, band * lift * vertical * shadow * (raised ? dark ? 1.22 : .56 : 1.52))
+            shade = Math.min(.63, band * lift * (.16+.84*vertical) * shadow * (raised ? dark ? .91 : .57 : 1.04))
             const glint = (.04 + .32 * spec) * Math.max(0, 1 - Math.abs(d - .9) * 1.4)
             const caustic = .085 * vertical * Math.max(0, 1 - Math.abs(slope - .43) * 21)
             reflection = Math.min(.85, shine * (glint + caustic))
@@ -366,7 +367,7 @@ function parameters(values) {
   return v
 }
 
-export function createLayer(canvas, onSampleable) {
+export function createLayer(canvas, onSampleable, projectContent) {
   const style = canvas.style
   const keys = ['background-color', 'background-image', 'background-repeat',
     'background-size', 'background-position', 'background-blend-mode', 'position']
@@ -386,7 +387,7 @@ export function createLayer(canvas, onSampleable) {
   const tiles = []
   let width = canvas.clientWidth, height = canvas.clientHeight, pan = .5, overscan = .15, travel = 0
   let photo, image, frame = 0, closed = false, unavailable = false
-  let panes = [], lens, follow = false, pointer = null, dark, opaque, scene
+  let panes = [], lens, follow = false, pointer = null, dark, opaque, scene, projection
   let version = 0, active = false, draws = 0, updates = 0
   let movement, hostWidth, hostHeight, palette, paletteError = false
 
@@ -421,6 +422,7 @@ export function createLayer(canvas, onSampleable) {
     style.backgroundSize = active ? '0 0' : size
   }
   function visible(on) {
+    if (!on) projection?.clear()
     if (on === active) return
     active = on
     dimmer(dim)
@@ -516,7 +518,7 @@ export function createLayer(canvas, onSampleable) {
       image ??= backdrop(photo, width, height, scale, overscan)
       const shift = Math.round((image.w - w) * clamp(pan + travel, 0, 1))
       const shadow = lens[11]
-      let drawn = false, panel
+      let drawn = false, panel, projected = false
       tiles.length = panes.length / stride
       for (let n = 0; n < panes.length; n += stride) {
         const x = Math.round(panes[n] * scale), y = Math.round(panes[n + 1] * scale)
@@ -539,6 +541,15 @@ export function createLayer(canvas, onSampleable) {
         // WebOptics encodes pressure as negative diffusion for tab lenses.
         const lift = sigma < 0 ? -sigma : 0
         const rail = lift ? tiles[n / stride - 1] : null
+        // Rune draws the labels at native density on a transparent canvas.
+        // Project that live foreground without reading or copying its pixels.
+        if (lift && projectContent && scene !== 'launcher' && lens[0] && canvas.parentElement) {
+          projection ??= projectContent(canvas,canvas.parentElement,true)
+          const width = panes[n+2], height = panes[n+3]
+          projection.draw(canvas,{x:0,y:0},panes[n]+width/2,panes[n+1]+height/2,
+            width,height,1,1,lift*Math.min(1,lens[0]))
+          projected = true
+        }
         const shadeBehind = depth < 0 ? dim : 0
         const key = [version, x + shift, y, tw, th, radius, depth, sigma, scale, shadeBehind, rail?.key].join(',')
         const relight = tile.key === key
@@ -582,6 +593,7 @@ export function createLayer(canvas, onSampleable) {
         ctx.drawImage(tile.node, 0, 0, tw, th, x, y, tw, th)
         drawn = true
       }
+      if (!projected) projection?.clear()
       if (drawn) {
         draws++
         sampling(true)
@@ -731,6 +743,7 @@ export function createLayer(canvas, onSampleable) {
       window.removeEventListener('scroll', place, true)
       cancelAnimationFrame(frame)
       events.forEach(type => canvas.removeEventListener(type, light))
+      projection?.destroy()
       host.remove()
       photo?.release()
       image = photo = null

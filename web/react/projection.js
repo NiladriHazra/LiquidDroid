@@ -6,7 +6,7 @@ const unit = n => clamp(n, 0, 1)
 // paints the actual type and icons, including custom fonts and live states.
 // No DOM copies, external image requests, hit targets or text readback.
 let nextProjection = 0
-export function projectContent(host, layer) {
+export function projectContent(host, layer, foreground = false) {
   const doc = host.ownerDocument
   const svg = (tag, attrs = {}) => {
     const el = doc.createElementNS('http://www.w3.org/2000/svg', tag)
@@ -14,7 +14,7 @@ export function projectContent(host, layer) {
     return el
   }
   const defs = svg('svg', {width:0, height:0, 'aria-hidden':true})
-  defs.style.cssText = 'position:absolute;pointer-events:none'
+  defs.style.cssText = 'position:absolute;top:0;left:0;width:0;height:0;pointer-events:none'
   let id
   do { id = 'ld-project-' + ++nextProjection } while (doc.getElementById(id))
   const filter = svg('filter',{id, x:'-10%', y:'-30%', width:'120%', height:'160%',
@@ -30,13 +30,21 @@ export function projectContent(host, layer) {
     values:'0 0 0 0 '+r+'  0 0 0 0 '+g+'  0 0 0 0 '+b+'  0 0 0 .57 0'})
   const merge = svg('feMerge')
   merge.append(svg('feMergeNode',{in:'fringe'}),svg('feMergeNode',{in:'type'}))
+  // A full-size foreground already has a colored optical layer behind
+  // it. Avoid allocating intermediate full-viewport fringe textures.
   filter.append(svg('feFlood',{'flood-color':'#808080',result:'neutral'}),image,
-    svg('feComposite',{in:'field',in2:'neutral',operator:'over',result:'offsets'}),
+    svg('feComposite',{in:'field',in2:'neutral',operator:'over',result:'offsets'}))
+  const blur = svg('feGaussianBlur',{in:'type',stdDeviation:.34,result:'smooth'})
+  if (foreground) filter.append(warp,blur,
+    svg('feComposite',{in:'smooth',in2:'field',operator:'in',result:'inside'}),
+    svg('feComposite',{in:'SourceGraphic',in2:'field',operator:'out',result:'outside'}),
+    svg('feComposite',{in:'inside',in2:'outside',operator:'arithmetic',k2:1,k3:1}))
+  else filter.append(
     svg('feColorMatrix',{in:'field',result:'edge',values:'0 0 0 0 0  0 0 0 0 0  0 0 0 0 0  0 0 1 0 0'}),
     near,far,color('near',.11,.8,1),color('far',1,.38,.13),
     svg('feComposite',{in:'nearTint',in2:'farTint',operator:'over',result:'colors'}),
     svg('feComposite',{in:'colors',in2:'edge',operator:'in',result:'fringe'}),
-    warp,merge,svg('feGaussianBlur',{stdDeviation:.65,result:'smooth'}),
+    warp,merge,svg('feGaussianBlur',{stdDeviation:.42,result:'smooth'}),
     svg('feComposite',{in:'smooth',in2:'field',operator:'in',result:'inside'}),
     svg('feComposite',{in:'SourceGraphic',in2:'field',operator:'out',result:'outside'}),
     svg('feComposite',{in:'inside',in2:'outside',operator:'arithmetic',k2:1,k3:1}))
@@ -74,9 +82,12 @@ export function projectContent(host, layer) {
         // The center enlarges type. The shoulder sweeps a strip back
         // across the tangent before the outer edge returns to unity.
         const t = unit(1-depth/Math.min(10,radius))
-        const fold = t*t * Math.min(13,radius*.55) / Math.max(1,r)
-        data[i] = 128 + 5.1*(-dx*fold - x*.116)
-        data[i+1] = 128 + 5.1*(-dy*fold - y*.15)
+        const fold = t*t * Math.min(foreground ? 9 : 13,radius*.55) / Math.max(1,r)
+        data[i] = 128 + 5.1*(-dx*fold - x*(foreground ? .092 : .116))
+        // Keep the reflection of a low caption at the long edge out of
+        // the lettering. Most of the fold occurs on the rounded ends.
+        const tangent = Math.abs(dx)/Math.max(1,r)
+        data[i+1] = 128 + 5.1*(-dy*fold*(foreground ? .05+.95*tangent : .3+.7*tangent) - y*.12)
         data[i+2] = 255*unit(t*2)
         data[i+3] = 255*unit(depth*1.3)
       }
@@ -85,7 +96,7 @@ export function projectContent(host, layer) {
     image.setAttribute('href',map.toDataURL())
   }
 
-  return {clear, draw(target, origin, x, y, w, h, sx, sy, strength) {
+  return {clear, destroy() { clear(); defs.remove() }, draw(target, origin, x, y, w, h, sx, sy, strength) {
     if (!target || !origin || strength < .02) return clear()
     if (applied !== target) {
       clear()
@@ -96,13 +107,22 @@ export function projectContent(host, layer) {
       assigned = target.style.filter
       applied = target
     }
-    prepare(w,h)
-    image.setAttribute('x', x-origin.x-w*sx/2)
-    image.setAttribute('y', y-origin.y-h*sy/2)
-    image.setAttribute('width', w*sx)
-    image.setAttribute('height', h*sy)
-    near.setAttribute('scale', 40*strength)
-    far.setAttribute('scale', 60*strength)
+    // The canvas control reports its animated ellipse. A small number
+    // of aspect buckets keeps one field through an entire pressure ramp.
+    if (foreground) prepare(Math.max(20, Math.round(2*w/h)*30),60)
+    else prepare(w,h)
+    // Limit the smoothing operation to the projected pixels, even when
+    // the foreground is the full canvas of a phone-size application.
+    for (const rect of foreground ? [image,warp,blur] : [image]) {
+      rect.setAttribute('x', x-origin.x-w*sx/2)
+      rect.setAttribute('y', y-origin.y-h*sy/2)
+      rect.setAttribute('width', w*sx)
+      rect.setAttribute('height', h*sy)
+    }
+    if (!foreground) {
+      near.setAttribute('scale', 40*strength)
+      far.setAttribute('scale', 60*strength)
+    }
     warp.setAttribute('scale', 50*strength)
   }}
 }

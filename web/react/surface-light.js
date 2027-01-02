@@ -235,9 +235,9 @@ export function illuminate(field, source, frame, settings, x, y, pressure, opaqu
           // The lift reveals a reflected line at the critical angle.
           // Each color meets it at a slightly different distance.
           const horizon = slope-.46+.11*nx*nx
-          const spread = lift * (.012+.033*settings.dispersion)
+          const spread = lift * (.006+.033*settings.dispersion)
           const weight = lift*unit(1-(slope-.71)*3.8)*(.26+.74*ny*ny)
-          const returned = weight*settings.shadow
+          const returned = .63*weight*settings.shadow
           const red = unit((horizon-spread)*32)
           const green = unit(horizon*32)
           const blue = unit((horizon+spread)*32)
@@ -248,7 +248,7 @@ export function illuminate(field, source, frame, settings, x, y, pressure, opaqu
             const coverage = sample(base,bw,u,v,3)/255
             if (coverage > 0) {
               const amount = coverage*(.94 + .06*lift)
-              const fringe = (split + lift*5.5*scale*sourceScale)*curve
+              const fringe = (split + lift*2.9*scale*sourceScale)*curve
               r += (sample(base,bw,clamp(u+nx*fringe,0,bw-1.001),clamp(v+ny*fringe,0,bh-1.001),0)-r)*amount
               g += (sample(base,bw,u,v,1)-g)*amount
               b += (sample(base,bw,clamp(u-nx*fringe,0,bw-1.001),clamp(v-ny*fringe,0,bh-1.001),2)-b)*amount

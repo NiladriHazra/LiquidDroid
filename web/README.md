@@ -118,9 +118,13 @@ python3 tests/embed.py --browser webkit
 python3 tests/mobile.py --url http://127.0.0.1:4521/ --browser chrome
 python3 tests/mobile.py --url http://127.0.0.1:4521/ --browser webkit
 python3 tests/mobile.py --url http://127.0.0.1:4521/ --browser firefox
+python3 tests/dock.py --url http://127.0.0.1:4521/ --browser chromium --width 320 --dpr 2
+python3 tests/dock.py --url http://127.0.0.1:4521/ --browser chrome --renderer auto
 python3 tests/stress.py --url http://127.0.0.1:4521/
 python3 tests/stress.py --url http://127.0.0.1:4521/ --renderer cpu
 ```
+
+The dock check needs Pillow. It counts changed pixels during press, drag and overtravel, cancels a second drag, moves focus by keyboard, and verifies idle and cleanup. Its `--renderer auto` mode fails on CPU fallback. On an isolated GPU-less test runner you can opt into Chrome’s software Vulkan with `LIQUIDDROID_WEBGPU=swiftshader`. This exercises the WebGPU shaders. Keep these measurements separate from hardware runs.
 
 Pass `--pictures build/review` to `tests/smoke.py` for local captures. The interaction test uses real pointer, drag and keyboard input. The embed test checks clean startup, cancellation, disposal and reuse on the same canvas.
 

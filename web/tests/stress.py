@@ -3,16 +3,17 @@
 import argparse
 import json
 from playwright.sync_api import sync_playwright
-from render_checks import watch_renderer
+from render_checks import BROWSERS, launch, watch_renderer
 
 parser = argparse.ArgumentParser(description=__doc__)
 parser.add_argument("--url", required=True)
 parser.add_argument("--renderer", choices=["auto", "cpu"], default="auto")
+parser.add_argument("--browser", choices=BROWSERS, default="chrome")
 parser.add_argument("--frames", type=int, default=24)
 args = parser.parse_args()
 
 with sync_playwright() as pw:
-    browser = pw.chromium.launch(channel="chrome")
+    browser = launch(pw, args.browser)
     page = browser.new_page(viewport={"width": 820, "height": 690}, device_scale_factor=1.5)
     errors = watch_renderer(page)
     page.route("**/lab.html", lambda route: route.fulfill(
