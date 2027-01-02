@@ -1,7 +1,7 @@
 import {download as saveFile} from './download.js'
 import {inspector,glassDefaults,drawMeter,pickerStyle} from './controls.js'
 import {liveGlass} from './live-glass.js'
-import {artworkFiles,artworkNames,reactExample,domExample,aiExample} from './snippets.js'
+import {artworkFiles,artworkNames,wallpapers,reactExample,domExample,aiExample} from './snippets.js'
 import {collection as tools,category,preset,searchTerms} from './collection.js'
 import {createGallery,isPage} from './gallery.js'
 import {iconFor,glyph} from './glyphs.js'
@@ -129,7 +129,7 @@ function activeSurface(){
   }
 }
 function cycleArt(step) {
-  const list=Object.keys(artworkFiles),index=list.indexOf(artwork)
+  const list=wallpapers,index=list.indexOf(artwork)
   const next=index<0?(step<0?list.length-1:0):(index+step+list.length)%list.length
   setArt($('[data-art='+list[next]+']'))
 }

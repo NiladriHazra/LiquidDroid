@@ -120,9 +120,16 @@ def check(page, url):
         assert panel.locator('[aria-pressed=true]').count() == 1
     for key in ("next", "previous"):
         example(key)
-        old = page.locator("#playground").evaluate("host=>host.style.backgroundImage")
-        page.locator("#playground .glass-action button").click()
-        page.wait_for_function("old=>document.querySelector('#playground').style.backgroundImage!==old", arg=old)
+        background = page.locator("#playground")
+        seen = set()
+        for _ in range(4):
+            old = background.evaluate("host=>host.style.backgroundImage")
+            background.locator(".glass-action button").click()
+            page.wait_for_function("old=>document.querySelector('#playground').style.backgroundImage!==old", arg=old)
+            current = background.evaluate("host=>host.style.backgroundImage")
+            assert "grouped.svg" not in current
+            seen.add(current)
+        assert len(seen) == 4, (key, seen)
     example("wallpaper")
     wallpaper = page.locator("#glass-bar [aria-live]")
     previous = wallpaper.inner_text()

@@ -169,8 +169,12 @@ def exercise(page, address, names):
             }""")
         elif dom:
             wait("() => !!document.querySelector('[data-liquid-surface=refracted]')")
-            page.get_by_role("button", name="Change wallpaper").click()
-            assert "ink.png" in js("document.querySelector('#glass').parentElement.style.backgroundImage")
+            page.get_by_role("button", name="Next wallpaper").click()
+            surface("Glacier")
+            assert "glacier.webp" in js("document.querySelector('#glass').parentElement.style.backgroundImage")
+            page.get_by_role("button", name="Previous wallpaper").press("Enter")
+            surface("Lagoon")
+            assert "lagoon.svg" in js("document.querySelector('#glass').parentElement.style.backgroundImage")
         assert not failures, (scene, dom, failures)
 
     demos = {"plain": "glass-surface", "tabs": "glass-tabs", "slider": "glass-volume",
@@ -181,12 +185,12 @@ def exercise(page, address, names):
     for scene in demos:
         verify_demo(scene)
     surface("Lagoon")
-    # Cycle the complete bundled list in both directions, including the
-    # artwork used in the Mobile gallery and both wraparound boundaries.
-    for label in ("Glacier", "Grouped", "Pearl", "Pearl Dark", "Lagoon"):
+    # Cycle the same wallpapers as the live picker in both directions.
+    # Grouped is a flat list background, available separately in Studio.
+    for label in ("Glacier", "Pearl", "Pearl Dark", "Lagoon"):
         page.get_by_role("button", name="Next wallpaper").click()
         surface(label)
-    for label in ("Pearl Dark", "Pearl", "Grouped", "Glacier", "Lagoon"):
+    for label in ("Pearl Dark", "Pearl", "Glacier", "Lagoon"):
         page.get_by_role("button", name="Previous wallpaper").press("Space")
         surface(label)
     assert not any(url.endswith(".wasm") for url in requests)

@@ -52,3 +52,12 @@ test('all glass scenes use public exports and retain the exact selected scene in
     assert.doesNotMatch(reactExample(surfaceItem, settings, 'file', pan, scene), /blob:|file:\/\/|\/Users\//)
   }
 })
+
+test('photo examples keep solid list backgrounds out of wallpaper navigation',()=>{
+  for(const {scene,jsx,html} of scenes.filter(s=>['next','prev','transport','wallpaper'].includes(s.scene))){
+    for(const source of [jsx,html]){
+      assert.doesNotMatch(source,/grouped\.svg/,scene)
+      assert.match(source,/glacier\.webp/,scene)
+    }
+  }
+})

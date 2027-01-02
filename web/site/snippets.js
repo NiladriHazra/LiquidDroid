@@ -3,6 +3,10 @@
 import {actionSpec,bindAction,buttons,photoIcons,singleMarkup,photoCSS,plainCSS} from './photo-buttons.js'
 
 export const artworkFiles={pearl:'pearl.png',ink:'ink.png',lagoon:'lagoon.svg',glacier:'glacier.webp',grouped:'grouped.svg'}
+// A grouped list uses a flat system background. Leave it available to
+// the inspector, but keep the slideshow on images the glass can refract.
+export const wallpapers=['pearl','ink','lagoon','glacier']
+const rotation=art=>art==='grouped'?[...wallpapers,art]:wallpapers
 export const artworkNames={pearl:'Pearl',ink:'Pearl Dark',lagoon:'Lagoon',glacier:'Glacier',grouped:'Grouped',file:'Your photo'}
 import {surfaceItem} from './surface-items.js'
 export {surfaceItem}
@@ -69,7 +73,7 @@ ${state}  return (
   if(scene==='plain'||buttons[scene])return singleReact(props,art,pan,scene)
   if(scene!=='wallpaper')return surfaceReact(props,art,pan,scene)
   // Keep the initial image and carousel order consistent with the gallery.
-  const names=Object.keys(artworkFiles)
+  const names=rotation(art)
   const start=names.indexOf(art)
   const images=start<0?"const images = [['My photo', '/my-photo.jpg'], ['Pearl', pearl]]":
     'const images = ['+names.map(name=>"['"+artworkNames[name]+"', "+name+"]").join(', ')+']'
@@ -110,9 +114,15 @@ export function domExample(settings,art,pan=.5,scene='plain') {
   const props=JSON.stringify({...optionsFor(surfaceItem,settings,scene),backdrop:file,backdropPosition:[pan,pan]},null,2)
   if(scene==='plain'||buttons[scene])return singleDOM(props,file,pan,scene)
   if(scene!=='wallpaper')return surfaceDOM(props,file,pan,scene)
+  const images=rotation(art).map(name=>[artworkNames[name],'./liquiddroid/'+artworkFiles[name]])
+  if(!artworkFiles[art])images.unshift(['My photo',file])
+  const start=images.findIndex(([,src])=>src===file)
   return `<div style="display:grid;place-items:center;height:480px;background:url(${file}) ${Math.round(pan*100)}% ${Math.round(pan*100)}%/cover">
-  <div id="glass" style="display:grid;place-items:center;width:260px;height:74px">
-    <button id="next">Change wallpaper</button>
+  <div id="glass" role="group" aria-label="Gallery wallpapers"
+       style="display:flex;align-items:center;justify-content:space-between;width:min(300px,86%);height:74px">
+    <button id="previous" aria-label="Previous wallpaper">‹</button>
+    <span aria-live="polite">${images[start][0]}</span>
+    <button id="next" aria-label="Next wallpaper">›</button>
   </div>
 </div>
 
@@ -120,13 +130,17 @@ export function domExample(settings,art,pan=.5,scene='plain') {
   import { mountGlassSurface } from './liquiddroid/surface-core.js'
   const el = document.querySelector('#glass')
   const surface = mountGlassSurface(el, ${props.replaceAll('\n','\n  ')})
-  let alternate = false
-  document.querySelector('#next').onclick = () => {
-    alternate = !alternate
-    const backdrop = alternate ? './liquiddroid/${art==='ink'?'pearl':'ink'}.png' : '${file}'
+  const images = ${JSON.stringify(images)}
+  let index = ${start}
+  function move(step) {
+    index = (index + step + images.length) % images.length
+    const [label, backdrop] = images[index]
+    el.querySelector('span[aria-live]').textContent = label
     el.parentElement.style.backgroundImage = 'url(' + backdrop + ')'
     surface.update({ backdrop })
   }
+  el.querySelector('#previous').onclick = () => move(-1)
+  el.querySelector('#next').onclick = () => move(1)
 
   // Call surface.destroy() when you remove the element.
 </script>`
@@ -400,7 +414,7 @@ function singleReact(props,art,pan,scene){
   const state=!plain&&!spec.step
   const cycle=!!spec?.step||scene==='transport'
   const pct=Math.round(pan*100)+'%'
-  const names=Object.keys(artworkFiles)
+  const names=rotation(art)
   const imports=names.map(name=>`import ${name} from 'liquiddroid-web/${artworkFiles[name]}'`).join('\n')
   const images=names.includes(art)?names:["'/my-photo.jpg'",...names]
   const caption=plain||spec.round?'':spec.active?`<span>{active ? '${spec.active}' : '${spec.label}'}</span>`:`<span>${spec.label}</span>`
@@ -455,7 +469,7 @@ ${state?'  const [active, setActive] = useState(false)\n':''}${cycle?`  const [i
 function singleDOM(props,file,pan,scene){
   const plain=scene==='plain'
   const cycle=!!buttons[scene]?.step||scene==='transport'
-  const images=Object.values(artworkFiles).map(name=>'./liquiddroid/'+name)
+  const images=wallpapers.map(name=>'./liquiddroid/'+artworkFiles[name])
   if(!images.includes(file))images.unshift(file)
   const pct=Math.round(pan*100)+'%'
   const navigation=cycle?`  const images = ${JSON.stringify(images)}

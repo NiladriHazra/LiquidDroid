@@ -46,10 +46,8 @@ def prepare(page, args, html):
           const {liveGlass}=await import('./live-glass.js')
           const {glassDefaults}=await import('./controls.js')
           const {surfaceItems}=await import('./surface-items.js')
-          const {artworkFiles}=await import('./snippets.js')
+          const {artworkFiles,artworkNames:labels,wallpapers:names}=await import('./snippets.js')
           const {preset}=await import('./collection.js')
-          const names=Object.keys(artworkFiles)
-          const labels={pearl:'Pearl',ink:'Pearl Dark',lagoon:'Lagoon'}
           const bar=document.querySelector('#glass-bar')
           let art,scene
           function draw(){
