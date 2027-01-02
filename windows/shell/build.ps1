@@ -36,6 +36,7 @@ Copy-Item 'target/release/liquiddroid-shell.exe' $exe
 Copy-Item "$Distribution/liquid_motion.dll" $shell
 Copy-Item 'COPYING','README.md','NOTICES.txt','LICENSE-APACHE' $shell
 # Render only app-owned fixtures. User windows never enter these images.
+"stage,elapsed_ms" | Set-Content "$proof/render-stages.csv"
 function Invoke-ShellFrame {
     param([string]$View, [string]$Name, [string]$Theme, [string]$Wall, [string]$Scale, [string[]]$Options)
     $file = "$proof/shell-$Name.png"
@@ -44,13 +45,25 @@ function Invoke-ShellFrame {
     if ($Lagoon) { $arguments += "`"cover=$Lagoon`"" }
     $arguments += $Options
     $trace = Join-Path ([IO.Path]::GetTempPath()) ([IO.Path]::GetRandomFileName())
-    $p = Start-Process -PassThru -FilePath $exe -ArgumentList $arguments -RedirectStandardError $trace
-    if (!$p.WaitForExit(60000)) { $p.Kill(); throw "Shell view timeout $Name" }
-    if ($p.ExitCode -ne 0 -or !(Test-Path $file) -or (Get-Item $file).Length -lt 2048) {
+    $timer = [Diagnostics.Stopwatch]::StartNew()
+    try {
+        $p = Start-Process -PassThru -FilePath $exe -ArgumentList $arguments -RedirectStandardError $trace
+        if (!$p.WaitForExit(60000)) {
+            $p.Kill()
+            [void]$p.WaitForExit(2000)
+            throw "Shell view timeout $Name"
+        }
+        if ($p.ExitCode -ne 0 -or !(Test-Path $file) -or (Get-Item $file).Length -lt 2048) {
+            throw "Cannot render $Name with exit code $($p.ExitCode)"
+        }
+        "$Name,$($timer.ElapsedMilliseconds)" | Add-Content "$proof/render-stages.csv"
+        Write-Host "Verified $Name in $($timer.ElapsedMilliseconds) ms"
+    } catch {
         if (Test-Path $trace) { Get-Content $trace -Tail 12 }
-        throw "Cannot render $Name with exit code $($p.ExitCode)"
+        throw
+    } finally {
+        Remove-Item -LiteralPath $trace -ErrorAction SilentlyContinue
     }
-    Remove-Item -LiteralPath $trace -ErrorAction SilentlyContinue
 }
 foreach ($view in @('bar','home','quick','start','switcher')) {
     $theme = if ($view -in @('start','quick')) { 'light' } else { 'dark' }
@@ -61,7 +74,13 @@ foreach ($view in @('bar','home','quick','start','switcher')) {
 if ($Night -and $Lagoon -and $Reference) {
     Invoke-ShellFrame scene desktop dark $Night 1.25 @('regular')
     Invoke-ShellFrame scene day light $Lagoon 1.25 @('regular')
-    Invoke-ShellFrame quick control dark $Night 2 @('regular',"`"exercise=$proof/interaction.csv`"","`"visual=$proof`"")
+    # Isolate the readback, timed input and navigation suites. Each has
+    # its own compositor, 60-second deadline and failure diagnostics.
+    Invoke-ShellFrame quick composition dark $Night 2 @('regular',"`"visual=$proof`"")
+    Invoke-ShellFrame quick control dark $Night 2 @('regular',"`"exercise=$proof/interaction.csv`"")
+    Invoke-ShellFrame settings-look navigation dark $Night 2 @('regular',"`"navigation=$proof/navigation.csv`"")
+    if (@(Import-Csv "$proof/navigation.csv").Count -ne 540) { throw 'Incomplete navigation grid' }
+    if (@(Import-Csv "$proof/bar-hit.csv").Count -ne 146) { throw 'Incomplete bar targets' }
     Get-Content "$proof/interaction.csv"
     if (Test-Path "$proof/visual-proof.txt") { Get-Content "$proof/visual-proof.txt" }
     if (Test-Path visual.bgra) {

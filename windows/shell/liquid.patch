@@ -2811,9 +2811,10 @@
 +                glass.light(None,None)?;
 +            }
 +        }
-@@ -62,0 +128,18 @@
+@@ -62,0 +128,19 @@
 +        if let Some(path)=val("visual") {visual_proof::run(&gfx,&st,path);}
 +        if let Some(path)=val("exercise") { interaction::exercise(&gfx,&mut st,path)?; }
++        if let Some(path)=val("navigation") { interaction::navigation(&gfx,&mut st,path.into())?; }
 +        if let Some(path)=val("motion") { motion_frames(&gfx,&st,path)?; }
 +        if name=="bar" || name=="scene" { st.code=None; }
 +        if name=="switcher" && has("many"){
@@ -2830,15 +2831,15 @@
 +            }
 +            st.selected=53;
 +        }
-@@ -71 +154,3 @@
+@@ -71 +155,3 @@
 -            let (w, h, px) = paint(&gfx, &st, &list, scale)?;
 +            let (w,h,px)=if has("desktop") {
 +                specimen::desktop(&gfx,&st,scale,viewport,list.first())?
 +            } else if name=="scene" {specimen::scene(&gfx,&st,scale)?} else {paint(&gfx,&st,&list,scale,viewport)?};
-@@ -90 +175 @@
+@@ -90 +176 @@
 -        "bar" => return Some(vec![]),
 +        "bar" | "scene" => return Some(vec![]),
-@@ -397,7 +482,2 @@
+@@ -397,7 +483,2 @@
 -fn glass(p: &mut Painter, st: &State, r: Rect, radius: f32) {
 -    for i in (1..=14).rev() {
 -        let g = i as f32 * 1.6;
@@ -2848,30 +2849,30 @@
 -    p.stroke(r, radius, 1.0, st.pal.rim);
 +fn glass(p:&mut Painter,st:&State,r:Rect,radius:f32,frost:Option<&specimen::Films>) {
 +    specimen::surface(p,st,r,radius,frost,specimen::finish(st),false);
-@@ -431,3 +511,2 @@
+@@ -431,3 +512,2 @@
 -        for (_, r) in &out.thumbs {
 -            p.fill_gradient(*r, 9.0, &[(0.0, rgb(0x2b3350)), (1.0, rgb(0x10131f))], false);
 -        }
 +        // Leave the actual unavailable-thumbnail fallback visible.
 +        // The offscreen fixture has no desktop or DWM sources.
-@@ -452 +531 @@
+@@ -452 +532 @@
 -fn paint(gfx: &Rc<Gfx>, st: &State, list: &[What], scale: f32) -> Result<(u32, u32, Vec<u8>)> {
 +fn paint(gfx: &Rc<Gfx>, st: &State, list: &[What], scale: f32,viewport:(f32,f32)) -> Result<(u32, u32, Vec<u8>)> {
-@@ -454 +533 @@
+@@ -454 +534 @@
 -    let mut ctx = Ctx { apps: 10, monitor: 1, w: 1920.0, h: 1080.0 };
 +    let mut ctx = Ctx { apps: 10, monitor: 1, w:viewport.0,h:viewport.1 };
-@@ -462,0 +542 @@
+@@ -462,0 +543 @@
 +    let frost=st.wallpaper.as_ref().map(|wall|specimen::frost(wall,specimen::finish(st),st.pal.dark,w,h,scale));
-@@ -474 +554 @@
+@@ -474 +555 @@
 -                    glass(p, st, r, views::radius(&what, r.h));
 +                    glass(p, st, r, views::radius(&what, r.h),frost.as_ref());
-@@ -480 +560 @@
+@@ -480 +561 @@
 -                glass(p, st, r, views::radius(x, r.h));
 +                glass(p, st, r, views::radius(x, r.h),frost.as_ref());
-@@ -492 +572 @@
+@@ -492 +573 @@
 -    cfg.bar.order = vec![Island::Wallpaper, Island::Github, Island::Cpu, Island::Memory, Island::Status, Island::Pill, Island::Apps, Island::Ai, Island::Disk, Island::ShowDesktop];
 +    cfg.bar.order = vec![Island::Status, Island::Pill, Island::Apps];
-@@ -561,10 +640,0 @@
+@@ -561,10 +641,0 @@
 -    let mut cover = vec![];
 -    for y in 0..96u32 {
 -        for x in 0..96u32 {
@@ -2882,16 +2883,16 @@
 -    let cover = Arc::new(Pixels { w: 96, h: 96, bgra: cover });
 -    let tint = smooth_core::color::accent(&cover.rgba());
 -    st.cover = Some((cover.clone(), Bitmap::new(96, 96, cover.bgra.clone()), tint));
-@@ -573 +643 @@
+@@ -573 +644 @@
 -        title: "Northern Lights".into(),
 +        title: "Blue Hour".into(),
-@@ -575 +645 @@
+@@ -575 +646 @@
 -        cover: Some(cover),
 +        cover: None,
-@@ -676 +746 @@
+@@ -676 +747 @@
 -    st.wallpapers = os::wallpaper::choices(12);
 +    // Isolated rendering never opens personal wallpaper choices.
-@@ -679,0 +750,75 @@
+@@ -679,0 +751,75 @@
 +
 +// App-only motion evidence. Sample the actual compositor geometry track, then
 +// paint the panel's own Direct2D content at those coordinates. No screen DC.

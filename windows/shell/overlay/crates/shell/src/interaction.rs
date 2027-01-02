@@ -39,6 +39,7 @@ pub(super) fn exercise(gfx: &Rc<Gfx>, st: &mut State, file: &str) -> Result<()> 
     let start = st.sound.volume;
     let rect = rect(80., 100., w, h);
     for scale in [1., 1.25, 1.5, 2.] {
+        eprintln!("Interaction at {scale}x");
         let wall = st.wallpaper.as_ref().expect("test image");
         let finish = smooth_compose::material::Finish::Regular;
         let specimen::Films {
@@ -310,18 +311,13 @@ pub(super) fn exercise(gfx: &Rc<Gfx>, st: &mut State, file: &str) -> Result<()> 
         targets,
     )
     .expect("bar hit regions");
-    navigation(
-        gfx,
-        st,
-        std::path::Path::new(file).with_file_name("navigation.csv"),
-    )?;
 
     Ok(())
 }
 
 /// Exercise actual WinRT controls, including virtual strips and hit
 /// testing, without dispatching any keyboard input or system action.
-fn navigation(gfx: &Rc<Gfx>, st: &mut State, dest: std::path::PathBuf) -> Result<()> {
+pub(super) fn navigation(gfx: &Rc<Gfx>, st: &mut State, dest: std::path::PathBuf) -> Result<()> {
     use smooth_core::config::Glass;
     let mut log = String::from(
         "width,height,dpi,layout,page,panel_w,panel_h,controls,hit_centers,editor_reachable\n",
@@ -383,6 +379,7 @@ fn navigation(gfx: &Rc<Gfx>, st: &mut State, dest: std::path::PathBuf) -> Result
             w: width as f32 / scale,
             h: height as f32 / scale,
         };
+        eprintln!("Navigation at {width}x{height}, {scale}x");
         verify_sheet(gfx, st, ctx);
         let style = GlassStyle::new(gfx, Backdrop::Solid, scale, 0.7)?;
         for float in [false, true] {
