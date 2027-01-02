@@ -476,6 +476,7 @@ pub(super) fn navigation(gfx: &Rc<Gfx>, st: &mut State, dest: std::path::PathBuf
     st.wins.truncate(initial_count);
     st.switch = original;
     st.selected = selected;
+    verify_panels(gfx, &lens, &dest.with_file_name("anchors.csv"))?;
     std::fs::write(dest, log).expect("navigation report");
     Ok(())
 }
@@ -910,5 +911,150 @@ fn verify_bar(
         }
     }
     st.cfg.bar.edge = old;
+    Ok(())
+}
+
+/// Verify both owners in a crowded fixture, including a tray taller than
+/// the work area. No handles are assigned to the test icons and none of
+/// their actions are invoked. Operate on the same surfaces as navigation.
+fn verify_panels(gfx: &Rc<Gfx>, lens: &Lens, path: &std::path::Path) -> Result<()> {
+    use crate::surface::px;
+    use smooth_core::config::{Bar, Meters, Zone};
+    let mut log = String::from(
+        "width,height,dpi,edge,distance,floating,rtl,page,x,y,w,h,other_islands,focused\n",
+    );
+    let mut st = super::demo(true, None, None);
+    st.cfg.bar = Bar::default();
+    st.cfg.bar.meters = Meters::Compact;
+    st.cfg.bar.put(Island::Cpu, Some(Zone::Left));
+    st.cfg.bar.tray_arrow = true;
+    st.cfg.bar.toggle_tray_pin("fixture-0");
+    for n in 0..47 {
+        let mut icon = os::tray::Icon::default();
+        icon.pin_key = format!("fixture-{n}");
+        icon.tip = format!("Tray item {n}");
+        icon.image = Some(
+            os::image::Pixels {
+                w: 1,
+                h: 1,
+                bgra: vec![255; 4],
+            }
+            .into(),
+        );
+        st.tray.push(icon);
+    }
+    let motion = Motion {
+        reduced: true,
+        ..Default::default()
+    };
+    for (width, height, scale) in [
+        (984., 501., 1.),
+        (984., 501., 1.25),
+        (984., 501., 1.5),
+        (1440., 900., 1.),
+        (640., 400., 1.),
+        (1280., 720., 2.),
+    ] {
+        let style = GlassStyle::new(gfx, Backdrop::Solid, scale, (0.7, 1.), (0., 1.))?;
+        for edge in [Edge::Bottom, Edge::Top] {
+            for distance in [0., 8., 24.] {
+                for float in [false, true] {
+                    for rtl in [false, true] {
+                        st.rtl = rtl;
+                        st.cfg.bar.edge = edge;
+                        st.cfg.bar.distance = distance;
+                        st.cfg.bar.floating_panels = float;
+                        for (name, what) in [
+                            ("quick", What::Quick(Quick::Main)),
+                            ("pin", What::Quick(Quick::Tray)),
+                            ("tray", What::Widget(Island::Tray)),
+                        ] {
+                            let mut ctx = Ctx {
+                                w: width / scale,
+                                h: height / scale,
+                                apps: 0,
+                                monitor: 1,
+                            };
+                            let (row, panel) =
+                                super::desktop_layout(gfx, &st, &mut ctx, Some(&what), true);
+                            let (r, _) = panel.expect("visible");
+                            let b = px(r, scale);
+                            let owner = overlay::panel_owner(&what).unwrap();
+                            assert!(
+                                b.x >= 0.
+                                    && b.y >= 0.
+                                    && b.right() <= width
+                                    && b.bottom() <= height,
+                                "{name} {b:?} outside {width} x {height} @{scale} {edge:?} gap {distance}"
+                            );
+                            for &(i, other) in &row {
+                                let c = px(other, scale);
+                                assert!(float || i != owner);
+                                assert!(
+                                    b.right() <= c.x
+                                        || c.right() <= b.x
+                                        || b.bottom() <= c.y
+                                        || c.bottom() <= b.y,
+                                    "{name} {b:?} overlaps {i:?} {c:?} at {width} x {height} @{scale} {edge:?}"
+                                );
+                                if float && i == owner && owner == Island::Tray {
+                                    let anchor = layout::anchored(&what, Rect::default(), &row);
+                                    assert_eq!(anchor, other);
+                                    assert_eq!(
+                                        layout::popover(
+                                            &st,
+                                            ctx,
+                                            other,
+                                            views::size(&st, &gfx.shared, ctx, &what)
+                                        ),
+                                        r
+                                    );
+                                }
+                            }
+                            let mut focused = 0;
+                            if !rtl && edge == Edge::Bottom && distance == 8. {
+                                let cx = Cx {
+                                    gfx,
+                                    st: &st,
+                                    motion,
+                                    scale,
+                                    ctx,
+                                    lens,
+                                };
+                                let mut surface = Surface::new(
+                                    &cx,
+                                    &style,
+                                    (width, height),
+                                    &what,
+                                    r,
+                                    (0.5, 1.),
+                                )?;
+                                let page = &mut surface.page;
+                                assert!(
+                                    page.order().len() >= if name == "quick" { 20 } else { 46 }
+                                );
+                                for p in page.order() {
+                                    page.focus(&cx, &what, Some(p))?;
+                                    let t = page.place(p).unwrap();
+                                    assert!(
+                                        t.y >= -0.501 && t.bottom() <= r.h + 0.501,
+                                        "{name} clipped {t:?} in {r:?} at {scale}x"
+                                    );
+                                    assert_eq!(
+                                        page.hit(t.cx(), t.cy()),
+                                        Some(p),
+                                        "{name} hit {p:?} in {r:?}"
+                                    );
+                                    focused += 1;
+                                }
+                            }
+                            writeln!(log,"{width},{height},{scale},{edge:?},{distance},{float},{rtl},{name},{},{},{},{},{},{focused}",b.x,b.y,b.w,b.h,row.len()).unwrap();
+                        }
+                    }
+                }
+            }
+        }
+    }
+    std::fs::write(path, log).expect("anchor report");
     Ok(())
 }

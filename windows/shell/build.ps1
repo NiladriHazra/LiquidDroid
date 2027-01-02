@@ -148,6 +148,10 @@ if ($Night -and $Lagoon -and $Reference) {
     }
     Invoke-ShellFrame settings-look navigation dark $Night 2 @('regular',"`"navigation=$proof/navigation.csv`"")
     if (@(Import-Csv "$proof/navigation.csv").Count -ne 620) { throw 'Incomplete navigation grid' }
+    $anchors = @(Import-Csv "$proof/anchors.csv")
+    if ($anchors.Count -ne 432 -or @($anchors | Where-Object { [int]$_.focused -gt 0 }).Count -ne 36) {
+        throw 'Incomplete Quick settings and tray placement or focus grid'
+    }
     # Slot count depends on fit and status content. Require every combination
     # of size, DPI, edge and island, with at least one verified real target.
     $bars = @(Import-Csv "$proof/bar-hit.csv" | Group-Object -Property width,height,dpi,edge,island)

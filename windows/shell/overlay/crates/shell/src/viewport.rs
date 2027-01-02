@@ -18,6 +18,7 @@ pub fn height(st: &State, ctx: Ctx, w: &What, viewport: f32) -> f32 {
         What::Home => views::home::content_height(st, ctx),
         What::Player => views::home::player_size(st).1,
         What::Calendar => views::home::month_size(st, ctx).1,
+        What::Widget(smooth_core::config::Island::Tray) => views::quick::tray_size(st, ctx).1,
         What::Welcome(_) => views::welcome::SIZE.1,
         What::Quick(q) => views::quick::content_height(st, ctx, *q),
         What::Start => views::start::size(st, ctx).1,

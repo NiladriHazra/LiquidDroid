@@ -2597,7 +2597,19 @@
 +        if current_wall(turn) { link.send(Msg::Wallpaper(turn,small,accent,blurred)); }
 --- a/crates/shell/src/layout.rs
 +++ b/crates/shell/src/layout.rs
-@@ -255,0 +256,14 @@
+@@ -146 +146,10 @@
+-    ctx.h - if over_the_bar { inset(st, ctx.monitor) + MARGIN } else { 24.0 }
++    let clearance = if over_the_bar {
++        inset(st, ctx.monitor) + MARGIN
++    } else if st.cfg.bar.edge.upright() {
++        24.
++    } else {
++        // Expanded groups sit at the configured distance, plus half
++        // the difference between the pill height and the bar height.
++        (st.cfg.bar.distance + (bar::PILL_H - bar::H) / 2. + MARGIN).max(24.)
++    };
++    (ctx.h - clearance).max(1.)
+@@ -255,0 +265,14 @@
 +}
 +/// Keep each edge of a dragged sheet inside this monitor and clear of the bar.
 +pub fn settings(st: &State, ctx: Ctx, by: (f32, f32)) -> (Rect, (f32, f32)) {
@@ -3297,26 +3309,30 @@
 @@ -199 +199 @@
 -                        views::day(&mut ui);
 +                        views::secondary(&mut ui, w);
-@@ -210 +210,2 @@
+@@ -210 +210,6 @@
 -                    soft_edges(cx.gfx, l, &self.scroller.cast()?, top, self.area.h * k, self.total * k, 26.0 * k)?;
-+                    let fade = if matches!(w, What::Settings(_)) && cx.ctx.h < 510. { 8. } else { 26. };
++                    let fade = match w {
++                        What::Settings(_) if cx.ctx.h < 510. => 8.,
++                        What::Quick(_) if self.area.h < 120. => 6.,
++                        _ => 26.,
++                    };
 +                    soft_edges(cx.gfx, l, &self.scroller.cast()?, top, self.area.h * k, self.total * k, fade * k)?;
-@@ -461,0 +463,3 @@
+@@ -461,0 +467,3 @@
 +    meters: crate::controls::Meters,
 +    viewport: Option<crate::viewport::Scroll>,
 +    visible: Rect,
-@@ -498,0 +503,3 @@
+@@ -498,0 +507,3 @@
 +            meters: Default::default(),
 +            viewport: None,
 +            visible: Rect::default(),
-@@ -579,2 +586,4 @@
+@@ -579,2 +590,4 @@
 -        let p = px(at, k);
 -        if (p.w, p.h) != (self.size.w, self.size.h) {
 +        let visible = px(at, k);
 +        let height = crate::viewport::height(cx.st, cx.ctx, w, at.h);
 +        let p = px(Rect { h: height, ..at }, k);
 +        if (p.w, p.h, visible.h) != (self.size.w, self.size.h, self.visible.h) {
-@@ -582,2 +591,10 @@
+@@ -582,2 +595,10 @@
 -            glass.pin(&self.root, p.w, p.h)?;
 -            glass.pin(&self.above, p.w, p.h)?;
 +            self.visible = visible;
@@ -3329,16 +3345,16 @@
 +                glass.pin(&self.root, p.w, p.h)?;
 +                glass.pin(&self.above, p.w, p.h)?;
 +            }
-@@ -599 +616,3 @@
+@@ -599 +620,3 @@
 -        self.chrome.paint(at.w, at.h, k, |p| {
 +        let light = glass.source(p);
 +        self.chrome.paint(at.w, height, k, |p| {
 +            p.light = light;
-@@ -600,0 +620 @@
+@@ -600,0 +624 @@
 +            ui.retain_levels = matches!(w, What::Quick(crate::state::Quick::Main));
-@@ -604,0 +625 @@
+@@ -604,0 +629 @@
 +        self.meters.layout(cx, &self.root, &self.chrome, glass, at, w, &mut self.out)?;
-@@ -929,2 +950,15 @@
+@@ -929,2 +954,15 @@
 -            let (by, on) = if at.is_some() { (2.0 * k, cx.motion.feedback()) } else { (0.0, cx.motion.bounce()) };
 -            f.squeeze(by, on)?;
 +            if cx.motion.reduced {
@@ -3356,9 +3372,9 @@
 +                let (by, on) = if at.is_some() { (2.0 * k, cx.motion.feedback()) } else { (0.0, cx.motion.bounce()) };
 +                f.squeeze(by, on)?;
 +            }
-@@ -932,0 +967 @@
+@@ -932,0 +971 @@
 +        let at = self.in_page(at);
-@@ -963,0 +999,9 @@
+@@ -963,0 +1003,9 @@
 +    fn offset(&self) -> f32 {
 +        self.viewport.as_ref().map_or(0., |v| v.y())
 +    }
@@ -3368,17 +3384,17 @@
 +    pub fn on_calendar(&self, at: Option<(f32,f32)>) -> bool {
 +        self.out.leaves.zip(self.in_page(at)).is_some_and(|(r, (x, y))| r.contains(x, y))
 +    }
-@@ -965,0 +1010 @@
+@@ -965,0 +1014 @@
 +        let y = y + self.offset();
-@@ -975,0 +1021 @@
+@@ -975,0 +1025 @@
 +        let y = y + self.offset();
-@@ -991 +1037 @@
+@@ -991 +1041 @@
 -        Some(self.part(p).map_or(r, |b| r.offset(b.area.x, b.area.y - b.scroll)))
 +        Some(self.part(p).map_or(r, |b| r.offset(b.area.x, b.area.y - b.scroll)).offset(0., -self.offset()))
-@@ -994,0 +1041,2 @@
+@@ -994,0 +1045,2 @@
 +        if self.viewport.as_ref().is_some_and(|v| !v.shown(r)) { return false; }
 +        let r = r.offset(0., self.offset());
-@@ -1001 +1049,6 @@
+@@ -1001 +1053,6 @@
 -        for (b, place) in [(&self.body, Place::Body as fn(usize) -> Place), (&self.day, Place::Day)] {
 +        let mut lists = [(&self.body, Place::Body as fn(usize) -> Place), (&self.day, Place::Day)];
 +        // On short settings sheets the navigation has its own scroll area.
@@ -3386,13 +3402,13 @@
 +            lists.reverse();
 +        }
 +        for (b, place) in lists {
-@@ -1016 +1069 @@
+@@ -1016 +1073 @@
 -        })
 +        }).map(|(r,q)| (r.offset(0., -self.offset()),q))
-@@ -1023 +1076 @@
+@@ -1023 +1080 @@
 -        })
 +        }).map(|r| r.offset(0., -self.offset()))
-@@ -1096 +1149,6 @@
+@@ -1096 +1153,6 @@
 -        }
 +        }?;
 +        let local = self.part(p).map_or(r, |b| r.offset(b.area.x, b.area.y - b.scroll));
@@ -3400,7 +3416,7 @@
 +            v.show(local)?;
 +        }
 +        Ok(())
-@@ -1123,0 +1182,8 @@
+@@ -1123,0 +1186,8 @@
 +        let at = self.in_page(at);
 +        if self.viewport.as_ref().is_some_and(|v| v.active()) {
 +            if let Some(b) = self.list(at).filter(|b| at.is_some_and(|(x,y)| b.area.contains(x,y))) {
@@ -3409,7 +3425,7 @@
 +            }
 +            return self.viewport.as_mut().unwrap().wheel(turn, spring);
 +        }
-@@ -1134,0 +1201,12 @@
+@@ -1134,0 +1205,12 @@
 +        let at = self.in_page(at);
 +        if self.viewport.as_ref().is_some_and(|v| v.active()) {
 +            if let Some(b) = self.list(at).filter(|b| at.is_some_and(|(x,y)| b.area.contains(x,y))) {
@@ -3422,16 +3438,16 @@
 +            }
 +            return self.viewport.as_mut().unwrap().finger(cx, does);
 +        }
-@@ -1143,0 +1222 @@
+@@ -1143,0 +1226 @@
 +        let y = y + self.offset();
-@@ -1157,0 +1237 @@
+@@ -1157,0 +1241 @@
 +        let top = top + self.offset();
-@@ -1179,0 +1260,4 @@
+@@ -1179,0 +1264,4 @@
 +        if let Some(v) = &self.viewport {
 +            let _ = glass.content.Children().and_then(|c| c.Remove(&v.anchor));
 +            return;
 +        }
-@@ -1254,0 +1339,8 @@
+@@ -1254,0 +1343,8 @@
 +    /// Do not re-rasterize the destination lens on every captured move.
 +    /// The next ordinary update resolves it at the actual stopping point.
 +    pub fn drag_to(&mut self, cx: &Cx, r: Rect) -> Result<()> {
@@ -3440,18 +3456,18 @@
 +        Ok(())
 +    }
 +
-@@ -1266 +1358 @@
+@@ -1266 +1362 @@
 -        let sized = (px(r, cx.scale).w, px(r, cx.scale).h) != (self.page.size.w, self.page.size.h);
 +        let sized = (px(r, cx.scale).w, px(r, cx.scale).h) != (self.page.visible.w, self.page.visible.h);
-@@ -1282,0 +1375 @@
+@@ -1282,0 +1379 @@
 +                    next.visible = next.size;
-@@ -1299 +1392,4 @@
+@@ -1299 +1396,4 @@
 -            self.page.paint(cx, &self.glass, what, r, false)?;
 +            let partial = !sized && !other && r == self.rect && dirty & views::topics(what) == views::topic::LEVEL;
 +            if !partial || !self.page.meters.refresh(cx, &self.glass, r, &mut self.page.out, false)? {
 +                self.page.paint(cx, &self.glass, what, r, false)?;
 +            }
-@@ -1316,0 +1413,3 @@
+@@ -1316,0 +1417,3 @@
 +        }
 +        if let Some(v) = &mut next.viewport {
 +            v.go(self.page.offset(), None)?;
@@ -3604,7 +3620,7 @@
 +    };
 +    let viewport = match w {
 +        What::Welcome(_) => ctx.h - 16.,
-+        What::Home | What::Calendar | What::Player | What::Quick(_) | What::Start => crate::layout::room(st, ctx),
++        What::Home | What::Calendar | What::Player | What::Quick(_) | What::Widget(smooth_core::config::Island::Tray) | What::Start => crate::layout::room(st, ctx),
 +        _ => height,
 +    };
 +    (width, height.min(viewport.max(1.)))
@@ -3620,45 +3636,86 @@
 +}
 --- a/crates/shell/src/views/quick.rs
 +++ b/crates/shell/src/views/quick.rs
-@@ -225,0 +226,14 @@
-+/// Keep enough of the inner tile list visible for a complete target and its gap.
+@@ -225,0 +226,44 @@
++/// Keep the touch targets intact on a short screen. Only the space
++/// between groups contracts. Layout, keyboard and pointer share this.
++#[derive(Clone, Copy)]
++struct Spacing {
++    pad: f32,
++    wide: f32,
++    gap: f32,
++    sliders: f32,
++}
++impl Spacing {
++    fn new(st: &State, ctx: Ctx) -> Self {
++        let room = crate::layout::room(st, ctx).min(ctx.h - 24.);
++        let wide = tiles_height(tiles(st, true).len(), WIDE);
++        let sliders = 1. + brightness(st, ctx).is_some() as u8 as f32;
++        let pad = if room < 384. { 12. } else { PAD };
++        let first = pad + wide + sliders * 48. + SMALL.1;
++        let tight = room < 384. && room < first + 4.;
++        Self {
++            pad,
++            wide: if tight { (wide - 4.).max(0.) } else { wide },
++            gap: if tight { 6. } else { 10. },
++            sliders,
++        }
++    }
++    fn fixed(self, st: &State) -> f32 {
++        self.pad * 2. + self.wide + self.sliders * (38. + self.gap) + drives_height(st) + foot_height(st)
++    }
++}
++
++/// Fit one full row plus its gap. If even that would need a second
++/// scroll viewport, scroll the whole panel instead of nesting lists.
 +pub fn content_height(st: &State, ctx: Ctx, q: Quick) -> f32 {
 +    match q {
 +        Quick::Main => {
-+            let sliders = 1.0 + brightness(st, ctx).is_some() as u8 as f32;
-+            let space = if st.mixer { 104. } else { SMALL.1 + 8. };
-+            PAD * 2.0 + tiles_height(tiles(st, true).len(), WIDE) + sliders * 48.0 +
-+                small_height(st).min(space) + drives_height(st) + foot_height(st)
++            let fixed = Spacing::new(st, ctx).fixed(st);
++            let tiles = small_height(st);
++            let minimum = fixed + tiles.min(if st.mixer { 104. } else { SMALL.1 + 8. });
++            if minimum > crate::layout::room(st, ctx) { fixed + tiles } else { minimum }
 +        }
 +        Quick::Power => size(st, Ctx {h: 2048., ..ctx}, q).1.min(392.),
 +        _ => 0.,
 +    }
 +}
 +
-@@ -298 +312,5 @@
+@@ -228,4 +272 @@
+-        Quick::Main => {
+-            let sliders = 1.0 + brightness(st, ctx).is_some() as u8 as f32;
+-            PAD * 2.0 + tiles_height(tiles(st, true).len(), WIDE) + sliders * 48.0 + small_height(st) + drives_height(st) + foot_height(st)
+-        }
++        Quick::Main => Spacing::new(st, ctx).fixed(st) + small_height(st),
+@@ -247 +288,4 @@
+-        Quick::Main => main(ui, a),
++        Quick::Main => {
++            let spacing = Spacing::new(ui.st, ui.ctx);
++            main(ui, ui.p.area().inset(PAD, spacing.pad), spacing);
++        }
+@@ -298 +342,5 @@
 -        ui.chosen(r, 17.0, 0.24);
 +        if ui.p.material && ui.p.control(r, 17.0, smooth_compose::lens::Control::Tile, c.dark) {
 +            ui.p.fill(r, 17.0, c.accent.alpha(0.24));
 +        } else {
 +            ui.chosen(r, 17.0, 0.24);
 +        }
-@@ -309 +327 @@
+@@ -309 +357 @@
 -    ui.p.circle(i.cx(), i.cy(), 18.0, if on { c.accent } else { c.track });
 +    if on { ui.accent_glass(i,18.0); } else { ui.plate(i,18.0,c.track); }
-@@ -325 +343 @@
+@@ -325 +373 @@
 -        ui.p.fill(r, 15.0, c.accent);
 +        ui.accent_glass(r, 15.0);
-@@ -426 +444 @@
+@@ -426 +474 @@
 -        Tile::Screenshot => (None, Act::Url("ms-screenclip:".into())),
 +        Tile::Screenshot => (None, Act::Url("ms-screensketch:".into())),
-@@ -457,2 +475,2 @@
+@@ -457,2 +505,2 @@
 -fn level(ui: &mut Ui, r: Rect, v: f32, text: &str) {
 -    if !ui.st.cfg.quick.percent {
 +pub(crate) fn level(ui: &mut Ui, r: Rect, v: f32, text: &str) {
 +    if ui.retain_levels || !ui.st.cfg.quick.percent {
-@@ -467,0 +486,13 @@
-+}
-+
+@@ -470 +518,14 @@
+-fn main(ui: &mut Ui, mut a: Rect) {
 +/// Shared by the still renderer and the two small retained Composition layers.
 +pub fn meter(ui: &mut Ui, volume: Rect, slide: &Slide, value: f32) {
 +    if let Slide::Brightness(monitor) = slide {
@@ -3670,15 +3727,43 @@
 +    let loud = if st.sound.muted { 0.0 } else { value };
 +    ui.slider(volume, loud, Some(volume_glyph(st)), tr("Volume"), Slide::Volume).alt = Act::Open(What::Quick(Quick::Sound));
 +    level(ui, volume, loud, &if st.sound.muted { tr("Muted").to_string() } else { percent(loud) });
-@@ -483,2 +514 @@
++}
++
++fn main(ui: &mut Ui, mut a: Rect, spacing: Spacing) {
+@@ -473 +534 @@
+-    let mut area = a.cut_top(tiles_height(all.len(), WIDE));
++    let mut area = a.cut_top(spacing.wide);
+@@ -483,3 +544,2 @@
 -        ui.slider(r, s.level, Some(g::SUN), tr("Brightness"), Slide::Brightness(s.monitor));
 -        level(ui, r, s.level, &percent(s.level));
+-        a.cut_top(10.0);
 +        meter(ui, r, &Slide::Brightness(s.monitor), s.level);
-@@ -490,3 +520 @@
++        a.cut_top(spacing.gap);
+@@ -490,4 +550,2 @@
 -    let loud = if st.sound.muted { 0.0 } else { st.sound.volume };
 -    ui.slider(volume, loud, Some(volume_glyph(st)), tr("Volume"), Slide::Volume).alt = Act::Open(What::Quick(Quick::Sound));
 -    level(ui, volume, loud, &if st.sound.muted { tr("Muted").to_string() } else { percent(loud) });
+-    a.cut_top(10.0);
 +    meter(ui, volume, &Slide::Volume, st.sound.volume);
++    a.cut_top(spacing.gap);
+@@ -945,0 +1004,17 @@
++    fn a_short_panel_keeps_targets_whole_and_scrolls_once() {
++        use crate::ui::tests::{screen, state};
++        let mut st = state();
++        let mut ctx = screen(334.);
++        ctx.w = 656.;
++        st.screens = vec![smooth_platform::power::Screen { monitor: ctx.monitor, level: 0.7 }];
++        let spacing = Spacing::new(&st, ctx);
++        let end = spacing.pad + spacing.wide + spacing.sliders * (38. + spacing.gap) + SMALL.1;
++        assert!(end + 4. <= crate::layout::room(&st, ctx));
++        assert_eq!(content_height(&st, ctx, Quick::Main), spacing.fixed(&st) + small_height(&st));
++        ctx.h = 400.8;
++        assert!(content_height(&st, ctx, Quick::Main) <= crate::layout::room(&st,ctx));
++        ctx.h = 501.;
++        let spacing = Spacing::new(&st, ctx);
++        assert_eq!((spacing.pad, spacing.gap), (PAD, 10.));
++    }
++    #[test]
 --- a/crates/shell/src/views/settings.rs
 +++ b/crates/shell/src/views/settings.rs
 @@ -8 +7,0 @@
