@@ -13,6 +13,7 @@ import android.os.Looper
 import android.os.SystemClock
 import android.view.accessibility.AccessibilityNodeInfo
 import androidx.compose.ui.graphics.asAndroidBitmap
+import androidx.core.app.NotificationCompat
 import androidx.test.core.app.ActivityScenario
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
@@ -967,8 +968,22 @@ class SessionTest {
                 assertTrue(notification.extras.getBoolean(android.app.Notification.EXTRA_CHRONOMETER_COUNT_DOWN))
                 assertEquals(60_000L, notification.timeoutAfter)
                 assertEquals(android.app.Notification.VISIBILITY_PRIVATE, notification.visibility)
-                assertTrue(notification.contentIntent.isActivity)
-                if (Build.VERSION.SDK_INT >= 31) assertTrue(notification.contentIntent.isImmutable)
+                assertNotNull(notification.contentIntent)
+                if (Build.VERSION.SDK_INT >= 31) {
+                    assertTrue(notification.contentIntent.isActivity && notification.contentIntent.isImmutable)
+                }
+                if (Build.VERSION.SDK_INT >= 36) {
+                    val candidate = host.countdownNotification(60_000, true)
+                    // Android's direct getter requires 36.1. AndroidX reads the
+                    // request extra on all versions, including the first 36 image.
+                    assertFalse(NotificationCompat.isRequestPromotedOngoing(notification))
+                    assertTrue(NotificationCompat.isRequestPromotedOngoing(candidate))
+                    val eligible = candidate.hasPromotableCharacteristics()
+                    if (Build.VERSION.SDK_INT_FULL >= Build.VERSION_CODES_FULL.BAKLAVA_1) {
+                        assertTrue("Android should recognize the countdown template", eligible)
+                    }
+                    report("Android countdown SDK=${Build.VERSION.SDK_INT_FULL} eligible=$eligible")
+                }
                 scenario.recreate()
                 scenario.onActivity { host = it }
                 visible("Live activity, Home countdown")
@@ -1024,7 +1039,20 @@ class SessionTest {
                 assertTrue(posted.extras.getBoolean(android.app.Notification.EXTRA_CHRONOMETER_COUNT_DOWN))
                 assertTrue(posted.timeoutAfter in 1L..300_000L)
                 assertEquals(android.app.Notification.VISIBILITY_PRIVATE, posted.visibility)
-                assertTrue(posted.contentIntent.isActivity && posted.contentIntent.isImmutable)
+                if (Build.VERSION.SDK_INT >= 31) {
+                    assertTrue(posted.contentIntent.isActivity && posted.contentIntent.isImmutable)
+                }
+                if (Build.VERSION.SDK_INT >= 36) {
+                    val allowed = manager.canPostPromotedNotifications()
+                    val promoted = posted.flags and android.app.Notification.FLAG_PROMOTED_ONGOING != 0
+                    val requested = NotificationCompat.isRequestPromotedOngoing(posted)
+                    val eligible = host.countdownNotification(60_000, true).hasPromotableCharacteristics()
+                    assertEquals(allowed && eligible, requested)
+                    if (requested) assertTrue(posted.hasPromotableCharacteristics())
+                    if (promoted) assertTrue("Only promote after a request", requested)
+                    report("Android countdown allowed=$allowed eligible=$eligible " +
+                        "requested=$requested promoted=$promoted")
+                }
                 // Simulate removal of the launcher's own row. Keep the
                 // in-app timer but do not post it again on return.
                 manager.cancel(row.id)

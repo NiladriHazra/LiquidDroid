@@ -110,7 +110,12 @@ private fun Context.postCountdown(timer: Countdown): Boolean = runCatching {
     })
     val left = timer.remaining(SystemClock.elapsedRealtime())
     if (left == 0L) return false
-    val notification = countdownNotification(left, canPromoteCountdown())
+    val promote = canPromoteCountdown()
+    val candidate = countdownNotification(left, promote)
+    // Early Android 16 releases can recognize a different set of templates.
+    // The ordinary chronometer remains available without a promotion request.
+    val notification = if (promote && Build.VERSION.SDK_INT >= 36 && !candidate.hasPromotableCharacteristics())
+        countdownNotification(left, false) else candidate
     if (Build.VERSION.SDK_INT >= 33 &&
         checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) return false
     manager.notify(TimerId, notification)
