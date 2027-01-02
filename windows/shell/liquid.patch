@@ -2078,11 +2078,15 @@
 +                } else {
 +                    self.enter_preview();
 +                }
-@@ -2104 +2122,2 @@
+@@ -1778,2 +1796 @@
+-                    st.sound = s;
+-                    self.dirty |= topic::SOUND;
++                    self.dirty |= crate::controls::accept_sound(&mut st.sound, s);
+@@ -2104 +2121,2 @@
 -            Msg::Wallpaper(small, accent, blurred) => {
 +            Msg::Wallpaper(turn, small, accent, blurred) => {
 +                if !jobs::current_wall(turn) { return; }
-@@ -2106 +2125,9 @@
+@@ -2106 +2124,9 @@
 -                let glass = replace_pictures(&mut self.walls, blurred);
 +                let glass = blurred.len() != self.walls.len() || blurred.iter().any(|(id,key,p,_)|
 +                    self.walls.get(id).is_none_or(|prev| prev.key != *key || prev.wall.bgra != p.bgra));
@@ -2093,17 +2097,17 @@
 +                        (id, crate::plates::Ready {key,wall,controls})
 +                    }).collect();
 +                }
-@@ -2108 +2135 @@
+@@ -2108 +2134 @@
 -                if accent != st.accent || glass {
 +                if accent != st.accent || glass || other {
-@@ -2180,5 +2207 @@
+@@ -2180,5 +2206 @@
 -        let dark = match cfg.look.theme {
 -            Theme::Dark => true,
 -            Theme::Light => false,
 -            Theme::Auto => sys.dark,
 -        };
 +        let dark = smooth_core::appearance::dark(cfg.look.theme, sys.dark);
-@@ -2215 +2238,6 @@
+@@ -2215 +2237,6 @@
 -        self.st.cfg.look.glass == Glass::Wallpaper || (self.st.cfg.look.glass == Glass::Live && (!util::live_glass() || self.st.saving()))
 +        matches!(self.st.cfg.look.glass,Glass::Wallpaper | Glass::Clear) || (self.st.cfg.look.glass == Glass::Live && (!util::live_glass() || self.st.saving()))
 +    }
@@ -2111,19 +2115,19 @@
 +        use smooth_compose::material::Finish;
 +        if self.st.cfg.look.glass == Glass::Clear { Finish::Clear }
 +        else if self.wallpaper_glass() { Finish::Regular } else { Finish::Live }
-@@ -2217,0 +2246 @@
+@@ -2217,0 +2245 @@
 +        self.cancel(Tick::Restyle);
-@@ -2219 +2248 @@
+@@ -2219 +2247 @@
 -        let use_wall = self.wallpaper_glass();
 +        let finish = self.finish();
-@@ -2221,2 +2250,4 @@
+@@ -2221,2 +2249,4 @@
 -            let wall = self.walls.get(&s.m.id).filter(|_| use_wall);
 -            let _ = s.restyle(&self.st, self.motion, solid, wall);
 +            // A reused HMONITOR need not have the same size, origin or DPI.
 +            let key = s.plate_key(finish,self.st.pal.dark);
 +            let plate = self.walls.get(&s.m.id).filter(|p|p.key == key);
 +            let _ = s.restyle(&self.st, self.motion, solid, finish, plate);
-@@ -2227,5 +2258,5 @@
+@@ -2227,5 +2257,5 @@
 -        let glass = self.wallpaper_glass();
 -        // The accent colour needs the main screen only.
 -        let n = if glass || self.st.cfg.bar.zone(Island::Wallpaper).is_some() { self.screens.len() } else { 1 };
@@ -2134,31 +2138,31 @@
 +        let n = if !solid || self.st.cfg.bar.zone(Island::Wallpaper).is_some() { self.screens.len() } else { 1 };
 +        let screens = self.screens.iter().take(n).map(|s| (s.display.id, s.display.x, s.display.y, s.plate_key(finish,self.st.pal.dark))).collect();
 +        jobs::wallpaper(&self.link, screens, solid);
-@@ -2250,0 +2282,6 @@
+@@ -2250,0 +2281,6 @@
 +        let beside = self.beside();
 +        let screens: Vec<_> = self.monitors().into_iter().map(|display| {
 +            let old = self.screens.iter().find(|s|s.display == display);
 +            let view = Overlay::viewport(&display,beside,old);
 +            (display, view)
 +        }).collect();
-@@ -2254 +2291 @@
+@@ -2254 +2290 @@
 -        for m in self.monitors() {
 +        for (display,m) in screens {
-@@ -2256 +2293 @@
+@@ -2256 +2292 @@
 -            self.screens.push(Overlay::new(&self.gfx, &self.st, &m, full == Some(m.id), game)?);
 +            self.screens.push(Overlay::new(&self.gfx, &self.st, &display, &m, full == Some(m.id), game)?);
-@@ -2282 +2319 @@
+@@ -2282 +2318 @@
 -            now.len() == self.screens.len() && now.iter().zip(&self.screens).all(|(a, b)| *a == b.m)
 +            now.len() == self.screens.len() && now.iter().zip(&self.screens).all(|(a, b)| *a == b.display && Overlay::viewport(a,self.beside(),Some(b)) == b.m)
-@@ -2439,2 +2476,2 @@
+@@ -2439,2 +2475,2 @@
 -        let on = !self.run.trial && !self.game;
 -        let win_only = !self.run.trial && self.game && g.win_key;
 +        let on = !self.run.trial && !self.run.hands_off && !self.game;
 +        let win_only = !self.run.trial && !self.run.hands_off && self.game && g.win_key;
-@@ -2444 +2481 @@
+@@ -2444 +2480 @@
 -        let alt_tab = !self.run.trial && g.alt_tab;
 +        let alt_tab = !self.run.trial && !self.run.hands_off && g.alt_tab;
-@@ -2460,0 +2498,35 @@
+@@ -2460,0 +2497,35 @@
 +    // Explorer owns the real notification area. Reveal it without capturing
 +    // other programs' icon messages, and without persisting any preference.
 +    pub fn toggle_taskbar(&mut self) {
@@ -2194,7 +2198,7 @@
 +        self.after(Tick::Display, 500);
 +        true
 +    }
-@@ -2463,5 +2535,15 @@
+@@ -2463,5 +2534,15 @@
 -        self.take_keys();
 -        let g = &self.st.cfg.general;
 -        let on = !self.run.trial;
@@ -2215,39 +2219,39 @@
 +                return;
 +            }
 +            self.st.replacing = true;
-@@ -2469,3 +2550,0 @@
+@@ -2469,3 +2549,0 @@
 -            // Better before there is a tray host of ours in between, but not at any price.
 -            taskbar::finish(Duration::from_millis(300));
 -            tray::start(self.link.post(Msg::Tray));
-@@ -2475 +2553,0 @@
+@@ -2475 +2552,0 @@
 -            taskbar::give_back(Duration::ZERO);
-@@ -2477,3 +2555,2 @@
+@@ -2477,3 +2554,2 @@
 -            self.st.badges.clear();
 -            self.st.progress.clear();
 -        }
 +        }
 +        self.take_keys();
-@@ -2480,0 +2558,5 @@
+@@ -2480,0 +2557,5 @@
 +        if was != self.st.replacing { self.after(Tick::Display, 250); }
 +    }
 +
 +    fn beside(&self) -> bool {
 +        self.run.trial || self.run.hands_off || !self.st.cfg.general.replace_taskbar || self.st.reveal_tray
-@@ -2489 +2571 @@
+@@ -2489 +2570 @@
 -        let on = c.bar.reserve_space && c.general.replace_taskbar && !self.run.trial && !self.xbox;
 +        let on = c.bar.reserve_space && self.st.replacing && !self.st.reveal_tray && !self.xbox;
-@@ -2822 +2904 @@
+@@ -2822 +2903 @@
 -        (util::monitor_at(x, y) == s.m.id).then(|| s.off_edge((x, y)))
 +        s.off_edge((x, y))
-@@ -2996,3 +3077,0 @@
+@@ -2996,3 +3076,0 @@
 -        if matches!(w, What::Quick(Quick::Main | Quick::Tray) | What::Widget(Island::Tray)) {
 -            tray::ask_again();
 -        }
-@@ -3126,0 +3206,3 @@
+@@ -3126,0 +3205,3 @@
 +    pub fn current_window(&self,h:isize)->bool{
 +        self.st.wins.iter().find(|w|w.hwnd==h).is_some_and(|w|wins::current(h,w.pid))
 +    }
-@@ -3742,5 +3824,11 @@
+@@ -3742,5 +3823,11 @@
 -            self.look();
 -            if (was.look.glass, was.look.saving) != (now.look.glass, now.look.saving) {
 -                self.wallpaper();
@@ -2264,7 +2268,7 @@
 +                }
 +                self.after(Tick::Restyle, 25);
 +            }
-@@ -3963 +4051 @@
+@@ -3963 +4050 @@
 -            self.rooms.clone().follow_soon();
 +            if self.st.replacing && !self.st.reveal_tray { self.rooms.clone().follow_soon(); }
 --- a/crates/shell/src/guard.rs
@@ -2428,20 +2432,37 @@
 -        let v = if thick { (x - r.x - r.h / 2.0) / (r.w - r.h) } else { (x - r.x) / r.w };
 -        self.slide_to(s, v.clamp(0.0, 1.0));
 +        self.slide_to(s, crate::controls::value_at(r, thick, self.leftward(s), x));
-@@ -930 +932 @@
+@@ -925,4 +927,3 @@
+-                if self.st.sound.muted && v > 0.0 {
+-                    let _ = self.to.audio.send(audio::Cmd::ToggleMute);
+-                }
+-                (self.st.sound.volume, self.st.sound.muted) = (v, false);
++                // The worker sets both level and mute. Do not queue a second
++                // toggle, which would briefly expose the previous volume.
++                self.dirty |= crate::controls::volume(&mut self.st.sound, v);
+@@ -930 +930,0 @@
+-                self.dirty |= topic::SOUND;
+@@ -945 +945 @@
 -                self.dirty |= topic::SOUND;
 +                self.dirty |= topic::LEVEL;
-@@ -945 +947 @@
--                self.dirty |= topic::SOUND;
-+                self.dirty |= topic::LEVEL;
-@@ -1164 +1166 @@
+@@ -1164 +1164 @@
 -        let leaves = self.screens[n].surface(slot).filter(|s| s.page.out.leaves.zip(s.local(x, y)).is_some_and(|(r, (x, y))| r.contains(x, y)));
 +        let leaves = self.screens[n].surface(slot).filter(|s| s.page.on_calendar(s.local(x, y)));
-@@ -1511,2 +1513 @@
+@@ -1242,4 +1242,2 @@
+-        self.st.sound.volume = (self.st.sound.volume + steps as f32 / 100.0).clamp(0.0, 1.0);
+-        if steps > 0 {
+-            self.st.sound.muted = false;
+-        }
++        let level = ((self.st.sound.volume * 100.).round() + steps as f32) / 100.;
++        self.dirty |= crate::controls::volume(&mut self.st.sound, level);
+@@ -1252 +1250 @@
+-        self.dirty |= topic::SOUND | topic::PILL;
++        self.dirty |= topic::LEVEL | topic::PILL;
+@@ -1511,2 +1509 @@
 -                        let admin = h.more.iter().find(|m| ctrl && matches!(m.2, Act::Admin(_))).map(|m| m.2.clone());
 -                        self.act(admin.unwrap_or(h.act), self.keyboard());
 +                        self.act(h.act, self.keyboard());
-@@ -1844,7 +1845 @@
+@@ -1844,7 +1841 @@
 -            Key::Tray => {
 -                let here = self.here();
 -                let arrow = self.screens.iter().any(|s| s.m.id == here && !crate::views::bar::other_tray(&self.st, s.ctx).is_empty());
@@ -2450,14 +2471,16 @@
 -                self.focus_tray = true;
 -            }
 +            Key::Tray => self.toggle_taskbar(),
-@@ -1898 +1893 @@
+@@ -1862,0 +1854 @@
++                self.dirty |= topic::SOUND;
+@@ -1898 +1890 @@
 -            VK_S if shift => "ms-screenclip:".into(),
 +            VK_S if shift => "ms-screensketch:".into(),
-@@ -1956,0 +1952 @@
+@@ -1956,0 +1949 @@
 +        if !self.current_window(h) { self.windows(); return; }
-@@ -1979,0 +1976 @@
+@@ -1979,0 +1973 @@
 +        if !self.current_window(h) { self.windows(); return; }
-@@ -2008 +2005,15 @@
+@@ -2008 +2002,15 @@
 -            VK_UP | VK_DOWN => return self.go_switcher(if k == VK_UP { -1.0 } else { 1.0 }),
 +            VK_UP | VK_DOWN | VK_PRIOR | VK_NEXT => {
 +                let Some((n, _)) = self.front() else { return };
@@ -2474,7 +2497,7 @@
 +                }
 +                return;
 +            }
-@@ -2019,2 +2030,4 @@
+@@ -2019,2 +2027,4 @@
 -                if i < self.st.switch.len() {
 -                    self.st.selected = i;
 +                let Some((n, _)) = self.front() else { return };
@@ -3375,14 +3398,12 @@
 @@ -419 +428 @@
 -            self.p.fill(t, 12.0, self.c.accent);
 +            self.cap(t, 12.0, self.c.accent);
-@@ -430,5 +439,7 @@
--        self.plate(r, q, self.c.track);
+@@ -431,4 +440,6 @@
 -        let fill = rect(r.x, r.y, (r.h + (r.w - r.h) * v).max(r.h), r.h);
 -        self.p.fill(fill, q, self.c.accent);
 -        if let Some(gl) = glyph {
 -            self.p.icon(gl, rect(r.x, r.y, r.h, r.h), (r.h * 0.44).min(17.0), self.c.on_accent);
 +        if !self.retain_levels {
-+            self.plate(r, q, self.c.track);
 +            let fill = rect(r.x, r.y, (r.h + (r.w - r.h) * v).max(r.h), r.h);
 +            self.cap(fill, q, self.c.accent);
 +            if let Some(gl) = glyph {
@@ -3499,8 +3520,10 @@
 @@ -426 +440 @@
 -        Tile::Screenshot => (None, Act::Url("ms-screenclip:".into())),
 +        Tile::Screenshot => (None, Act::Url("ms-screensketch:".into())),
-@@ -458 +472 @@
+@@ -457,2 +471,2 @@
+-fn level(ui: &mut Ui, r: Rect, v: f32, text: &str) {
 -    if !ui.st.cfg.quick.percent {
++pub(crate) fn level(ui: &mut Ui, r: Rect, v: f32, text: &str) {
 +    if ui.retain_levels || !ui.st.cfg.quick.percent {
 @@ -467,0 +482,13 @@
 +}
