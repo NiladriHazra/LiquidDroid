@@ -1,5 +1,6 @@
 package dev.liquiddroid.launcher
 
+import android.os.Build
 import android.view.WindowManager
 import androidx.activity.compose.BackHandler
 import androidx.lifecycle.Lifecycle
@@ -90,10 +91,11 @@ internal fun NotificationSettings(home: Home, back: () -> Unit) {
                 HomeGroup {
                     val message = when {
                         !visible -> "Alerts hidden"
-                        !granted -> "Access is off. Connect Alerts to open or dismiss notifications here."
+                        !granted -> "Access is off. Connect Alerts to see recent notifications here."
                         alerts == null -> "Waiting for Android to connect Alerts"
                         alerts.isNullOrEmpty() -> "No active alerts"
                         shown.isEmpty() -> "No matching alerts"
+                        Build.VERSION.SDK_INT < 31 -> "Open alerts from the Android notification shade."
                         else -> "Recent alerts"
                     }
                     Text(message,
