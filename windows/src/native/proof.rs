@@ -43,7 +43,10 @@ fn print_client(h: HWND, name: &str) -> Result<(), String> {
         std::ptr::write_bytes(pixels.cast::<u8>(), 0, size as usize);
         let previous = SelectObject(dc, bitmap.into());
         FillRect(dc, &r, GetSysColorBrush(COLOR_BTNFACE));
-        // DefWindowProc offsets child printing by the non-client frame.
+        // Background erasure uses client coordinates. DefWindowProc then
+        // offsets child printing by the non-client frame during WM_PRINT.
+        // Erase the entire buffer before changing the viewport origin.
+        SendMessageW(h, WM_ERASEBKGND, Some(WPARAM(dc.0 as usize)), None);
         let _ = SetViewportOrgEx(dc, frame.left - origin.x, frame.top - origin.y, None);
         SendMessageW(
             h,
@@ -60,6 +63,14 @@ fn print_client(h: HWND, name: &str) -> Result<(), String> {
         let _ = DeleteDC(dc);
         data
     };
+    if matches!(name, "regular" | "dark" | "expanded") {
+        let colors = DIALOG.with(|c| theme::Palette::resolve(c.borrow().as_ref().unwrap().access));
+        let [r, g, b, _] = colors.face.to_le_bytes();
+        let corner = &bytes[bytes.len() - 4..];
+        if corner[..3] != [b, g, r] {
+            return Err("Client background did not reach the final pixel".into());
+        }
+    }
     // A dark contrast theme can invert both the face and the lettering.
     // Compare the print with the same system brush used to initialize it.
     let [r, g, b, _] = unsafe { GetSysColor(COLOR_BTNFACE) }.to_le_bytes();
@@ -184,21 +195,71 @@ fn resize_probe(h: HWND) -> Result<(), String> {
     let outer = bounds(h)?;
     let lens = unsafe { GetDlgItem(Some(h), SAMPLE) }.map_err(|e| e.to_string())?;
     let start = bounds(lens)?;
-    for delta in [80, 0] {
+    let list = unsafe { GetDlgItem(Some(h), WINDOWS) }.map_err(|e| e.to_string())?;
+    let list_height = || {
+        let mut r = RECT::default();
+        unsafe {
+            SendMessageW(
+                list,
+                CB_GETDROPPEDCONTROLRECT,
+                None,
+                Some(LPARAM((&raw mut r) as isize)),
+            )
+        };
+        r.bottom - r.top
+    };
+    let min = DIALOG.with(|c| {
+        c.borrow()
+            .as_ref()
+            .unwrap()
+            .layout
+            .as_ref()
+            .unwrap()
+            .minimum(h)
+    });
+    let short = min.y - (outer.bottom - outer.top);
+    for delta in [80, short, 0] {
         unsafe {
             SetWindowPos(
                 h,
                 None,
                 0,
                 0,
-                outer.right - outer.left + delta,
+                outer.right - outer.left + delta.max(0),
                 outer.bottom - outer.top + delta,
                 SWP_NOZORDER | SWP_NOMOVE | SWP_NOACTIVATE,
             )
         }
         .map_err(|e| e.to_string())?;
         let end = bounds(lens)?;
-        if delta == 0 {
+        let field = bounds(list)?;
+        if list_height() <= field.bottom - field.top {
+            return Err("Resize collapsed the window list".into());
+        }
+        if delta < 0 {
+            let mut client = RECT::default();
+            let mut origin = POINT::default();
+            unsafe {
+                GetClientRect(h, &mut client).map_err(|e| e.to_string())?;
+                ClientToScreen(h, &mut origin)
+                    .ok()
+                    .map_err(|e| e.to_string())?;
+            }
+            for id in (110..=136).chain([2]) {
+                let child = unsafe { GetDlgItem(Some(h), id) }.map_err(|e| e.to_string())?;
+                let r = bounds(child)?;
+                if r.top < origin.y
+                    || r.bottom > origin.y + client.bottom
+                    || r.bottom <= r.top
+                    || r.left < origin.x
+                    || r.right > origin.x + client.right
+                    || r.right <= r.left
+                {
+                    return Err(format!("Control {id} outside the compact client"));
+                }
+            }
+            print_client(h, "compact")?;
+        } else if delta == 0 {
             if end != start {
                 return Err("Layout drift after restore".into());
             }

@@ -116,3 +116,89 @@ pub fn heading(item: &DRAWITEMSTRUCT, colors: Palette) {
         }
     }
 }
+
+pub fn row_height(h: HWND) -> u32 {
+    let dpi = unsafe { windows::Win32::UI::HiDpi::GetDpiForWindow(h) }.max(96);
+    (dpi * 26).div_ceil(96)
+}
+pub fn size_combo(h: HWND) {
+    let height = row_height(h);
+    unsafe {
+        for index in [usize::MAX, 0] {
+            SendDlgItemMessageW(
+                h,
+                WINDOWS,
+                CB_SETITEMHEIGHT,
+                WPARAM(index),
+                LPARAM(height as isize),
+            );
+        }
+    }
+}
+
+// CBS_HASSTRINGS retains the normal keyboard, type-ahead and accessibility
+// behavior. Only the list row and the selected label are painted here.
+pub fn window_label(item: &DRAWITEMSTRUCT, access: Access) {
+    use windows::Win32::UI::Controls::{
+        ODS_COMBOBOXEDIT, ODS_DISABLED, ODS_FOCUS, ODS_NOFOCUSRECT, ODS_SELECTED,
+    };
+    let colors = Palette::resolve(access);
+    let dc = item.hDC;
+    let selected = item.itemState.0 & ODS_SELECTED.0 != 0
+        && (item.itemState.0 & ODS_COMBOBOXEDIT.0 == 0 || !access.effects);
+    let disabled = item.itemState.0 & ODS_DISABLED.0 != 0;
+    let mut rect = item.rcItem;
+    unsafe {
+        let saved = SaveDC(dc);
+        if saved == 0 {
+            return;
+        }
+        let (bg, ink) = if selected {
+            (
+                GetSysColor(COLOR_HIGHLIGHT),
+                GetSysColor(COLOR_HIGHLIGHTTEXT),
+            )
+        } else if !access.effects {
+            (GetSysColor(COLOR_WINDOW), GetSysColor(COLOR_WINDOWTEXT))
+        } else if access.dark {
+            (0x342e28, colors.ink)
+        } else {
+            (0xffffff, colors.ink)
+        };
+        SetDCBrushColor(dc, COLORREF(bg));
+        FillRect(dc, &rect, HBRUSH(GetStockObject(DC_BRUSH).0));
+        let index = item.itemID as usize;
+        if item.itemID != u32::MAX {
+            let length = SendMessageW(item.hwndItem, CB_GETLBTEXTLEN, Some(WPARAM(index)), None).0;
+            // Strings are held in this dialog's own fixed-string combo.
+            // No message pump or foreign call can replace a row in between.
+            if (1..=65535).contains(&length) {
+                let mut label = vec![0u16; length as usize + 1];
+                let n = SendMessageW(
+                    item.hwndItem,
+                    CB_GETLBTEXT,
+                    Some(WPARAM(index)),
+                    Some(LPARAM(label.as_mut_ptr() as isize)),
+                )
+                .0;
+                if n > 0 && n <= length {
+                    SetBkMode(dc, TRANSPARENT);
+                    SetTextColor(dc, COLORREF(if disabled { colors.muted } else { ink }));
+                    let space = (rect.bottom - rect.top) / 4;
+                    rect.left += space;
+                    rect.right -= space;
+                    DrawTextW(
+                        dc,
+                        &mut label[..n as usize],
+                        &mut rect,
+                        DT_VCENTER | DT_SINGLELINE | DT_END_ELLIPSIS | DT_NOPREFIX,
+                    );
+                }
+            }
+        }
+        if item.itemState.0 & ODS_FOCUS.0 != 0 && item.itemState.0 & ODS_NOFOCUSRECT.0 == 0 {
+            let _ = DrawFocusRect(dc, &item.rcItem);
+        }
+        let _ = RestoreDC(dc, saved);
+    }
+}

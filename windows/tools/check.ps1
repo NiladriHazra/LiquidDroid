@@ -17,7 +17,7 @@ try {
 cargo test --locked
 # The test-only dialog renders its own client area into a memory DC.
 Add-Type -AssemblyName System.Drawing
-foreach ($state in @('system','regular','dark','clear','drag','expanded','effects-off')) {
+foreach ($state in @('system','regular','dark','clear','drag','compact','expanded','effects-off')) {
     $image = [System.Drawing.Image]::FromFile((Resolve-Path "target/dialog/$state.bmp").Path)
     try {
         $image.Save("$proof/dialog-$state.png", [System.Drawing.Imaging.ImageFormat]::Png)

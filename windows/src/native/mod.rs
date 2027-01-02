@@ -893,9 +893,16 @@ unsafe extern "system" fn proc(h: HWND, msg: u32, w: WPARAM, l: LPARAM) -> isize
             return 1;
         }
     }
-    if matches!(msg, WM_CTLCOLORDLG | WM_CTLCOLORSTATIC | WM_CTLCOLORBTN)
-        && w.0 != 0
-        && (msg == WM_CTLCOLORDLG || unsafe { GetDlgCtrlID(HWND(l.0 as _)) } != WINDOWS)
+    if msg == WM_MEASUREITEM && w.0 == WINDOWS as usize && l.0 != 0 {
+        // Windows measures the owner-drawn combo before WM_INITDIALOG.
+        let item = unsafe { &mut *(l.0 as *mut windows::Win32::UI::Controls::MEASUREITEMSTRUCT) };
+        item.itemHeight = theme::row_height(h);
+        return 1;
+    }
+    if matches!(
+        msg,
+        WM_CTLCOLORDLG | WM_CTLCOLORSTATIC | WM_CTLCOLORBTN | WM_CTLCOLORLISTBOX
+    ) && w.0 != 0
     {
         return DIALOG.with(|c| {
             c.try_borrow()
@@ -932,7 +939,7 @@ unsafe extern "system" fn proc(h: HWND, msg: u32, w: WPARAM, l: LPARAM) -> isize
         }
     }
     if msg == WM_DRAWITEM
-        && matches!(w.0 as i32, 2 | REFRESH | APPLY | RESTORE | 116..=120 | 125..=130 | 132 | 134 | 136)
+        && matches!(w.0 as i32, 2 | WINDOWS | REFRESH | APPLY | RESTORE | 116..=120 | 125..=130 | 132 | 134 | 136)
         && l.0 != 0
     {
         // WM_DRAWITEM supplies a valid, borrowed DRAWITEMSTRUCT for this callback.
@@ -941,7 +948,9 @@ unsafe extern "system" fn proc(h: HWND, msg: u32, w: WPARAM, l: LPARAM) -> isize
             let dialog = cell.try_borrow().ok();
             let dialog = dialog.as_deref().and_then(Option::as_ref);
             let access = dialog.map(|d| d.access).unwrap_or_default();
-            if matches!(w.0 as i32, 125..=127 | 132 | 134) {
+            if w.0 == WINDOWS as usize {
+                theme::window_label(item, access);
+            } else if matches!(w.0 as i32, 125..=127 | 132 | 134) {
                 theme::heading(item, theme::Palette::resolve(access));
             } else {
                 button::paint(item, dialog);
@@ -962,17 +971,23 @@ unsafe extern "system" fn proc(h: HWND, msg: u32, w: WPARAM, l: LPARAM) -> isize
             0
         });
     }
-    if msg == WM_DPICHANGED {
+    if matches!(msg, WM_INITDIALOG | WM_DPICHANGED | WM_DISPLAYCHANGE) {
         // Run after DefDlgProc has applied the suggested rect and updated fonts.
         unsafe {
             let _ = PostMessageW(Some(h), layout::REFLOW, WPARAM(0), LPARAM(0));
         }
+    }
+    if msg == WM_INITDIALOG || msg == layout::REFLOW {
+        theme::size_combo(h);
     }
     if (msg == WM_SIZE && w.0 != SIZE_MINIMIZED as usize) || msg == layout::REFLOW {
         DIALOG.with(|cell| {
             if let Ok(state) = cell.try_borrow()
                 && let Some(layout) = state.as_ref().and_then(|d| d.layout.as_ref())
             {
+                if msg == layout::REFLOW {
+                    layout.fit_work_area(h);
+                }
                 layout.arrange(h);
             }
         });
