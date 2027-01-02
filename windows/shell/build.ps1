@@ -80,6 +80,24 @@ if ($Night -and $Lagoon -and $Reference) {
     Invoke-ShellFrame power battery dark $Night 2 @('regular','viewport=640x400')
     Invoke-ShellFrame settings-look laptop light $Lagoon 1.5 @('regular','viewport=853x480')
     Invoke-ShellFrame settings-look look dark $Night 1.5 @('regular')
+    # The same work area at two display scales. Render one panel with
+    # the bar at its real origin. No host monitor or desktop readback.
+    Invoke-ShellFrame bar proof-bar-984 light $Lagoon 1 @('regular','desktop','viewport=984x501')
+    Invoke-ShellFrame quick proof-quick-984 dark $Night 1 @('regular','desktop','viewport=984x501')
+    Invoke-ShellFrame settings-look proof-look-984 light $Lagoon 1 @('regular','desktop','viewport=984x501')
+    Invoke-ShellFrame settings-look proof-look-984-125 dark $Night 1.25 @('regular','desktop','viewport=787.2x400.8')
+    Invoke-ShellFrame settings-look proof-opaque-984 light $Lagoon 1.25 @('opaque','still','desktop','viewport=787.2x400.8')
+    Invoke-ShellFrame settings-look proof-look-1440 dark $Night 1 @('regular','desktop','viewport=1440x900')
+    Invoke-ShellFrame settings-look proof-look-1440-150 light $Lagoon 1.5 @('regular','desktop','viewport=960x600')
+    Invoke-ShellFrame start proof-start-1440 light $Lagoon 1 @('regular','desktop','viewport=1440x900')
+    Invoke-ShellFrame home proof-home-1440 dark $Night 1.5 @('regular','desktop','viewport=960x600')
+    foreach ($frame in Get-ChildItem "$proof/shell-proof-*.png") {
+        $png = [IO.File]::ReadAllBytes($frame.FullName)
+        $w = [Net.IPAddress]::NetworkToHostOrder([BitConverter]::ToInt32($png, 16))
+        $h = [Net.IPAddress]::NetworkToHostOrder([BitConverter]::ToInt32($png, 20))
+        $expected = if ($frame.Name -match '-984') { '984x501' } else { '1440x900' }
+        if ("${w}x${h}" -ne $expected) { throw "Unexpected size for $($frame.Name) at ${w}x${h}" }
+    }
     Invoke-ShellFrame chart optics light $Lagoon 1.875 @("`"reference=$Reference`"","`"report=$proof/optics.csv`"")
     Get-Content "$proof/optics.csv"
     Get-Content "$proof/control-optics.csv"

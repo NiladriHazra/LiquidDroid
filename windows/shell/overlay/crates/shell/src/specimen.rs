@@ -128,6 +128,83 @@ pub(super) fn surface(
     p.stroke(r, radius, 1. / dpi, st.pal.rim);
 }
 
+/// A single real panel and the bar at the requested work-area size. Use
+/// the shell's own sizes and placement rules. Only the supplied fixture
+/// image and demo state are available to this offscreen render.
+pub(super) fn desktop(
+    gfx: &Rc<Gfx>,
+    st: &State,
+    scale: f32,
+    (w, h): (f32, f32),
+    panel: Option<&What>,
+) -> Result<(u32, u32, Vec<u8>)> {
+    use crate::overlay::{grows_from, in_the_middle, panel_owner};
+    let mut ctx = Ctx {
+        apps: 10,
+        monitor: 1,
+        w,
+        h,
+    };
+    let (pw, ph) = ((w * scale).round() as u32, (h * scale).round() as u32);
+    let size = |what: &What, ctx| views::size(st, &gfx.shared, ctx, what);
+    let grown = panel.and_then(|what| Some((grows_from(st, what)?, size(what, ctx))));
+    let places = layout::islands(st, &gfx.shared, &mut ctx, grown);
+    let invalid = || {
+        windows::core::Error::new(
+            windows::Win32::Foundation::E_INVALIDARG,
+            "The desktop fixture needs an image and a supported panel with a visible opener.",
+        )
+    };
+    let recipe = finish(st);
+    let wall = st.wallpaper.as_ref().ok_or_else(invalid)?;
+    let mut layers = Vec::with_capacity(places.len() + 1);
+    for &(island, r) in &places {
+        let what = match (panel, grown) {
+            (Some(what), Some((owner, _))) if island == owner => what.clone(),
+            _ => What::Island(island),
+        };
+        layers.push((what, r));
+    }
+    if let Some(what) = panel.filter(|_| grown.is_none()) {
+        let sz = size(what, ctx);
+        let r = if in_the_middle(what) {
+            layout::middle(ctx, sz)
+        } else {
+            let owner = panel_owner(what).ok_or_else(invalid)?;
+            let from = places
+                .iter()
+                .find(|(i, _)| *i == owner)
+                .ok_or_else(invalid)?
+                .1;
+            layout::popover(st, ctx, from, sz)
+        };
+        layers.push((what.clone(), r));
+    }
+    if panel.is_some_and(|wanted| !layers.iter().any(|(what, _)| what == wanted)) {
+        return Err(invalid());
+    }
+    let films = st
+        .look
+        .transparency
+        .then(|| frost(wall, recipe, st.pal.dark, w, h, scale));
+    let px = gfx.offscreen(pw, ph, scale, |p| {
+        p.image(wall, p.area(), 0., 1.);
+        for (what, r) in &layers {
+            surface(
+                p,
+                st,
+                *r,
+                views::radius(what, r.h),
+                films.as_ref(),
+                recipe,
+                false,
+            );
+            view(p, st, ctx, what, *r);
+        }
+    })?;
+    Ok((pw, ph, px))
+}
+
 /// A design review layout with three independent shell states sharing
 /// one desktop coordinate system. An interactive desktop opens one at once.
 pub(super) fn scene(gfx: &Rc<Gfx>, st: &State, scale: f32) -> Result<(u32, u32, Vec<u8>)> {
