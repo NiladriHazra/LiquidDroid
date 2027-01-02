@@ -6,6 +6,9 @@ use smooth_shapes::color::{Color, rgb};
 pub enum Control {
     Button,
     Tile,
+    Selected {
+        ink: [u8; 3],
+    },
     Track,
     Accent {
         ink: [u8; 3],
@@ -82,7 +85,7 @@ impl Control {
 
     /// Wide tiles keep the theme text even while selected. Bring an
     /// extreme Windows accent into the same exposure range as the glass.
-    pub fn tile_tint(accent: Color, dark: bool) -> Color {
+    pub fn selected(accent: Color, dark: bool) -> Self {
         let y = 0.2126 * accent.r + 0.7152 * accent.g + 0.0722 * accent.b;
         let tint = if dark && y > 0.35 {
             accent.mix(Color::BLACK, 1. - 0.35 / y)
@@ -91,7 +94,7 @@ impl Control {
         } else {
             accent
         };
-        tint.alpha(0.24)
+        Self::Selected { ink: bgr(tint) }
     }
 
     pub fn segment_wash(dark: bool) -> Color {
@@ -101,6 +104,31 @@ impl Control {
             rgb(0x767680).alpha(31. / 255.)
         }
     }
+}
+
+/// Transmit local light and fine detail. Limit the incident chroma
+/// relative to the accent's own chroma, so the state stays recognisable
+/// even against a complementary red or blue photograph.
+#[inline]
+fn wash(base: [f32; 3], ink: [u8; 3], amount: f32, white_symbol: bool) -> [f32; 3] {
+    let scene = base.map(|c| c.clamp(0., 255.));
+    let center = 0.0722 * scene[0] + 0.7152 * scene[1] + 0.2126 * scene[2];
+    let span = |p: [f32; 3]| p[0].max(p[1]).max(p[2]) - p[0].min(p[1]).min(p[2]);
+    let ink = ink.map(f32::from);
+    let limit = 0.12 * span(ink) * amount;
+    let incident = span(scene) * (1. - amount);
+    let transmit = limit / (limit * limit + incident * incident).max(0.001).sqrt();
+    // Make value changes visible through the accent without amplifying
+    // chroma. White symbols have a bounded base from the dark shoulder.
+    let level = if white_symbol {
+        (center + (center - 82.) * 0.54).clamp(0., 96.)
+    } else {
+        center
+    };
+    std::array::from_fn(|i| {
+        let light = level + transmit * (scene[i] - center);
+        light + amount * (ink[i] - light)
+    })
 }
 
 /// Display-space grade. Saturation and exposure operate on the incident
@@ -134,6 +162,7 @@ pub(super) fn compact(bg: [f32; 3], style: Control, dark: bool, clear: f32, spec
             spec * 0.52,
         )
     } else {
+        let tile = matches!(style, Control::Tile | Control::Selected { .. });
         let reduce = y * (0.40 / 255.);
         let gain = 1. - reduce;
         let (slope, sat, black) = if dark {
@@ -147,9 +176,9 @@ pub(super) fn compact(bg: [f32; 3], style: Control, dark: bool, clear: f32, spec
         let neutral = if dark {
             // Small desktop labels stay white as the incident field goes
             // from black to daylight. Roll off the shoulder continuously.
-            let shoulder = (value - if style == Control::Tile { 61. } else { 65. }).max(0.);
+            let shoulder = (value - if tile { 61. } else { 65. }).max(0.);
             value - shoulder * (shoulder / (shoulder + 27.))
-        } else if style == Control::Tile {
+        } else if tile {
             // Keep the secondary labels on a light card readable over
             // a black background, without flattening the darkest tones.
             151. + y * 0.37
@@ -162,7 +191,7 @@ pub(super) fn compact(bg: [f32; 3], style: Control, dark: bool, clear: f32, spec
             // linear luminance. Compress chroma without shifting its hue.
             let peak = bg[0].max(bg[1]).max(bg[2]);
             let sat = sat * neutral / value;
-            if style == Control::Tile {
+            if tile {
                 let low = bg[0].min(bg[1]).min(bg[2]);
                 sat.min((139. - neutral) / (peak - y).max(1.))
                     .min(0.58 * neutral / (y - low).max(1.))
@@ -172,7 +201,7 @@ pub(super) fn compact(bg: [f32; 3], style: Control, dark: bool, clear: f32, spec
         } else {
             sat
         };
-        let sat = if !dark && style == Control::Tile {
+        let sat = if !dark && tile {
             let peak = bg[0].max(bg[1]).max(bg[2]);
             sat.min((255. - neutral) / (peak - y).max(1.))
         } else {
@@ -181,8 +210,7 @@ pub(super) fn compact(bg: [f32; 3], style: Control, dark: bool, clear: f32, spec
         let base = bg.map(|c| neutral + sat * (c - y));
         match style {
             Control::Accent { ink, .. } => {
-                let mut accent: [f32; 3] =
-                    std::array::from_fn(|i| 0.48 * base[i].clamp(0., 255.) + 0.52 * ink[i] as f32);
+                let mut accent = wash(base, ink, 0.48, dark);
                 // A blend of two bright complementary hues can be too
                 // dim for black text. sRGB decoding is convex, so a
                 // lower bound on display-space luma also protects the
@@ -196,6 +224,7 @@ pub(super) fn compact(bg: [f32; 3], style: Control, dark: bool, clear: f32, spec
                 }
                 (accent, spec * 0.85)
             }
+            Control::Selected { ink } => (wash(base, ink, 0.24, false), spec * 0.76),
             Control::Track => {
                 let track = base.map(|v| {
                     if dark {
@@ -285,11 +314,14 @@ fn liquid_button_labels_keep_contrast_over_saturated_inputs() {
                             check(color(v.map(|v| (v + 0.5) as u8)), p.on_accent);
                             let value = compact([b, g, r], tile, dark, 0.38, 0.);
                             check(color(value.map(|v| (v + 0.5) as u8)), p.on_accent);
-                            let wide = compact([b, g, r], Control::Tile, dark, 0.22, 0.);
-                            let selected = over(
-                                color(wide.map(|v| (v + 0.5) as u8)),
-                                Control::tile_tint(p.accent, dark),
+                            let wide = compact(
+                                [b, g, r],
+                                Control::selected(p.accent, dark),
+                                dark,
+                                0.22,
+                                0.,
                             );
+                            let selected = color(wide.map(|v| (v + 0.5) as u8));
                             check(selected, p.dim);
                             check(selected, p.text);
                         }
@@ -312,4 +344,37 @@ fn liquid_active_controls_keep_the_scene_and_indicate_selection() {
     let tile = at([130., 88., 55.], Control::Tile);
     let track = at([130., 88., 55.], Control::Track);
     assert!(tile[0] > track[0] + 20.);
+}
+
+#[test]
+fn liquid_selection_survives_opposing_red_and_blue_light() {
+    use smooth_shapes::color::Palette;
+    let mut worst = 0_f32;
+    for dark in [true, false] {
+        for accent in [0x146de6, 0xff1313, 0x1559ff, 0x00d6ac, 0xfcda16] {
+            let p = Palette::new(dark, rgb(accent), 0.48);
+            for (kind, clear) in [
+                (Control::accent(p.accent, p.on_accent), 0.38),
+                (Control::selected(p.accent, dark), 0.22),
+            ] {
+                for r in [0., 32., 128., 240., 255.] {
+                    for g in [0., 48., 255.] {
+                        for b in [0., 32., 128., 240., 255.] {
+                            let v = compact([b, g, r], kind, dark, clear, 0.);
+                            let c = color(v.map(|c| (c + 0.5) as u8));
+                            let delta = (c.hsl().0 - p.accent.hsl().0).abs();
+                            let delta = delta.min(360. - delta);
+                            worst = worst.max(delta);
+                            assert!(
+                                delta <= 11.,
+                                "{c:?} over {r} {g} {b} accent {:?} drift {delta}",
+                                p.accent
+                            );
+                        }
+                    }
+                }
+            }
+        }
+    }
+    eprintln!("maximum selected hue error {worst:.2} degrees");
 }

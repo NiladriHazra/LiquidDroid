@@ -199,7 +199,7 @@ fn transmit(
     let edge = width.max(8. * geo.dpi).max(geo.radius);
     let clear = match style {
         Control::Segments => 0.,
-        Control::Tile => 0.22,
+        Control::Tile | Control::Selected { .. } => 0.22,
         Control::Button | Control::Track | Control::Accent { .. } | Control::Tinted { .. } => 0.38,
     };
     let mut out = vec![255; w as usize * h as usize * 4];
@@ -227,7 +227,10 @@ fn transmit(
                 // Keep the Android button and selector calibration intact.
                 let spec = if matches!(
                     style,
-                    Control::Tile | Control::Track | Control::Accent { .. }
+                    Control::Tile
+                        | Control::Selected { .. }
+                        | Control::Track
+                        | Control::Accent { .. }
                 ) {
                     let key = (-nx * 0.55 - ny * 0.835).max(0.);
                     let back = (nx * 0.55 + ny * 0.835).max(0.);

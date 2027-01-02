@@ -3715,28 +3715,27 @@
 +            let spacing = Spacing::new(ui.st, ui.ctx);
 +            main(ui, ui.p.area().inset(PAD, spacing.pad), spacing);
 +        }
-@@ -298 +342,5 @@
+@@ -298 +342,4 @@
 -        ui.chosen(r, 17.0, 0.24);
-+        if ui.p.material && ui.p.control(r, 17.0, smooth_compose::lens::Control::Tile, c.dark) {
-+            ui.p.fill(r, 17.0, smooth_compose::lens::Control::tile_tint(c.accent, c.dark));
-+        } else {
++        let tint = smooth_compose::lens::Control::selected(c.accent, c.dark);
++        if !ui.p.material || !ui.p.control(r, 17.0, tint, c.dark) {
 +            ui.chosen(r, 17.0, 0.24);
 +        }
-@@ -309 +357 @@
+@@ -309 +356 @@
 -    ui.p.circle(i.cx(), i.cy(), 18.0, if on { c.accent } else { c.track });
 +    if on { ui.accent_glass(i,18.0); } else { ui.plate(i,18.0,c.track); }
-@@ -325 +373 @@
+@@ -325 +372 @@
 -        ui.p.fill(r, 15.0, c.accent);
 +        ui.accent_glass(r, 15.0);
-@@ -426 +474 @@
+@@ -426 +473 @@
 -        Tile::Screenshot => (None, Act::Url("ms-screenclip:".into())),
 +        Tile::Screenshot => (None, Act::Url("ms-screensketch:".into())),
-@@ -457,2 +505,2 @@
+@@ -457,2 +504,2 @@
 -fn level(ui: &mut Ui, r: Rect, v: f32, text: &str) {
 -    if !ui.st.cfg.quick.percent {
 +pub(crate) fn level(ui: &mut Ui, r: Rect, v: f32, text: &str) {
 +    if ui.retain_levels || !ui.st.cfg.quick.percent {
-@@ -470 +518,14 @@
+@@ -470 +517,14 @@
 -fn main(ui: &mut Ui, mut a: Rect) {
 +/// Shared by the still renderer and the two small retained Composition layers.
 +pub fn meter(ui: &mut Ui, volume: Rect, slide: &Slide, value: f32) {
@@ -3752,23 +3751,23 @@
 +}
 +
 +fn main(ui: &mut Ui, mut a: Rect, spacing: Spacing) {
-@@ -473 +534 @@
+@@ -473 +533 @@
 -    let mut area = a.cut_top(tiles_height(all.len(), WIDE));
 +    let mut area = a.cut_top(spacing.wide);
-@@ -483,3 +544,2 @@
+@@ -483,3 +543,2 @@
 -        ui.slider(r, s.level, Some(g::SUN), tr("Brightness"), Slide::Brightness(s.monitor));
 -        level(ui, r, s.level, &percent(s.level));
 -        a.cut_top(10.0);
 +        meter(ui, r, &Slide::Brightness(s.monitor), s.level);
 +        a.cut_top(spacing.gap);
-@@ -490,4 +550,2 @@
+@@ -490,4 +549,2 @@
 -    let loud = if st.sound.muted { 0.0 } else { st.sound.volume };
 -    ui.slider(volume, loud, Some(volume_glyph(st)), tr("Volume"), Slide::Volume).alt = Act::Open(What::Quick(Quick::Sound));
 -    level(ui, volume, loud, &if st.sound.muted { tr("Muted").to_string() } else { percent(loud) });
 -    a.cut_top(10.0);
 +    meter(ui, volume, &Slide::Volume, st.sound.volume);
 +    a.cut_top(spacing.gap);
-@@ -945,0 +1004,17 @@
+@@ -945,0 +1003,17 @@
 +    fn a_short_panel_keeps_targets_whole_and_scrolls_once() {
 +        use crate::ui::tests::{screen, state};
 +        let mut st = state();
