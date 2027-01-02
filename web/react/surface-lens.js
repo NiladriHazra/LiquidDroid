@@ -1,3 +1,4 @@
+import { projectContent } from './projection.js'
 import { geometry, illuminate } from './surface-light.js'
 
 const bound = new WeakSet()
@@ -14,7 +15,7 @@ export function spring(now, target, velocity, elapsed, bounce, tracking) {
   const h = dt / steps
   // The thumb stays close to a captured finger. On release keep its current
   // velocity but give it a softer spring for the return to a stop.
-  const k = tracking ? 3000 : 780, drag = tracking ? 91 : 50 - bounce*13
+  const k = tracking ? 5200 : 820, drag = tracking ? 121 : 51 - bounce*13
   for (let i=0; i<steps; i++) {
     velocity += (k*(target-now) - drag*velocity)*h
     now += velocity*h
@@ -65,6 +66,7 @@ export function createLens(host, initial, surface) {
   body.append(lens,tint)
   // Insert immediately above the glass but below the native item labels.
   host.append(body)
+  let projection, labelLayer, labelOrigin, scaleX = 1, scaleY = 1
   const remove = []
   const changed = new Map()
   function set(node, name, next) {
@@ -106,6 +108,8 @@ export function createLens(host, initial, surface) {
   const previousAccent = host.style.getPropertyValue('--glass-accent')
   const previousFill = host.style.getPropertyValue('--glass-fill')
   const oldTouch = host.style.touchAction
+  const oldSelect = host.style.userSelect
+  if (!oldSelect) host.style.userSelect = 'none'
   if (!oldTouch) host.style.touchAction = 'pan-y pinch-zoom'
   let closed = false, frame = 0, lastTime = 0, selected = state.value ?? 0
   let pointer, dragged = false, downX = 0, dragX = 0, preview = null, suppressClick = false
@@ -116,6 +120,24 @@ export function createLens(host, initial, surface) {
   const inset = () => Math.max(0,state.inset || 0)
   const resize = new win.ResizeObserver(updateLayout)
   resize.observe(host)
+  // Scale and zoom on a preview wrapper need not change any layout box,
+  // so ResizeObserver alone cannot realign the finger, text and rail.
+  let checkTransform = 0
+  const wrappers = new win.MutationObserver(() => {
+    if (checkTransform) return
+    checkTransform = win.requestAnimationFrame(() => {
+      checkTransform = 0
+      const r = host.getBoundingClientRect()
+      if (!box || box.width !== r.width || box.height !== r.height ||
+          box.left !== r.left || box.top !== r.top) {
+        updateLayout()
+        model?.refresh()
+      }
+    })
+  })
+  for (let el=host.parentElement; el; el=el.parentElement) {
+    wrappers.observe(el,{attributes:true,attributeFilter:['class','style']})
+  }
   const tree = new win.MutationObserver(records => {
     if (records.some(record => !record.target.closest?.('[data-glass-fps]'))) updateLayout()
   })
@@ -147,6 +169,12 @@ export function createLens(host, initial, surface) {
     if (closed) return
     model = surface()
     box = host.getBoundingClientRect()
+    // Pointer coordinates, optical samples and spring state use viewport
+    // pixels. Convert back to layout units only when positioning DOM layers
+    // inside a scaled preview, or a container with CSS zoom.
+    const width = host.offsetWidth, height = host.offsetHeight
+    scaleX = width && box.width && Math.abs(box.width-width) > .5 ? box.width/width : 1
+    scaleY = height && box.height && Math.abs(box.height-height) > .5 ? box.height/height : 1
     direction = win.getComputedStyle(host).direction === 'rtl' ? -1 : 1
     const next = tabs() ? Array.from(host.querySelectorAll(
       '[data-glass-item],button,[role=tab],[role=radio],[role=option],a[href]')).filter(item =>
@@ -158,6 +186,15 @@ export function createLens(host, initial, surface) {
     }
     for (const item of next) if (!items.includes(item)) resize.observe(item)
     items = next
+    // Keep displacement off the optical canvas and any adjacent action.
+    const parent = items[0]?.parentElement
+    labelLayer = parent && parent !== host && items.every(el=>el.parentElement===parent)
+      ? parent : null
+    if (labelLayer) {
+      const rect = labelLayer.getBoundingClientRect()
+      labelOrigin = {x:(rect.left-box.left)/scaleX, y:(rect.top-box.top)/scaleY}
+      projection ??= projectContent(host,body)
+    } else projection?.clear()
     extents = items.map(item => {
       const rect = item.getBoundingClientRect()
       return { x:rect.left-box.left, y:rect.top-box.top, w:rect.width, h:rect.height }
@@ -245,14 +282,14 @@ export function createLens(host, initial, surface) {
       const part = { x:0,y:0,w:width,h:height,r:height/2,color:[241,248,255],alpha:.2 }
       field = geometry(width,height,density,[part],{
         ...settings, zoom:Math.max(1.07,settings.zoom),
-        refraction:settings.refraction*(refractBar ? .2 : 1)
+        refraction:settings.refraction*(refractBar ? .38 : 1)
       },null,doc,field)
       lens.width = width
       lens.height = height
       chip = context.createImageData(width,height)
       signature = key
     }
-    // Refract the original texture, not a screenshot of the tab labels.
+    // Project the underlying plate and the live foreground separately.
     const left = (box.left-root.left + x - root.width/2)*native
     const top = (box.top-root.top + y - root.height/2)*native
     const lean = clamp(vx/Math.max(720,w*11),-1,1)
@@ -263,7 +300,7 @@ export function createLens(host, initial, surface) {
     // The parent texture is pre-filter. Carry its color response into the
     // lens so a lifted selection does not desaturate the plate beneath it.
     lens.style.filter = 'saturate('+settings.saturation+') brightness('+settings.brightness+')'
-    lens.style.opacity = String(refractBar ? .79+.21*pressure : pressure*.85)
+    lens.style.opacity = String(refractBar ? .42+.58*pressure : pressure*.85)
   }
 
   function paint(now) {
@@ -279,6 +316,7 @@ export function createLens(host, initial, surface) {
     const options = model?.settings() || {}
     const desired = target()
     if (!desired || !box.width || !box.height) {
+      projection?.clear()
       body.style.display = 'none'
       return
     }
@@ -314,12 +352,12 @@ export function createLens(host, initial, surface) {
     const [x,vx] = constrainLens(position,velocity,first,last,reach)
     const speed = unit(Math.abs(vx) / Math.max(500,w*10))
     const pull = speed*(tab ? .16 : .115)*stretch
-    const sx = 1 + pull + pressure*(tab ? .355 : .095)*stretch
-    const sy = 1 - pull*.53 + pressure*(tab ? .36 : .22)*stretch
+    const sx = 1 + pull + pressure*(tab ? .246 : .095)*stretch
+    const sy = 1 - pull*.53 + pressure*(tab ? .39 : .22)*stretch
     const dark = model?.ink() ?? true
     const custom = state.tint && state.tint !== 'auto'
     const color = custom ? state.tint : '#ffffff'
-    const selectedAlpha = state.control === 'segments' ? .54 : dark ? .22 : .46
+    const selectedAlpha = state.control === 'segments' ? .54 : optics?.source ? .06 : dark ? .22 : .46
     const alpha = tabs() ? selectedAlpha*(1-.72*pressure) : 1-pressure*.79
     // Grouped controls can approach the lens at the end of a drag. Keep
     // the state on the inert lens so the host's attributes stay untouched.
@@ -329,22 +367,27 @@ export function createLens(host, initial, surface) {
       if (edge) body.dataset.glassEdge = edge
       else delete body.dataset.glassEdge
     }
-    body.style.width = px(w)
-    body.style.height = px(h)
-    body.style.transform = 'translate3d('+px(x-w/2)+','+px(y-h/2)+',0) scale('+sx+','+sy+')'
+    body.style.width = px(w/scaleX)
+    body.style.height = px(h/scaleY)
+    body.style.transform = 'translate3d('+px((x-w/2)/scaleX)+','+px((y-h/2)/scaleY)+',0) scale('+sx+','+sy+')'
     body.style.background = color+Math.round(clamp(alpha,0,1)*255).toString(16).padStart(2,'0')
     const shadow = optics?.settings.shadow ?? .5
     const shine = optics?.settings.shine ?? 1
-    body.style.boxShadow = '0 '+px(1+pressure*3)+' '+px(4+8*pressure)+' rgba(0,8,24,'+(.18+pressure*.41)*shadow+')'
-    tint.style.boxShadow = 'inset 0 0 0 '+px(.37+.7*pressure)+' rgba(4,10,26,'+(.18+.98*pressure)*shadow+'),'+
-      'inset 0 0 '+px(3+pressure*5)+' rgba(5,14,37,'+(.14+.38*pressure)*shadow+'),'+
-      'inset .5px 1px 1px rgba(255,255,255,'+(.025+.07*pressure)*shine+'),'+
-      'inset -.5px -1px 1px rgba(255,255,255,'+(.034+.07*pressure)*shine+')'
-    const wash = tab && optics?.source ? (custom ? color : dark ? '#00206c' : '#ffffff') : 'transparent'
-    const coat = tab && optics?.source ? wash + Math.round((custom ? .3 : dark ? .73 : .42)*(1-pressure)*255).toString(16).padStart(2,'0') : wash
-    tint.style.background = 'linear-gradient(148deg,rgba(255,255,255,'+(.035+.045*pressure)*shine+'),transparent 57%),'+coat
+    const clearTab = tab && optics?.source
+    const raised = clearTab ? pressure : 1
+    body.style.boxShadow = '0 '+px(1+pressure*3)+' '+px(4+8*pressure)+' rgba(0,8,24,'+(.12+pressure*.21)*shadow*raised+')'
+    tint.style.boxShadow = 'inset 0 0 '+px(2+pressure*4)+' rgba(5,14,37,'+(.1+.22*pressure)*shadow*raised+'),'+
+      'inset .5px 1px 1px rgba(255,255,255,'+(.01+.02*pressure)*shine*raised+'),'+
+      'inset -.5px -1px 1px rgba(255,255,255,'+(.01+.03*pressure)*shine*raised+')'
+    // A neutral optical density leaves the hue and detail of the rail
+    // visible. Fade the coat as the air gap opens above it.
+    const wash = custom ? color : dark ? '#070728' : '#723600'
+    const coat = clearTab ? wash + Math.round((custom ? .3 : dark ? .34 : .145)*(1-pressure)*255).toString(16).padStart(2,'0') : 'transparent'
+    tint.style.background = 'linear-gradient(148deg,rgba(255,255,255,'+(.022+.045*pressure)*shine+'),transparent 57%),'+coat
+    projection?.draw(labelLayer,labelOrigin,x/scaleX,y/scaleY,w/scaleX,h/scaleY,sx,sy,
+      tab && !state.copy?.childElementCount ? pressure*unit(options.refraction ?? 1) : 0)
     glassAt(x,y,w,h,pressure,optics,vx,moving)
-    if (!tabs()) host.style.setProperty('--glass-fill',px(direction > 0 ? x : box.width-x))
+    if (!tabs()) host.style.setProperty('--glass-fill',px((direction > 0 ? x : box.width-x)/scaleX))
     if (tab) {
       host.style.setProperty('--glass-accent',previousAccent || (dark ? '#40cfff' : '#003582'))
       // Weight the real buttons as the lens crosses their centers. Clients
@@ -363,7 +406,7 @@ export function createLens(host, initial, surface) {
     if (state.copy) {
       const half = w*sx/2
       const high = h*sy/2
-      state.copy.style.clipPath = 'inset('+px(y-high)+' '+px(box.width-x-half)+' '+px(box.height-y-high)+' '+px(x-half)+' round 999px)'
+      state.copy.style.clipPath = 'inset('+px((y-high)/scaleY)+' '+px((box.width-x-half)/scaleX)+' '+px((box.height-y-high)/scaleY)+' '+px((x-half)/scaleX)+' round 999px)'
       state.copy.style.mixBlendMode = state.vibrant ? 'plus-lighter' : 'normal'
     }
     if (moving) {
@@ -385,14 +428,19 @@ export function createLens(host, initial, surface) {
     preview = null
     request()
   }
+  on(host,'selectstart',event=>{ if (pointer != null) event.preventDefault() })
   on(host,'pointerdown',event => {
-    if (pointer != null || event.button !== 0 || !event.isPrimary) return
+    if (pointer != null || event.button !== 0 || !event.isPrimary ||
+        host.matches(':disabled,[aria-disabled=true]')) return
     if (event.target.closest(':disabled,[aria-disabled=true]')) return
     updateLayout()
     pointer = event.pointerId
     liftUntil = 0
     downY = dragY = event.clientY
     downX = dragX = event.clientX
+    // Give even the first frame of a new contact visible pressure. If
+    // the lens is returning, keep its current position and velocity.
+    if (position[4] < .14) position[4] = .14
     held = true
     suppressClick = false
     preview = state.control === 'switch' ? selected : tabs() ? Math.round(at(downX)) : at(downX)
@@ -479,12 +527,16 @@ export function createLens(host, initial, surface) {
       closed = true
       cancel()
       tree.disconnect()
+      wrappers.disconnect()
+      win.cancelAnimationFrame(checkTransform)
       resize.disconnect()
       sourceListener?.delete(request)
       for (const off of remove) off()
       win.cancelAnimationFrame(frame)
       resetControl()
       host.style.touchAction = oldTouch
+      if (!oldSelect && host.style.userSelect === 'none') host.style.userSelect = ''
+      projection?.clear()
       body.remove()
       bound.delete(host)
     },

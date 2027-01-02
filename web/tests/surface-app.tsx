@@ -19,6 +19,8 @@ function Controls() {
     shadow: .66, frost: 2.5, onError: report,
   }
   return <div ref={stage} id="stage">
+    <GlassSurface className="plate" backdrop={stage} width={320} height={72} borderRadius={40}
+      intro={false} style={{position:'absolute',bottom:8}}>Plate</GlassSurface>
     <GlassGroup className="controls" {...photo} merge={18} intro={false}>
       <GlassSurface ref={pill} role="group" aria-label="Library" className="tabs"
         width={360} height={64} borderRadius={32} intro={false}>

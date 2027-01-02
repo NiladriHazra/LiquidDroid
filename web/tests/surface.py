@@ -12,7 +12,7 @@ from pathlib import Path
 
 from playwright.sync_api import sync_playwright
 from render_checks import BROWSERS, launch
-from PIL import Image
+from PIL import Image, ImageChops
 
 WEB = Path(__file__).resolve().parents[1]
 PAGE = """<!doctype html><meta charset=utf-8><link rel=icon href="data:,">
@@ -42,7 +42,7 @@ class Quiet(SimpleHTTPRequestHandler):
 def prepare(work, source, library):
     package = work / "node_modules/liquiddroid-web"
     package.mkdir(parents=True)
-    for name in ["surface.js", "surface-core.js", "surface-light.js", "surface-lens.js", "surface.d.ts", "surface-core.d.ts"]:
+    for name in ["surface.js", "surface-core.js", "surface-light.js", "surface-lens.js", "projection.js", "surface.d.ts", "surface-core.d.ts"]:
         shutil.copyfile((WEB / "react" if source else library) / name, package / name)
     shutil.copyfile((WEB if source else library) / "index.d.ts", package / "index.d.ts")
     shutil.copyfile(library / "pearl.png", work / "pearl.png")
@@ -79,6 +79,8 @@ def check(page, address, picture):
     page.goto(address)
     js, wait = page.evaluate, page.wait_for_function
     wait("""() => document.querySelector('.controls > [data-liquid-surface=refracted]') && document.querySelector('[data-glass-lens]')?.style.width""")
+    # The parent ref is attached after its child's first layout effect.
+    wait("() => document.querySelector('.plate > [data-liquid-surface=refracted]')")
     assert js("window.pill.current === document.querySelector('.tabs')")
     assert js("document.querySelector('.readout > [data-liquid-surface=blur]') !== null")
     assert js("""() => {
@@ -125,8 +127,21 @@ def check(page, address, picture):
     wait("x => lensX() > x+65 && parseFloat(pill.current.style.getPropertyValue('--glass-press')) > .25", arg=x0)
     assert page.locator(".readout").text_content() == "Explore"
     assert js("document.querySelector('[data-glass-lens] canvas').width > 20")
+    labels = tabs.locator("nav")
+    wait("() => pill.current.querySelector('nav').style.filter.includes('ld-project-')")
+    assert labels.locator("button").count() == 3
     if picture:
         page.locator("#stage").screenshot(path=picture.with_name(picture.stem+'-held.png'))
+    if page.context.browser.browser_type.name == "chromium":
+        # Same canvas and pose, with just the projected foreground toggled.
+        # A filter declaration alone does not guarantee displaced glyphs.
+        page.wait_for_timeout(540)
+        before = Image.open(io.BytesIO(labels.screenshot())).convert("RGB")
+        css = labels.evaluate("el=>{const f=el.style.filter;el.style.filter='none';return f}")
+        flat = Image.open(io.BytesIO(labels.screenshot())).convert("RGB")
+        labels.evaluate("(el,css)=>el.style.filter=css", css)
+        diff = ImageChops.difference(before, flat).convert("L")
+        assert sum(diff.histogram()[24:]) > 80, diff.getbbox()
     page.mouse.move(box["x"] + 302, center, steps=4)
     page.mouse.up()
     wait("() => document.querySelector('.readout').textContent === 'Saved'")
@@ -151,6 +166,34 @@ def check(page, address, picture):
     wait("x=>Math.abs(lensX()-x)<.25 && pill.current.style.getPropertyValue('--glass-press')==='0'",arg=x0)
     page.mouse.up()
     assert page.locator(".readout").text_content() == "Explore"
+    wait("() => !pill.current.querySelector('nav').style.filter")
+    # Re-grab during the return stroke, reverse and cancel. Capture loss
+    # must not leave a pressed button or a filter on the live text.
+    page.mouse.move(box["x"] + 61, center)
+    page.mouse.down()
+    page.mouse.move(box["x"] + 294, center, steps=5)
+    page.mouse.up()
+    page.mouse.down()
+    page.mouse.move(box["x"] + 80, center, steps=5)
+    wait("x => lensX() < x+80", arg=x0)
+    js("pill.current.dispatchEvent(new PointerEvent('pointercancel',{pointerId:pid,bubbles:true}))")
+    page.mouse.up()
+    wait("x=>Math.abs(lensX()-x-232)<.6 && !pill.current.querySelector('nav').style.filter", arg=x0)
+    assert page.locator(".readout").text_content() == "Saved"
+    assert js("!getSelection().toString()")
+    # Scale is inherited from a preview frame. Event positions are in CSS
+    # viewport pixels while the translated lens uses local dimensions.
+    js("document.querySelector('.controls').style.transform='scale(.73)'")
+    first = page.get_by_role("button",name="Explore")
+    first.click()
+    wait("""() => {
+      const a = pill.current.querySelector('button').getBoundingClientRect()
+      const b = pill.current.querySelector('[data-glass-lens]').getBoundingClientRect()
+      return Math.abs(a.left-b.left)<.75 && Math.abs(a.width-b.width)<.75
+    }""")
+    assert first.get_attribute("aria-pressed") == "true"
+    js("document.querySelector('.controls').style.transform=''")
+    wait("() => bridgeAlpha()>180 && !pill.current.querySelector('nav').style.filter")
     # Increasing the gap beyond the merge radius must separate the bridge.
     js("document.querySelector('.controls').style.columnGap = '32px'")
     wait("() => bridgeAlpha() === 0")

@@ -79,14 +79,32 @@ function sample(doc, image, rect, target, scale, w, h, thickness, options) {
   // keeps more of the scene than a large panel at the same frost setting.
   // Empty space between rows of buttons is not part of their thickness.
   const coverage = Math.min(1, thickness / 140)
-  const blur = options.frost * (.15 + coverage * .8) * (.35 + options.tintOpacity)
-  const spread = Math.max(1, blur * scale * 1.55)
+  const blur = options.frost * (.054 + coverage * coverage * .95) * (.25 + options.tintOpacity)
+  // Downsample before applying the soft footprint, then reconstruct at
+  // display density. A single coarse resample makes diagonal edges jagged.
+  const diffuse = image.tagName === 'IMG' && blur * scale > 2 && 'filter' in buffer
+  const spread = Math.max(1, blur * scale * (diffuse ? .65 : 1.52))
   source.width = Math.max(2, Math.round(sw / spread))
   source.height = Math.max(2, Math.round(sh / spread))
   buffer.scale(source.width / sw, source.height / sh)
   buffer.imageSmoothingQuality = 'high'
-  buffer.drawImage(image, (sw - w) / 2 + left * scale, (sh - h) / 2 + top * scale,
-    width * scale, height * scale)
+  if (diffuse) buffer.filter = 'blur('+Math.min(1.45,blur*scale/spread)+'px)'
+  // Filter vector edges before decimation too. Drawing the SVG into a
+  // tiny target directly aliases diagonal details into a staircase.
+  const vector = spread > 1 && sw*sh <= 600000 && image.tagName === 'IMG' &&
+    /(?:\.svg(?:$|[?#])|^data:image\/svg)/i.test(image.currentSrc || image.src)
+  let original
+  if (vector) {
+    original = node(doc,'canvas','')
+    original.width = sw
+    original.height = sh
+    original.getContext('2d',{willReadFrequently:true}).drawImage(image,
+      (sw-w)/2+left*scale, (sh-h)/2+top*scale, width*scale, height*scale)
+    buffer.drawImage(original,0,0)
+  } else {
+    buffer.drawImage(image, (sw - w) / 2 + left * scale, (sh - h) / 2 + top * scale,
+      width * scale, height * scale)
+  }
   if (spread === 1) return buffer.getImageData(0, 0, sw, sh)
   const full = node(doc, 'canvas', '')
   full.width = sw
@@ -98,6 +116,8 @@ function sample(doc, image, rect, target, scale, w, h, thickness, options) {
   // Cache that image once for a stationary photo. Video and live canvases
   // have to pay for readback every frame, so keep those single-sampled.
   if (image.tagName !== 'IMG' || !options.refraction || !options.depth || sw*sh > 600000) return diffused
+  if (original) return {width:sw,height:sh,data:diffused.data,
+    detail:original.getContext('2d').getImageData(0,0,sw,sh).data}
   ctx.clearRect(0, 0, sw, sh)
   ctx.drawImage(image, (sw - w) / 2 + left * scale, (sh - h) / 2 + top * scale,
     width * scale, height * scale)
@@ -632,7 +652,7 @@ export function mountGlassSurface(element, initial = {}) {
     const mode = solid ? 'opaque' : photo ? 'refracted' : 'blur'
     if (layer.dataset.liquidSurface !== mode) layer.dataset.liquidSurface = mode
     const shadowCss = shadow > 0 ?
-      'drop-shadow(0 3px 5px rgba(4,10,22,'+shadow*.24+'))' : ''
+      'drop-shadow(0 3px 5px rgba(4,10,22,'+shadow*.17+'))' : ''
     canvas.style.filter = 'saturate('+saturation+') brightness('+brightness+') '+shadowCss
     const native = !photo && !solid
     let displacement = ''
@@ -875,6 +895,11 @@ export function mountGlassSurface(element, initial = {}) {
   }
   win.cancelAnimationFrame(frame)
   draw(win.performance.now())
+  // A child layout effect runs before React attaches its ancestor's ref.
+  // A matching rectangle on the first ResizeObserver notification does
+  // not mean that the backdrop was available during this synchronous draw.
+  const pending = ref => ref && typeof ref === 'object' && 'current' in ref && ref.current == null
+  if (pending(settings.backdrop) || pending(settings.backdropRoot)) refresh()
 
   return {
     update(patch = {}) {

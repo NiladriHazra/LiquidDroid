@@ -30,7 +30,9 @@ function outline(image, width, height, doc) {
     }
   }
   for (let i = 0; i < dist.length; i++) {
-    const coverage = alpha[4*i+3] / 255
+    // A partially transparent stroke gives the silhouette its cutoff,
+    // not a second transparent lip outside the filled shape.
+    const coverage = unit((alpha[4*i+3]-72)/111)
     dist[i] = dist[i] ? dist[i] + coverage - 1.5 : coverage - .5
   }
   return dist
@@ -122,8 +124,8 @@ export function geometry(w, h, scale, pieces, settings, shape, doc, previous, re
       const curve = sq(t) / (1 + Math.sqrt(Math.max(0, 1 - sq(t))))
       // A thicker wall displaces more of the image at the lip. Limit travel
       // by the short side so small pills keep a clear center and a narrow fold.
-      const travel = Math.min(depth*1.56, .56*Math.min(p.w,p.h))
-      const bend = settings.refraction * travel * (.18*t*t + .82*curve)
+      const travel = Math.min(depth*1.18, .56*Math.min(p.w,p.h))
+      const bend = settings.refraction * travel * (.39*t*t + .61*curve)
       const offsetX = x + .5 - (p.x + p.w/2)
       const offsetY = y + .5 - (p.y + p.h/2)
       rays[j]   = x + (1/settings.zoom - 1)*offsetX - nx*bend
@@ -132,7 +134,7 @@ export function geometry(w, h, scale, pieces, settings, shape, doc, previous, re
       rays[j+3] = ny
       rays[j+4] = curve
       const at = edge / scale
-      rays[j+5] = unit(.72*scale + .5 - edge)
+      rays[j+5] = unit(.6*scale + .5 - edge)
       rays[j+6] = Math.exp(-Math.max(0, at) / 2.25)
     }
   }
@@ -200,9 +202,9 @@ export function illuminate(field, source, frame, settings, x, y, pressure, opaqu
         const key = unit(.63 - .76*along*incidence + .1*incidence)
         const fleck = gleam*key
         const bounce = Math.max(0, -incidence)*curve
-        const rim = lip*(.036 + .35*fleck + glow*.56)*focus
+        const rim = lip*(.025 + .35*fleck + glow*.46)*focus*(1-.72*lift)
         highlight = unit(rim + (inner*(.032 + .08*fleck + .04*force + glow*.21) + .082*bounce)*settings.shine)
-        shade = ((.07 + .22*(1-gleam))*inner + lip*(.12+.68*(1-gleam)) + lift*curve*.19)*settings.shadow
+        shade = ((.032 + .13*(1-gleam))*inner + lip*(.065+.55*(1-gleam)) + lift*(curve*.19+lip*.35))*settings.shadow
       }
       const color = piece.color, tint = opaque ? 1 : piece.alpha
       let r = color[0], g = color[1], b = color[2], a = 1
@@ -229,12 +231,12 @@ export function illuminate(field, source, frame, settings, x, y, pressure, opaqu
           const slope = Math.sqrt(curve)
           // The ends of a capsule return the rail obliquely. Keep the
           // trough shallow on the long edge and widen it around each bend.
-          const fold = flare*slope*(.16+.84*ny*ny)
+          const fold = flare*slope*(.32+.68*ny*ny)
           // The lift reveals a reflected line at the critical angle.
           // Each color meets it at a slightly different distance.
           const horizon = slope-.46+.11*nx*nx
           const spread = lift * (.012+.033*settings.dispersion)
-          const weight = lift*unit(1-(slope-.71)*3.8)*ny*ny
+          const weight = lift*unit(1-(slope-.71)*3.8)*(.26+.74*ny*ny)
           const returned = weight*settings.shadow
           const red = unit((horizon-spread)*32)
           const green = unit(horizon*32)
@@ -245,8 +247,8 @@ export function illuminate(field, source, frame, settings, x, y, pressure, opaqu
           if (u >= 0 && u < bw-1 && v >= 0 && v < bh-1) {
             const coverage = sample(base,bw,u,v,3)/255
             if (coverage > 0) {
-              const amount = coverage*(.91 + .09*lift)
-              const fringe = (split + lift*3.6*scale*sourceScale)*curve
+              const amount = coverage*(.94 + .06*lift)
+              const fringe = (split + lift*5.5*scale*sourceScale)*curve
               r += (sample(base,bw,clamp(u+nx*fringe,0,bw-1.001),clamp(v+ny*fringe,0,bh-1.001),0)-r)*amount
               g += (sample(base,bw,u,v,1)-g)*amount
               b += (sample(base,bw,clamp(u-nx*fringe,0,bw-1.001),clamp(v-ny*fringe,0,bh-1.001),2)-b)*amount
@@ -273,17 +275,11 @@ export function illuminate(field, source, frame, settings, x, y, pressure, opaqu
       // remains visible even when the transmitted scene is nearly black.
       if (piece.sky && src && !opaque) {
         const v = unit((row-piece.y)/piece.h)
-        const veil = piece.sky * (.86+.14*sq(1-v))
-        r += (154-r)*veil
-        g += (156-g)*veil
-        b += (199-b)*veil
-        // A broad, slanted reflection describes the upper corner, even
-        // where there is no high-contrast detail in a dark background.
-        if (v < .53 && piece.w > piece.h * 1.2 && col < piece.x+piece.h*.82) {
-          const a = (col-piece.x)/piece.h-.365, b = v-.278
-          const q = sq((.82*a-.57*b)/.36)+sq((.57*a+.82*b)/.156)
-          highlight += unit((1-q)*6)*piece.sky*.17*settings.shine
-        }
+        const veil = piece.sky * (.9+.1*sq(1-v))
+        r += (158-r)*veil
+        g += (162-g)*veil
+        b += (216-b)*veil
+        highlight += piece.sky*.065*sq(1-v)*settings.shine
       }
       const strength = (1-highlight)*(1-shade)
       data[k]   = r*strength + highlight*255
@@ -307,7 +303,7 @@ function channel(value, grey, saturation, brightness) {
 function polarity(source, piece, w, h, previous, brightness, saturation) {
   piece.level = null
   if (!source) return previous
-  let sum = 0, squares = 0, weight = 0
+  let sum = 0, squares = 0, weight = 0, red = 0, green = 0, blue = 0
   const dx = (source.width-w)/2 + (source.offsetX || 0)
   const dy = (source.height-h)/2 + (source.offsetY || 0)
   for (let v=1; v<6; v++) for (let u=1; u<10; u++) {
@@ -320,6 +316,9 @@ function polarity(source, piece, w, h, previous, brightness, saturation) {
                 + .7152*channel(p[i+1],grey,saturation,brightness)
                 + .0722*channel(p[i+2],grey,saturation,brightness)
     const level = value < .0031308 ? value*3294.6 : (1.055*value**(1/2.4)-.055)*255
+    red += p[i]
+    green += p[i+1]
+    blue += p[i+2]
     sum += level
     squares += level*level
     weight++
@@ -327,6 +326,7 @@ function polarity(source, piece, w, h, previous, brightness, saturation) {
   if (!weight) return previous
   const mean = sum/weight
   piece.level = mean
+  piece.ambient = [red/weight, green/weight, blue/weight]
   // Mixed backgrounds need a denser coat than a uniform sky of equal
   // brightness. Use the same probes for both contrast and ink polarity.
   piece.variation = unit(Math.sqrt(Math.max(0,squares/weight-mean*mean))/88)
@@ -350,14 +350,20 @@ export function finishSurface(source, piece, w, h, options, previous, filters = 
   piece.reflection = null
   if (!explicit && piece.level != null && amount) {
     const variation = piece.variation
-    const absorption = dark ? .40 + Math.max(0,saturation-1.5)*.12 : .17
-    piece.alpha = amount * (absorption + .35*variation)
+    const absorption = dark ? .32 + Math.max(0,saturation-1.5)*.12 : .16
+    piece.alpha = amount * (absorption + (dark ? .32 : .245)*variation)
     // Dark glass catches the cooler light above the scene. Bright glass
     // scatters incident light without desaturating it to plain white.
-    const wide = unit((piece.w/piece.h - 1)/2)
-    piece.sky = dark ? unit(1-piece.level/150)*amount*(.47+.23*wide)/Math.max(1,brightness) : 0
-    const diffuse = dark ? 0 : amount*.56*Math.min(125,255-piece.level)*(1-.3*variation)
-    piece.reflection = piece.color.map(channel => channel*piece.alpha + diffuse)
+    const wide = Math.max(unit((piece.w/piece.h - 1)/2),unit(piece.thickness/220 || 0))
+    piece.sky = dark ? unit(1-piece.level/150)*amount*(.57+.21*wide)/Math.max(1,brightness) : 0
+    // Scatter some of the surrounding scene into the face. Bright
+    // stripes otherwise clip to pure white while the adjacent shadow
+    // turns muddy. Uniform lighting and untinted glass need no scatter.
+    const haze = dark ? 0 : amount*variation*.55
+    const diffuse = dark ? 0 : amount*.48*Math.min(125,255-piece.level)*(1-.48*variation)
+    piece.reflection = piece.color.map((channel,i) =>
+      channel*piece.alpha + piece.ambient[i]*haze + diffuse)
+    piece.alpha += haze
   }
   return dark
 }

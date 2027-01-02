@@ -19,7 +19,7 @@ test('validate the npm download before switching the served site', {skip:process
     '../gallery/art/rune_pearl_dark.png','../docs/licenses/LICENSE','../LICENSE','NOTICES.md',
     'soft.js','spectrum.js','index.js','index.d.ts','src/lib.rs','src/lists.rs','src/pickers.rs','src/overlays.rs',
     'src/binding.rs','react/react.js','react/react.d.ts','react/surface.js','react/surface.d.ts',
-    'react/surface-core.js','react/surface-core.d.ts','react/surface-light.js','react/surface-lens.js'])put(name)
+    'react/surface-core.js','react/surface-core.d.ts','react/surface-light.js','react/surface-lens.js','react/projection.js'])put(name)
   put('site/collection.js','export const collection=[],category=()=>{},preset=()=>{},searchTerms=()=>{}')
   put('site/examples.js','export const instructions={}')
   put('src/pickers.rs','mod palette;\nmod wheel;\nmod calendar;\nmod duration;')
@@ -83,6 +83,7 @@ console.log(JSON.stringify(mode==='array'?[record]:{'liquiddroid-web':record}))
   assert.equal(read('liquiddroid/rune_bg.wasm').trim(),'array')
   assert.equal(read('liquiddroid/surface-light.js'),'fixture')
   assert.equal(read('liquiddroid/surface-lens.js'),'fixture')
+  assert.equal(read('liquiddroid/projection.js'),'fixture')
   const resolver=read('liquiddroid/snippets/rune-ab/src/platform/web/platform.js')
   for (const weight of ['Regular','Medium','SemiBold']){
     const font='Inter-'+weight+'.ttf'

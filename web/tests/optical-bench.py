@@ -63,7 +63,7 @@ def fixture(folder):
     for name in ["style.css", "optical-bench.css", "optical-bench.js", "download.js",
                  "glyphs.js", "measurements.js", "surface-items.js", "type/DM-Sans.ttf"]:
         shutil.copyfile(WEB / "site" / name, folder / name)
-    for name in ["surface-core.js", "surface-light.js", "surface-lens.js"]:
+    for name in ["surface-core.js", "surface-light.js", "surface-lens.js", "projection.js"]:
         shutil.copyfile(WEB / "react" / name, folder / name)
     shutil.copyfile(WEB / "static/lagoon.svg", folder / "lagoon.svg")
 
