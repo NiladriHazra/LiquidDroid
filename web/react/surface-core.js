@@ -180,7 +180,17 @@ export function mountGlassSurface(element, initial = {}) {
   const usePose = { x: 0, y: 0, pressure: 0 }
   const changed = new Set()
   const transitions = new Set()
-  const resize = new win.ResizeObserver(refresh)
+  // The window and its ResizeObserver can report the same size in
+  // consecutive frames. Share the motion budget across panes on this
+  // backdrop until resizing stops, then resolve at display density once.
+  function resized() {
+    if (!parent && placement && !group && !hasLens(element)) {
+      if (!scrollMoved()) return
+      beginMovement()
+    }
+    refresh()
+  }
+  const resize = new win.ResizeObserver(resized)
   resize.observe(element)
 
   function clear() {
@@ -329,7 +339,10 @@ export function mountGlassSurface(element, initial = {}) {
     remove.push(() => target.removeEventListener(type, handler, capture))
   }
   for (const query of media) listen(query, 'change', refresh)
-  listen(win, 'resize', refresh)
+  listen(win, 'resize', () => {
+    if (!parent && placement && !group && !hasLens(element)) beginMovement()
+    refresh()
+  })
   // Scrolling the page often translates the pane and its image together.
   // Check once per frame and leave the cached rays and pixels alone then.
   let scrolled = false, internalScroll = false, placement

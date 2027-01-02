@@ -11,7 +11,9 @@ const root=document.querySelector('#demo')
 const args=new URLSearchParams(location.search)
 const embedded=parent!==window&&args.get('embed')==='1'
 const url=key=>'./liquiddroid/'+artworkFiles[key]
-const art=key=>key==='split'?'./split.svg':url(key)
+// The same pre-rendered artwork feeds CSS and both refracting panels.
+// Keep the vector original in the package for applications using it.
+const art=key=>key==='lagoon'?'./lagoon.webp':key==='split'?'./split.svg':url(key)
 const route=id=>embedded?'#/web/tour/'+id+'/live':'#/'+id
 const home=embedded?'#/web/tour':'./#/tour'
 // A fragment otherwise resolves against demo.html even on a _parent link.
@@ -103,7 +105,18 @@ function screen(item){
     ${html}
   </section>
   ${spec.rail===false?'':rail()}`
-  action('theme',()=>{prefs.mode=!dark;show()})
+  function changeTheme(next){
+    prefs.mode=next
+    if(!spec.keepAppearance){show();return}
+    // Preserve the panel sizes, chosen image, sliders and focused button.
+    // Only the surrounding chrome changes. The material samples its photo.
+    root.dataset.theme=next?'dark':'light'
+    document.querySelector('[name=theme-color]').content=next?'#020203':'#eceff3'
+    const button=q('[data-click=theme]')
+    button.setAttribute('aria-label',next?'Light appearance':'Dark appearance')
+    button.replaceChildren(glyph(next?'sun':'moon'))
+  }
+  action('theme',()=>changeTheme(root.dataset.theme!=='dark'))
   action('Sections',index=>go(nav[index][0]))
   on(root,'click',event=>{
     const el=event.target.closest('[data-click]')
@@ -162,15 +175,18 @@ function screen(item){
     if(status){status.textContent='Unable to load the control.';status.classList.add('failed')}
     console.error(error)
   })
-  return ()=>{events.abort();for(const instance of mounted.reverse())instance.destroy()}
+  return {changeTheme,destroy(){
+    events.abort()
+    for(const instance of mounted.reverse())instance.destroy()
+  }}
 }
 
 function show(){
-  lifetime?.()
+  lifetime?.destroy()
   lifetime=screen(screenFor(location.hash.slice(2))??screens[0])
 }
 window.addEventListener('hashchange',show)
-window.addEventListener('pagehide',event=>{if(!event.persisted)lifetime?.()})
+window.addEventListener('pagehide',event=>{if(!event.persisted)lifetime?.destroy()})
 systemDark.addEventListener('change',()=>{if(prefs.mode==='system')show()})
 window.addEventListener('message',event=>{
   if(!embedded||event.origin!==location.origin||event.source!==parent)return
@@ -184,7 +200,7 @@ window.addEventListener('message',event=>{
   }
   if(event.data?.type==='liquiddroid-theme'){
     const dark=event.data.theme==='dark'
-    if(prefs.mode!==dark&&root.dataset.ready){prefs.mode=dark;show()}
+    if(root.dataset.ready&&root.dataset.theme!==event.data.theme)lifetime.changeTheme(dark)
   }
 })
 show()

@@ -36,7 +36,11 @@ def gestures(page, key):
         click(86, 502, 5)
         click(202, 395, 24)
         click(343, 459, 43)
-        click(380, 717, 59)
+        # Size changes move the footer. Aim at the final rendered button.
+        def favorite():
+            rect = page.locator('[data-click=favorite]').bounding_box()
+            page.mouse.move(rect['x'] + rect['width']/2, rect['y'] + rect['height']/2)
+        commands.extend([(58, favorite), (59, page.mouse.down), (64, page.mouse.up)])
     elif key == "surfaces":
         click(180, 708, 6)
         click(74, 708, 30)

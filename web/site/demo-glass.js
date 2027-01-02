@@ -74,6 +74,7 @@ export function materials(s){
     (day?'':strip('Size',['Small','Medium','Large'],2))
   const footer=night?'':`<div class="flex">${strip('Backdrop',['Pearl','Ink','Lagoon'],choices.indexOf(theme))}${s.round('star','Favorite','favorite')}</div>`
   return {
+    keepAppearance:true,
     html:`<div class="stack materials">${body}
       ${button(day?'Glass':'Appearance','appearance')}
       ${button(day?'Glass Prominent':'Fine tune','tune','blue')}
@@ -102,7 +103,7 @@ export function materials(s){
         const src=art(choices[i])
         root.style.backgroundImage='url("'+src+'")'
         root.dataset.scene=choices[i]
-        root.dataset.theme=i===0?'light':'dark'
+        if(root.dataset.theme!==(i===0?'light':'dark'))s.fire('theme')
         for(const layer of layers)layer.update({backdrop:src,appearance:root.dataset.theme})
       })
       action('appearance',()=>s.fire('theme'))
