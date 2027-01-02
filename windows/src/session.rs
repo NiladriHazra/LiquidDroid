@@ -1,6 +1,14 @@
 //! An explicit request can change only one eligible frame. Never restore into a
 //! replacement HWND, or undo a later change made by the owning application.
 use std::sync::atomic::{AtomicU32, Ordering};
+use std::time::Instant;
+
+// A suspended or busy window may miss timer messages. Use a monotonic
+// deadline so the first message after a delay still restores the backdrop.
+pub fn seconds_left(deadline: Instant, now: Instant) -> u64 {
+    let left = deadline.saturating_duration_since(now);
+    left.as_secs() + u64::from(left.subsec_nanos() != 0)
+}
 
 // A previous helper can receive EOF after the next session has started.
 // Give each Apply its own marker, including in the same UI process.
@@ -74,6 +82,22 @@ impl Change {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn trial_does_not_expire_early_or_extend_when_timer_messages_are_delayed() {
+        use std::time::Duration;
+        let now = Instant::now();
+        let deadline = now + Duration::from_secs(15);
+        assert_eq!(seconds_left(deadline, now), 15);
+        assert_eq!(
+            seconds_left(deadline, deadline - Duration::from_millis(1)),
+            1
+        );
+        assert_eq!(seconds_left(deadline, deadline), 0);
+        assert_eq!(
+            seconds_left(deadline, deadline + Duration::from_secs(12)),
+            0
+        );
+    }
     const T: Target = Target {
         hwnd: 123,
         pid: 42,

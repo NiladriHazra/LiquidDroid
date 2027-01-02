@@ -68,7 +68,7 @@ impl Target {
             thread,
         })
     }
-    fn owner(self) -> usize {
+    pub(super) fn owner(self) -> usize {
         unsafe { GetPropW(self.handle(), OWNER).0 as usize }
     }
     pub fn eligible(self) -> Result<(), String> {
@@ -150,6 +150,7 @@ pub fn windows() -> Vec<(Target, String)> {
         if let Some(t) = Target::identify(hwnd)
             && t.pid != std::process::id()
             && t.eligible().is_ok()
+            && t.read().is_ok()
         {
             let name = title(hwnd);
             if !name.trim().is_empty() {
@@ -255,9 +256,23 @@ pub struct Session {
 }
 impl Session {
     pub fn begin(target: Target, desired: i32) -> Result<Self, String> {
+        Self::begin_checked(target, desired, None)
+    }
+    // A switch is an explicit restore followed by a new guarded request.
+    // A changed baseline must never be silently overwritten in between.
+    pub fn begin_checked(
+        target: Target,
+        desired: i32,
+        expected: Option<i32>,
+    ) -> Result<Self, String> {
         target.eligible()?;
         let claim = Claim::take(target)?;
         let original = target.read()?;
+        if expected.is_some_and(|v| v != original) {
+            return Err(
+                "The app changed its backdrop. Review the current material and try again.".into(),
+            );
+        }
         if desired == original {
             return Err("Windows already reports this material. No change needed.".into());
         }
@@ -289,6 +304,9 @@ impl Session {
         }
         change.write(desired)?;
         Ok(session)
+    }
+    pub fn still_applied(&self) -> Result<bool, String> {
+        Ok(self.change.owns() && self.change.target.read()? == self.change.applied)
     }
     pub fn restore(&mut self) -> Result<Restore, String> {
         let result = self.change.undo()?;

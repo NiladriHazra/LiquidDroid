@@ -1,0 +1,555 @@
+//! Hosted integration probe. Connected to in-memory Windows Composition
+//! surfaces only. Never send an audio, monitor, input or taskbar command.
+use super::*;
+use crate::controls::{stretch, value_at};
+use crate::surface::{Cx, Place, Surface};
+use smooth_compose::{parts::Lens, Backdrop, GlassStyle};
+use smooth_motion::Motion;
+use std::fmt::Write;
+use windows::core::Interface;
+
+fn sample(out: &mut String, phase: &str, scale: f32, values: &mut [u128]) {
+    values.sort_unstable();
+    let at = |p: usize| values[(p * values.len()).div_ceil(100) - 1];
+    writeln!(
+        out,
+        "{phase},{scale:.2},{},{},{},{},{}",
+        values.len(),
+        at(50),
+        at(95),
+        at(99),
+        at(100)
+    )
+    .unwrap();
+}
+
+pub(super) fn exercise(gfx: &Rc<Gfx>, st: &mut State, file: &str) -> Result<()> {
+    let ctx = Ctx {
+        apps: 10,
+        monitor: 1,
+        w: 1600.,
+        h: 1024.,
+    };
+    let mut report = String::from("operation,scale,samples,p50_ns,p95_ns,p99_ns,max_ns\n");
+    let lens = Lens::new(gfx)?;
+    let panel = What::Quick(Quick::Main);
+    let (w, h) = views::size(st, &gfx.shared, ctx, &panel);
+    let start = st.sound.volume;
+    let rect = rect(80., 100., w, h);
+    for scale in [1., 1.25, 1.5, 2.] {
+        let wall = st.wallpaper.as_ref().expect("test image");
+        let finish = smooth_compose::material::Finish::Regular;
+        let specimen::Films {
+            wall: map,
+            controls,
+        } = specimen::frost(wall, finish, st.pal.dark, ctx.w, ctx.h, scale);
+        let backdrop = gfx.layer()?;
+        backdrop.paint(map.w as f32, map.h as f32, 1., |p| {
+            p.blit(&map, p.area(), 1.)
+        })?;
+        backdrop.stretch()?;
+        let mut style = GlassStyle::new(
+            gfx,
+            Backdrop::Wallpaper(backdrop.brush().cast()?),
+            scale,
+            0.70,
+        )?;
+        style.wallpaper = Some(map);
+        style.controls = controls;
+        style.finish = finish;
+        let mut motion = Motion::default();
+        macro_rules! context {
+            () => {
+                Cx {
+                    gfx,
+                    st: &*st,
+                    motion,
+                    ctx,
+                    scale,
+                    lens: &lens,
+                }
+            };
+        }
+        let mut surface = Surface::new(
+            &context!(),
+            &style,
+            (ctx.w * scale, ctx.h * scale),
+            &panel,
+            rect,
+            (0.5, 1.),
+        )?;
+        let points: Vec<_> = surface
+            .page
+            .out
+            .spots
+            .iter()
+            .enumerate()
+            .filter_map(|(i, s)| match &s.act {
+                Act::Slide(slide @ (Slide::Volume | Slide::Brightness(_))) => {
+                    Some((Place::Chrome(i), slide.clone(), s.r))
+                }
+                _ => None,
+            })
+            .collect();
+        assert_eq!(points.len(), 2, "synthetic level controls");
+        for &(place, ref kind, track) in &points {
+            for i in -10..=110 {
+                let x = track.x + track.w * i as f32 / 100.;
+                let value = value_at(track, false, x);
+                assert!((value - (i as f32 / 100.).clamp(0., 1.)).abs() < 0.0001);
+                let extra = x - x.clamp(track.x, track.right());
+                let (sx, sy, offset) = stretch(extra, track.w, track.h);
+                assert!(
+                    (1.0..=1.04).contains(&sx) && (0.95..=1.).contains(&sy) && offset.abs() < 3.
+                );
+                assert!(surface
+                    .page
+                    .meter(&context!(), place, kind, value, Some(extra))?);
+                assert_eq!(surface.page.spot(place).unwrap().value, value);
+            }
+            assert!(surface.page.meter(&context!(), place, kind, 1., None)?);
+            assert!(!surface
+                .page
+                .meter(&context!(), place, &Slide::Seek, 1., None)?);
+        }
+        // Compare matching values inside one glyph range. Full update is
+        // the former invalidation pattern on this build, not a historical
+        // executable. These durations measure submission, not scanout.
+        let &(place, ref kind, track) =
+            points.iter().find(|(_, k, _)| *k == Slide::Volume).unwrap();
+        let mut redraw = Vec::new();
+        let mut retained = Vec::new();
+        let mut input = Vec::new();
+        for phase in 0..2 {
+            for i in 0..128 {
+                let x = track.x + track.w * (0.345 + ((i * 37) % 113) as f32 * 0.0027);
+                let t = Instant::now();
+                let value = value_at(std::hint::black_box(track), false, std::hint::black_box(x));
+                st.sound.volume = std::hint::black_box(value);
+                let mapped = t.elapsed().as_nanos();
+                if i >= 8 {
+                    input.push(mapped);
+                }
+                let t = Instant::now();
+                if phase == 0 {
+                    surface.update(&context!(), &panel, rect, views::topic::SOUND, None)?;
+                } else {
+                    assert!(surface
+                        .page
+                        .meter(&context!(), place, kind, value, Some(0.))?);
+                }
+                let elapsed = t.elapsed().as_nanos();
+                if i >= 8 {
+                    if phase == 0 {
+                        redraw.push(elapsed);
+                    } else {
+                        retained.push(elapsed);
+                    }
+                }
+                assert_eq!(surface.page.spot(place).unwrap().value, value);
+            }
+        }
+        sample(&mut report, "level_input", scale, &mut input);
+        sample(&mut report, "page_submit", scale, &mut redraw);
+        sample(&mut report, "level_submit", scale, &mut retained);
+        assert!(surface.page.meter(&context!(), place, kind, start, None)?);
+        st.sound.volume = start;
+        // Exercise actual visual ownership and release, including a
+        // reduced-motion redraw, without calling a system action.
+        for i in 0..surface.page.out.spots.len() {
+            let p = Place::Chrome(i);
+            let center = surface.page.spot(p).unwrap().r.center_point();
+            surface.page.hover(&context!(), Some(p))?;
+            surface.page.press(&context!(), p, Some(center))?;
+            surface.page.press(&context!(), p, None)?;
+        }
+        surface.page.hover(&context!(), None)?;
+        // Exercise both directions including reversals before the previous
+        // animation settles. Release old pages on the same schedule as tick.
+        let island = What::Island(Island::Status);
+        let (cw, ch) = views::size(st, &gfx.shared, ctx, &island);
+        let compact = smooth_core::rect(rect.cx() - cw * 0.5, rect.bottom() - ch, cw, ch);
+        let (mut open, mut collapse, mut fresh) = (Vec::new(), Vec::new(), Vec::new());
+        for i in 0..68 {
+            for (what, at, curve, values) in [
+                (&island, compact, motion.retreat(), &mut collapse),
+                (&panel, rect, motion.panel(), &mut open),
+            ] {
+                if i >= 36 {
+                    surface.trim();
+                }
+                let begin = Instant::now();
+                surface.update(&context!(), what, at, views::topic::ALL, curve)?;
+                let submitted = begin.elapsed().as_nanos();
+                if (4..36).contains(&i) {
+                    values.push(submitted);
+                } else if i >= 36 && what == &panel {
+                    fresh.push(submitted);
+                }
+                // The latest target must win regardless of the last frame.
+                let target = surface.glass.target().rect;
+                assert!((target.w - at.w * scale).abs() <= 1.);
+                assert!((target.bottom() - rect.bottom() * scale).abs() <= 1.);
+                // Simulate 60 Hz without sleeping. A painted control and
+                // its inverse-projected pointer must agree through reversals.
+                let spot = surface.page.order().first().copied().expect("a control");
+                let bounds = surface.page.place(spot).unwrap();
+                for step in 0..24 {
+                    let t = begin + Duration::from_secs_f64(step as f64 / 60.);
+                    let project = surface.projection(scale, t);
+                    let drawn = project.screen(bounds);
+                    let (x, y) = project.local(drawn.cx(), drawn.cy());
+                    assert!((x - bounds.cx()).abs() < 0.02 && (y - bounds.cy()).abs() < 0.02);
+                    if step == 0 {
+                        assert!(!surface.accepts(drawn.cx(), drawn.cy(), scale, t, project));
+                    }
+                }
+                let _ = surface.tick(Instant::now() + Duration::from_secs(3));
+                assert!(!surface.page.resolving());
+            }
+        }
+        sample(&mut report, "after_trim_submit", scale, &mut fresh);
+        sample(&mut report, "open_submit", scale, &mut open);
+        sample(&mut report, "collapse_submit", scale, &mut collapse);
+        // Exercise media, app mixes and settings without sending a
+        // command or touching a real session. Position is in projected
+        // panel space, including a partial opening at fractional scale.
+        let mut rail_times = vec![];
+        let mut presses = vec![];
+        for page in [
+            What::Settings(Page::Look),
+            What::Settings(Page::Bar),
+            What::Home,
+            What::Quick(Quick::Sound),
+        ] {
+            let (w, h) = views::size(st, &gfx.shared, ctx, &page);
+            let mut view = Surface::new(
+                &context!(),
+                &style,
+                (ctx.w * scale, ctx.h * scale),
+                &page,
+                smooth_core::rect(0., 0., w, h),
+                (0.5, 1.),
+            )?;
+            let mut count = 0;
+            for place in view.page.order() {
+                let Some(spot) = view.page.spot(place) else {
+                    continue;
+                };
+                let Act::Slide(kind) = spot.act.clone() else {
+                    continue;
+                };
+                if matches!(kind, Slide::Volume | Slide::Brightness(_)) {
+                    continue;
+                }
+                let v = spot.value;
+                let r = spot.r;
+                let rail = crate::rail::profile(&kind);
+                let contact = crate::rail::Contact::begin(st, &kind, v);
+                assert!(contact.current(st, &kind));
+                count += 1;
+                view.page.focus(&context!(), &page, Some(place))?;
+                for i in 0..=120 {
+                    let val = ((i * 37) % 101) as f32 / 100.;
+                    let k = 0.65 + 0.35 * i as f32 / 120.;
+                    let screen = r.scale(k).offset(17.5, 9.);
+                    let at = screen.x + rail.center(r.w, val) * k;
+                    let start = Instant::now();
+                    let sample = crate::rail::read(&kind, r.w, screen, at);
+                    assert!((sample - val).abs() < 0.0001);
+                    assert!(view
+                        .page
+                        .meter(&context!(), place, &kind, sample, Some(0.))?);
+                    let elapsed = start.elapsed().as_nanos();
+                    if i == 0 {
+                        presses.push(elapsed);
+                    } else {
+                        rail_times.push(elapsed);
+                    }
+                }
+                // A cancellation sends the value from the point of contact.
+                assert!(view.page.meter(&context!(), place, &kind, v, None)?);
+                assert_eq!(view.page.spot(place).unwrap().value, v);
+                motion.reduced = true;
+                assert!(view.page.meter(&context!(), place, &kind, 0., Some(0.))?);
+                assert!(view.page.meter(&context!(), place, &kind, 1., None)?);
+                assert_eq!(view.page.spot(place).unwrap().value, 1.);
+                motion.reduced = false;
+            }
+            assert!(count > 0, "missing test rail {page:?}");
+        }
+        sample(&mut report, "rail_first_submit", scale, &mut presses);
+        sample(&mut report, "rail_follow_submit", scale, &mut rail_times);
+        motion.reduced = true;
+        surface.redo(&context!(), &style)?;
+        for (place, kind, _) in points {
+            assert!(surface
+                .page
+                .meter(&context!(), place, &kind, 0., Some(-25.))?);
+            assert!(surface.page.meter(&context!(), place, &kind, 1., None)?);
+        }
+        assert_eq!(surface.glass.left(Instant::now()), Duration::ZERO);
+    }
+    let seek = crate::rail::Contact::begin(st, &Slide::Seek, 0.);
+    assert!(seek.current(st, &Slide::Seek));
+    st.track.as_mut().unwrap().title.push('!');
+    assert!(!seek.current(st, &Slide::Seek));
+    st.track.as_mut().unwrap().title.pop();
+    let tint = crate::rail::Contact::begin(st, &Slide::Tint, 0.);
+    let old = st.cfg.look.tint;
+    st.cfg.look.tint = old + 0.01;
+    assert!(!tint.current(st, &Slide::Tint));
+    st.cfg.look.tint = old;
+    std::fs::write(file, report).expect("native interaction report");
+    navigation(
+        gfx,
+        st,
+        std::path::Path::new(file).with_file_name("navigation.csv"),
+    )?;
+
+    Ok(())
+}
+
+/// Exercise actual WinRT controls, including virtual strips and hit
+/// testing, without dispatching any keyboard input or system action.
+fn navigation(gfx: &Rc<Gfx>, st: &mut State, dest: std::path::PathBuf) -> Result<()> {
+    use smooth_core::config::Glass;
+    let mut log = String::from(
+        "width,height,dpi,layout,page,panel_w,panel_h,controls,hit_centers,editor_reachable\n",
+    );
+    let lens = Lens::new(gfx)?;
+    let (floating, month, tab, trans, material, day) = (
+        st.cfg.bar.floating_panels,
+        st.month,
+        st.tab,
+        st.look.transparency,
+        st.cfg.look.glass,
+        st.day,
+    );
+    let initial = Config::default();
+    assert_eq!(initial.look.glass, Glass::Wallpaper);
+    for (saved, expected) in [
+        ("live", Glass::Live),
+        ("wallpaper", Glass::Wallpaper),
+        ("clear", Glass::Clear),
+        ("solid", Glass::Solid),
+    ] {
+        let input = format!("[look]\nglass = {saved:?}\n");
+        assert_eq!(Config::parse(&input).look.glass, expected);
+    }
+    // The off-screen test never registers these IDs with DWM. They
+    // exist only as keys for the real view and keyboard geometry.
+    let selected = st.selected;
+    let initial_count = st.wins.len();
+    let original = st.switch.clone();
+    let mut extra = original.clone();
+    for i in initial_count..113 {
+        let mut w = st.wins[i % initial_count].clone();
+        w.hwnd = -(i as isize + 1);
+        w.title = format!("Window {}", i + 1);
+        extra.push(w.hwnd);
+        st.wins.push(w);
+    }
+    st.cfg.look.glass = Glass::Solid;
+    st.look.transparency = false;
+    let motion = Motion {
+        reduced: true,
+        ..Default::default()
+    };
+    for (width, height, scale) in [
+        (984, 501, 1.),
+        (984, 501, 1.25),
+        (1440, 900, 1.),
+        (1440, 900, 1.5),
+        (1920, 1080, 1.),
+        (1366, 768, 1.25),
+        (1280, 720, 1.5),
+        (1920, 1080, 1.75),
+        (1280, 800, 2.),
+        (2560, 1440, 2.),
+    ] {
+        let ctx = Ctx {
+            apps: 8,
+            monitor: 1,
+            w: width as f32 / scale,
+            h: height as f32 / scale,
+        };
+        verify_sheet(gfx, st, ctx);
+        let style = GlassStyle::new(gfx, Backdrop::Solid, scale, 0.7)?;
+        for float in [false, true] {
+            st.cfg.bar.floating_panels = float;
+            for (name, what) in [
+                ("home", What::Home),
+                ("month", What::Home),
+                ("six_weeks", What::Home),
+                ("start", What::Start),
+                ("levels", What::Quick(Quick::Main)),
+                ("sound", What::Quick(Quick::Sound)),
+                ("power", What::Quick(Quick::Power)),
+                ("look", What::Settings(Page::Look)),
+                ("general", What::Settings(Page::General)),
+                ("wifi", What::Quick(Quick::Wifi)),
+                ("bluetooth", What::Quick(Quick::Bluetooth)),
+                ("tray", What::Quick(Quick::Tray)),
+                ("bar", What::Settings(Page::Bar)),
+                ("home_options", What::Settings(Page::Home)),
+                ("search", What::Settings(Page::Search)),
+                ("alerts", What::Settings(Page::Alerts)),
+                ("shortcuts", What::Settings(Page::Keys)),
+                ("usage", What::Settings(Page::Ai)),
+                ("feeds", What::Settings(Page::Feeds)),
+                ("privacy", What::Settings(Page::Privacy)),
+                ("about", What::Settings(Page::About)),
+                ("welcome", What::Welcome(0)),
+                ("material", What::Welcome(1)),
+                ("setup", What::Welcome(2)),
+                ("switcher", What::Switcher),
+                ("switcher_middle", What::Switcher),
+                ("switcher_end", What::Switcher),
+            ] {
+                if matches!(name, "switcher_middle" | "switcher_end") {
+                    st.switch.clone_from(&extra);
+                    st.selected = if name == "switcher_end" {
+                        extra.len() - 1
+                    } else {
+                        53
+                    };
+                } else {
+                    st.switch.clone_from(&original);
+                    st.selected = selected;
+                }
+                st.month = matches!(name, "month" | "six_weeks");
+                st.tab = if st.month { Tab::Todo } else { Tab::Stash };
+                st.day = if name == "six_weeks" {
+                    Date::new(2026, 8, 15)
+                } else {
+                    day
+                };
+                let cx = Cx {
+                    gfx,
+                    st,
+                    motion,
+                    ctx,
+                    scale,
+                    lens: &lens,
+                };
+                let (w, h) = views::size(st, &gfx.shared, ctx, &what);
+                let at = if matches!(what, What::Settings(_)) {
+                    crate::overlay::sheet(st, ctx, &what, (w, h))
+                } else {
+                    rect(10., 10., w, h)
+                };
+                assert!(w <= ctx.w && h <= ctx.h);
+                let mut s = Surface::new(
+                    &cx,
+                    &style,
+                    (width as f32, height as f32),
+                    &what,
+                    at,
+                    (0.5, 1.),
+                )?;
+                let order = s.page.order();
+                if what == What::Switcher {
+                    let pages = views::switcher::pages(st, ctx);
+                    assert_eq!(order.len(), pages.count);
+                    assert!(s.page.out.ring.is_some());
+                    for (index, &place) in order.iter().enumerate() {
+                        let expected = st.switch[pages.first + index];
+                        assert!(
+                            matches!(s.page.spot(place).unwrap().act,Act::Window(actual) if actual==expected)
+                        );
+                        assert_eq!(s.page.out.thumbs[index].0, expected);
+                    }
+                }
+                let mut centers = 0;
+                let mut edited = 0;
+                for &p in &order {
+                    let spot = s.page.spot(p).unwrap();
+                    let line = spot.r;
+                    let field = matches!(spot.act, Act::Field(Field::Agenda));
+                    let day = matches!(spot.act, Act::Day(_));
+                    let energy = matches!(spot.act, Act::Mode(_) | Act::Plan(_));
+                    assert!(
+                        line.h >= 12. && line.w >= 12.,
+                        "tiny target {name} {p:?} {line:?}"
+                    );
+                    s.page.focus(&cx, &what, Some(p))?;
+                    let r = s.page.place(p).unwrap();
+                    assert!(
+                        r.x >= -0.5 && r.y >= -0.5 && r.right() <= w + 0.5 && r.bottom() <= h + 0.5,
+                        "outside {name} {p:?} {r:?} at {w} {h}"
+                    );
+                    let hit = s.page.hit(r.cx(), r.cy());
+                    if hit == Some(p) {
+                        centers += 1;
+                    }
+                    if field {
+                        edited += 1;
+                    }
+                    if field
+                        || matches!(what, What::Settings(_))
+                        || day
+                        || energy
+                        || matches!(what, What::Welcome(_) | What::Switcher | What::Quick(_))
+                    {
+                        assert_eq!(
+                            hit,
+                            Some(p),
+                            "{name} unreachable action at {r:?}, {width}x{height} scale {scale}"
+                        );
+                    }
+                }
+                if what == What::Home {
+                    assert_eq!(edited, 1);
+                }
+                s.page.focus(&cx, &what, None)?;
+                assert_eq!(s.glass.left(Instant::now()), Duration::ZERO);
+                let layout = if float { "floating" } else { "attached" };
+                writeln!(log,"{width},{height},{scale:.2},{layout},{name},{w:.1},{h:.1},{},{centers},{edited}",order.len()).unwrap();
+            }
+        }
+    }
+    (
+        st.cfg.bar.floating_panels,
+        st.month,
+        st.tab,
+        st.look.transparency,
+        st.cfg.look.glass,
+        st.day,
+    ) = (floating, month, tab, trans, material, day);
+    st.wins.truncate(initial_count);
+    st.switch = original;
+    st.selected = selected;
+    std::fs::write(dest, log).expect("navigation report");
+    Ok(())
+}
+
+/// Check the actual work-area geometry. Testing target centres inside a
+/// detached window alone cannot detect another panel covering the bar.
+fn verify_sheet(gfx: &Rc<Gfx>, st: &mut State, mut ctx: Ctx) {
+    use smooth_core::config::Edge;
+    let old = st.cfg.bar.edge;
+    let what = What::Settings(Page::Look);
+    for edge in [Edge::Top, Edge::Bottom] {
+        st.cfg.bar.edge = edge;
+        let islands = layout::islands(st, &gfx.shared, &mut ctx, None);
+        let size = views::size(st, &gfx.shared, ctx, &what);
+        let at = crate::overlay::sheet(st, ctx, &what, size);
+        assert_eq!((at.w, at.h), size);
+        assert!(at.x >= 0. && at.right() <= ctx.w);
+        assert!(at.y >= 0. && at.bottom() <= ctx.h);
+        assert!(!islands.is_empty());
+        for (island, r) in islands {
+            let gap = if edge == Edge::Top {
+                at.y - r.bottom()
+            } else {
+                r.y - at.bottom()
+            };
+            assert!(
+                gap + 0.01 >= layout::GAP,
+                "Settings covers {island:?}, gap {gap}"
+            );
+        }
+    }
+    st.cfg.bar.edge = old;
+}
