@@ -1,7 +1,7 @@
 import {download as saveFile} from './download.js'
 import {inspector,glassDefaults,drawMeter,pickerStyle} from './controls.js'
 import {liveGlass} from './live-glass.js'
-import {artworkFiles,artworkNames,reactExample,domExample,aiExample} from './snippets.js'
+import {artworkFiles,artworkNames,wallpapers,reactExample,domExample,aiExample} from './snippets.js'
 import {collection as tools,category,preset,searchTerms} from './collection.js'
 import {createGallery,isPage} from './gallery.js'
 import {iconFor,glyph} from './glyphs.js'
@@ -37,9 +37,13 @@ if(embedded){
     if(e.origin!==location.origin||e.source!==parent)return
     if(e.data?.type==='liquiddroid-theme')applyTheme(e.data.theme)
     if(handset && e.data?.type==='liquiddroid-reset' && e.data.id===pageId)$('#reset').click()
-    if(e.data?.type==='liquiddroid-show' && valid(e.data.id) && pageId!==e.data.id){
-      history.replaceState(history.state,'','#/'+e.data.id)
-      route()
+    if(e.data?.type==='liquiddroid-show' && valid(e.data.id)){
+      const code=e.data.view==='code' && !handset && !isPage(e.data.id)
+      const hash='#/'+e.data.id+(code?'/code':'')
+      if(location.hash!==hash){
+        history.replaceState(history.state,'',hash)
+        route()
+      }
     }
   })
 }
@@ -52,7 +56,7 @@ let engine, current, artwork='ink', artUrl, update=0, pan=.5
 let sourceLang='react', sourceRevision=0, mounted=false, notification
 const jobs=bench(()=>engine,()=>({component:current.id,name:current.name,backdrop:artwork,...settings}))
 const defaultImage='./liquiddroid/ink.png'
-let pendingArt=defaultImage, started=false, configFrame=0
+let pendingArt=defaultImage, started=false, configFrame=0, pendingPreview=false
 const meter=drawMeter($('#fps'),()=>engine?.metrics())
 function defaultArt(art){
   if(manualArt || artwork===art)return
@@ -96,6 +100,7 @@ function paintSurface(){
   glass.update({...settings,onFrame,backdrop:pendingArt,backdropRoot:container,backdropPosition:position})
 }
 function activeSurface(){
+  pendingPreview=false
   const custom=isGlass(current)
   $('#playground').hidden=!custom
   // Keep the meter clear of full-height pickers and scrollable lists.
@@ -108,11 +113,6 @@ function activeSurface(){
   $('#boot').hidden=custom||mounted
   $('#show-fps').closest('label').hidden=false
   $('[data-quality]').closest('.pref').hidden=custom
-  for(const key of ['rust','compose'])$('[data-lang='+key+']').hidden=custom
-  if(custom&&['rust','compose'].includes(sourceLang)){
-    sourceLang='react'
-    pressed($('[data-lang=react]'))
-  }
   updateLensControls()
   meter($('#show-fps').checked&&!custom&&mounted)
   if(custom){
@@ -129,7 +129,7 @@ function activeSurface(){
   }
 }
 function cycleArt(step) {
-  const list=Object.keys(artworkFiles),index=list.indexOf(artwork)
+  const list=wallpapers,index=list.indexOf(artwork)
   const next=index<0?(step<0?list.length-1:0):(index+step+list.length)%list.length
   setArt($('[data-art='+list[next]+']'))
 }
@@ -261,7 +261,9 @@ $('#tune').onclick=()=>{
 }
 function route(){
   if(location.hash && !location.hash.startsWith('#/'))return
-  const id=location.hash.slice(2)
+  const path=location.hash.slice(2)
+  const code=!handset && path.endsWith('/code') && tools.some(item=>item.id===path.slice(0,-5))
+  const id=code?path.slice(0,-5):path
   pageId=valid(id)?id:'home'
   if(stage.classList.contains('big'))expand(false)
   drawer(false,false)
@@ -300,10 +302,10 @@ function route(){
   const item=measuring?current||tools.find(item=>item.id==='color'):tools.find(item=>item.id===pageId)
   selector.hidden=!measuring
   publish(measuring?{id:pageId,name:'Benchmarks'}:item)
-  select(item)
+  select(item,code)
   $('main').focus({preventScroll:true})
 }
-function select(item){
+function select(item,code=false){
   const measuring=pageId==='benchmarks'
   selector.value=item.id
   const recording=$('#recording-link')
@@ -341,14 +343,26 @@ function select(item){
     btn.setAttribute('aria-label',(step>0?'Next':'Previous')+' component, '+title)
     btn.onclick=()=>navigate('#/'+neighbor(step).id)
   }
-  if(!$('#code').hidden)chooseTab('preview')
-  activeSurface()
+  for(const key of ['rust','compose'])$('[data-lang='+key+']').hidden=isGlass(item)
+  if(isGlass(item)&&['rust','compose'].includes(sourceLang)){
+    sourceLang='react'
+    pressed($('[data-lang=react]'))
+  }
+  // A direct code link should work even when Wasm is unavailable.
+  // Prepare the example now and mount the selected preview on demand.
+  pendingPreview=true
+  if(code){
+    meter(false)
+    if(!isGlass(item))glass.destroy()
+  }
+  chooseTab(code?'code':'preview')
   revealLink()
   if(window.scrollY>0)window.scrollTo({top:0,behavior:'instant'})
 }
 window.addEventListener('hashchange',route)
 $('#reset').onclick=()=>{jobs.reset();if(isGlass(current)){glass.reset();paintSurface();}else engine?.show(current.id);notify(current.name+' reset')}
-const componentURL=()=>new URL(embedded?'#/web/'+current.id:'#/'+current.id,embedded?parent.location.href:location.href).href
+const componentURL=()=>new URL((embedded?'#/web/':'#/')+current.id+($('#code').hidden?'':'/code'),
+  embedded?parent.location.href:location.href).href
 $('#share').onclick=()=>copy(componentURL(),'Link copied')
 
 const installCommand=$('#install-copy code').textContent
@@ -413,14 +427,24 @@ function chooseTab(name,focus=false) {
   optics.element.hidden=!preview||!isGlass(current)
   $('#sizes').hidden=$('#expand').hidden=$('#reset').hidden=!preview
   if(!preview)writeCode()
+  else if(pendingPreview)activeSurface()
   else if(isGlass(current))paintSurface()
 }
+function switchTab(name,focus=false){
+  chooseTab(name,focus)
+  if(handset||isPage(pageId))return
+  const hash='#/'+pageId+(name==='code'?'/code':'')
+  if(location.hash===hash)return
+  // Tab changes should survive a reload without adding a second Back stop.
+  history.replaceState(history.state,'',hash)
+  if(embedded)parent.postMessage({type:'liquiddroid-tab',id:pageId,view:name},location.origin)
+}
 for(const btn of all('.toolbar [role=tab]')){
-  btn.onclick=()=>chooseTab(btn.getAttribute('aria-controls'))
+  btn.onclick=()=>switchTab(btn.getAttribute('aria-controls'))
   btn.onkeydown=e=>{
     if(['ArrowRight','ArrowLeft','End','Home'].includes(e.key)){
       e.preventDefault()
-      chooseTab(e.key==='Home'||(e.key!=='End'&&btn.id==='code-tab')?'preview':'code',true)
+      switchTab(e.key==='Home'||(e.key!=='End'&&btn.id==='code-tab')?'preview':'code',true)
     }
   }
 }
@@ -526,7 +550,7 @@ function updateLensControls(){
   form.refresh(current?.id)
 }
 function configureLive(){
-  if(!$('#browse').hidden)return
+  if(pendingPreview||!$('#browse').hidden)return
   if(isGlass(current))paintSurface()
   else engine?.configure(settings)
 }

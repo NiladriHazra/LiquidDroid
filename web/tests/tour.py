@@ -201,6 +201,23 @@ def check(page, args):
     page.wait_for_function("width=>document.querySelector('.loupe canvas').width===width", arg=rest)
     capture('lens')
 
+    # A second drag starting on the Glass label must not start a native
+    # text selection and cancel the pointer capture.
+    visit('light-shift')
+    bounds = board.bounding_box()
+    middle = bounds['x'] + bounds['width']/2
+    for fraction in (.24, .76):
+        box = loupe.bounding_box()
+        page.mouse.move(box['x']+box['width']/2, box['y']+box['height']/2)
+        page.mouse.down()
+        target = bounds['y'] + bounds['height'] * fraction
+        page.mouse.move(middle, target, steps=9)
+        page.mouse.up()
+        box = loupe.bounding_box()
+        assert abs(box['y'] + box['height']/2 - target) < 2, (box, target)
+        assert page.evaluate("getSelection().isCollapsed")
+    capture('light-shift')
+
     visit('timer')
     button('Start').click()
     expect(button('Pause')).to_be_visible()

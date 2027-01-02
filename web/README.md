@@ -21,6 +21,7 @@ Open [the Web gallery](http://127.0.0.1:4521/) in a browser. Use `--port 4522` i
 - **Timer** sets hours, minutes and seconds. **Countdown** moves in five-minute steps. Set `durationStyle: 'wheels'` to use these pickers or `'clock'` to start, pause and reset the clock.
 - In **Calendar**, tap the month and year to switch to wheels. Browse with the pointer or arrow keys and press Escape to return to the days. Changing the month keeps the bound date until you select a day.
 - On **Date & Time**, drag the day, hour, minute or AM/PM independently. Use `dateStyle: 'inline'` to show the calendar and time together. The calendar also supports multiple dates and inclusive ranges with `calendarSelection`.
+- Append `/code` to a Studio component link to open its example directly, such as `#/dock/code` or `#/glass-tabs/code`. You can read and save the code before loading WebAssembly. Choose **Live** to start the preview.
 - In **Code**, choose **JS** for runnable JavaScript. The Rust tab shows the source in its module context. The Compose tab uses Android APIs.
 - Local photos are decoded in your browser. The example generator leaves them out of the snippet.
 
@@ -133,6 +134,8 @@ The dock check needs Pillow. It counts changed pixels during press, drag and ove
 Pass `--pictures build/review` to `tests/smoke.py` for local captures. The interaction test uses real pointer, drag and keyboard input. The embed test checks clean startup, cancellation, disposal and reuse on the same canvas.
 
 Regenerate the gallery from the running site with `python3 tests/capture-previews.py --url http://127.0.0.1:4521/` using Playwright Chromium, FFmpeg and cwebp. Append component IDs such as `color alert glass-tabs` to record just those examples. Review the WebP posters and silent clips in `build/previews` before copying them to `site/posters` and `site/clips`. Pass `--tour` to record the app screens in `build/app-previews` for `site/tour-posters` and `site/tour-clips`. Use `--tour --audit` to check those gestures without encoding.
+
+Run `python3 tests/verify-previews.py --captures` to decode the fresh recordings and check that each film has a matching poster, motion and one silent video track. Omit `--captures` to check the files in `site/`. This check uses FFprobe, FFmpeg and Pillow.
 
 Each silent portrait clip contains 156 frames at 60 fps (672 × 1456). The recorder uses a virtual clock, so clip playback does not measure rendering speed. To time the same gestures on a real clock, run `python3 tests/capture-previews.py --measure auto --browser chrome` or `--measure cpu`. This skips all screenshots and encoding and emits one JSON record per control. Add `--tour` to time the 32 app gestures separately. App screens count UI changes, including scrolling, and do not report individual Rune draws. The browser still receives real pointer and keyboard events. A modal can draw without changing the bound value. `tests/stress.py` measures the separate benchmark workloads.
 
