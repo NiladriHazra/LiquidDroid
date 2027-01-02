@@ -617,6 +617,8 @@ fn verify_appearance(
     assert_eq!(choices.len(), 3);
     let mut input = Vec::new();
     let mut render = Vec::new();
+    let mut glass = Vec::new();
+    let mut content = Vec::new();
     let values = [Theme::Dark, Theme::Light, Theme::Auto];
     // Six warmups followed by ten full reversals through the three themes.
     for i in 0..36 {
@@ -638,10 +640,13 @@ fn verify_appearance(
         };
         st.pal = Palette::new(dark, st.accent, st.cfg.look.tint);
         surface.glass.style(style, &st.pal)?;
+        let styled = t.elapsed().as_nanos();
         surface.update(&cx!(), &panel, r, views::topic::ALL, None)?;
         let submitted = t.elapsed().as_nanos();
         if i >= 6 {
             input.push(mapped);
+            glass.push(styled);
+            content.push(submitted - styled);
             render.push(submitted);
         }
         for (j, (pos, _)) in choices.iter().enumerate() {
@@ -676,7 +681,30 @@ fn verify_appearance(
         }
     }
     sample(report, "theme_input", scale, &mut input);
+    sample(report, "theme_glass", scale, &mut glass);
+    sample(report, "theme_content", scale, &mut content);
     sample(report, "theme_submit", scale, &mut render);
+
+    // The live overlay rebuilds the page on restyle, not just the contents.
+    // Isolate that cost on the same detached surface and cached wallpaper.
+    let mut rebuild = Vec::new();
+    for i in 0..36 {
+        let theme = values[i % values.len()];
+        st.cfg.look.theme = theme;
+        let dark = match theme {
+            Theme::Dark => true,
+            Theme::Light => false,
+            Theme::Auto => st.look.dark,
+        };
+        st.pal = Palette::new(dark, st.accent, st.cfg.look.tint);
+        let t = Instant::now();
+        surface.redo(&cx!(), style)?;
+        let elapsed = t.elapsed().as_nanos();
+        if i >= 6 {
+            rebuild.push(elapsed);
+        }
+    }
+    sample(report, "theme_rebuild", scale, &mut rebuild);
 
     // Changing material keeps the same theme targets. No dead Tint
     // control should remain with Solid or reduced transparency.

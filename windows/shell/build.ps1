@@ -97,6 +97,12 @@ if ($Night -and $Lagoon -and $Reference) {
     Invoke-ShellFrame settings-look proof-look-1440-150 light $Lagoon 1.5 @('regular','desktop','viewport=960x600')
     Invoke-ShellFrame start proof-start-1440 light $Lagoon 1 @('regular','desktop','viewport=1440x900')
     Invoke-ShellFrame home proof-home-1440 dark $Night 1.5 @('regular','desktop','viewport=960x600')
+    # Invert the usual theme and wallpaper pairing at minimum tint. These
+    # are the steepest contrast changes under the text and focus marks.
+    foreach ($finish in @('regular','clear')) {
+        Invoke-ShellFrame settings-look "proof-$finish-984" dark $Lagoon 1 @($finish,'min-tint','desktop','viewport=984x501')
+        Invoke-ShellFrame settings-look "proof-$finish-1440" light $Night 1.5 @($finish,'min-tint','desktop','viewport=960x600')
+    }
     foreach ($frame in Get-ChildItem "$proof/shell-proof-*.png") {
         $png = [IO.File]::ReadAllBytes($frame.FullName)
         $w = [Net.IPAddress]::NetworkToHostOrder([BitConverter]::ToInt32($png, 16))
