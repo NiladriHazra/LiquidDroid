@@ -96,10 +96,13 @@ class DeviceTests(unittest.TestCase):
 
     def test_ui_suite_collects_failures_but_stops_at_a_focus_block(self):
         device = Mock()
-        device.test.side_effect = [AssertionError(), None, AssertionError(), None, None, None]
+        def fail_first_and_third(method, *args):
+            if method in ("silentSession", "styleChoices"):
+                raise AssertionError(method)
+        device.test.side_effect = fail_first_and_third
         with self.assertRaisesRegex(AssertionError, "silentSession, styleChoices"):
             exercise_windows(device, False)
-        self.assertEqual(device.start.call_count, 6)
+        self.assertEqual(device.start.call_count, 7)
         device = Mock()
         device.start.side_effect = [None, Blocked("unexpected dialog")]
         with self.assertRaises(Blocked):

@@ -10,7 +10,9 @@ public final class AlertReceipt extends Activity {
     @Override protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
         getSystemService(NotificationManager.class).notify(1,
-                AlertProbe.row(this, "HomeOpened").setOnlyAlertOnce(true).build());
+                AlertProbe.row(this, "HomeOpened").setOnlyAlertOnce(true).setOngoing(true)
+                        .setWhen(System.currentTimeMillis() + 300_000L)
+                        .setUsesChronometer(true).setChronometerCountDown(true).build());
         finish();
     }
 }
