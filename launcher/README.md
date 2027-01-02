@@ -158,7 +158,7 @@ Add **Files**, **Photos** or **Wallpaper** under **Control Center → Edit**. Th
 
 Pull from the upper right *inside Home* or use the controls button, then choose **Notifications**. With access off you can still search apps and open per-app Android settings. To view alerts, tap **Connect Alerts → Open Android settings**, select **Liquid Home · Alerts** and confirm the Android warning. If Android restricts listener access or you decline, use the system shade. This grant is separate from **Liquid Home · Now Playing** and from permission to post notifications.
 
-The unlocked, foreground panel shows up to 40 recent current-user alerts, omitting secret entries and group summaries. Android can also redact sensitive content. **Open** sends the posting app’s activity intent if available. **Dismiss** asks Android to cancel a clearable, non-ongoing alert. Both recheck the live notification, access and keyguard. Replies, protected actions and the full shade stay in Android. Choose **Manage alert access** or Android’s **Special app access → Notification access** to revoke access. Device wording varies.
+The unlocked, foreground panel shows up to 40 recent current-user alerts, omitting secret entries and group summaries. Android can also redact sensitive content. On Android 12 and later, **Open** sends the posting app’s activity intent if available. On Android 10 and 11 use the system shade to open alerts. **Dismiss** asks Android to cancel a clearable, non-ongoing alert. Both recheck the live notification, access and keyguard. Replies, protected actions and the full shade stay in Android. Choose **Manage alert access** or Android’s **Special app access → Notification access** to revoke access. Device wording varies.
 
 ## Privacy and platform limits
 
