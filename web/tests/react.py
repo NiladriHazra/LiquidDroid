@@ -231,7 +231,7 @@ def exercise(page, server):
     ]:
         js("([mode,value])=>demo.calendar(mode,value)", [kind, value])
         wait("""n => document.querySelectorAll('[id^=calendar-day-][aria-selected=true]').length===n &&
-          document.querySelector('#calendar-day-2028-02-07')?.getAttribute('aria-selected')==='true'""", arg=selected)
+          document.querySelector('[role=gridcell][id^=calendar-day-2028-02-07]')?.getAttribute('aria-selected')==='true'""", arg=selected)
         assert js("demo.events.length") == start, js("demo.events")
     for kind, columns in [('timer', 3), ('countdown', 2)]:
         js("id=>demo.duration(id,4530)", kind)

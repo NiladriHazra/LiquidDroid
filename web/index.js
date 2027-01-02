@@ -26,15 +26,8 @@ export function optics(s={}) {
 function connectControlFocus(canvas, scene) {
   const root=canvas.getRootNode()
   let current
-  // Rune removes generated ids during a geometry-only patch, without
-  // re-announcing focus. Keep our one active reference valid on resize.
-  const identity=new MutationObserver(()=>{
-    if(current && !current.control.id && current.control.isConnected &&
-      canvas.getAttribute('aria-activedescendant')===current.id)current.control.id=current.id
-  })
   function reset() {
     if (!current) return
-    identity.disconnect()
     const {container,mirror}=current
     container.hidden=false
     const owns=(canvas.getAttribute('aria-owns')||'').split(/\s+/).filter(id=>id && id!==mirror.id)
@@ -62,10 +55,8 @@ function connectControlFocus(canvas, scene) {
     if(matches.length!==1)return
     const [control]=matches
     mirror.id ||= container.id+'-mirror'
-    if(role!=='tab')control.id ||= container.id+'-'+role+'-'+controls.indexOf(control)
     if(!control.id || root.getElementById(control.id)!==control || root.getElementById(mirror.id)!==mirror)return
-    current={container,mirror,control,id:control.id}
-    if(role!=='tab')identity.observe(control,{attributes:true,attributeFilter:['id']})
+    current={container,mirror,control}
     const owns=(canvas.getAttribute('aria-owns')||'').split(/\s+/).filter(id=>id && id!==container.id)
     canvas.setAttribute('aria-owns',[...owns,mirror.id].join(' '))
     canvas.setAttribute('aria-activedescendant',control.id)

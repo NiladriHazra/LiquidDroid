@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict'
+import {runInNewContext} from 'node:vm'
 import {spawnSync} from 'node:child_process'
 import {copyFileSync,mkdirSync,mkdtempSync,readFileSync,readdirSync,rmSync,writeFileSync} from 'node:fs'
 import {tmpdir} from 'node:os'
@@ -41,10 +42,25 @@ mkdir -p snippets/rune-ab/src/platform/web
 cat >snippets/rune-ab/src/platform/web/bridge.js <<'BRIDGE'
 const instanceId = nextBridgeId++;
 listen(a11y, 'focusin', flushA11y);
-if (item.i) semEl.id = item.i; else semEl.removeAttribute('id');
+function applyA11yItem(h, el, item, tag, origin) {
+    const semEl = el, semTag = tag;
+    if (item.i) semEl.id = item.i; else semEl.removeAttribute('id');
+    return item;
+}
+function focusA11y(h, json) {
+    const f = json ? JSON.parse(json) : null;
+    return f;
+}
 BRIDGE
 echo "$REPORT" >rune_bg.wasm
-echo 'export function resolveUrl(url, base) { return new URL(url, base).href; }' >snippets/rune-ab/src/platform/web/platform.js
+cat >snippets/rune-ab/src/platform/web/platform.js <<'PLATFORM'
+export function styleInlineCanvas(canvas, specHeight, fitHeight) {
+    const props = [
+        ['width', '100%'],
+    ];
+}
+export function resolveUrl(url, base) { return new URL(url, base).href; }
+PLATFORM
 echo fixture >rune.js
 `,0o755)
   put('../bin/npm',`#!/usr/bin/env node
@@ -91,9 +107,25 @@ console.log(JSON.stringify(mode==='array'?[record]:{'liquiddroid-web':record}))
   assert.equal(read('liquiddroid/Roboto.ttf'),'fixture')
   assert.equal(read('liquiddroid/licenses/Roboto-OFL.txt'),'fixture')
   const bridge=read('liquiddroid/snippets/rune-ab/src/platform/web/bridge.js')
-  assert.equal(bridge.split("'ld-tab-' + h.instanceId").length,2)
+  assert.equal(bridge.split("function liquidId(").length,2)
+  // Run the packaged mirror and focus adapters against the same IDREFs.
+  const instance = runInNewContext(bridge+';({applyA11yItem,focusA11y})',{
+    nextBridgeId:1, listen(){}, a11y:{}, canvas:{}, flushA11y(){}
+  })
+  const one={instanceId:1}, two={instanceId:2}
+  const day={}, other={}, grid={}
+  const entry={i:'day-16',ct:'calendar',ow:'calendar day-16'}
+  const item=instance.applyA11yItem(one,day,entry,'button')
+  instance.applyA11yItem(two,other,entry,'button')
+  instance.applyA11yItem(one,grid,{i:'calendar'},'div')
+  assert.notEqual(day.id,other.id)
+  assert.equal(item.ct,grid.id)
+  assert.equal(item.ow,grid.id+' '+day.id)
+  assert.equal(instance.focusA11y(one,JSON.stringify(entry)).ct,grid.id)
+  assert.equal(entry.ct,'calendar')
   assert.equal(bridge.split("'liquiddroid-scene'").length,2)
   const resolver=read('liquiddroid/snippets/rune-ab/src/platform/web/platform.js')
+  assert.equal(resolver.split('function liquidNeedsWidth(').length,2)
   for (const weight of ['Regular','Medium','SemiBold']){
     const font='Inter-'+weight+'.ttf'
     assert.equal(read('liquiddroid/'+font),'fixture')
