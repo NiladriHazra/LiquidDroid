@@ -72,6 +72,36 @@ def check_interruption(device, before, original):
         print("Interrupted fixture after grant. Listener set and original Home unchanged.", flush=True)
 
 
+def check_countdown(device, before, original):
+    # The first and final tests both read the runtime permission through
+    # Android. Refuse a pre-existing grant. Revocation can kill the target,
+    # so never grant or revoke in a live instrumentation process.
+    def off():
+        device.start()
+        device.test("countdownPostingOff")
+
+    permission = "android.permission.POST_NOTIFICATIONS"
+    check_restored(device, before, original)
+    off()
+    device.start()
+    device.focus()
+    try:
+        device.identify()
+        device.shell("pm", "grant", "--user", "0", PACKAGE, permission)
+        device.start()
+        device.test("countdownPosting")
+    finally:
+        try:
+            device.identify()
+            device.shell("pm", "revoke", "--user", "0", PACKAGE, permission)
+        finally:
+            try:
+                off()
+            finally:
+                check_restored(device, before, original)
+    print("Posting permission restored. Listener set and original Home unchanged.", flush=True)
+
+
 def main():
     if (os.getenv("GITHUB_ACTIONS") != "true" or os.getenv("RUNNER_ENVIRONMENT") != "github-hosted"
             or not os.getenv("RUNNER_TEMP") or os.getenv("ANDROID_AVD_HOME") !=
@@ -129,6 +159,7 @@ def main():
         finally:
             check_restored(device, before, original)
         print("Posting app removed. Listener set and original Home unchanged on exit.", flush=True)
+    check_countdown(device, before, original)
 
 
 if __name__ == "__main__":

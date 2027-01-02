@@ -13,6 +13,7 @@ import android.os.Looper
 import android.os.SystemClock
 import android.view.accessibility.AccessibilityNodeInfo
 import androidx.compose.ui.graphics.asAndroidBitmap
+import androidx.core.app.NotificationCompat
 import androidx.test.core.app.ActivityScenario
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
@@ -939,6 +940,139 @@ class SessionTest {
                 node("Live activity, HomeProgress") == null && node("Collapse activity") == null
         }
         report("activity capsule cleared on revocation")
+    }
+
+    @Test fun homeCountdown() {
+        ActivityScenario.launch(HomeActivity::class.java).use { scenario ->
+            lateinit var host: HomeActivity
+            scenario.onActivity { host = it }
+            visible("Search App Library")
+            check(host.store.countdown == null) { "A countdown is already active" }
+            val permission = host.countdownAccess()
+            val manager = host.getSystemService(android.app.NotificationManager::class.java)
+            val posted = manager.activeNotifications.map { it.key }.toSet()
+            try {
+                click("Home settings")
+                click("Alerts and activities")
+                click("Home countdown")
+                click("Start countdown")
+                visible("Live activity, Home countdown")
+                val timer = requireNotNull(host.store.countdown)
+                assertEquals(5, timer.minutes)
+                assertEquals(timer, Store(host).countdown)
+                assertEquals(posted, manager.activeNotifications.map { it.key }.toSet())
+                assertEquals(permission, host.countdownAccess())
+                val notification = host.countdownNotification(60_000, false)
+                assertTrue(notification.flags and android.app.Notification.FLAG_ONGOING_EVENT != 0)
+                assertTrue(notification.extras.getBoolean(android.app.Notification.EXTRA_SHOW_CHRONOMETER))
+                assertTrue(notification.extras.getBoolean(android.app.Notification.EXTRA_CHRONOMETER_COUNT_DOWN))
+                assertEquals(60_000L, notification.timeoutAfter)
+                assertEquals(android.app.Notification.VISIBILITY_PRIVATE, notification.visibility)
+                assertNotNull(notification.contentIntent)
+                if (Build.VERSION.SDK_INT >= 31) {
+                    assertTrue(notification.contentIntent.isActivity && notification.contentIntent.isImmutable)
+                }
+                if (Build.VERSION.SDK_INT >= 36) {
+                    val candidate = host.countdownNotification(60_000, true)
+                    // Android's direct getter requires 36.1. AndroidX reads the
+                    // request extra on all versions, including the first 36 image.
+                    assertFalse(NotificationCompat.isRequestPromotedOngoing(notification))
+                    assertTrue(NotificationCompat.isRequestPromotedOngoing(candidate))
+                    val eligible = candidate.hasPromotableCharacteristics()
+                    if (Build.VERSION.SDK_INT_FULL >= Build.VERSION_CODES_FULL.BAKLAVA_1) {
+                        assertTrue("Android should recognize the countdown template", eligible)
+                    }
+                    report("Android countdown SDK=${Build.VERSION.SDK_INT_FULL} eligible=$eligible")
+                }
+                scenario.recreate()
+                scenario.onActivity { host = it }
+                visible("Live activity, Home countdown")
+                assertEquals(timer, host.store.countdown)
+                expandActivity("Home countdown")
+                click("Stop countdown")
+                await("countdown removed", ui = true) {
+                    host.store.countdown == null && node("Live activity, Home countdown") == null &&
+                        node("Search App Library") != null
+                }
+                assertNull(Store(host).countdown)
+                assertEquals(posted, manager.activeNotifications.map { it.key }.toSet())
+                assertEquals(permission, host.countdownAccess())
+                report("silent countdown, recreation, stop and unchanged notification access passed")
+            } finally {
+                scenario.onActivity { current -> current.store.countdown?.let(current::stopCountdown) }
+            }
+        }
+    }
+
+    // Only the disposable CI fixture grants or revokes this permission, and
+    // always between instrumentation processes. No system dialog is touched.
+    @Test fun countdownPostingOff() {
+        val context = device.targetContext
+        assertTrue(Build.VERSION.SDK_INT >= 33)
+        assertEquals(Posting.Ask, context.countdownAccess())
+        val manager = context.getSystemService(android.app.NotificationManager::class.java)
+        assertTrue(manager.activeNotifications.isEmpty())
+        assertNull(Store(context).countdown)
+    }
+
+    @Test fun countdownPosting() {
+        ActivityScenario.launch(HomeActivity::class.java).use { scenario ->
+            lateinit var host: HomeActivity
+            scenario.onActivity { host = it }
+            visible("Search App Library")
+            check(host.store.countdown == null)
+            val manager = host.getSystemService(android.app.NotificationManager::class.java)
+            check(manager.activeNotifications.isEmpty())
+            await("posting permission") { host.countdownAccess() == Posting.Allowed }
+            try {
+                click("Home settings")
+                click("Alerts and activities")
+                click("Home countdown")
+                click("Show outside Home")
+                click("Start countdown")
+                visible("Live activity, Home countdown")
+                await("system countdown") { manager.activeNotifications.size == 1 }
+                val row = manager.activeNotifications.single()
+                val posted = row.notification
+                assertTrue(row.isOngoing)
+                assertEquals("Home countdown", posted.extras.getCharSequence(android.app.Notification.EXTRA_TITLE))
+                assertTrue(posted.extras.getBoolean(android.app.Notification.EXTRA_CHRONOMETER_COUNT_DOWN))
+                assertTrue(posted.timeoutAfter in 1L..300_000L)
+                assertEquals(android.app.Notification.VISIBILITY_PRIVATE, posted.visibility)
+                if (Build.VERSION.SDK_INT >= 31) {
+                    assertTrue(posted.contentIntent.isActivity && posted.contentIntent.isImmutable)
+                }
+                if (Build.VERSION.SDK_INT >= 36) {
+                    val allowed = manager.canPostPromotedNotifications()
+                    val promoted = posted.flags and android.app.Notification.FLAG_PROMOTED_ONGOING != 0
+                    val requested = NotificationCompat.isRequestPromotedOngoing(posted)
+                    val eligible = host.countdownNotification(60_000, true).hasPromotableCharacteristics()
+                    assertEquals(allowed && eligible, requested)
+                    if (requested) assertTrue(posted.hasPromotableCharacteristics())
+                    if (promoted) assertTrue("Only promote after a request", requested)
+                    report("Android countdown allowed=$allowed eligible=$eligible " +
+                        "requested=$requested promoted=$promoted")
+                }
+                // Simulate removal of the launcher's own row. Keep the
+                // in-app timer but do not post it again on return.
+                manager.cancel(row.id)
+                await("removed system countdown") { manager.activeNotifications.isEmpty() }
+                val timer = requireNotNull(host.store.countdown)
+                scenario.recreate()
+                scenario.onActivity { host = it }
+                visible("Live activity, Home countdown")
+                assertEquals(timer, host.store.countdown)
+                assertTrue(manager.activeNotifications.isEmpty())
+                expandActivity("Home countdown")
+                click("Stop countdown")
+                await("stopped countdown") { host.store.countdown == null }
+                assertNull(Store(host).countdown)
+                assertTrue(manager.activeNotifications.isEmpty())
+                report("Android countdown notification, removal, no repost and stop passed")
+            } finally {
+                scenario.onActivity { current -> current.store.countdown?.let(current::stopCountdown) }
+            }
+        }
     }
 
     @Test fun controllerCallbacks() = exercise(ui = false)
