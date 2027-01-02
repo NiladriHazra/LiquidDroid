@@ -19,11 +19,11 @@ rustc --edition 2024 --test crates/shell/src/views/switch_layout.rs -o SwitchLay
 if ($LASTEXITCODE -ne 0) { throw "Switch layout compilation failed with exit $LASTEXITCODE." }
 ./SwitchLayout.exe
 if ($LASTEXITCODE -ne 0) { throw "./SwitchLayout.exe failed with exit $LASTEXITCODE." }
-cargo test --locked --release -p smooth-motion -p smooth-shapes
+cargo test --locked --release -p smooth-motion -p smooth-shapes -p smooth-core | Tee-Object "$proof/core-tests.txt"
 if ($LASTEXITCODE -ne 0) { throw "cargo test failed with exit $LASTEXITCODE." }
 $env:LIQUID_FILTER_REPORT = Join-Path (Resolve-Path $proof) 'diffusion.csv'
 try {
-    cargo test --locked --release -p smooth-compose -p smooth-platform -p smooth-core liquid_ | Tee-Object "$proof/shell-tests.txt"
+    cargo test --locked --release -p smooth-compose -p smooth-platform liquid_ | Tee-Object "$proof/shell-tests.txt"
     if ($LASTEXITCODE -ne 0) { throw "Shell platform tests failed with exit $LASTEXITCODE." }
     Get-Content $env:LIQUID_FILTER_REPORT
 } finally { Remove-Item Env:LIQUID_FILTER_REPORT }

@@ -962,6 +962,20 @@
 @@ -395 +398 @@
 -        Self { t3: true, claude: true, codex: true, sources: vec![], number: Number::Fullest, count: Count::Left, detail: Detail::Rings, warn: true, accounts: BTreeMap::new() }
 +        Self { t3: false, claude: false, codex: false, sources: vec![], number: Number::Fullest, count: Count::Left, detail: Detail::Rings, warn: true, accounts: BTreeMap::new() }
+@@ -535 +538 @@
+-        assert_eq!((c.look.glass, c.look.tint, c.general.name.as_str(), c.general.size), (Glass::Solid, 0.62, "Ola", Size::Normal));
++        assert_eq!((c.look.glass, c.look.tint, c.general.name.as_str(), c.general.size), (Glass::Solid, Look::default().tint, "Ola", Size::Normal));
+@@ -539,0 +543,10 @@
++    }
++    #[test]
++    fn liquid_default_does_not_replace_explicit_preferences() {
++        let initial = Config::default();
++        assert_eq!((initial.look.glass, initial.look.tint), (Glass::Wallpaper, 0.48));
++        let saved = "[look]\ntint = 0.62\nglass = 'live'\n[general]\nreplace_taskbar = false";
++        let loaded = Config::parse(saved);
++        assert_eq!((loaded.look.glass, loaded.look.tint), (Glass::Live, 0.62));
++        assert!(!loaded.general.replace_taskbar);
++        assert_eq!(Config::parse(&toml::to_string_pretty(&loaded).unwrap()), loaded);
 --- a/crates/core/src/lib.rs
 +++ b/crates/core/src/lib.rs
 @@ -2,0 +3 @@
