@@ -103,7 +103,13 @@ internal fun PreferencesScreen(home: Home) {
                     item("scope") {
                         val snapshot = home.store.snapshot
                         if (snapshot.undo != null) {
-                            MenuItem("Undo plan", Glyph.Left) { home.store.undoPlan(snapshot) }
+                            MenuItem("Undo plan", Glyph.Left) {
+                                // An accessibility action may arrive on the outgoing
+                                // overview in the same frame as entering the planner.
+                                // Only the visible page owns this undo and its return path.
+                                if (home.settings && !home.planning && page == SettingsPage.Overview &&
+                                    !choosing && !reset) home.store.undoPlan(snapshot)
+                            }
                         }
                         MenuItem("Lock preview", Glyph.Display) { page = SettingsPage.Lock }
                         Section("LiquidDroid style")

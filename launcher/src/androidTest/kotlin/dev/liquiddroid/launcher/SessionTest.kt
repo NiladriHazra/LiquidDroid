@@ -738,9 +738,15 @@ class SessionTest {
                 assertEquals(positions, host.store.layout)
                 click("Home settings")
                 click("Plan Home")
+                // Both pages offer Undo. Resolve the planner's action only
+                // once the overview has left the accessibility tree.
+                visible("Try a look")
+                assertNull("Outgoing settings actions still visible", node("Lock preview"))
+                assertNotNull(host.store.snapshot.undo)
                 click("Undo plan")
                 await("undo") { host.store.style == previous }
                 visible("Search App Library")
+                assertEquals(previous, Store(host).style)
                 click("Home settings")
                 click("Plan Home")
                 click("Vivid")
@@ -753,6 +759,8 @@ class SessionTest {
                 visible("Search App Library")
                 constraints(true)
                 click("Home settings")
+                visible("Lock preview")
+                assertNull("Planner still visible in settings", node("Try a look"))
                 click("Undo plan")
                 await("settings undo during forced effects") { host.store.snapshot.preferences == previous }
                 assertTrue(host.store.style.quiet && host.store.style.solid)

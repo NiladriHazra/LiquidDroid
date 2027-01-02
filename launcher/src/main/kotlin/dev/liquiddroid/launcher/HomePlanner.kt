@@ -86,7 +86,7 @@ internal fun HomePlanner(home: Home, close: () -> Unit) {
                 PlanField(request, { request = it.take(300); proposal = null; error = null }) { preview(request) }
                 if (request.isNotBlank()) Pill("Preview plan", true) { preview(request) }
                 if (snapshot.undo != null) Pill("Undo plan") {
-                    if (home.store.undoPlan(snapshot)) showHome()
+                    if (home.settings && home.planning && !guide && home.store.undoPlan(snapshot)) showHome()
                 }
                 Text("Try a look", color = Color.White, fontSize = 19.sp, fontWeight = FontWeight.SemiBold,
                     modifier = Modifier.semantics { heading() })
