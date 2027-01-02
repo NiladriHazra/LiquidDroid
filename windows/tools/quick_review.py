@@ -89,7 +89,84 @@ def blue_error(panel, theme):
     return area(boxes), area(levels), p95(icons)
 
 
-def measure(root, scene, theme, wallpaper):
+def regions(theme):
+    """Physical coordinates in the fixed English fixture, excluding the rim."""
+    for i, name in enumerate(("Wi-Fi", "Bluetooth", "Sound", "Power")):
+        x, y = 16 + 180 * (i % 2), 16 + 70 * (i // 2)
+        yield name, "text", (x+57, y+13, x+139, y+31)
+        yield name + " detail", "dim", (x+57, y+32, x+139, y+48)
+        yield name + " icon", "text" if i == 3 else "accent", (x+18, y+20, x+40, y+42)
+        yield name + " arrow", "dim", (x+142, y+21, x+158, y+41)
+    names = ("Do not disturb", "Focus", "Theme", "Screenshot", "Colour picker", "Night light", "Cast", "Accessibility")
+    for i, name in enumerate(names):
+        x, y = 16 + 90 * (i % 4), 256 + 74 * (i // 4)
+        active = i == 5 or (i == 2 and theme == "dark")
+        yield name, "accent" if active else "dim", (x+2, y+41, x+80, y+57)
+        yield name + " icon", "accent" if active else "text", (x+29, y+9, x+53, y+33)
+    yield "Brightness", "accent", (24, 168, 46, 190)
+    yield "Volume", "accent", (24, 216, 46, 238)
+    yield "Mixer", "dim", (336, 215, 360, 239)
+    yield "Battery icon", "text", (16, 414, 40, 438)
+    yield "Remaining", "dim", (46, 414, 150, 438)
+    for i, name in enumerate(("Lock", "Settings", "Power menu")):
+        x = 278 + 36 * i
+        yield name, "dim", (x-12, 414, x+12, 438)
+
+
+def relative(rgb):
+    def linear(v):
+        c = v / 255.
+        return c / 12.92 if c <= .04045 else ((c + .055) / 1.055) ** 2.4
+
+    return sum(weight * linear(c) for c, weight in zip(rgb, (.2126, .7152, .0722)))
+
+
+def contrast(a, b):
+    lo, hi = sorted((relative(a), relative(b)))
+    return (hi + .05) / (lo + .05)
+
+
+def strokes(before, after, ink, bounds):
+    """Contrast at glyph coordinates. Keep antialiasing separate from the palette."""
+    red, green, blue, alpha = ink
+    left, top, right, bottom = bounds
+    ratios = []
+    peak = 1.
+    for y in range(top, bottom):
+        for x in range(left, right):
+            base, drawn = before[x, y], after[x, y]
+            if max(abs(a-b) for a, b in zip(base, drawn)) < 8:
+                continue
+            # Full glyph coverage over the measured glass. The palette's
+            # own partial transparency is part of the foreground color.
+            target = [round(a + alpha * (255*b-a)) for a, b in zip(base, (red, green, blue))]
+            ratios.append(contrast(target, base))
+            peak = max(peak, contrast(drawn, base))
+    return len(ratios), min(ratios, default=1.), peak
+
+
+def readability(group, scene, theme, panel, writer):
+    with (group / "quick-ink.csv").open(newline="") as f:
+        inks = {r["name"]: tuple(float(r[k]) for k in "rgba") for r in csv.DictReader(f)}
+    with Image.open(group / "quick-underlay.png") as image:
+        if image.size != POSE[:2]:
+            raise ValueError(f"Underlay size changed in {group.name}")
+        bare = image.convert("RGB").crop(PANEL)
+    # Reject a different scene or an unexpected change in material.
+    delta = ImageChops.difference(panel, bare).load()
+    if max(max(delta[p]) for p in sample_points()) > 3:
+        raise ValueError(f"Underlay differs outside the controls in {group.name}")
+    good = True
+    for name, role, box in regions(theme):
+        count, minimum, peak = strokes(bare.load(), panel.load(), inks[role], box)
+        writer.writerow([scene, theme, name, role, count, round(minimum, 4), round(peak, 4)])
+        # Require a drawn stroke as well as sufficient full-coverage contrast.
+        # Thin system glyphs need not contain fully covered pixels.
+        good &= count >= 4 and minimum >= 4.5 and peak >= 2.
+    return good
+
+
+def measure(root, scene, theme, wallpaper, ink_writer=None):
     group = root / f"quick-{scene}-{theme}-984"
     first = (group / "quick-proof.txt").read_text().splitlines()[0]
     fields = dict(pair.split("=") for pair in first.split())
@@ -104,6 +181,8 @@ def measure(root, scene, theme, wallpaper):
     error = statistics.mean(ImageStat.Stat(difference).mean)
     shift = blue_error(panel, theme)
     ok = error < 2 and max(shift) < 11
+    if ink_writer is not None:
+        ok &= readability(group, scene, theme, panel, ink_writer)
     values = luma(panel)
     slope = rho = ""
     if wallpaper:
@@ -118,6 +197,7 @@ def main():
     parser.add_argument("evidence", type=Path)
     parser.add_argument("--coffee", type=Path, help="CC0 coffee.png used by check.ps1")
     parser.add_argument("--check", action="store_true", help="Fail on flat glass, hue drift or mismatched renders")
+    parser.add_argument("--ink", action="store_true", help="Require paired underlays and print per-label contrast")
     args = parser.parse_args()
     sources = {
         "night": ROOT / "gallery/art/rune_pearl_dark.png",
@@ -129,7 +209,10 @@ def main():
     if args.coffee or any(args.evidence.glob("quick-coffee-*")):
         sources["coffee"] = args.coffee
     writer = csv.writer(sys.stdout, lineterminator="\n")
-    writer.writerow("scene theme pixels slope spearman tile_p95_deg level_p95_deg icon_p95_deg d2d_mae".split())
+    if args.ink:
+        writer.writerow("scene theme region role changed_pixels min_full_contrast peak_rendered_contrast".split())
+    else:
+        writer.writerow("scene theme pixels slope spearman tile_p95_deg level_p95_deg icon_p95_deg d2d_mae".split())
     failures = []
     for scene, path in sources.items():
         wallpaper = None
@@ -138,8 +221,9 @@ def main():
                 ref = ImageOps.fit(image.convert("RGB"), POSE[:2], method=Image.Resampling.BILINEAR)
                 wallpaper = luma(ref.filter(ImageFilter.GaussianBlur(12)).crop(PANEL))
         for theme in ("dark", "light"):
-            ok, row = measure(args.evidence, scene, theme, wallpaper)
-            writer.writerow([round(v, 4) if isinstance(v, float) else v for v in row])
+            ok, row = measure(args.evidence, scene, theme, wallpaper, writer if args.ink else None)
+            if not args.ink:
+                writer.writerow([round(v, 4) if isinstance(v, float) else v for v in row])
             if not ok:
                 failures.append(f"{scene} {theme}")
     if args.check and failures:

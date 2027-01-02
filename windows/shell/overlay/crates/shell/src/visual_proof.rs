@@ -765,7 +765,33 @@ pub(super) fn run(
             Target::Quick => "quick-proof.txt",
             Target::Bar => "bar-proof.txt",
         };
-        (name, probe.desktop(gfx, st, target, size, scale))
+        let paired = matches!(target, Target::Quick) && size == (984., 501.) && scale == 1.;
+        let mut result = probe.desktop(gfx, st, target, size, scale);
+        if result.is_ok() && paired {
+            // Measure the background beneath every glyph. Recreate the
+            // same detached scene, changing only the synthetic ink alpha.
+            // Preserve RGB for accent selection and contrast adjustment.
+            let ink = st.pal;
+            let mut colors = String::from("name,r,g,b,a\n");
+            for (role, c) in [
+                ("text", ink.text),
+                ("dim", ink.dim),
+                ("accent", ink.on_accent),
+            ] {
+                writeln!(colors, "{role},{},{},{},{}", c.r, c.g, c.b, c.a).unwrap();
+            }
+            std::fs::write(probe.folder.join("quick-ink.csv"), colors).expect("ink colors");
+            st.pal.text.a = 0.;
+            st.pal.dim.a = 0.;
+            st.pal.on_accent.a = 0.;
+            result = probe.desktop(gfx, st, Target::Quick, size, scale);
+            st.pal = ink;
+            // A successful primary readback established host support.
+            if result.is_err() {
+                probe.stage = "paired Quick underlay";
+            }
+        }
+        (name, result)
     } else {
         ("visual-proof.txt", probe.record(gfx, st))
     };

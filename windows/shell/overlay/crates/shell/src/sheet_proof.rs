@@ -67,7 +67,13 @@ impl Probe<'_> {
                 })
             })
             .expect("Settings button");
-        for phase in ["rest", "footer"] {
+        let underlay = cx.st.pal.text.a == 0.;
+        let phases: &[&str] = if underlay {
+            &["underlay"]
+        } else {
+            &["rest", "footer"]
+        };
+        for &phase in phases {
             if phase == "footer" {
                 s.page.focus(cx, &panel, Some(bottom))?;
                 let b = s.page.place(bottom).unwrap();
@@ -99,7 +105,12 @@ impl Probe<'_> {
         }
         session.Close()?;
         pool.Close()?;
-        std::fs::write(self.folder.join("quick-frames.csv"), entries).expect("frame times");
+        let times = if underlay {
+            "quick-underlay.csv"
+        } else {
+            "quick-frames.csv"
+        };
+        std::fs::write(self.folder.join(times), entries).expect("frame times");
         Ok(())
     }
 

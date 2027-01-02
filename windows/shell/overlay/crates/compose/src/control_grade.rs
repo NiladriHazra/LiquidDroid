@@ -357,9 +357,12 @@ fn liquid_selection_survives_opposing_red_and_blue_light() {
                 (Control::accent(p.accent, p.on_accent), 0.38),
                 (Control::selected(p.accent, dark), 0.22),
             ] {
-                for r in [0., 32., 128., 240., 255.] {
-                    for g in [0., 48., 255.] {
-                        for b in [0., 32., 128., 240., 255.] {
+                // Full byte range including the RGB cube corners. Match
+                // the 4,096-sample reference for each accent and face.
+                let channels = || (0..=255).step_by(17).map(|v| v as f32);
+                for r in channels() {
+                    for g in channels() {
+                        for b in channels() {
                             let v = compact([b, g, r], kind, dark, clear, 0.);
                             let c = color(v.map(|c| (c + 0.5) as u8));
                             let delta = (c.hsl().0 - p.accent.hsl().0).abs();
