@@ -102,7 +102,7 @@ class AlertAccess : NotificationListenerService() {
             notification.`when`, notification.category,
             Build.VERSION.SDK_INT >= 36 && notification.flags and Notification.FLAG_PROMOTED_ONGOING != 0)
         return Alert(key, postTime, packageName, text(Notification.EXTRA_TITLE),
-            text(Notification.EXTRA_TEXT), notification.contentIntent?.isActivity == true,
+            text(Notification.EXTRA_TEXT), canOpenFromHome(notification.contentIntent),
             isClearable && !isOngoing, activity, replyAction() != null,
             extras.containsKey(Notification.EXTRA_MEDIA_SESSION))
     }
@@ -154,6 +154,11 @@ class AlertAccess : NotificationListenerService() {
         intent.send(host, 0, null, null, null, null, options)
     }
 }
+
+// Android 10 and 11 cannot publicly distinguish an activity intent from a
+// broadcast or service. Keep the row and leave opening to the system shade.
+internal fun canOpenFromHome(intent: PendingIntent?) =
+    Build.VERSION.SDK_INT >= 31 && intent?.isActivity == true
 
 internal data class Alert(
     val key: String, val posted: Long, val source: String, val title: String, val body: String,

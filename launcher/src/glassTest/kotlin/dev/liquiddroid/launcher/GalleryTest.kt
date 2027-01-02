@@ -295,8 +295,36 @@ class GalleryTest {
         }
     }
 
+    // A switched or newly opened scene needs the right wallpaper before
+    // background decoding finishes. Check packaged art against its source.
+    private fun lockThumbnails() {
+        val context = androidx.test.platform.app.InstrumentationRegistry.getInstrumentation().targetContext
+        for (sky in LockStyle.wallpapers) {
+            val thumbnail = checkNotNull(android.graphics.BitmapFactory.decodeResource(context.resources, lockThumbnail(sky)))
+            val source = checkNotNull(context.assets.open(sky.file).use { android.graphics.BitmapFactory.decodeStream(it) })
+            try {
+                assertTrue(thumbnail.width in 120..200)
+                assertTrue(abs(thumbnail.height - source.height * thumbnail.width.toFloat() / source.width) < 2)
+                fun sample(bitmap: Bitmap): IntArray {
+                    val small = Bitmap.createScaledBitmap(bitmap, 30, 65, true)
+                    return IntArray(small.width * small.height).also {
+                        small.getPixels(it, 0, small.width, 0, 0, small.width, small.height)
+                        small.recycle()
+                    }
+                }
+                val error = difference(sample(source), sample(thumbnail))
+                report("lock ${sky.name} thumbnail mean channel delta=$error")
+                assertTrue("Wrong lock preview for ${sky.name}", error < 14.0)
+            } finally {
+                source.recycle()
+                thumbnail.recycle()
+            }
+        }
+    }
+
     @Test fun controls() {
         originalPearl()
+        lockThumbnails()
         ActivityScenario.launch(HomeActivity::class.java).use { scenario ->
             // Use a real window, but do not show any installed apps while reading pixels.
             scenario.onActivity { host -> host.setContent { Sample() } }
