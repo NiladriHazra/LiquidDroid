@@ -404,7 +404,33 @@ impl Probe<'_> {
             "meter_at={x},{y} bgr={wide:?}->{narrow:?} delta={change}"
         )
         .unwrap();
-        if change < 50 {
+        // Inspect the moving edge of the actual 62% fill against the
+        // uncovered track in the 25% frame. A single-sample geometric
+        // clip can pass the level check with no blended contour at all.
+        let a = &shots[1].as_ref().unwrap().bgra;
+        let b = &shots[3].as_ref().unwrap().bgra;
+        let right = (r.x + r.h + (r.w - r.h) * 0.62).round() as usize;
+        let mut blended = 0;
+        let mut lines = 0;
+        for row in (r.y as usize + 2)..(r.bottom() as usize - 2) {
+            let side = right - r.h as usize / 2 - 8;
+            let delta = |x: usize| {
+                let i = (row * W as usize + x) * 4;
+                a[i].saturating_sub(b[i]) as u32
+            };
+            let peak = (side..right + 4).map(delta).max().unwrap();
+            if peak > 50 {
+                lines += 1;
+                if (side..right + 4)
+                    .map(delta)
+                    .any(|v| v * 100 > peak * 12 && v * 100 < peak * 88)
+                {
+                    blended += 1;
+                }
+            }
+        }
+        writeln!(self.log, "volume_blended_rows={blended}/{lines}").unwrap();
+        if change < 50 || lines < 24 || blended * 2 < lines {
             return Err(E_FAIL.into());
         }
         let compact = &shots[0].as_ref().unwrap().bgra;

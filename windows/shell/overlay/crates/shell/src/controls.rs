@@ -10,7 +10,7 @@ use crate::views::quick;
 use smooth_compose::{Glass, Layer};
 use smooth_core::i18n::tr;
 use smooth_core::{Rect, rect};
-use windows::UI::Composition::{CompositionRoundedRectangleGeometry, ContainerVisual};
+use windows::UI::Composition::ContainerVisual;
 use windows::core::Result;
 use windows_numerics::{Vector2, Vector3};
 
@@ -54,7 +54,7 @@ fn fill(r: Rect, value: f32, rtl: bool) -> Rect {
 
 struct Meter {
     face: Layer,
-    mask: CompositionRoundedRectangleGeometry,
+    mask_height: f32,
     icon: Layer,
     glyph: Option<char>,
     text: Option<Layer>,
@@ -64,17 +64,14 @@ struct Meter {
 
 impl Meter {
     fn new(cx: &Cx, root: &ContainerVisual, chrome: &Layer, index: usize) -> Result<Self> {
-        let c = &cx.gfx.compositor;
         let face = cx.gfx.layer()?;
         let icon = cx.gfx.layer()?;
-        let mask = c.CreateRoundedRectangleGeometry()?;
-        face.visual.SetClip(&c.CreateGeometricClipWithGeometry(&mask)?)?;
         let layers = root.Children()?;
         layers.InsertAbove(&face.visual, &chrome.visual)?;
         layers.InsertAbove(&icon.visual, &face.visual)?;
         Ok(Self {
             face,
-            mask,
+            mask_height: 0.,
             icon,
             glyph: None,
             text: None,
@@ -82,6 +79,28 @@ impl Meter {
             value: None,
         })
     }
+    // A CompositionGeometricClip has a hard cutoff on some renderers.
+    // Preserve the exact antialiased ends when resizing. Only the two
+    // fully covered center columns may stretch, even at a zero reading.
+    fn edge(&mut self, cx: &Cx, height: f32) -> Result<()> {
+        let c = &cx.gfx.compositor;
+        let mask = cx.gfx.layer()?;
+        let radius = height * 0.5;
+        mask.paint(height + 2., height, 1., |p| {
+            p.fill(p.area(), radius, smooth_core::color::Color::WHITE);
+        })?;
+        mask.stretch()?;
+        let shape = c.CreateNineGridBrush()?;
+        shape.SetInsetsWithValues(radius, 0., radius, 0.)?;
+        shape.SetSource(mask.brush())?;
+        let blend = c.CreateMaskBrush()?;
+        blend.SetMask(&shape)?;
+        blend.SetSource(self.face.brush())?;
+        self.face.visual.SetBrush(&blend)?;
+        self.mask_height = height;
+        Ok(())
+    }
+
     fn labels(&mut self, cx: &Cx, root: &ContainerVisual) -> Result<()> {
         if cx.st.cfg.quick.percent && self.text.is_none() {
             let layer = cx.gfx.layer()?;
@@ -175,26 +194,30 @@ impl Meters {
             };
             if repaint {
                 let light = glass.source(px(at, k)).map(|b| b.offset(a.x, a.y));
-                m.face.visual.SetOffset(offset(0.))?;
+                let edge = m.face.stale() || m.mask_height != (r.h * k).round();
                 m.face.paint(r.w, r.h, k, |p| {
                     p.light = light;
                     let ui = Ui::new(p, cx.st, cx.ctx);
                     ui.cap(rect(0., 0., r.w, r.h), r.h * 0.5, ui.c.accent);
                     ui.done();
                 })?;
-                let radius = r.h * k * 0.5;
-                m.mask.SetCornerRadius(Vector2 { X: radius, Y: radius })?;
+                if edge {
+                    m.edge(cx, (r.h * k).round())?;
+                }
+                // The underlying material stays at full width. A right-to-left
+                // meter reveals the source from the opposite end.
+                m.face.brush().SetHorizontalAlignmentRatio(if rtl { 1. } else { 0. })?;
                 m.icon
                     .visual
                     .SetOffset(offset(if rtl { (r.w - r.h) * k } else { 0. }))?;
             }
             let part = fill(r, v, rtl);
-            m.mask.SetSize(Vector2 {
+            m.face.visual.SetSize(Vector2 {
                 X: part.w * k,
-                Y: part.h * k,
+                Y: (part.h * k).round(),
             })?;
             if rtl || repaint {
-                m.mask.SetOffset(Vector2 { X: part.x * k, Y: 0. })?;
+                m.face.visual.SetOffset(offset(part.x * k))?;
             }
             // During an ordinary drag this changes at most at glyph boundaries.
             let glyph = match kind {
