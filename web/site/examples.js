@@ -21,7 +21,7 @@ export const instructions = {
   segments: 'Switch between day, week and month with a single sliding selection.',
   material: 'Adjust a preset using a switch, a segmented control and a volume slider.',
   select: 'Choose Small, Medium or Large. A checkmark follows the current size.',
-  calendar: 'Choose a day on the calendar or move between months.',
+  calendar: 'Tap the month to browse by wheel. Choose a day to change the date.',
   'month-year': 'Scroll the month and year independently to choose a period.',
   date: 'Set a date by scrolling the wheels. Short months adjust the available days.',
   time: 'Scroll the wheels to set a local time.',

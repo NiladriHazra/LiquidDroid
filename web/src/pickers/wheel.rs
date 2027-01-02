@@ -205,6 +205,64 @@ impl WheelStyle {
         self.band(row().w(self.width).center_y().child(day).child(time))
     }
 
+    /// The calendar browses a view without committing a day. The standalone
+    /// month picker uses the same wheel geometry but owns the bound value.
+    pub(super) fn months(&self, d: &Demo) -> El {
+        let browsing = d.id == "calendar";
+        let first_year = if browsing { 1900 } else { 2000 };
+        let months: Vec<_> = MONTHS
+            .iter()
+            .enumerate()
+            .map(|(i, v)| WheelOption::new(i, *v))
+            .collect();
+        let years: Vec<_> = (first_year..=2100usize)
+            .map(|y| WheelOption::new(y, y.to_string()))
+            .collect();
+        let month = self.column(
+            "month",
+            "Month",
+            self.width * 0.6,
+            &months,
+            if browsing {
+                usize::from(d.date.month() - 1)
+            } else {
+                d.selected
+            },
+            &d.wheel,
+            |s: &mut Studio| &mut s.demo.wheel,
+            move |s: &mut Studio, value| {
+                let d = &mut s.demo;
+                if browsing {
+                    d.date.set_view_month(d.date.year(), value as u8 + 1);
+                } else {
+                    d.selected = value;
+                }
+            },
+        );
+        let year = self.column(
+            "year",
+            "Year",
+            self.width * 0.4,
+            &years,
+            if browsing {
+                d.date.year() as usize
+            } else {
+                d.year_value
+            },
+            &d.year,
+            |s: &mut Studio| &mut s.demo.year,
+            move |s: &mut Studio, value| {
+                let d = &mut s.demo;
+                if browsing {
+                    d.date.set_view_month(value as i32, d.date.month());
+                } else {
+                    d.year_value = value;
+                }
+            },
+        );
+        self.band(row().w(self.width).center().child(month).child(year))
+    }
+
     pub(super) fn column(
         &self,
         key: &str,
@@ -222,7 +280,7 @@ impl WheelStyle {
             .width(width)
             .value(Some(selected))
             // Months and cities cycle. The bounded year list must stop at
-            // 2000 and 2100 so a drag past either end cannot wrap a century.
+            // its endpoints so pulling past the limit never wraps a century.
             .looping(matches!(key, "month" | "city"))
             .visible_count(self.rows)
             .item_height(self.pitch)

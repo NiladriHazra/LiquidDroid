@@ -5,16 +5,25 @@ use std::cell::RefCell;
 #[wasm_bindgen]
 extern "C" {
     #[wasm_bindgen(
-        typescript_type = "(value: number | boolean | string, snapshot: boolean) => void"
+        typescript_type = "(value: number | boolean | string, snapshot: boolean, layout: boolean) => void"
     )]
     pub type Change;
     #[wasm_bindgen(method, js_name = call)]
-    fn report(this: &Change, ctx: &JsValue, value: &JsValue, snapshot: bool);
+    fn report(this: &Change, ctx: &JsValue, value: &JsValue, snapshot: bool, layout: bool);
 }
+#[derive(PartialEq, Eq, Copy, Clone)]
+struct CalendarLayout {
+    year: i32,
+    month: u8,
+    wheels: bool,
+    position: u8,
+}
+
 #[derive(Default)]
 pub(super) struct Binding {
     handler: RefCell<Option<Change>>,
     last: RefCell<Option<Value>>,
+    calendar: Cell<Option<CalendarLayout>>,
 }
 #[derive(PartialEq)]
 enum Value {
@@ -88,6 +97,7 @@ impl Demo {
 
     fn set_calendar(&mut self, text: &str) {
         use ld::rune_kit::headless::{DatePickerEvent, DateRange, Weekday};
+        let previous = self.date.view_month();
         if text.is_empty() {
             self.date.set_selected(None);
             self.date.set_selected_range(None);
@@ -114,6 +124,9 @@ impl Demo {
             }
         } else if let Some(date) = date_input(text) {
             self.set_date(date);
+        }
+        if self.modal.is_visible() && self.date.view_month() != previous {
+            self.align_month_chooser();
         }
     }
 
@@ -240,6 +253,7 @@ impl Demo {
 impl Binding {
     pub(super) fn reset(&self) {
         self.last.replace(None);
+        self.calendar.set(None);
     }
     pub(super) fn notify(&self, d: &Demo, home: Option<&launcher::Home>) {
         if let Some(handler) = self.handler.borrow().as_ref() {
@@ -247,9 +261,21 @@ impl Binding {
                 Some(h) => Value::Text(h.page.title().to_owned()),
                 None => d.current(),
             };
+            // Paging or changing between the grid and wheels replaces the
+            // accessible controls without committing a new selection.
+            let calendar = (d.id == "calendar").then(|| CalendarLayout {
+                year: d.date.year(),
+                month: d.date.month(),
+                wheels: d.modal.is_visible(),
+                // The centered panel travels up to 39 px. Refresh in steps
+                // so a tap during the spring hits the right 32 px wheel row
+                // without publishing all 42 cells on every animation frame.
+                position: (d.modal.progress() * 5.).round() as u8,
+            });
+            let layout = self.calendar.replace(calendar) != calendar;
             let mut prev = self.last.borrow_mut();
-            if prev.as_ref() != Some(&value) {
-                handler.report(&JsValue::NULL, &value.js(), prev.is_none());
+            if layout || prev.as_ref() != Some(&value) {
+                handler.report(&JsValue::NULL, &value.js(), prev.is_none(), layout);
                 *prev = Some(value);
             }
         }
