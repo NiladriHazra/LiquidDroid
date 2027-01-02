@@ -1780,7 +1780,10 @@
 +    Pixels { w,h,bgra }
 --- a/crates/platform/src/wins.rs
 +++ b/crates/platform/src/wins.rs
-@@ -116,4 +116,3 @@
+@@ -1,0 +2,2 @@
++#[path = "arrange.rs"]
++pub mod arrange;
+@@ -116,4 +118,3 @@
 -fn owner_of(h: HWND) -> Owner {
 -    unsafe {
 -        let mut pid = 0;
@@ -1788,7 +1791,7 @@
 +fn window_pid(h:HWND)->u32{
 +    unsafe {
 +        let mut pid=pid(h);
-@@ -126,2 +125,7 @@
+@@ -126,2 +127,7 @@
 -        Owner { aumid: window_aumid(h).or_else(|| process_aumid(pid)).unwrap_or_default(), exe: process_path(pid).unwrap_or_default(), pid }
 -    }
 +        pid
@@ -1798,7 +1801,7 @@
 +/// entry immediately before dispatching an activate or close command.
 +pub fn current(h:isize,expected:u32)->bool{
 +    expected!=0 && window_pid(hwnd(h))==expected
-@@ -150 +154,11 @@
+@@ -150 +156,11 @@
 -                let o = owners.entry(id(h)).or_insert_with(|| owner_of(h)).clone();
 +                let pid=window_pid(h);
 +                if pid==0 {return None;}
@@ -1811,7 +1814,7 @@
 +                    aumid:window_aumid(h).or_else(||process_aumid(pid)).unwrap_or_default(),
 +                    exe:process_path(pid).unwrap_or_default(),pid
 +                }).clone();
-@@ -662,0 +677,18 @@
+@@ -662,0 +679,18 @@
 +    fn liquid_rejects_a_stale_or_differently_owned_window(){
 +        // No enumeration, input, activation or close request on another app.
 +        for _ in 0..120 {
@@ -1919,7 +1922,7 @@
 @@ -133 +121 @@
 -                wins::close(h);
 +                if self.current_window(h) {wins::close(h);}
-@@ -380,29 +368,2 @@
+@@ -380,33 +368,10 @@
 -            Act::Autostart(on) => {
 -                if let Err(e) = crate::install::set_autostart(on) {
 -                    self.say(tr("That did not work"), &e.message());
@@ -1949,11 +1952,21 @@
 -                    crate::update::fetch(&self.link, r, self.run.trial);
 -                }
 -            }
+-            Act::ColorPicker => {
+-                self.close(false);
+-                crate::pick::colour(&self.link);
+-            }
 +            Act::Autostart(_) | Act::LookForUpdate | Act::Update => {}
 +            Act::Claude(to) => self.set(|c| c.ai.claude = to == Claude::App),
-@@ -412,0 +374 @@
++            Act::Arrange(h, pid, command) => {
++                self.close(false);
++                if !self.current_window(h) || !wins::arrange::request(h, pid, command) {
++                    self.windows();
++                    self.say(tr("Window"), tr("That did not work"));
++                }
++            }
 +            Act::ToggleTaskbar => self.toggle_taskbar(),
-@@ -414,12 +376 @@
+@@ -414,12 +379 @@
 -            Act::RestartExplorer => util::thread("explorer", || {
 -                let mut pids: Vec<u32> = taskbar::explorer_bars().into_iter().map(wins::pid).collect();
 -                pids.dedup();
@@ -2864,14 +2877,24 @@
 -    if !id.starts_with("steam:") {
 -        run.push((g::SHIELD, tr("Run as administrator"), Act::Admin(id.into())));
 -    }
+@@ -131 +128 @@
+-        ("Screenshot", g::PICTURE, Act::Url("ms-screenclip:".into())),
++        ("Background", g::PICTURE, Act::Url("ms-settings:personalization-background".into())),
+@@ -133 +130 @@
+-        ("Colour picker", g::PICKER, Act::ColorPicker),
++        ("Colors", g::PICKER, Act::Url("ms-settings:personalization-colors".into())),
 --- a/crates/shell/src/state.rs
 +++ b/crates/shell/src/state.rs
-@@ -232,0 +233 @@
+@@ -61,0 +62 @@
++    Arrange(isize, u32),
+@@ -232 +233,2 @@
+-    ColorPicker,
++    Arrange(isize, u32, os::wins::arrange::Command),
 +    ToggleTaskbar,
-@@ -435,0 +437,2 @@
+@@ -435,0 +438,2 @@
 +    pub replacing: bool,
 +    pub reveal_tray: bool,
-@@ -515,0 +519,2 @@
+@@ -515,0 +520,2 @@
 +            replacing: false,
 +            reveal_tray: false,
 --- a/crates/shell/src/surface.rs
@@ -3605,32 +3628,62 @@
 +    a.cut_top(8.0+gap*0.67);
 --- a/crates/shell/src/views/menu.rs
 +++ b/crates/shell/src/views/menu.rs
-@@ -47,3 +46,0 @@
+@@ -17 +17 @@
+-const ROW: f32 = 34.0;
++const ROW: f32 = 37.0;
+@@ -35,0 +36,13 @@
++        Menu::Arrange(h, pid) => {
++            use smooth_platform::wins::arrange::{available, Command::*};
++            let mut v = vec![i(g::WINDOW, tr("Activate"), Act::Window(*h))];
++            for (command, label) in [
++                (Restore, "Restore"), (Minimize, "Minimize"), (Maximize, "Maximize"),
++                (Left, "Left half"), (Right, "Right half"),
++            ] {
++                if available(*h, *pid, command) {
++                    v.push(i(NONE, tr(label), Act::Arrange(*h, *pid, command)));
++                }
++            }
++            v
++        }
+@@ -47,3 +59,0 @@
 -            if !game {
 -                v.push(i(g::SHIELD, tr("Run as administrator"), Act::Admin(id.clone())));
 -            }
-@@ -62,4 +58,0 @@
+@@ -50,0 +61,3 @@
++            if let [win] = st.windows_on(id, monitor).as_slice() {
++                v.push(i(g::WINDOW, tr("Arrange window"), Act::Open(What::Menu(Menu::Arrange(win.hwnd, win.pid)))));
++            }
+@@ -62,4 +74,0 @@
 -                // Explorer is also the desktop.
 -                if !id.eq_ignore_ascii_case(smooth_core::tasks::EXPLORER) {
 -                    v.push(bad(g::STOP, tr("End task"), Act::EndTask(id.clone())));
 -                }
-@@ -93,0 +87,4 @@
+@@ -93,0 +103,4 @@
 +            if st.replacing {
 +                let label = if st.reveal_tray { "Hide Windows taskbar" } else { "Show Windows taskbar" };
 +                v.push(i(g::WINDOW, label, Act::ToggleTaskbar));
 +            }
-@@ -99 +95,0 @@
+@@ -99 +111,0 @@
 -                i(g::RESTART, tr("Restart Explorer"), Act::RestartExplorer),
-@@ -124 +120 @@
+@@ -124 +136 @@
 -        Menu::Tray(pid, key) => {
 +        Menu::Tray(_, key) => {
-@@ -126,5 +122 @@
+@@ -126,5 +138 @@
 -            let mut rows = vec![i(glyph, label, super::quick::toggle_pin(key.clone()))];
 -            if let Some(pid) = pid {
 -                rows.push(bad(g::STOP, tr("End task"), Act::EndProcess(*pid)));
 -            }
 -            rows
 +            vec![i(glyph, label, super::quick::toggle_pin(key.clone()))]
+@@ -164 +172 @@
+-    let w = v.iter().flatten().map(|i| sh.measure(&i.label, 13.0, if i.glyph == QUESTION { 600 } else { 400 }, None).0 - if i.glyph == QUESTION { 28.0 } else { 0.0 });
++    let w = v.iter().flatten().map(|i| sh.measure(&i.label, 14.0, if i.glyph == QUESTION { 600 } else { 400 }, None).0 - if i.glyph == QUESTION { 28.0 } else { 0.0 });
+@@ -188 +196 @@
+-            ui.p.icon(i.glyph, place, 14.0, if i.bad { c.bad } else { c.dim });
++            ui.p.icon(i.glyph, place, 16.0, if i.bad { c.bad } else { c.dim });
+@@ -191 +199 @@
+-        ui.text(&i.label, q, 13.0, 400, col);
++        ui.text(&i.label, q, 14.0, 400, col);
 --- a/crates/shell/src/views/mod.rs
 +++ b/crates/shell/src/views/mod.rs
 @@ -9,0 +10 @@
@@ -3759,6 +3812,11 @@
 @@ -245 +259 @@
 -fn shortcuts(ui: &mut Ui, mut a: Rect) {
 +fn shortcuts(ui: &mut Ui, mut a: Rect,h:f32) {
+@@ -255,2 +269,2 @@
+-        (g::PICTURE, tr("Screenshot"), None, Act::Url("ms-screenclip:".into())),
+-        (g::PICKER, tr("Colour picker"), None, Act::ColorPicker),
++        (g::PICTURE, tr("Background"), None, Act::Url("ms-settings:personalization-background".into())),
++        (g::PICKER, tr("Colors"), None, Act::Url("ms-settings:personalization-colors".into())),
 @@ -263 +277 @@
 -        for r in a.cut_top(66.0).columns(4, 8.0) {
 +        for r in a.cut_top(h).columns(4, 8.0) {
@@ -4418,3 +4476,120 @@
 @@ -495,0 +497,2 @@
 +        if pid == 0 {return None;}
 +        let _ = AllowSetForegroundWindow(pid);
+--- a/crates/shell/src/pick.rs
++++ b/crates/shell/src/pick.rs
+@@ -1,3 +1 @@
+-//! Picking a file, and picking a colour from the screen.
+-use crate::jobs::{Link, Msg};
+-use smooth_core::color::Color;
++//! Choose an icon file. Never read a desktop pixel.
+@@ -5 +2,0 @@
+-use std::sync::atomic::{AtomicI64, AtomicU8, Ordering::SeqCst};
+@@ -7,2 +3,0 @@
+-use windows::Win32::Foundation::*;
+-use windows::Win32::Graphics::Gdi::*;
+@@ -10 +4,0 @@
+-use windows::Win32::UI::Input::KeyboardAndMouse::VK_ESCAPE;
+@@ -13 +6,0 @@
+-use windows::Win32::UI::WindowsAndMessaging::*;
+@@ -27,93 +19,0 @@
+-
+-/// Where the pointer is while a colour is being picked: x above, y below.
+-static AT: AtomicI64 = AtomicI64::new(0);
+-static STATE: AtomicU8 = AtomicU8::new(IDLE);
+-const IDLE: u8 = 0;
+-const LOOKING: u8 = 1;
+-const TAKEN: u8 = 2;
+-const DROPPED: u8 = 3;
+-
+-fn under(x: i32, y: i32) -> Color {
+-    unsafe {
+-        let dc = GetDC(None);
+-        let c = GetPixel(dc, x, y).0;
+-        ReleaseDC(None, dc);
+-        smooth_core::color::rgb((c & 0xff) << 16 | (c & 0xff00) | (c >> 16 & 0xff))
+-    }
+-}
+-fn finish(state: u8) -> LRESULT {
+-    STATE.store(state, SeqCst);
+-    unsafe { PostQuitMessage(0) };
+-    LRESULT(1)
+-}
+-// Reading a pixel can take a whole frame, and every movement of the mouse waits for this
+-// function. So it only writes down where the pointer is.
+-unsafe extern "system" fn mouse(code: i32, w: WPARAM, l: LPARAM) -> LRESULT {
+-    unsafe {
+-        if code == HC_ACTION as i32 && STATE.load(SeqCst) == LOOKING {
+-            let p = (*(l.0 as *const MSLLHOOKSTRUCT)).pt;
+-            AT.store((p.x as i64) << 32 | p.y as u32 as i64, SeqCst);
+-            match w.0 as u32 {
+-                // Both the press and the release are ours, so nothing under the pointer is clicked.
+-                WM_LBUTTONDOWN | WM_RBUTTONDOWN => return LRESULT(1),
+-                WM_LBUTTONUP => return finish(TAKEN),
+-                WM_RBUTTONUP => return finish(DROPPED),
+-                _ => {}
+-            }
+-        }
+-        CallNextHookEx(None, code, w, l)
+-    }
+-}
+-unsafe extern "system" fn keys(code: i32, w: WPARAM, l: LPARAM) -> LRESULT {
+-    unsafe {
+-        if code == HC_ACTION as i32 && (*(l.0 as *const KBDLLHOOKSTRUCT)).vkCode == VK_ESCAPE.0 as u32 {
+-            return finish(DROPPED);
+-        }
+-        CallNextHookEx(None, code, w, l)
+-    }
+-}
+-
+-/// Follow the pointer until a click, Esc or the right button.
+-pub fn colour(link: &Link) {
+-    if STATE.compare_exchange(IDLE, LOOKING, SeqCst, SeqCst).is_err() {
+-        return;
+-    }
+-    let (x, y) = smooth_platform::util::cursor();
+-    AT.store((x as i64) << 32 | y as u32 as i64, SeqCst);
+-    smooth_platform::util::thread("colour hook", || unsafe {
+-        let hooks = [SetWindowsHookExW(WH_MOUSE_LL, Some(mouse), None, 0), SetWindowsHookExW(WH_KEYBOARD_LL, Some(keys), None, 0)];
+-        if hooks.iter().all(|h| h.is_ok()) {
+-            let mut m = MSG::default();
+-            while GetMessageW(&mut m, None, 0, 0).as_bool() {}
+-        } else {
+-            STATE.store(DROPPED, SeqCst);
+-        }
+-        for h in hooks.into_iter().flatten() {
+-            let _ = UnhookWindowsHookEx(h);
+-        }
+-    });
+-    let link = link.clone();
+-    smooth_platform::util::thread("colour", move || {
+-        let mut last = None;
+-        loop {
+-            let state = STATE.load(SeqCst);
+-            let at = AT.load(SeqCst);
+-            let (x, y) = ((at >> 32) as i32, at as i32);
+-            if state == DROPPED {
+-                link.send(Msg::Picked(None));
+-                break;
+-            }
+-            // What is under a resting pointer may change as well.
+-            let now = (under(x, y), x, y, state == TAKEN);
+-            if last != Some(now) {
+-                last = Some(now);
+-                link.send(Msg::Picked(last));
+-            }
+-            if state == TAKEN {
+-                break;
+-            }
+-            std::thread::sleep(std::time::Duration::from_millis(12));
+-        }
+-        STATE.store(IDLE, SeqCst);
+-    });
+-}
+--- a/crates/shell/src/views/widgets.rs
++++ b/crates/shell/src/views/widgets.rs
+@@ -485 +485,3 @@
+-        ui.spot(r, &w.title, 15.0, Act::Window(w.hwnd)).role = Role::Radio(on);
++        let s = ui.spot(r, &w.title, 15.0, Act::Window(w.hwnd));
++        s.role = Role::Radio(on);
++        s.alt = Act::Open(What::Menu(Menu::Arrange(w.hwnd, w.pid)));
