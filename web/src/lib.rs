@@ -329,7 +329,11 @@ impl Studio {
         self.stats.panes.begin(self.demo.host_shift().unwrap_or(0.));
         let tree = match &self.home {
             Some(home) => self.launcher(home, g, cx, base, w, h),
-            None => self.scene(g, cx, base, w, h),
+            None => {
+                let mut scene = self.scene(g, cx, base, w, h);
+                Glass::mobile_typography(&mut scene);
+                scene
+            }
         };
         if self.stats.css_backdrop.get() {
             self.stats.panes.collect(&tree);
@@ -494,6 +498,7 @@ pub fn mount(
     month: u8,
     day: u8,
     software: bool,
+    typeface: Option<String>,
 ) -> Result<Surface, JsValue> {
     if !scenes::known(&id) {
         return Err(JsValue::from_str("Unknown LiquidDroid component"));
@@ -537,6 +542,10 @@ pub fn mount(
             }
         })
         .compositor(GlassCompositor::default().web(stats.optics.clone()));
+    let app = match typeface {
+        Some(url) => app.font_url(&url),
+        None => app,
+    };
     let handle = app.handle();
     app.try_run().map_err(|e| JsValue::from_str(&e))?;
     Ok(Surface { app: handle, stats })

@@ -8,6 +8,8 @@ The preview runs the project's glass library on [Rune](https://github.com/anomal
 
 LiquidDroid adds a canvas-local scene change listener to the generated Rune `bridge.js`. It uses Rune's accessibility refresh for the newly selected scene. The emitted `platform.js` uses literal URLs for Rune’s three on-demand Inter files so bundlers can include them. Their license accompanies the package in `licenses/Inter-LICENSE.txt`. The pinned checkout remains unchanged. The Rune notice is in `licenses/Rune-MIT.txt` inside the React package and `site/liquiddroid/licenses/Rune-MIT.txt` in the standalone archive.
 
+The Web controls and App Tour use [Roboto v3.015](https://github.com/google/fonts/tree/main/ofl/roboto) from the Roboto Project Authors. The unmodified variable font is distributed with the SIL Open Font License in `licenses/Roboto-OFL.txt`. The source file is `Roboto[wdth,wght].ttf`, Git blob `5522a368d9072fd88c299916e61fcff369949061`.
+
 The Pearl wallpapers come from LiquidDroid’s Android gallery (gallery/art/rune_pearl_light.png and rune_pearl_dark.png). Lagoon uses the Liquid Home wallpaper design. Glacier is a render of LiquidDroid’s Ribbon shader (library/glass/src/gallery/ribbon.wgsl). Grouped is a solid background for list examples. The demo and the examples run locally. They include no React Bits source, Apple artwork or external screenshot assets.
 
 [React Bits Glass Surface](https://reactbits.dev/components/glass-surface) informed the choice to put an interactive example beside a code view. Rendering and hit testing use LiquidDroid and Rune.

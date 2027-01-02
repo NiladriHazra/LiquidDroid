@@ -385,7 +385,8 @@ export async function mount(canvas, options={}) {
     const [,software]=await Promise.all([preload(),softwareRenderer(renderer)])
     if(!canvas.isConnected) throw new Error('Canvas removed before mount')
     const t=new Date()
-    surface=run(canvas.id,component,t.getFullYear(),t.getMonth()+1,t.getDate(),software)
+    const typeface=component==='launcher'?undefined:new URL('./Roboto.ttf',import.meta.url).href
+    surface=run(canvas.id,component,t.getFullYear(),t.getMonth()+1,t.getDate(),software,typeface)
     detach=installPointer(canvas,surface,()=>lastFollow,()=>current)
     // A scene change and its CSS resize can land in different frames.
     // Refresh Rune's accessibility bounds once the new size has painted.

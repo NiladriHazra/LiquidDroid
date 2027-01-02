@@ -6,6 +6,9 @@ from render_checks import BROWSERS, launch, watch_renderer
 
 def exercise(page, url):
     errors = watch_renderer(page)
+    fonts = []
+    page.on("response", lambda response: fonts.append(response.status)
+            if response.url.endswith("/Roboto.ttf") else None)
     page.set_default_timeout(15000)
     address = url.rstrip("/") + "/mobile-example.html"
     page.route(address, lambda route: route.fulfill(content_type="text/html", body="""<!doctype html>
@@ -58,6 +61,7 @@ def exercise(page, url):
 
     expect_value("dock", 0)
     role("tab", "Settings").wait_for(state="attached")
+    assert fonts and all(200 <= status < 400 for status in fonts), fonts
     rect = stage.get_by_role("tablist").bounding_box()
     assert abs(rect["x"] - 38) < 1 and abs(rect["width"] - 344) < 1, rect
     tap("tab", "Settings")
