@@ -3002,10 +3002,18 @@
 @@ -112 +190 @@
 -            let (w, h, px) = paint(&gfx, &st, &list, open.as_ref(), screen, scale, scroll)?;
 +            let (w, h, px) = paint(&gfx, &st, &list, open.as_ref(), screen, scale, scroll, desktop)?;
-@@ -729 +807 @@
+@@ -120,0 +199,7 @@
++            if desktop && name == "settings-look" && [
++                "Appearance", "Find a setting", "Theme", "Background", "Like Windows",
++                "Live blurs what is behind; wallpaper costs less", "How strongly the glass is coloured",
++                "Shadows", "Round corners", "LiquidDroid Shell"
++            ].iter().any(|word| s == tr(word)) {
++                panic!("Clipped Appearance label at {screen:?}: {s}");
++            }
+@@ -729 +814 @@
 -                        p.inner(rect(a.x, a.y, a.w, h), |p| views::day(&mut Ui::new(p, &st, ctx)));
 +                        p.inner(rect(a.x, a.y, a.w, h), |p| views::secondary(&mut Ui::new(p, &st, ctx), &what));
-@@ -783,8 +861,2 @@
+@@ -783,8 +868,2 @@
 -fn glass(p: &mut Painter, st: &State, r: Rect, radius: f32) {
 -    let shadow = if st.pal.edge.is_some() { 0.0 } else { st.cfg.look.shadows / 100.0 } * if st.pal.dark { 0.018 } else { 0.007 };
 -    for i in (1..=14).rev().filter(|_| shadow > 0.0) {
@@ -3016,45 +3024,63 @@
 -    p.stroke(r, radius, if st.pal.edge.is_some() { 2.0 } else { 1.0 }, st.pal.rim.0);
 +fn glass(p:&mut Painter,st:&State,r:Rect,radius:f32,frost:Option<&specimen::Films>) {
 +    specimen::surface(p,st,r,radius,frost,specimen::finish(st),false);
-@@ -796 +868,5 @@
+@@ -796 +875,5 @@
 -    p.inner(r, |p| {
 +    let height = crate::viewport::height(st, ctx, w, r.h);
 +    let shifted = scroll.clamp(0., height - r.h);
 +    let scroll = (scroll - shifted).max(0.);
 +    if height > r.h { p.clip(r); }
 +    p.inner(rect(r.x, r.y - shifted, r.w, height), |p| {
-@@ -826,0 +903 @@
+@@ -826,0 +910 @@
 +        p.light = None; // Independent scrolling layers, as in Surface.
-@@ -853 +930 @@
+@@ -853 +937 @@
 -            p.inner(rect(r.x, r.y, r.w, h), |p| views::day(&mut Ui::new(p, st, ctx)));
 +            p.inner(rect(r.x, r.y, r.w, h), |p| views::secondary(&mut Ui::new(p, st, ctx), w));
-@@ -856,0 +934 @@
+@@ -856,0 +941 @@
 +    if height > r.h { p.unclip(); }
-@@ -871 +949 @@
+@@ -871 +956 @@
 -fn paint(gfx: &Rc<Gfx>, st: &State, list: &[What], open: Option<&What>, screen: (f32, f32), scale: f32, scroll: f32) -> Result<(u32, u32, Vec<u8>)> {
 +fn paint(gfx: &Rc<Gfx>, st: &State, list: &[What], open: Option<&What>, screen: (f32, f32), scale: f32, scroll: f32, desktop: bool) -> Result<(u32, u32, Vec<u8>)> {
-@@ -882 +960 @@
+@@ -879,2 +964,15 @@
+-            all = overlay::arrange(st, sh, &mut ctx, panel.as_ref(), None);
+-            beside = panel.map(|p| (overlay::place_of(st, sh, ctx, &p, None), p.what));
++            let grown = panel.as_ref().filter(|_| desktop).and_then(|p| {
++                let island = overlay::grows_from(st, &p.what)?;
++                st.islands_on(ctx.monitor).any(|i| i == island).then(|| (island, views::size(st, sh, ctx, &p.what)))
++            });
++            all = overlay::arrange(st, sh, &mut ctx, panel.as_ref(), grown);
++            beside = panel.map(|mut p| {
++                let r = if let Some((owner, _)) = grown {
++                    let index = all.iter().position(|(i, _)| *i == owner).expect("expanded island");
++                    all.remove(index).1
++                } else {
++                    p.from = layout::anchored(&p.what, p.from, &all);
++                    overlay::place_of(st, sh, ctx, &p, None)
++                };
++                (r, p.what)
++            });
+@@ -882 +980 @@
 -            edge.turn((edge.turn(screen).0, far + 40.0))
 +            if desktop {screen} else {edge.turn((edge.turn(screen).0, far + 40.0))}
-@@ -889 +967,4 @@
+@@ -889 +987,4 @@
 -    let (pw, ph) = ((w * scale) as u32, (h * scale) as u32);
 +    let (pw, ph) = if desktop { ((w*scale).round() as u32,(h*scale).round() as u32) } else { ((w * scale) as u32,(h * scale) as u32) };
 +    let frost = st.desktops.get(&ctx.monitor)
 +        .filter(|_|st.look.transparency && st.contrast.is_none() && st.cfg.look.glass != smooth_core::config::Glass::Solid)
 +        .map(|wall| specimen::frost(wall,specimen::finish(st),st.pal.dark,w,h,scale));
-@@ -913 +994 @@
+@@ -913 +1014 @@
 -                        glass(p, st, r, views::radius(st, &what, (r.w, r.h)));
 +                        glass(p, st, r, views::radius(st, &what, (r.w, r.h)),frost.as_ref());
-@@ -919 +1000 @@
+@@ -919 +1020 @@
 -                    glass(p, st, r, views::radius(st, what, (r.w, r.h)));
 +                    glass(p, st, r, views::radius(st, what, (r.w, r.h)),frost.as_ref());
-@@ -925 +1006 @@
+@@ -925 +1026 @@
 -                glass(p, st, r, views::radius(st, x, (r.w, r.h)));
 +                glass(p, st, r, views::radius(st, x, (r.w, r.h)),frost.as_ref());
-@@ -933 +1014 @@
+@@ -933 +1034 @@
 -                    glass(p, st, folder, radius);
 +                    glass(p, st, folder, radius,frost.as_ref());
-@@ -945,0 +1027,9 @@
+@@ -945,0 +1047,9 @@
 +    // The same fixture as upstream, with explicit demo data only. These
 +    // choices never apply to a running desktop or the user's preferences.
 +    cfg.home.notifications = true;
@@ -3064,18 +3090,18 @@
 +    cfg.ai.claude = true;
 +    cfg.ai.codex = true;
 +    cfg.ai.t3 = true;
-@@ -958 +1048 @@
+@@ -958 +1068 @@
 -        Some(f) => os::image::load(f, if accent.is_some() { 4096 } else { 480 }).ok(),
 +        Some(f) => os::image::load(f, 4096).ok(),
-@@ -965 +1055 @@
+@@ -965 +1075 @@
 -    if let Some(mut p) = picture {
 +    if let Some(p) = picture {
-@@ -973 +1062,0 @@
+@@ -973 +1082,0 @@
 -                p.blur(9);
-@@ -1199 +1288 @@
+@@ -1199 +1308 @@
 -    st.wallpapers = os::wallpaper::choices(12);
 +    st.wallpapers.clear();
-@@ -1202,0 +1292,80 @@
+@@ -1202,0 +1312,80 @@
 +
 +// Deterministic illustration of Surface::update. For observed composition
 +// timings use visual_proof instead. No other window contributes pixels.
@@ -3442,7 +3468,7 @@
 +pub use home::{crowded_out, day_row};
 +pub fn secondary(ui: &mut Ui, what: &What) {
 +    if let What::Settings(page) = what {
-+        settings::destinations(ui, *page, ui.p.area(), 36., true);
++        settings::destinations(ui, *page, ui.p.area(), ui.p.area().h / Page::ALL.len() as f32, true);
 +    } else {
 +        home::day(ui);
 +    }
@@ -3503,7 +3529,7 @@
 +++ b/crates/shell/src/views/settings.rs
 @@ -8 +7,0 @@
 -use smooth_core::date::minutes;
-@@ -42,0 +42,26 @@
+@@ -42,0 +42,27 @@
 +pub fn destinations(ui: &mut Ui, p: Page, mut nav: Rect, step: f32, scrolling: bool) {
 +    let c = ui.c;
 +    let finding = finding(ui.st);
@@ -3514,7 +3540,8 @@
 +        if on {
 +            if scrolling {
 +                ui.out.centre = Some(r);
-+                ui.chosen(r, 12.0, 0.0);
++                // This list scrolls on its own layer, outside the chrome ring.
++                ui.p.stroke(r, 12., 2., c.accent);
 +            } else {
 +                ui.out.ring = Some((r, 12.0));
 +            }
@@ -3530,7 +3557,7 @@
 +    }
 +}
 +
-@@ -57,15 +82,4 @@
+@@ -57,15 +83,8 @@
 -    for x in Page::ALL {
 -        let r = nav.cut_top(step).inset(0.0, 1.0);
 -        let on = x == p && !finding;
@@ -3547,10 +3574,41 @@
 -            ui.p.circle(r.right() - 14.0, r.cy(), 3.5, c.accent);
 -        }
 +    if step < 30.0 {
-+        ui.out.day = Some((nav, 36.0 * Page::ALL.len() as f32));
++        // Show whole destinations at rest. Preserve a usable target and
++        // derive the very same pitch when the scroll layer is painted.
++        let visible = (nav.h / 36.).round().max(1.);
++        let pitch = (nav.h / visible).clamp(32., 40.);
++        ui.out.day = Some((nav, pitch * Page::ALL.len() as f32));
 +    } else {
 +        destinations(ui, p, nav, step, false);
-@@ -547,5 +561,6 @@
+@@ -175 +194,9 @@
+-        let r = self.a.cut_top(if sub.is_empty() { 50.0 } else { 62.0 }).inset(0.0, 3.0);
++        let full = self.a.w - 2. * ROW_PAD;
++        let beside = full - ctl - 14.;
++        let narrow = self.a.w < W - NAV - 52.;
++        let below = narrow && ctl > 44. && (beside < 80. || self.ui.p.measure(title, 13.5, 400) > beside);
++        let width = if below { full } else { beside }.max(1.);
++        let wrap = narrow && !sub.is_empty() && self.ui.p.measure(sub, 12., 400) > width;
++        let lines = if wrap { self.ui.p.height(sub, 12., 400, width).ceil().max(18.) } else { 18. };
++        let words = if sub.is_empty() { 50. } else { 44. + lines };
++        let r = self.a.cut_top(words + if below { 40. } else { 0. }).inset(0., 3.);
+@@ -182 +209,2 @@
+-        let w = q.w - ctl - 14.0;
++        let q = rect(q.x, q.y, q.w, words - 6.);
++        let w = width;
+@@ -187,3 +215,6 @@
+-            self.ui.text(sub, rect(q.x, q.y + 29.0, w, 18.0), 12.0, 400, if warn { c.warn } else { c.faint });
+-        }
+-        Some(r)
++            let ink = if warn { c.warn } else { c.faint };
++            let label = rect(q.x, q.y + 29., w, lines);
++            if wrap { self.ui.para(sub, label, 12., ink); }
++            else { self.ui.text(sub, label, 12., 400, ink); }
++        }
++        Some(if below { rect(r.x, r.bottom() - 48., r.w, 40.) } else { r })
+@@ -352,0 +384 @@
++            "look.audio_levels",
+@@ -547,5 +579,6 @@
 -    if !st.installed {
 -        l.button(tr("Install Smooth"), tr("Copies it to your programs and adds it to Start and to Installed apps"), tr("Install"), Act::Install);
 -    }
@@ -3562,20 +3620,20 @@
 +    } else {
 +        l.button(tr("Windows taskbar"), tr("Preview keeps Explorer running"), tr("Settings"), Act::Url("ms-settings:taskbar".into()));
 +    }
-@@ -577,0 +593 @@
+@@ -577,0 +611 @@
 +            let source = if cfg.look.glass == Glass::Clear { Glass::Wallpaper } else { cfg.look.glass };
-@@ -581 +597 @@
+@@ -581 +615 @@
 -                picks!(cfg.look.glass, look.glass; tr("Live") => Glass::Live, tr("Wallpaper") => Glass::Wallpaper, tr("Solid") => Glass::Solid),
 +                picks!(source, look.glass; tr("Live") => Glass::Live, tr("Wallpaper") => Glass::Wallpaper, tr("Solid") => Glass::Solid),
-@@ -610,0 +627,5 @@
+@@ -610,0 +645,5 @@
 +    if own && st.look.transparency && matches!(cfg.look.glass,Glass::Wallpaper | Glass::Clear) {
 +        l.toggle(tr("Clear"), tr("Keep more detail in the wallpaper"), cfg.look.glass == Glass::Clear, |c| {
 +            c.look.glass = if c.look.glass == Glass::Clear { Glass::Wallpaper } else { Glass::Clear };
 +        });
 +    }
-@@ -621,0 +643 @@
+@@ -621,0 +661 @@
 +    l.toggle("Audio visualizer", "Sample playback levels when the waveform is visible", cfg.look.audio_levels, |c| c.look.audio_levels ^= true);
-@@ -823,5 +845,2 @@
+@@ -823,5 +863,2 @@
 -    l.button(tr("Tray icons"), "", tr("Choose"), Act::Open(What::Quick(Quick::Tray)));
 -    l.toggle(tr("An arrow for the other tray icons"), tr("Opens them next to the bar instead of in quick settings"), cfg.bar.tray_arrow, |c| {
 -        c.bar.tray_arrow ^= true;
@@ -3583,12 +3641,12 @@
 -    });
 +    // Explorer is the only owner of the notification area in this build.
 +    l.button(tr("Tray icons"), tr("Windows taskbar"), tr("Choose"), Act::Url("ms-settings:taskbar".into()));
-@@ -1161 +1180 @@
+@@ -1161 +1198 @@
 -        l.toggle(tr("When a window or a tray icon flashes"), tr("Some messengers do nothing else when somebody writes"), cfg.alerts.flashing, |c| c.alerts.flashing ^= true);
 +        l.toggle(tr("When a window flashes"), tr("Some messengers do nothing else when somebody writes"), cfg.alerts.flashing, |c| c.alerts.flashing ^= true);
-@@ -1193 +1211,0 @@
+@@ -1193 +1229,0 @@
 -        ("Ctrl + ↵", tr("Open a result as administrator")),
-@@ -1239,11 +1257,3 @@
+@@ -1239,11 +1275,3 @@
 -    let (now, sub) = match (cfg.ai.claude, st.claude_ready, st.found.claude) {
 -        (true, true, _) => (Claude::Code, tr("Connected: limits update while you use it")),
 -        (true, _, true) => (Claude::App, tr("Claude Code also tells when limits start over")),
@@ -3603,10 +3661,10 @@
 +    let now = if cfg.ai.ask_claude { Claude::Code } else if cfg.ai.claude { Claude::App } else { Claude::Off };
 +    let ways = [(tr("Off"), Claude::Off), (tr("App"), Claude::App), ("Claude Code", Claude::Code)];
 +    l.choose("Claude", tr("Usage limits"), &ways.into_iter().map(|(n, c)| (n.to_string(), now == c, Act::Claude(c))).collect::<Vec<_>>());
-@@ -1375,2 +1384,0 @@
+@@ -1375,2 +1402,0 @@
 -    let st = l.ui.st;
 -    let cfg = &st.cfg;
-@@ -1378,14 +1386,4 @@
+@@ -1378,14 +1404,4 @@
 -    let u = &st.update;
 -    let title = format!("{} {}", tr("Version"), Version::own());
 -    let last = || u.looked.map_or(String::new(), |t| tr("looked at {}").replace("{}", &st.clock(minutes(t))));
@@ -3625,6 +3683,18 @@
 +    l.button(&title, tr("Smooth contributors · GPL-3.0-only"), tr("Source"), Act::Url("https://github.com/fursonek/smooth/tree/ab01cff09f4b0603bb0640538bc5282001fb2d7b".into()));
 +    l.button(smooth_core::APP, tr("LiquidDroid · GPL-3.0-only"), tr("Source"), Act::Url("https://github.com/NiladriHazra/LiquidDroid/tree/main/windows/shell".into()));
 +    l.button(tr("Quit"), tr("Return control to Windows"), tr("Quit"), Act::Quit);
+@@ -1445,0 +1462,11 @@
++    #[test]
++    fn appearance_reset_turns_off_the_visualizer_without_touching_privacy() {
++        let mut cfg = Config::default();
++        cfg.look.audio_levels = true;
++        cfg.look.glass = Glass::Clear;
++        cfg.feeds.clipboard = true;
++        assert!(cfg.reset(&reset(Page::Privacy).1).look.audio_levels);
++        let restored = cfg.reset(&reset(Page::Look).1);
++        assert_eq!(restored.look, Config::default().look);
++        assert!(restored.feeds.clipboard);
++    }
 --- a/crates/shell/src/views/start.rs
 +++ b/crates/shell/src/views/start.rs
 @@ -428 +428 @@
