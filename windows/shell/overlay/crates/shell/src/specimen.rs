@@ -384,6 +384,12 @@ pub(super) fn gallery(
         {
             let (count, mean, p95) = errors.stats(index);
             assert!(count > 1000);
+            // Typography, corner radii and insets follow Smooth. Compare
+            // the registered face and edge separately from the captions.
+            if index < 2 {
+                let limit = if index == 0 { 8. } else { 12. };
+                assert!(mean <= limit, "{name} {region}: mean {mean:.3} exceeds {limit}");
+            }
             writeln!(component_csv, "{name},{region},{count},{mean:.4},{p95}").unwrap();
         }
     }

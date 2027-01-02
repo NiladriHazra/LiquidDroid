@@ -58,20 +58,10 @@ pub enum Kind {
     Control(Control, bool),
 }
 
-#[derive(Clone, Copy, PartialEq, Eq)]
-pub enum Control {
-    Button,
-    Tinted([u8; 3]),
-    Segments,
-    Tile,
-    Meter,
-}
-
-impl Control {
-    pub fn tinted(c: smooth_shapes::color::Color) -> Self {
-        Self::Tinted([c.b, c.g, c.r].map(|v| (v * 255. + 0.5) as u8))
-    }
-}
+#[path = "control_grade.rs"]
+mod grade;
+use grade::compact;
+pub use grade::Control;
 
 #[derive(PartialEq)]
 struct Key {
@@ -142,7 +132,7 @@ impl Cache {
             kind,
         };
         let map = source.map(|l| match kind {
-            Kind::Control(Control::Segments | Control::Tile, _) => {
+            Kind::Control(Control::Segments, _) => {
                 l.broad.as_ref().unwrap_or(&l.map)
             }
             _ => &l.map,
@@ -211,9 +201,7 @@ fn transmit(
     let edge = width.max(8. * geo.dpi).max(geo.radius);
     let clear = match style {
         Control::Segments => 0.,
-        Control::Tile => 0.22,
-        Control::Meter => 0.,
-        Control::Button | Control::Tinted(..) => 0.38,
+        Control::Button | Control::Tinted { .. } => 0.38,
     };
     let mut out = vec![255; w as usize * h as usize * 4];
     for (j, row) in out.chunks_exact_mut(w as usize * 4).enumerate() {
@@ -246,50 +234,6 @@ fn transmit(
         }
     }
     out
-}
-
-/// Display-space grade. Saturation and exposure operate on the incident
-/// sample before the highlight. Keep the bright edge out of text contrast
-/// protection so it doesn't turn grey when a white window is behind it.
-#[inline]
-fn compact(bg: [f32; 3], style: Control, dark: bool, clear: f32, spec: f32) -> [f32; 3] {
-    let y = bg[0] * 0.0722 + bg[1] * 0.7152 + bg[2] * 0.2126;
-    let (base, reflection) = if let Control::Tinted(ink) = style {
-        let coverage = 0.86 + 0.14 * 0.36 * (y / 255.);
-        (
-            std::array::from_fn(|i| bg[i] * 0.0896 + ink[i] as f32 * coverage),
-            spec * 0.52,
-        )
-    } else {
-        let reduce = y * (0.40 / 255.);
-        let gain = 1. - reduce;
-        let (slope, sat, black) = if dark {
-            (gain, gain * (1.3 + 0.39 * reduce), 0.125)
-        } else {
-            (0.504, 0.96, 0.125 + 0.395 * (1. - clear))
-        };
-        let mix = |x: f32, z: f32| x + (z - x) * clear;
-        let value = black * 255. + y * mix(slope, 0.955);
-        let sat = mix(sat, 1.06);
-        let neutral = if dark {
-            // Small desktop labels stay white as the incident field goes
-            // from black to daylight. Roll off the shoulder continuously.
-            let shoulder = (value - 65.).max(0.);
-            value - shoulder * (shoulder / (shoulder + 27.))
-        } else {
-            value
-        };
-        let sat = if dark { sat * neutral / value } else { sat };
-        let mut base = bg.map(|c| neutral + sat * (c - y));
-        if style == Control::Meter {
-            let dim = if dark { 0.56 } else { 0.72 };
-            base = base.map(|c| c * dim);
-        }
-        (base, spec)
-    };
-    let slope = 1. + reflection * (-0.088 + 0.355 * clear);
-    let lift = reflection * (0.147 + 0.053 * clear) * 255.;
-    base.map(|c| c * slope + lift)
 }
 
 fn relief(geo: Optic, source: Option<&Light>, kind: Kind, w: u32, h: u32) -> Vec<u8> {
@@ -454,21 +398,4 @@ fn liquid_control_reads_the_backdrop_and_preserves_dpi_phase() {
             Kind::Control(Control::Button, false)
         )
         .is_none());
-}
-
-#[test]
-fn liquid_control_tint_and_dark_rolloff_are_monotone() {
-    let mut last = 0.;
-    for i in 0..=255 {
-        let gray = [i as f32; 3];
-        let value = compact(gray, Control::Button, true, 0.38, 0.)[0];
-        assert!(value >= last && value < 92.);
-        last = value;
-        let blue = compact(gray, Control::Tinted([232, 106, 8]), false, 0.38, 0.);
-        assert!(blue[0] > blue[1] && blue[1] > blue[2]);
-        let lit = compact(gray, Control::Tinted([232, 106, 8]), false, 0.38, 1.);
-        for c in 0..3 {
-            assert!(lit[c] > blue[c]);
-        }
-    }
 }

@@ -557,7 +557,7 @@
 @@ -365 +369 @@
 -        Self { dc, gfx, base, scale, size, seen: rect(0.0, 0.0, size.0, size.1), clips: vec![], mirrored: false, verbatim: Cell::new(false) }
 +        Self { dc, gfx, base, scale, size, light:None, material:false, seen: rect(0.0, 0.0, size.0, size.1), clips: vec![], mirrored: false, verbatim: Cell::new(false) }
-@@ -440,0 +445,42 @@
+@@ -440,0 +445,40 @@
 +        }
 +    }
 +    // Cached control rims and the independent painted face. Clip and
@@ -589,18 +589,16 @@
 +        let top=base.mix(Color::WHITE,if cover {0.09} else {0.14}).alpha((base.a+0.055).min(1.));
 +        let low=base.mix(Color::BLACK,if cover {0.06} else {0.02}).alpha(base.a);
 +        self.fill_gradient(area,radius,&[(0.,top),(0.32,base),(1.,low)],false);
-+        // Moving scroll strips have no fixed source on the desktop.
-+        // Keep their base colour and a stationary light gradient.
-+        if self.light.is_some() {
-+            self.relief(area,radius,if cover {Kind::Cap} else {Kind::Glass});
-+        }
++        // Scrolling layers share just the lit lip by size. A sampled
++        // background on a scroll strip would travel with its controls.
++        self.relief(area,radius,if cover {Kind::Cap} else {Kind::Glass});
 +    }
 +    /// Exact bounds for same-aspect transparent bitmaps. A center-crop at
 +    /// fractional scale can shift the far highlight by more than one pixel.
 +    pub fn blit(&self,b:&Bitmap,area:Rect,opacity:f32) {
 +        if let Some(img)=self.upload(b) {
 +            unsafe {self.dc.DrawBitmap(&img,Some(&r(area)),opacity,D2D1_INTERPOLATION_MODE_LINEAR,None,None)}
-@@ -645,0 +692,30 @@
+@@ -645,0 +690,30 @@
 +    // Same crop as image() but reveal only the material's bounds.
 +    pub fn frosted(&self,b:&Bitmap,a:Rect,radius:f32) {
 +        let full=self.area();
@@ -631,7 +629,7 @@
 +        }
 +        false
 +    }
-@@ -681,0 +758,2 @@
+@@ -681,0 +756,2 @@
 +        p.material = self.material;
 +        p.light = self.light.as_ref().map(|l|l.offset(r.x*self.scale,r.y*self.scale));
 --- a/crates/compose/src/thumbs.rs
@@ -3419,20 +3417,30 @@
 +    /// Transmit the wallpaper through a compact coloured control. All
 +    /// measurement, hit testing and motion still belong to the same view.
 +    pub fn cap(&self, r: Rect, radius: f32, color: Color) {
-+        if !self.p.material || !self.p.control(r,radius,smooth_compose::lens::Control::tinted(color),self.c.dark) {
++        if !self.p.material || !self.p.control(r,radius,smooth_compose::lens::Control::tinted(color,self.c.on_accent),self.c.dark) {
 +            self.p.lens(r,radius,color);
 +        }
 +    }
 @@ -351 +360 @@
 -            None => self.p.fill(r, radius, self.c.accent.alpha(strength)),
 +            None => self.p.lens(r, radius, self.c.accent.alpha(strength)),
-@@ -396 +405 @@
+@@ -393,4 +402,8 @@
+-        if kind == Kind::Normal {
+-            self.plate(r, q, bg);
+-        } else {
 -            self.p.fill(r, q, bg);
-+            if kind == Kind::Primary {self.cap(r,q,bg);} else {self.p.fill(r,q,bg);}
-@@ -419 +428 @@
++        match kind {
++            Kind::Normal => {
++                if !self.p.material || !self.p.control(r, q, smooth_compose::lens::Control::Button, self.c.dark) {
++                    self.plate(r, q, bg);
++                }
++            }
++            Kind::Primary => self.cap(r, q, bg),
++            Kind::Quiet => self.p.fill(r, q, bg),
+@@ -419 +432 @@
 -            self.p.fill(t, 12.0, self.c.accent);
 +            self.cap(t, 12.0, self.c.accent);
-@@ -431,4 +440,6 @@
+@@ -431,4 +444,6 @@
 -        let fill = rect(r.x, r.y, (r.h + (r.w - r.h) * v).max(r.h), r.h);
 -        self.p.fill(fill, q, self.c.accent);
 -        if let Some(gl) = glyph {
@@ -3443,10 +3451,18 @@
 +            if let Some(gl) = glyph {
 +                self.p.icon(gl, rect(r.x, r.y, r.h, r.h), (r.h * 0.44).min(17.0), self.c.on_accent);
 +            }
-@@ -456 +467 @@
+@@ -443 +458,6 @@
+-        self.plate(r, 12.0, self.c.well);
++        use smooth_compose::lens::Control;
++        if self.p.material && self.p.control(r, 12.0, Control::Segments, self.c.dark) {
++            self.p.fill(r, 12.0, Control::segment_wash(self.c.dark));
++        } else {
++            self.plate(r, 12.0, self.c.well);
++        }
+@@ -456 +476 @@
 -                self.p.fill(cell, 9.5, back);
 +                self.p.lens(cell, 9.5, back);
-@@ -607 +618 @@
+@@ -607 +627 @@
 -        None => p.fill(r, radius, col),
 +        None => p.lens(r, radius, col),
 --- a/crates/shell/src/views/home.rs
