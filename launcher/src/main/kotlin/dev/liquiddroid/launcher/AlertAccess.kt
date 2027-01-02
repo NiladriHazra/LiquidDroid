@@ -59,6 +59,11 @@ class AlertAccess : NotificationListenerService() {
             .map { it.toAlert() }.toList().takeIf { canRead() }
     }.getOrNull()
 
+    internal fun activeCount(): Int? = runCatching {
+        if (!canRead()) return null
+        activeNotifications?.count(::eligible)?.takeIf { canRead() }
+    }.getOrNull()
+
     private fun canRead() = connected === this && unlocked() && alertsGranted()
 
     private fun StatusBarNotification.toAlert(): Alert {

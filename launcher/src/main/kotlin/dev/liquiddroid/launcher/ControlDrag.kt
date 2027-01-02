@@ -63,8 +63,13 @@ private fun Modifier.verticalSwipes(home: Home, scroll: ScrollState?) = pointerI
                 val step = pointer.position - pointer.previousPosition
                 travel += step
                 if (!captured) {
-                    if (!pointer.pressed) return@awaitEachGesture
-                    if (travel.getDistance() < viewConfiguration.touchSlop) continue
+                    // A busy input dispatcher may coalesce every MOVE. An UP
+                    // far from DOWN is still a swipe. Consume it before the
+                    // widget treats it as a Calendar or Clock tap.
+                    if (travel.getDistance() < viewConfiguration.touchSlop) {
+                        if (!pointer.pressed) return@awaitEachGesture
+                        continue
+                    }
                     if (abs(travel.x) >= abs(travel.y)) return@awaitEachGesture
                     if (handle || (right && travel.y > 0)) {
                         drag = home.beginControlDrag()

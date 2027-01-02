@@ -17,7 +17,8 @@ internal fun SharedPreferences.readStyling(): Styling {
     val values = all
     return Styling(
         named(values["scope"] as? String, StyleScope.Full),
-        (values["glassApps"] as? Set<*>)?.filterIsInstance<String>()?.toSet().orEmpty()
+        (values["glassApps"] as? Set<*>)?.filterIsInstance<String>()?.toSet().orEmpty(),
+        IconLook.decode(values["iconLooks"] as? Set<*>)
     )
 }
 
@@ -27,6 +28,15 @@ internal class Store(context: Context) {
     // Don't turn a transiently empty package list or a user-cleared layout into a first run.
     var layout by mutableStateOf(data.getString("positions", null)?.let(Layout::restore))
         private set
+
+    var lockStyle by mutableStateOf(LockStyle.restore(data.getString("lockDesign", null)))
+        private set
+
+    fun saveLock(design: LockStyle) {
+        if (lockStyle == design) return
+        lockStyle = design
+        data.edit { putString("lockDesign", design.encode()) }
+    }
 
     var systemQuiet by mutableStateOf(false)
     var systemSolid by mutableStateOf(false)
@@ -87,6 +97,7 @@ internal class Store(context: Context) {
             if (stylingChanged) {
                 putString("scope", next.styling.scope.name)
                 putStringSet("glassApps", next.styling.selected)
+                putStringSet("iconLooks", next.styling.looks.map { (id, look) -> "$id:${look.name}" }.toSet())
             }
             putString("finish", next.finish.name)
             putString("iconPack", next.iconPack)
