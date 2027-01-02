@@ -75,7 +75,7 @@ export const mobileInstructions = {
   message:'Tap a message to reply. Tap the reply to dismiss it.',
   progress:'Export the sample video. Cancel the export or replay it after it finishes.',
   refresh:'Pull down on the album or tap Refresh to load another photo.',
-  search:'Remove the Favorites filter to search all four places. Tap a result to save it.',
+  search:'Remove Favorites to see all four places. Open the search button at the bottom, then type to filter the list.',
   unavailable:'Browse places, then tap a stop to mark it as a favorite.',
   list:'Scroll the 18 recordings and tap a track to play or pause.',
   scaffold:'Scroll the field recordings under the Library toolbar.',

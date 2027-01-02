@@ -142,9 +142,13 @@ impl Studio {
             // Native gallery pages begin at the same inset on each phone.
             // Keep controls centered on compact hosts and avoid a moving
             // search field or reply target as more rows become visible.
+            if let Some(places) = d.places.as_deref() {
+                return base.child(self.places_screen(g, cx, w, places));
+            }
             let panel = match id {
-                "editor" | "search" | "swipe" | "reorder" | "message" | "progress"
-                | "unavailable" => Some(self.lists(g, w)),
+                "editor" | "swipe" | "reorder" | "message" | "progress" | "unavailable" => {
+                    Some(self.lists(g, w))
+                }
                 "list" => Some(self.mobile_tracks(g, w, Some((height - 20.).clamp(140., 364.)))),
                 _ => self.mobile_example(g, w, height),
             };
@@ -152,7 +156,6 @@ impl Studio {
                 let page = matches!(
                     id,
                     "editor"
-                        | "search"
                         | "swipe"
                         | "reorder"
                         | "message"

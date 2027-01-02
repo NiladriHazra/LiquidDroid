@@ -251,10 +251,11 @@ def events(p, key):
                 yield (14+i*2, lambda l=letter:p.keyboard.type(l))
         elif k == 'search':
             yield from click(*point('Remove Favorites'), 4, 6)
-            yield from click(*point('Search places', role='textbox'), 18, 4)
+            yield from click(*point('Search places'), 15, 4)
             for i,letter in enumerate('car'):
-                yield (27+i*5, lambda l=letter:p.keyboard.type(l))
-            yield from click(210, 362, 54, 6)
+                yield (34+i*5, lambda l=letter:p.keyboard.type(l))
+            yield from click(210, 260, 54, 5)
+            yield from click(374, 866, 65, 5)
         elif k == 'countdown':
             yield from drag(275, 220, 0, -64, at=6, n=24)
             yield from drag(275, 178, 0, 96, at=40, n=23)

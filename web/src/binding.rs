@@ -124,6 +124,12 @@ impl Demo {
         }
     }
 
+    pub(super) fn query(&self) -> &str {
+        self.places
+            .as_ref()
+            .map_or(&self.search.text, |p| &p.editor.text)
+    }
+
     fn current(&self) -> Value {
         use Value::*;
         match self.id.as_str() {
@@ -158,7 +164,7 @@ impl Demo {
                     Text(format!("#{r:02x}{g:02x}{b:02x}{a:02x}"))
                 }
             }
-            "search" => Text(self.search.text.clone()),
+            "search" => Text(self.query().to_owned()),
             "editor" => Text(self.edit.text.clone()),
             "alert" => Flag(self.picked),
             "sheet" => Flag(self.sheet.target() != Detent::Closed),
@@ -533,7 +539,16 @@ impl Surface {
                     s.demo.set_time(time);
                 }
             }
-            "search" => s.demo.search = TextEdit::new(value),
+            "search" => {
+                if let Some(places) = &mut s.demo.places {
+                    if !value.is_empty() && !places.is_open() {
+                        places.open();
+                    }
+                    places.editor.replace_text(&value);
+                } else {
+                    s.demo.search = TextEdit::new(value);
+                }
+            }
             "editor" => s.demo.edit = TextEdit::new(value),
             "color" | "color-well" => {
                 let rgba = s.demo.id == "color" && value.len() == 9;

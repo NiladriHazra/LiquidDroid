@@ -591,6 +591,45 @@ impl Studio {
         }
         page.child(body)
     }
+    /// Use the same bottom action, expanding field and close spring as
+    /// the Mobile scene. Only the results scroll when the keyboard opens.
+    pub(super) fn places_screen(
+        &self,
+        g: Glass,
+        cx: &Cx<Self>,
+        w: f32,
+        places: &ld::inputs::FloatingSearch,
+    ) -> El {
+        let (width, height) = cx.window_size();
+        let [top, right, bottom, left] = cx.safe_area();
+        let w = w.min((width - left - right - 36.).max(160.));
+        let x = left + (width - left - right - w) * 0.5;
+        let top = top.max(if height >= 610. {
+            (height * 0.156).min(148.)
+        } else {
+            12.
+        });
+        let bottom = bottom.max(cx.keyboard_inset());
+        let y = (height - bottom - 72.).max(0.);
+        let content = self.lists(g, w);
+        let list = col()
+            .key("search-results")
+            .absolute(x, top)
+            .size(w, (y - top - 8.).max(1.))
+            .scroll(rune::ScrollSpec::default())
+            .child(content);
+        let action = g.floating_search(
+            "find-place",
+            "Search places",
+            w,
+            places,
+            |s: &mut Studio| s.demo.places.get_or_insert_default(),
+        );
+        el().size(width, height)
+            .child(list)
+            .child(action.absolute(x, y))
+    }
+
     fn mobile_places(&self, g: Glass, w: f32) -> El {
         let d = &self.demo;
         let searching = d.id == "search";
@@ -608,31 +647,12 @@ impl Studio {
             );
         }
         let mut page = col().w(w).gap(12.);
-        if searching {
-            let field = g.field(
-                "filter",
-                "Search places",
-                w - 22.,
-                Field::Search,
-                &d.search,
-                |s: &mut Studio| &mut s.demo.search,
-            );
+        if searching && d.on {
             page = page.child(
-                g.material(
-                    col().w(w).py(8.).items_center(),
-                    28.,
-                    Material::RegularLarge,
-                )
-                .child(field),
+                g.search_token("favorites", "Favorites", |s: &mut Studio| s.demo.on = false),
             );
-            if d.on {
-                page =
-                    page.child(g.search_token("favorites", "Favorites", |s: &mut Studio| {
-                        s.demo.on = false
-                    }));
-            }
         }
-        let query = d.search.text.trim().to_lowercase();
+        let query = d.query().trim().to_lowercase();
         let rows: Vec<_> = STOPS
             .iter()
             .enumerate()
@@ -660,7 +680,11 @@ impl Studio {
                     "No matches",
                     "Try another place.",
                     "Clear search",
-                    |s: &mut Studio| s.demo.search = TextEdit::new(""),
+                    |s: &mut Studio| {
+                        if let Some(places) = &mut s.demo.places {
+                            places.editor.replace_text("");
+                        }
+                    },
                 )
                 .w(w - 32.),
             ))

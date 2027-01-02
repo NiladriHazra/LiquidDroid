@@ -107,7 +107,10 @@ impl Demo {
             "select" => self.selected = 1,
             "editor" => self.edit = TextEdit::new("Morning on the coast"),
             "reorder" | "swipe" => self.rows = (0..STOPS.len()).collect(),
-            "search" => self.on = true,
+            "search" => {
+                self.on = true;
+                self.places = Some(Box::default());
+            }
             _ => {}
         }
     }

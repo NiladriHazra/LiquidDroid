@@ -72,6 +72,7 @@ struct Demo {
     picking: Option<Hsv>,
     saved_colors: Vec<(Hsv, f32)>,
     search: TextEdit,
+    places: Option<Box<ld::inputs::FloatingSearch>>,
     edit: TextEdit,
     sort: SortableState,
     swipe: SwipeState<usize>,
@@ -141,6 +142,7 @@ impl Demo {
             picking: None,
             saved_colors: Vec::new(),
             search: TextEdit::new(""),
+            places: None,
             edit: TextEdit::new("Evening walk"),
             sort: SortableState::new(),
             swipe: SwipeState::new(),
@@ -209,6 +211,9 @@ impl Studio {
             | d.modal.tick(dt, reduced)
             | d.backdrop.tick(dt, reduced)
             | d.sheet.tick(dt, reduced);
+        if let Some(search) = &mut d.places {
+            changed |= search.tick(dt, reduced);
+        }
         if let Some(home) = &mut self.home {
             changed |= home.tick(dt, reduced);
         }

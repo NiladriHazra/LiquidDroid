@@ -57,7 +57,11 @@ impl Studio {
             _ => options[d.selected],
         };
         let b = Bounds::from_window(cx);
-        let button_width = if d.mobile && matches!(id, "menu" | "menu-item" | "menu-separator") {
+        let mobile_page = d.mobile && matches!(id, "actions" | "popover");
+        let anchored_page = mobile_page && b.height >= 610.;
+        let button_width = if mobile_page {
+            w
+        } else if d.mobile && matches!(id, "menu" | "menu-item" | "menu-separator") {
             176.
         } else if d.mobile && id == "select" {
             116.
@@ -85,7 +89,14 @@ impl Studio {
                 "actions" => stack(w)
                     .child(super::scenes::heading(g, w, "Library"))
                     .child(trigger)
-                    .child(caption(g, &format!("Folder · {}", options[d.selected]))),
+                    .child(g.group(
+                        "folder",
+                        w,
+                        vec![row().w(w).h(54.).center().child(
+                            label(&format!("Folder · {}", options[d.selected]), 17., 440., g.ink())
+                                .w(w - 32.),
+                        )],
+                    )),
                 "popover" => stack(w)
                     .child(super::scenes::heading(g, w, "Photography"))
                     .child(trigger),
@@ -97,11 +108,19 @@ impl Studio {
         // The software backdrop is composited behind Rune. Fade the launch
         // button as sheets and alerts cross it, so the two labels never stack.
         let cover = match id {
-            "alert" | "actions" => d.modal.progress() * 2.5,
+            "alert" | "actions" if !anchored_page => d.modal.progress() * 2.5,
             "sheet" => d.sheet.fraction() * 2.5,
             _ => 0.,
         };
-        let page = base.child(center.child(trigger.opacity(1. - cover.clamp(0., 1.))));
+        let frame = if anchored_page {
+            col()
+                .absolute(b.x, b.y + (b.height * 0.156).min(148.))
+                .w(b.width)
+                .items_center()
+        } else {
+            center
+        };
+        let page = base.child(frame.child(trigger.opacity(1. - cover.clamp(0., 1.))));
         if d.sheet.mounted() {
             let iw = (b.sheet_width() - 56.).max(150.).min(384.);
             let body = stack(iw)
@@ -161,7 +180,7 @@ impl Studio {
                 b,
                 t,
                 "Move track",
-                "Coastline",
+                "",
                 &options[..2],
                 None,
                 "Cancel",
@@ -178,22 +197,18 @@ impl Studio {
                 choose,
             ),
             "popover" if d.mobile => {
-                let width = w.min(264.);
+                let width = w.min(296.);
                 g.popover(
                     b,
                     a,
-                    [width, 154.],
+                    [width, 140.],
                     "Golden hour",
-                    stack(width - 32.)
-                        .child(caption(g, "Golden hour"))
-                        .child(
-                            label("Warm, soft light just before sunset.", 15., 410., g.ink())
-                                .w(width - 32.)
-                                .wrap(),
-                        )
-                        .child(g.button("done", "Done", width - 32., Emphasis::Regular, dismiss)),
+                    label("Warm, soft light just before sunset.", 16., 410., g.ink())
+                        .w(width - 32.)
+                        .wrap(),
                     dismiss,
                 )
+                .opacity(t)
             }
             "popover" => g.popover(
                 b,
