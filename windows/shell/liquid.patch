@@ -1218,9 +1218,10 @@
 +                    0x42 if !self.shift && TRAY.load(Relaxed) => Some(Key::Tray),
 --- a/crates/platform/src/lib.rs
 +++ b/crates/platform/src/lib.rs
-@@ -8,0 +9,2 @@
+@@ -8,0 +9,3 @@
 +mod diffusion;
 +mod sampling;
++pub mod recovery;
 --- a/crates/platform/src/power.rs
 +++ b/crates/platform/src/power.rs
 @@ -3 +2,0 @@
@@ -1389,6 +1390,9 @@
 +}
 --- a/crates/platform/src/taskbar.rs
 +++ b/crates/platform/src/taskbar.rs
+@@ -5 +5 @@
+-use crate::util::data_dir;
++use crate::{recovery::{self, Receipt}, util::data_dir};
 @@ -22 +22 @@
 -/// Explorer's taskbars. The tray host of this app has the same class name and must not be touched.
 +/// Only Explorer-owned windows qualify. Never change the user's auto-hide setting.
@@ -1454,7 +1458,7 @@
 -    }
 -}
 -
-@@ -126,10 +86,110 @@
+@@ -126,10 +86,128 @@
 -/// It is being given back, so nobody may hide it again.
 -static RETURNED: AtomicBool = AtomicBool::new(false);
 -
@@ -1495,7 +1499,8 @@
 +    }
 +}
 +
-+pub fn hidden() -> bool { note().exists() }
++pub fn receipt_state() -> Receipt { recovery::decode(std::fs::read(note())) }
++pub fn hidden() -> bool { receipt_state() != Receipt::Absent }
 +pub fn owns_receipt(session:u32) -> bool { receipt()==Some(session) }
 +fn owner(h: HWND) -> u32 { unsafe { GetPropW(h, OWNER).0 as usize as u32 } }
 +fn visible(h: HWND) -> bool { unsafe { IsWindowVisible(h).as_bool() } }
@@ -1547,14 +1552,31 @@
 +    }
 +}
 +pub fn cover_again() { cover(); }
++// Capture the owner before enqueueing. A delayed worker must never read a
++// newer receipt and restore someone else's taskbar.
++fn queue_return(session: u32, time: Duration) -> bool {
++    ask(move || restore_session(session));
++    !time.is_zero() && finish(time)
++}
 +pub fn give_back(time: Duration) {
 +    ACTIVE.store(false, SeqCst);
-+    ask(restore);
-+    if !time.is_zero() { finish(time); }
++    queue_return(std::process::id(), time);
++}
++pub fn return_for_preview(time: Duration) -> bool {
++    ACTIVE.store(false, SeqCst);
++    recovery::confirmed(std::process::id(), receipt_state, |id| queue_return(id, time))
++}
++// Startup only, while holding the sole-instance mutex. An older supervisor
++// can retire its receipt concurrently. A newer owner always wins.
++pub fn recover_previous(time: Duration) -> bool {
++    match receipt_state() {
++        Receipt::Absent => true,
++        Receipt::Owned(id) => recovery::confirmed(id, receipt_state, |owner| queue_return(owner, time)),
++        Receipt::Unknown => false,
++    }
 +}
 +fn receipt() -> Option<u32> {
-+    let raw = std::fs::read(note()).ok()?;
-+    Some(u32::from_le_bytes(raw.try_into().ok()?)).filter(|id| *id != 0)
++    if let Receipt::Owned(id) = receipt_state() { Some(id) } else { None }
 +}
 +pub fn restore() {
 +    if let Some(session)=receipt() {restore_session(session);}
@@ -1575,7 +1597,7 @@
 +        if !owns_receipt(session) {return;}
 +        if bars.iter().all(|&h| release_bar(h, session)) {
 +            let _=std::fs::remove_file(note());
-@@ -138,86 +198,10 @@
+@@ -138,86 +216,10 @@
 -        RETURNED.store(false, SeqCst);
 -        // Out of sight first: that needs no answer.
 -        cover();
@@ -1672,7 +1694,7 @@
 +    }
 +}
 +
-@@ -288,0 +273,58 @@
+@@ -288,0 +291,58 @@
 +
 +    #[test]
 +    fn liquid_ownership_serializes_a_delayed_restore_and_new_claim() {
@@ -1998,25 +2020,27 @@
 +            wall_epoch: Default::default(),
 @@ -321,0 +330 @@
 +            page_wheel:0,
-@@ -358 +367 @@
+@@ -345,0 +355 @@
++        if a.quit { return Ok(a); }
+@@ -358 +368 @@
 -        if !a.st.cfg.general.welcomed && !run.hands_off {
 +        if !a.st.cfg.general.welcomed && !run.hands_off && !run.trial {
-@@ -529 +538 @@
+@@ -529 +539 @@
 -        let dance = self.visible && !self.game && playing && !self.motion.reduced && self.screens.iter().any(|s| s.has_wave());
 +        let dance = self.st.cfg.look.audio_levels && self.visible && !self.game && playing && !self.motion.reduced && self.screens.iter().any(|s| s.has_wave());
-@@ -611 +620,3 @@
+@@ -611 +621,3 @@
 -                self.after(Tick::Look, 2000);
 +                // WinEvents bring foreground and movement changes immediately.
 +                // This is only a slow fallback for missed events.
 +                self.after(Tick::Look, if !self.visible || self.game { 15000 } else { 5000 });
-@@ -676 +687,3 @@
+@@ -676 +688,3 @@
 -                jobs::limits(&self.link, &self.st.cfg.ai);
 +                let ai = &self.st.cfg.ai;
 +                if !ai.t3 && !ai.claude && !ai.codex && ai.sources.is_empty() { return; }
 +                jobs::limits(&self.link, ai);
-@@ -704,0 +718 @@
+@@ -704,0 +719 @@
 +                    for s in &mut self.screens {s.trim();}
-@@ -788,0 +803,8 @@
+@@ -788,0 +804,8 @@
 +                let look=util::system_look();
 +                if look!=self.st.look {
 +                    self.st.look=look;
@@ -2025,7 +2049,7 @@
 +                    self.wallpaper();
 +                    self.dirty |= topic::ALL;
 +                }
-@@ -814,0 +837,7 @@
+@@ -814,0 +838,7 @@
 +            Ev::Call(Call::Preview) => {
 +                if self.run.trial {
 +                    self.open(What::Settings(Page::General), None, None);
@@ -2033,19 +2057,19 @@
 +                    self.enter_preview();
 +                }
 +            }
-@@ -1150 +1179,2 @@
+@@ -1150 +1180,2 @@
 -            Msg::Wallpaper(small, accent, blurred) => {
 +            Msg::Wallpaper(id, small, accent, blurred) => {
 +                if id != self.wall_epoch.load(Relaxed) {return;}
-@@ -1152 +1182,3 @@
+@@ -1152 +1183,3 @@
 -                self.walls = blurred.into_iter().map(|(id, p)| (id, Bitmap::new(p.w, p.h, p.bgra))).collect();
 +                self.walls = blurred.into_iter().map(|(id, p, thin)| {
 +                    (id, (Bitmap::new(p.w,p.h,p.bgra),thin.map(|b|b.map(|t|Bitmap::new(t.w,t.h,t.bgra)))))
 +                }).collect();
-@@ -1207 +1239 @@
+@@ -1207 +1240 @@
 -        self.st.cfg.look.glass == Glass::Wallpaper || (self.st.cfg.look.glass == Glass::Live && !util::win11())
 +        matches!(self.st.cfg.look.glass, Glass::Wallpaper | Glass::Clear) || (self.st.cfg.look.glass == Glass::Live && !util::win11())
-@@ -1213,2 +1245,8 @@
+@@ -1213,2 +1246,8 @@
 -            let wall = self.walls.get(&s.m.id).filter(|_| use_wall);
 -            let _ = s.restyle(&self.st, self.motion, solid, wall);
 +            let plates = self.walls.get(&s.m.id);
@@ -2056,22 +2080,22 @@
 +            // being decoded, including at startup and during a theme switch.
 +            let pending = use_wall && wall.is_none();
 +            let _ = s.restyle(&self.st, self.motion, solid || pending, wall, edge, thin);
-@@ -1219 +1257 @@
+@@ -1219 +1258 @@
 -        let v = if self.wallpaper_glass() { self.screens.iter().map(|s| (s.m.id, s.m.x, s.m.y, s.m.w, s.m.h)).collect() } else { vec![] };
 +        let v = if !self.solid() { self.screens.iter().map(|s| (s.m.id, s.m.x, s.m.y, s.m.w, s.m.h, s.scale)).collect() } else { vec![] };
-@@ -1221 +1259,3 @@
+@@ -1221 +1260,3 @@
 -        jobs::wallpaper(&self.link, main, v);
 +        use smooth_compose::material::Finish;
 +        let finish=if self.st.cfg.look.glass==Glass::Clear {Finish::Clear} else if self.wallpaper_glass() {Finish::Regular} else {Finish::Live};
 +        jobs::wallpaper(&self.link, main, v, finish, self.st.pal.dark, self.wall_epoch.clone());
-@@ -1258,0 +1299 @@
+@@ -1258,0 +1300 @@
 +            self.work_bounds();
-@@ -1312,0 +1354 @@
+@@ -1312,0 +1355 @@
 +        keys::TRAY.store(on && self.st.replacing, Relaxed);
-@@ -1315 +1357 @@
+@@ -1315 +1358 @@
 -        let alt_tab = !self.run.trial && g.alt_tab;
 +        let alt_tab = on && g.alt_tab;
-@@ -1327,0 +1370,22 @@
+@@ -1327,0 +1371,31 @@
 +    // Explorer owns the real notification area. Reveal it without capturing
 +    // other programs' icon messages, and without persisting any preference.
 +    pub fn toggle_taskbar(&mut self) {
@@ -2083,38 +2107,47 @@
 +        self.dirty |= topic::ALL;
 +    }
 +
-+    fn enter_preview(&mut self) {
++    fn enter_preview(&mut self) -> bool {
++        keys::stop();
++        tray::stop();
++        for screen in &mut self.screens { screen.reserve(&self.st, false); }
++        if !taskbar::return_for_preview(Duration::from_secs(2)) {
++            // Keep trial false so leave() retries and the parent still owns
++            // the recovery obligation. Never claim preview on a timeout.
++            self.quit();
++            crate::install::failed(&windows::core::Error::new(windows::Win32::Foundation::E_FAIL,
++                "Preview could not confirm the Windows taskbar is back. The shell will close and retry. If needed, choose Restore Windows again."));
++            return false;
++        }
 +        self.run.trial = true;
 +        self.st.replacing = false;
 +        self.st.reveal_tray = false;
-+        keys::stop();
 +        unsafe { let _ = windows::Win32::UI::Input::KeyboardAndMouse::UnregisterHotKey(Some(util::hwnd(self.host)),421); }
 +        self.reserve();
-+        taskbar::give_back(Duration::from_secs(2));
-+        self.work_bounds();
 +        self.after(Tick::Display, 500);
++        true
 +    }
-@@ -1330 +1393,0 @@
+@@ -1330 +1403,0 @@
 -        self.take_keys();
-@@ -1333,2 +1396,9 @@
+@@ -1333,2 +1406,9 @@
 -        if on && g.replace_taskbar {
 -            taskbar::hide();
 +        self.st.replacing = on && g.replace_taskbar;
 +        if !self.st.replacing { self.st.reveal_tray = false; }
 +        if self.st.replacing && !self.st.reveal_tray {
 +            if !taskbar::hide() {
-+                self.enter_preview();
++                if !self.enter_preview() { return; }
 +                crate::install::failed(&windows::core::Error::new(windows::Win32::Foundation::E_FAIL,
 +                    "Windows could not hand over the taskbar. LiquidDroid is running in preview."));
 +                return;
 +            }
-@@ -1336,3 +1405,0 @@
+@@ -1336,3 +1415,0 @@
 -            // Better before there is a tray host of ours in between, but not at any price.
 -            taskbar::finish(Duration::from_millis(300));
 -            tray::start(self.link.post(Msg::Tray));
-@@ -1343,0 +1411 @@
+@@ -1343,0 +1421 @@
 +        self.take_keys();
-@@ -1344,0 +1413,13 @@
+@@ -1344,0 +1423,13 @@
 +    }
 +    // Preview occupies only the usable work area on each display. Its
 +    // invisible hit region must end before the native taskbar as well.
@@ -2128,16 +2161,16 @@
 +                self.dirty |= topic::ALL;
 +            }
 +        }
-@@ -1347,0 +1429 @@
+@@ -1347,0 +1439 @@
 +        self.work_bounds();
-@@ -1350 +1432 @@
+@@ -1350 +1442 @@
 -        let on = c.bar.reserve_space && c.bar.hide == Hide::Never && c.general.replace_taskbar && !self.run.trial;
 +        let on = c.bar.reserve_space && c.bar.hide == Hide::Never && self.st.replacing && !self.st.reveal_tray;
-@@ -1391,0 +1474,3 @@
+@@ -1391,0 +1484,3 @@
 +    pub fn current_window(&self,h:isize)->bool{
 +        self.st.wins.iter().find(|w|w.hwnd==h).is_some_and(|w|wins::current(h,w.pid))
 +    }
-@@ -1432,0 +1518,13 @@
+@@ -1432,0 +1528,13 @@
 +        if !self.switch_all.is_empty() && list!=st.wins {
 +            // Retain order and the user's selected owner when another
 +            // window closes. Do not adopt a different app's recycled HWND.
@@ -2151,12 +2184,12 @@
 +                .unwrap_or_else(||st.selected.min(st.switch.len().saturating_sub(1)));
 +            self.dirty|=topic::VIEW;
 +        }
-@@ -1559 +1657 @@
+@@ -1559 +1667 @@
 -        (util::monitor_at(x, y) == s.m.id).then_some(if self.st.cfg.bar.edge == Edge::Bottom { s.m.y + s.m.h - y } else { y - s.m.y })
 +        (util::monitor_at(x, y) == s.m.id).then_some(if self.st.cfg.bar.edge == Edge::Bottom { s.m.y + (s.ctx.h * s.scale).round() as i32 - y } else { y - s.m.y })
-@@ -1587,0 +1686 @@
+@@ -1587,0 +1696 @@
 +        if !self.st.cfg.bar.order.contains(&Island::ScreenTime) { return; }
-@@ -2122 +2221,2 @@
+@@ -2122 +2231,2 @@
 -            if was.look.glass != now.look.glass {
 +            if was.look.glass != now.look.glass || was.look.theme != now.look.theme {
 +                self.walls.clear();
@@ -2189,15 +2222,12 @@
 +    if preview {
 +        if !result.success() { return Err(std::io::Error::other("Supervised preview failed")); }
 +        return Ok(());
-@@ -18,0 +29,7 @@
-+    for _ in 0..30 {
-+        if !taskbar::owns_receipt(pid) { break; }
-+        taskbar::restore_session(pid);
-+        if !taskbar::owns_receipt(pid) { break; }
-+        std::thread::sleep(Duration::from_secs(1));
-+    }
-+    Ok(())
-@@ -20,52 +37,4 @@
+@@ -18,0 +29,4 @@
++    smooth_platform::recovery::recover_child(
++        pid, taskbar::receipt_state, taskbar::restore_session,
++        || std::thread::sleep(Duration::from_secs(1)),
++    )
+@@ -20,52 +34,4 @@
 -pub fn start() {
 -    spawn("--guard", std::process::id());
 -}
@@ -2254,7 +2284,7 @@
 +    use std::io::Read;
 +    let mut hello=[0;2];
 +    std::io::stdin().read_exact(&mut hello).is_ok() && &hello==b"OK"
-@@ -77,4 +46 @@
+@@ -77,4 +43 @@
 -    HSTRING::from(format!("Local\\SmoothShell-{id:016x}"))
 -}
 -fn running() -> bool {
@@ -2530,7 +2560,7 @@
 +fn report_restore_failure(show:bool) -> ! {
 +    if show {
 +        install::failed(&windows::core::Error::new(windows::Win32::Foundation::E_FAIL,
-+            "Windows could not confirm restoration. If the visible shell is unresponsive, end it in Task Manager and choose Restore Windows again."));
++            "Windows could not confirm restoration. Choose Restore Windows to retry. If the visible shell is unresponsive, end it in Task Manager first."));
 +    }
 +    std::process::exit(4)
 +}
@@ -2541,13 +2571,16 @@
 -            std::process::exit(1);
 -        }
 -    };
-@@ -59 +58,18 @@
+@@ -59 +58,21 @@
 -        "" | "--try" => run(first == "--try"),
 +        "" | "--try" => run(true),
 +        "--replace" | "--guard-preview" => {
-+            if guard::supervise(first=="--guard-preview").is_err() {
++            if let Err(error) = guard::supervise(first=="--guard-preview") {
 +                if first=="--guard-preview" { std::process::exit(3); }
-+                install::failed(&windows::core::Error::new(windows::Win32::Foundation::E_FAIL,"Recovery could not start. Windows was left alone."));
++                if error.kind() == std::io::ErrorKind::TimedOut { report_restore_failure(true); }
++                install::failed(&windows::core::Error::new(windows::Win32::Foundation::E_FAIL,
++                    "The recovery process could not complete. Check the taskbar and choose Restore Windows to retry."));
++                std::process::exit(3);
 +            }
 +        }
 +        "--preview-child" if guard::ready() => run(true),
@@ -2561,7 +2594,7 @@
 +            }
 +            run(false);
 +        }
-@@ -66,6 +82 @@
+@@ -66,6 +85 @@
 -        "--guard" => guard::detach(arg(1).parse().unwrap_or(0)),
 -        "--watch" => guard::watch(arg(1).parse().unwrap_or(0)),
 -        "--handover" => update::hand_over(arg(1).parse().unwrap_or(0), arg(2), &args[3.min(args.len())..]),
@@ -2569,7 +2602,7 @@
 -        "--quit" => {
 -            // Come back only when it is gone, so that whatever follows can start a new one.
 +        "--restore" | "--quit" => {
-@@ -73 +84,8 @@
+@@ -73 +87,8 @@
 -                guard::ended(pid, Duration::from_secs(10));
 +                if !guard::ended(pid, Duration::from_secs(6)) {report_restore_failure(first!="--quit");}
 +            }
@@ -2579,14 +2612,14 @@
 +                if taskbar::hidden() {report_restore_failure(first!="--quit");}
 +            } else {
 +                report_restore_failure(first!="--quit");
-@@ -76,3 +93,0 @@
+@@ -76,3 +96,0 @@
 -        "--install" => end(install::install()),
 -        "--uninstall" => end(install::uninstall()),
 -        "--claude-statusline" => install::claude_line(),
-@@ -92 +107 @@
+@@ -92 +110 @@
 -        match win::call(win::Call::Show) {
 +        match win::call(if trial {win::Call::Preview} else {win::Call::Show}) {
-@@ -99,7 +114,5 @@
+@@ -99,7 +117,5 @@
 -    let screens = var("SMOOTH_SCREEN").map_or(0, |s| s.split(',').filter_map(|n| n.trim().parse::<u32>().ok()).filter(|n| *n < 32).fold(0, |bits, n| bits | 1 << n));
 -    let how = app::Run { trial, hands_off: var("SMOOTH_TEST").is_some(), screens };
 -    if !trial {
@@ -2598,11 +2631,11 @@
 +    let how = app::Run { trial, hands_off: var("LIQUIDDROID_TEST").is_some(), screens };
 +    // We own the instance mutex. Even a preview must retire a stale
 +    // replacement receipt if it starts before the prior guard wakes.
-+    if taskbar::hidden() { taskbar::give_back(PATIENCE); }
-@@ -115 +128 @@
++    if !taskbar::recover_previous(PATIENCE) { report_restore_failure(true); }
+@@ -115 +131 @@
 -            taskbar::give_back(PATIENCE);
 +            if !trial { taskbar::give_back(PATIENCE); }
-@@ -120 +133 @@
+@@ -120 +136 @@
 -            taskbar::give_back(PATIENCE);
 +            if !trial { taskbar::give_back(PATIENCE); }
 --- a/crates/shell/src/overlay.rs

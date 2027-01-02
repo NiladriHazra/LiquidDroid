@@ -151,7 +151,7 @@ fn shell_command(id: i32) -> Option<(&'static str, &'static str)> {
     match id {
         PREVIEW => Some((
             "--try",
-            "Preview leaves the taskbar and Windows shortcuts available.",
+            "Preview requested. If recovery fails, choose Restore Windows.",
         )),
         REPLACE => Some((
             "--replace",
@@ -165,7 +165,7 @@ fn shell_command(id: i32) -> Option<(&'static str, &'static str)> {
     }
 }
 fn launch_shell(h: HWND, id: i32) {
-    let Some((arg, success)) = shell_command(id) else {
+    let Some((arg, request_note)) = shell_command(id) else {
         return;
     };
     let result = std::env::current_exe().and_then(|exe| {
@@ -174,7 +174,7 @@ fn launch_shell(h: HWND, id: i32) {
             .spawn()
     });
     let text = if result.is_ok() {
-        success
+        request_note
     } else {
         "Shell unavailable. Extract the full Windows package to use the bar."
     };
