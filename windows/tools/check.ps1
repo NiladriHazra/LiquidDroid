@@ -1,5 +1,6 @@
 # Run inside windows/ on an x64 Windows host with the release toolchain installed.
 $ErrorActionPreference = "Stop"
+# PowerShell 7.2 ignores this preference. Also check every native exit explicitly.
 $PSNativeCommandUseErrorActionPreference = $true
 $env:BLOOD_CPU = "x86-64"
 if (-not $env:BLOOD) { $env:BLOOD = (Get-Command blood.exe).Source }
@@ -10,28 +11,37 @@ $proof = Join-Path $dist 'evidence'
 New-Item -ItemType Directory -Path $proof -Force | Out-Null
 
 & $env:BLOOD --version
+if ($LASTEXITCODE -ne 0) { throw "Blood failed with exit $LASTEXITCODE." }
 Push-Location blood/motion
 try {
     & $env:BLOOD --db (Join-Path $build 'blood-tests') test
+    if ($LASTEXITCODE -ne 0) { throw "Blood failed with exit $LASTEXITCODE." }
 } finally { Pop-Location }
 cargo test --locked
+if ($LASTEXITCODE -ne 0) { throw "cargo test failed with exit $LASTEXITCODE." }
 # The test-only dialog renders its own client area into a memory DC.
 Add-Type -AssemblyName System.Drawing
-foreach ($state in @('system','regular','clear','effects-off')) {
+foreach ($state in @('system','regular','dark','clear','drag','compact','expanded','effects-off')) {
     $image = [System.Drawing.Image]::FromFile((Resolve-Path "target/dialog/$state.bmp").Path)
     try {
         $image.Save("$proof/dialog-$state.png", [System.Drawing.Imaging.ImageFormat]::Png)
     } finally { $image.Dispose() }
 }
+cargo test --locked --release trace_lens -- --ignored --nocapture | Tee-Object "$proof/lens-timing.txt"
+if ($LASTEXITCODE -ne 0) { throw "cargo test failed with exit $LASTEXITCODE." }
 cargo test --locked --features blood
+if ($LASTEXITCODE -ne 0) { throw "cargo test failed with exit $LASTEXITCODE." }
 cargo build --locked --release --features blood
+if ($LASTEXITCODE -ne 0) { throw "cargo build failed with exit $LASTEXITCODE." }
 & mt.exe -nologo "-inputresource:$build/liquiddroid-glass.exe;#1" "-out:$proof/application.manifest"
+if ($LASTEXITCODE -ne 0) { throw "mt.exe failed with exit $LASTEXITCODE." }
 $embedded = Get-Content -Raw -Path "$proof/application.manifest"
 foreach ($required in @('PerMonitorV2', '8e0f7a12-bfb3-4fe8-b9a5-48fd50a15a9a', 'asInvoker')) {
     if ($embedded -notmatch $required) { throw "Manifest missing $required" }
 }
 Copy-Item "$build/liquiddroid-glass.exe","$build/liquid_motion.dll","README.md","START-HERE.txt","../LICENSE" $dist
 python tools/notices.py "$dist/licenses"
+if ($LASTEXITCODE -ne 0) { throw "python tools/notices.py failed with exit $LASTEXITCODE." }
 New-Item -ItemType Directory -Path "$dist/licenses/blood" -Force | Out-Null
 # The Windows SDK zip can place its notices outside the compiler folder.
 # Preserve the upstream notices pinned with the 0.0.25 motion package.
@@ -63,7 +73,7 @@ if (!(Select-String -Path "$proof/windows.txt" -Pattern 'Highlight engine Rust' 
 }
 Invoke-GlassProbe @("--bench-motion","evidence/motion.txt") "evidence/motion.txt"
 foreach ($path in @("$proof/windows.txt", "$proof/windows-blood.txt")) {
-    foreach ($check in @("22 native dialog controls", "Timed restoration verified", "12 material switches", "Explicit restoration verified", "Pipe disconnect recovery verified", "Isolated window destroyed")) {
+    foreach ($check in @("27 native dialog controls", "Timed restoration verified", "12 material switches", "Explicit restoration verified", "Pipe disconnect recovery verified", "Isolated window destroyed")) {
         if (!(Select-String -Path $path -SimpleMatch -Pattern $check -Quiet)) { throw "Missing result for $check" }
     }
 }
@@ -74,6 +84,7 @@ Get-ChildItem "$dist/*.exe","$dist/*.dll" | ForEach-Object {
 
 # The optional GPL shell has its own dependency tree, source archive and notices.
 python shell/prepare.py
+if ($LASTEXITCODE -ne 0) { throw "python shell/prepare.py failed with exit $LASTEXITCODE." }
 $pearl = (Resolve-Path '../gallery/art/rune_pearl_light.png').Path
 $night = (Resolve-Path '../gallery/art/rune_pearl_dark.png').Path
 $lagoon = (Resolve-Path '../library/glass/assets/lagoon.jpg').Path

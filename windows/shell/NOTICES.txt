@@ -3,7 +3,7 @@ LiquidDroid Shell for Windows
 
 This separate program is based on Smooth 0.6 by Smooth contributors.
 https://github.com/fursonek/smooth/tree/f8599a83c7216d11eca02cb884f4af203839281f
-GPL-3.0-only. See COPYING. Changes by LiquidDroid, 2026-12-29. See README.md
+GPL-3.0-only. See COPYING. Changes by LiquidDroid, 2026-12-29 through 2027-01-02. See README.md
 and the matching modified source code, patch, build files and vendored
 dependency notices in Source.zip. The original Smooth motion, shapes and
 composition crates carry their own MIT and Apache notices. Those remain

@@ -1,9 +1,11 @@
 //! One ordinary dialog. No replacement desktop, global hotkeys or shell hooks.
 pub(super) mod backdrop;
 mod button;
+mod layout;
 mod pointer;
 #[cfg(all(test, not(feature = "blood")))]
 mod proof;
+mod theme;
 use crate::{
     lens::Sample,
     material::Light,
@@ -16,7 +18,7 @@ use std::{
     time::{Duration, Instant},
 };
 use windows::{
-    UI::ViewManagement::UISettings,
+    UI::ViewManagement::{UIColorType, UISettings},
     Win32::{
         Foundation::*,
         Graphics::{
@@ -63,6 +65,7 @@ pub(super) const MATERIALS: [(&str, i32); 3] = [
 struct Access {
     effects: bool,
     animate: bool,
+    dark: bool,
 }
 fn accessibility() -> Access {
     fn flag(id: SYSTEM_PARAMETERS_INFO_ACTION) -> Option<bool> {
@@ -102,15 +105,25 @@ fn accessibility() -> Access {
             .as_ref()
             .and_then(|s| s.AdvancedEffectsEnabled().ok())
             .unwrap_or(false);
+    let dark = ui
+        .as_ref()
+        .and_then(|settings| settings.GetColorValue(UIColorType::Background).ok())
+        .is_some_and(|bg| (bg.R as u32 * 2 + bg.G as u32 * 5 + bg.B as u32) < 1024);
     let animate = effects
         && flag(SPI_GETCLIENTAREAANIMATION) == Some(true)
         && ui.and_then(|s| s.AnimationsEnabled().ok()).unwrap_or(false);
-    Access { effects, animate }
+    Access {
+        effects,
+        animate,
+        dark,
+    }
 }
 struct Dialog {
+    layout: Option<layout::Layout>,
     hwnd: HWND,
     start: Instant,
     animating: bool,
+    hovered: Option<HWND>,
     light: Light,
     sample: Option<Sample>,
     deadline: Option<Instant>,
@@ -138,7 +151,7 @@ fn shell_command(id: i32) -> Option<(&'static str, &'static str)> {
     match id {
         PREVIEW => Some((
             "--try",
-            "Preview leaves the taskbar and Windows shortcuts available.",
+            "Preview requested. If recovery fails, choose Restore Windows.",
         )),
         REPLACE => Some((
             "--replace",
@@ -152,7 +165,7 @@ fn shell_command(id: i32) -> Option<(&'static str, &'static str)> {
     }
 }
 fn launch_shell(h: HWND, id: i32) {
-    let Some((arg, success)) = shell_command(id) else {
+    let Some((arg, request_note)) = shell_command(id) else {
         return;
     };
     let result = std::env::current_exe().and_then(|exe| {
@@ -161,7 +174,7 @@ fn launch_shell(h: HWND, id: i32) {
             .spawn()
     });
     let text = if result.is_ok() {
-        success
+        request_note
     } else {
         "Shell unavailable. Extract the full Windows package to use the bar."
     };
@@ -336,7 +349,7 @@ impl Dialog {
         self.repaint();
     }
     fn repaint(&self) {
-        for id in [APPLY, SAMPLE] {
+        for id in [APPLY, SAMPLE, PREVIEW, TRIAL] {
             if let Ok(b) = unsafe { GetDlgItem(Some(self.hwnd), id) } {
                 unsafe {
                     let _ = InvalidateRect(Some(b), None, false);
@@ -401,23 +414,27 @@ impl Dialog {
             }
         }
     }
+    fn name_sample(&self, clear: bool) {
+        unsafe {
+            let _ = SetDlgItemTextW(
+                self.hwnd,
+                SAMPLE,
+                if clear {
+                    w!("Clear glass sample")
+                } else {
+                    w!("Regular glass sample")
+                },
+            );
+        }
+    }
     fn toggle_sample(&mut self) {
         if self.access.effects
             && let Some(sample) = &mut self.sample
         {
             let now = self.start.elapsed().as_secs_f64();
             sample.select(now, !sample.clear, self.access.animate);
-            unsafe {
-                let _ = SetDlgItemTextW(
-                    self.hwnd,
-                    SAMPLE,
-                    if sample.clear {
-                        w!("Clear glass sample")
-                    } else {
-                        w!("Regular glass sample")
-                    },
-                );
-            }
+            let clear = sample.clear;
+            self.name_sample(clear);
             self.animate(now);
         }
     }
@@ -624,6 +641,7 @@ impl Dialog {
                     let _ = CheckRadioButton(h, FIRST, LAST, FIRST);
                     pointer::attach(h);
                 }
+                theme::refresh(h, self.access);
                 self.refresh();
                 if self.probe {
                     unsafe {
@@ -707,6 +725,7 @@ impl Dialog {
                 }
                 116 => open_settings(h, w!("ms-settings:personalization-colors")),
                 117 => open_settings(h, w!("ms-settings:taskbar")),
+                136 => open_settings(h, w!("ms-settings:personalization-background")),
                 118 => open_settings(h, w!("ms-settings:personalization-start")),
                 _ => return 0,
             },
@@ -738,6 +757,7 @@ impl Dialog {
             WM_SETTINGCHANGE | WM_THEMECHANGED | WM_POWERBROADCAST | WM_DWMCOMPOSITIONCHANGED => {
                 let was = self.access;
                 self.access = accessibility();
+                theme::refresh(h, self.access);
                 if !self.access.effects {
                     if let Err(e) = self.undo() {
                         note(h, &e);
@@ -773,6 +793,7 @@ fn probe_controls(h: HWND) -> Result<(), String> {
         d.access = Access {
             effects: true,
             animate: false,
+            dark: original.dark,
         };
         d.update();
         Ok(original)
@@ -872,26 +893,104 @@ unsafe extern "system" fn proc(h: HWND, msg: u32, w: WPARAM, l: LPARAM) -> isize
             return 1;
         }
     }
-    if msg == WM_DRAWITEM && matches!(w.0 as i32, APPLY | SAMPLE) && l.0 != 0 {
+    if msg == WM_MEASUREITEM && w.0 == WINDOWS as usize && l.0 != 0 {
+        // Windows measures the owner-drawn combo before WM_INITDIALOG.
+        let item = unsafe { &mut *(l.0 as *mut windows::Win32::UI::Controls::MEASUREITEMSTRUCT) };
+        item.itemHeight = theme::row_height(h);
+        return 1;
+    }
+    if matches!(
+        msg,
+        WM_CTLCOLORDLG | WM_CTLCOLORSTATIC | WM_CTLCOLORBTN | WM_CTLCOLORLISTBOX
+    ) && w.0 != 0
+    {
+        return DIALOG.with(|c| {
+            c.try_borrow()
+                .ok()
+                .and_then(|d| d.as_ref().map(|d| d.access))
+                .filter(|a| a.effects)
+                .map_or(0, |access| {
+                    theme::brush(windows::Win32::Graphics::Gdi::HDC(w.0 as _), access)
+                })
+        });
+    }
+    if msg == WM_NOTIFY && (FIRST..=LAST).contains(&(w.0 as i32)) && l.0 != 0 {
+        use windows::Win32::UI::Controls::{CDRF_SKIPDEFAULT, NM_CUSTOMDRAW, NMCUSTOMDRAW, NMHDR};
+        // NM_CUSTOMDRAW lends a NMCUSTOMDRAW for this common control call.
+        let hdr = unsafe { &*(l.0 as *const NMHDR) };
+        if hdr.code == NM_CUSTOMDRAW
+            && hdr.idFrom == w.0
+            && DIALOG.with(|cell| {
+                cell.try_borrow().is_ok_and(|d| {
+                    d.as_ref().is_some_and(|dialog| {
+                        button::radio(unsafe { &*(l.0 as *const NMCUSTOMDRAW) }, dialog)
+                    })
+                })
+            })
+        {
+            unsafe {
+                SetWindowLongPtrW(
+                    h,
+                    WINDOW_LONG_PTR_INDEX(DWLP_MSGRESULT as i32),
+                    CDRF_SKIPDEFAULT as isize,
+                );
+            }
+            return 1;
+        }
+    }
+    if msg == WM_DRAWITEM
+        && matches!(w.0 as i32, 2 | WINDOWS | REFRESH | APPLY | RESTORE | 116..=120 | 125..=130 | 132 | 134 | 136)
+        && l.0 != 0
+    {
         // WM_DRAWITEM supplies a valid, borrowed DRAWITEMSTRUCT for this callback.
         let item = unsafe { &*(l.0 as *const DRAWITEMSTRUCT) };
         DIALOG.with(|cell| {
-            if let Ok(dialog) = cell.try_borrow()
-                && let Some(d) = dialog.as_ref()
-            {
-                let sample = w.0 == SAMPLE as usize;
-                button::paint(
-                    item,
-                    &d.light,
-                    d.start.elapsed().as_secs_f64(),
-                    d.access.effects && (!sample || d.sample.is_some()),
-                    if sample { d.sample.as_ref() } else { None },
-                );
+            let dialog = cell.try_borrow().ok();
+            let dialog = dialog.as_deref().and_then(Option::as_ref);
+            let access = dialog.map(|d| d.access).unwrap_or_default();
+            if w.0 == WINDOWS as usize {
+                theme::window_label(item, access);
+            } else if matches!(w.0 as i32, 125..=127 | 132 | 134) {
+                theme::heading(item, theme::Palette::resolve(access));
             } else {
-                button::paint(item, &Light::default(), 0., false, None);
+                button::paint(item, dialog);
             }
         });
         return 1;
+    }
+    if msg == WM_GETMINMAXINFO && l.0 != 0 {
+        return DIALOG.with(|cell| {
+            let Ok(state) = cell.try_borrow() else {
+                return 0;
+            };
+            if let Some(layout) = state.as_ref().and_then(|d| d.layout.as_ref()) {
+                // WM_GETMINMAXINFO lends this pointer for the duration of the callback.
+                unsafe { (*(l.0 as *mut MINMAXINFO)).ptMinTrackSize = layout.minimum(h) };
+                return 1;
+            }
+            0
+        });
+    }
+    if matches!(msg, WM_INITDIALOG | WM_DPICHANGED | WM_DISPLAYCHANGE) {
+        // Run after DefDlgProc has applied the suggested rect and updated fonts.
+        unsafe {
+            let _ = PostMessageW(Some(h), layout::REFLOW, WPARAM(0), LPARAM(0));
+        }
+    }
+    if msg == WM_INITDIALOG || msg == layout::REFLOW {
+        theme::size_combo(h);
+    }
+    if (msg == WM_SIZE && w.0 != SIZE_MINIMIZED as usize) || msg == layout::REFLOW {
+        DIALOG.with(|cell| {
+            if let Ok(state) = cell.try_borrow()
+                && let Some(layout) = state.as_ref().and_then(|d| d.layout.as_ref())
+            {
+                if msg == layout::REFLOW {
+                    layout.fit_work_area(h);
+                }
+                layout.arrange(h);
+            }
+        });
     }
     DIALOG.with(|cell| {
         // Child controls may synchronously re-enter the dialog procedure.
@@ -900,11 +999,13 @@ unsafe extern "system" fn proc(h: HWND, msg: u32, w: WPARAM, l: LPARAM) -> isize
         };
         if msg == WM_INITDIALOG {
             state.replace(Dialog {
+                layout: layout::Layout::measure(h),
                 hwnd: h,
                 start: Instant::now(),
                 animating: false,
+                hovered: None,
                 light: Light::default(),
-                sample: button::pearl(),
+                sample: button::lagoon(),
                 deadline: None,
                 access: accessibility(),
                 targets: vec![],

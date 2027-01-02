@@ -43,7 +43,10 @@ fn print_client(h: HWND, name: &str) -> Result<(), String> {
         std::ptr::write_bytes(pixels.cast::<u8>(), 0, size as usize);
         let previous = SelectObject(dc, bitmap.into());
         FillRect(dc, &r, GetSysColorBrush(COLOR_BTNFACE));
-        // DefWindowProc offsets child printing by the non-client frame.
+        // Background erasure uses client coordinates. DefWindowProc then
+        // offsets child printing by the non-client frame during WM_PRINT.
+        // Erase the entire buffer before changing the viewport origin.
+        SendMessageW(h, WM_ERASEBKGND, Some(WPARAM(dc.0 as usize)), None);
         let _ = SetViewportOrgEx(dc, frame.left - origin.x, frame.top - origin.y, None);
         SendMessageW(
             h,
@@ -60,11 +63,21 @@ fn print_client(h: HWND, name: &str) -> Result<(), String> {
         let _ = DeleteDC(dc);
         data
     };
+    if matches!(name, "regular" | "dark" | "expanded") {
+        let colors = DIALOG.with(|c| theme::Palette::resolve(c.borrow().as_ref().unwrap().access));
+        let [r, g, b, _] = colors.face.to_le_bytes();
+        let corner = &bytes[bytes.len() - 4..];
+        if corner[..3] != [b, g, r] {
+            return Err("Client background did not reach the final pixel".into());
+        }
+    }
     // A dark contrast theme can invert both the face and the lettering.
     // Compare the print with the same system brush used to initialize it.
     let [r, g, b, _] = unsafe { GetSysColor(COLOR_BTNFACE) }.to_le_bytes();
     let painted = bytes
-        .chunks_exact(4)
+        .as_chunks::<4>()
+        .0
+        .iter()
         .filter(|p| p[0].abs_diff(b).max(p[1].abs_diff(g)).max(p[2].abs_diff(r)) > 48)
         .count();
     if painted < (size as usize / 800).max(150) {
@@ -129,15 +142,22 @@ fn render(h: HWND) -> Result<(), String> {
             d.access = Access {
                 effects,
                 animate: false,
+                dark: false,
             };
             note(h, READY);
             d.update();
         });
         if effects {
             print_client(h, "regular")?;
+            DIALOG.with(|c| c.borrow_mut().as_mut().unwrap().access.dark = true);
+            print_client(h, "dark")?;
+            DIALOG.with(|c| c.borrow_mut().as_mut().unwrap().access.dark = false);
+
             message(h, LAST, BM_CLICK, 0);
             message(h, SAMPLE, BM_CLICK, 0);
             print_client(h, "clear")?;
+            resize_probe(h)?;
+            drag_probe(h)?;
         } else {
             print_client(h, "effects-off")?;
         }
@@ -162,4 +182,124 @@ fn print_only_the_native_dialog_and_its_controls() {
         std::fs::read("target/dialog/regular.bmp").unwrap(),
         std::fs::read("target/dialog/clear.bmp").unwrap()
     );
+}
+
+// Drive only the test dialog. Verify both the expanded layout and exact
+// round trip, even on a fractional-scale runner.
+fn resize_probe(h: HWND) -> Result<(), String> {
+    let bounds = |window| {
+        let mut rect = RECT::default();
+        unsafe { GetWindowRect(window, &mut rect) }.map_err(|e| e.to_string())?;
+        Ok::<_, String>(rect)
+    };
+    let outer = bounds(h)?;
+    let lens = unsafe { GetDlgItem(Some(h), SAMPLE) }.map_err(|e| e.to_string())?;
+    let start = bounds(lens)?;
+    let list = unsafe { GetDlgItem(Some(h), WINDOWS) }.map_err(|e| e.to_string())?;
+    let list_height = || {
+        let mut r = RECT::default();
+        unsafe {
+            SendMessageW(
+                list,
+                CB_GETDROPPEDCONTROLRECT,
+                None,
+                Some(LPARAM((&raw mut r) as isize)),
+            )
+        };
+        r.bottom - r.top
+    };
+    let min = DIALOG.with(|c| {
+        c.borrow()
+            .as_ref()
+            .unwrap()
+            .layout
+            .as_ref()
+            .unwrap()
+            .minimum(h)
+    });
+    let short = min.y - (outer.bottom - outer.top);
+    for delta in [80, short, 0] {
+        unsafe {
+            SetWindowPos(
+                h,
+                None,
+                0,
+                0,
+                outer.right - outer.left + delta.max(0),
+                outer.bottom - outer.top + delta,
+                SWP_NOZORDER | SWP_NOMOVE | SWP_NOACTIVATE,
+            )
+        }
+        .map_err(|e| e.to_string())?;
+        let end = bounds(lens)?;
+        let field = bounds(list)?;
+        if list_height() <= field.bottom - field.top {
+            return Err("Resize collapsed the window list".into());
+        }
+        if delta < 0 {
+            let mut client = RECT::default();
+            let mut origin = POINT::default();
+            unsafe {
+                GetClientRect(h, &mut client).map_err(|e| e.to_string())?;
+                ClientToScreen(h, &mut origin)
+                    .ok()
+                    .map_err(|e| e.to_string())?;
+            }
+            for id in (110..=136).chain([2]) {
+                let child = unsafe { GetDlgItem(Some(h), id) }.map_err(|e| e.to_string())?;
+                let r = bounds(child)?;
+                if r.top < origin.y
+                    || r.bottom > origin.y + client.bottom
+                    || r.bottom <= r.top
+                    || r.left < origin.x
+                    || r.right > origin.x + client.right
+                    || r.right <= r.left
+                {
+                    return Err(format!("Control {id} outside the compact client"));
+                }
+            }
+            print_client(h, "compact")?;
+        } else if delta == 0 {
+            if end != start {
+                return Err("Layout drift after restore".into());
+            }
+        } else {
+            if end.right - end.left <= start.right - start.left
+                || end.bottom - end.top <= start.bottom - start.top
+            {
+                return Err("Sample did not follow native resize".into());
+            }
+            print_client(h, "expanded")?;
+        }
+    }
+    Ok(())
+}
+
+// Only the fixture's own child receives messages. Never move a real pointer.
+fn drag_probe(h: HWND) -> Result<(), String> {
+    unsafe {
+        let lens = GetDlgItem(Some(h), SAMPLE).map_err(|e| e.to_string())?;
+        let mut r = RECT::default();
+        GetClientRect(lens, &mut r).map_err(|e| e.to_string())?;
+        let input = |msg, down, x| {
+            let point = LPARAM(((r.bottom / 2) << 16 | (r.right * x / 100)) as isize);
+            SendMessageW(lens, msg, Some(WPARAM(down)), Some(point));
+        };
+        input(WM_LBUTTONDOWN, 1, 73);
+        input(WM_MOUSEMOVE, 1, 50);
+        print_client(h, "drag")?;
+        input(WM_MOUSEMOVE, 1, 28);
+        input(WM_LBUTTONUP, 0, 28);
+        let clear = || DIALOG.with(|c| c.borrow().as_ref().unwrap().sample.as_ref().unwrap().clear);
+        if clear() {
+            return Err("Drag left failed".into());
+        }
+        input(WM_LBUTTONDOWN, 1, 28);
+        input(WM_MOUSEMOVE, 1, 72);
+        input(WM_CANCELMODE, 0, 0);
+        if clear() {
+            return Err("Cancelled drag changed sample".into());
+        }
+    }
+    Ok(())
 }

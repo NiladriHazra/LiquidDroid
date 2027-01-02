@@ -1,24 +1,36 @@
 # Run in a fresh, prepared source tree from a Windows x64 developer shell.
 param([Parameter(Mandatory=$true)][string]$Distribution, [Parameter(Mandatory=$true)][string]$Pearl, [string]$Night, [string]$Lagoon, [string]$Reference)
 $ErrorActionPreference = 'Stop'
+# PowerShell 7.2 ignores this preference. Also check every native exit explicitly.
 $PSNativeCommandUseErrorActionPreference = $true
 $shell = Join-Path $Distribution 'Shell'
 $proof = Join-Path $Distribution 'evidence'
 New-Item -ItemType Directory -Path $shell -Force | Out-Null
 New-Item -ItemType Directory -Path $proof -Force | Out-Null
 rustc --edition 2024 --test crates/shell/src/views/home_layout.rs -o HomeLayout.exe
+if ($LASTEXITCODE -ne 0) { throw "Home layout compilation failed with exit $LASTEXITCODE." }
 ./HomeLayout.exe
+if ($LASTEXITCODE -ne 0) { throw "./HomeLayout.exe failed with exit $LASTEXITCODE." }
+rustc --edition 2024 --test crates/shell/src/views/settings_layout.rs -o SettingsLayout.exe
+if ($LASTEXITCODE -ne 0) { throw "Settings layout compilation failed with exit $LASTEXITCODE." }
+./SettingsLayout.exe
+if ($LASTEXITCODE -ne 0) { throw "./SettingsLayout.exe failed with exit $LASTEXITCODE." }
 rustc --edition 2024 --test crates/shell/src/views/switch_layout.rs -o SwitchLayout.exe
+if ($LASTEXITCODE -ne 0) { throw "Switch layout compilation failed with exit $LASTEXITCODE." }
 ./SwitchLayout.exe
+if ($LASTEXITCODE -ne 0) { throw "./SwitchLayout.exe failed with exit $LASTEXITCODE." }
 cargo test --locked --release -p smooth-motion -p smooth-shapes
+if ($LASTEXITCODE -ne 0) { throw "cargo test failed with exit $LASTEXITCODE." }
 $env:LIQUID_FILTER_REPORT = Join-Path (Resolve-Path $proof) 'diffusion.csv'
 try {
-    cargo test --locked --release -p smooth-compose -p smooth-platform liquid_
+    cargo test --locked --release -p smooth-compose -p smooth-platform liquid_ | Tee-Object "$proof/shell-tests.txt"
+    if ($LASTEXITCODE -ne 0) { throw "Shell platform tests failed with exit $LASTEXITCODE." }
     Get-Content $env:LIQUID_FILTER_REPORT
 } finally { Remove-Item Env:LIQUID_FILTER_REPORT }
 # Share Windows bindings between the shell and the upstream build check.
 # The example is never run or included in the executable distribution.
 cargo build --locked --release -p smooth-shell -p smooth-platform --bin liquiddroid-shell --example probe
+if ($LASTEXITCODE -ne 0) { throw "cargo build failed with exit $LASTEXITCODE." }
 $exe = Join-Path $shell 'liquiddroid-shell.exe'
 Copy-Item 'target/release/liquiddroid-shell.exe' $exe
 Copy-Item "$Distribution/liquid_motion.dll" $shell
@@ -54,10 +66,12 @@ if ($Night -and $Lagoon -and $Reference) {
     if (Test-Path "$proof/visual-proof.txt") { Get-Content "$proof/visual-proof.txt" }
     if (Test-Path visual.bgra) {
         python film.py visual.bgra "$proof/visual-motion.png" observed
+        if ($LASTEXITCODE -ne 0) { throw "python film.py failed with exit $LASTEXITCODE." }
         Remove-Item visual.bgra
     }
     if (Test-Path controls.bgra) {
         python film.py controls.bgra "$proof/controls-motion.png" observed
+        if ($LASTEXITCODE -ne 0) { throw "python film.py failed with exit $LASTEXITCODE." }
         Remove-Item controls.bgra
     }
     Invoke-ShellFrame welcome0 welcome dark $Night 1.5 @('regular')
@@ -70,6 +84,24 @@ if ($Night -and $Lagoon -and $Reference) {
     Invoke-ShellFrame power battery dark $Night 2 @('regular','viewport=640x400')
     Invoke-ShellFrame settings-look laptop light $Lagoon 1.5 @('regular','viewport=853x480')
     Invoke-ShellFrame settings-look look dark $Night 1.5 @('regular')
+    # The same work area at two display scales. Render one panel with
+    # the bar at its real origin. No host monitor or desktop readback.
+    Invoke-ShellFrame bar proof-bar-984 light $Lagoon 1 @('regular','desktop','viewport=984x501')
+    Invoke-ShellFrame quick proof-quick-984 dark $Night 1 @('regular','desktop','viewport=984x501')
+    Invoke-ShellFrame settings-look proof-look-984 light $Lagoon 1 @('regular','desktop','viewport=984x501')
+    Invoke-ShellFrame settings-look proof-look-984-125 dark $Night 1.25 @('regular','desktop','viewport=787.2x400.8')
+    Invoke-ShellFrame settings-look proof-opaque-984 light $Lagoon 1.25 @('opaque','still','desktop','viewport=787.2x400.8')
+    Invoke-ShellFrame settings-look proof-look-1440 dark $Night 1 @('regular','desktop','viewport=1440x900')
+    Invoke-ShellFrame settings-look proof-look-1440-150 light $Lagoon 1.5 @('regular','desktop','viewport=960x600')
+    Invoke-ShellFrame start proof-start-1440 light $Lagoon 1 @('regular','desktop','viewport=1440x900')
+    Invoke-ShellFrame home proof-home-1440 dark $Night 1.5 @('regular','desktop','viewport=960x600')
+    foreach ($frame in Get-ChildItem "$proof/shell-proof-*.png") {
+        $png = [IO.File]::ReadAllBytes($frame.FullName)
+        $w = [Net.IPAddress]::NetworkToHostOrder([BitConverter]::ToInt32($png, 16))
+        $h = [Net.IPAddress]::NetworkToHostOrder([BitConverter]::ToInt32($png, 20))
+        $expected = if ($frame.Name -match '-984') { '984x501' } else { '1440x900' }
+        if ("${w}x${h}" -ne $expected) { throw "Unexpected size for $($frame.Name) at ${w}x${h}" }
+    }
     Invoke-ShellFrame chart optics light $Lagoon 1.875 @("`"reference=$Reference`"","`"report=$proof/optics.csv`"")
     Get-Content "$proof/optics.csv"
     Get-Content "$proof/control-optics.csv"
@@ -86,6 +118,7 @@ try {
     if ($p.ExitCode -ne 0 -or !(Test-Path $file)) { throw 'Solid fallback failed' }
 } finally { Move-Item "$shell/liquid_motion.dll.away" "$shell/liquid_motion.dll" }
 python film.py panel.bgra "$proof/shell-motion.png"
+if ($LASTEXITCODE -ne 0) { throw "python film.py failed with exit $LASTEXITCODE." }
 Remove-Item panel.bgra
 if ($env:RUNNER_ENVIRONMENT -eq 'github-hosted') {
     ./preview-test.ps1 -Executable $exe -Proof $proof
@@ -93,5 +126,8 @@ if ($env:RUNNER_ENVIRONMENT -eq 'github-hosted') {
 # Include all matching source, licenses and Cargo dependencies beside the independent executable.
 New-Item -ItemType Directory .cargo -Force | Out-Null
 cargo vendor --locked --versioned-dirs vendor | Set-Content .cargo/config.toml -Encoding utf8NoBOM
+if ($LASTEXITCODE -ne 0) { throw "cargo vendor failed with exit $LASTEXITCODE." }
 cargo metadata --offline --locked --format-version 1 | Out-Null
+if ($LASTEXITCODE -ne 0) { throw "cargo metadata failed with exit $LASTEXITCODE." }
 tar.exe -a -cf "$shell/Source.zip" Cargo.lock Cargo.toml COPYING LICENSE NOTICES.txt LICENSE-APACHE crates blood README.md build.ps1 preview-test.ps1 film.py prepare.py liquid.patch .cargo vendor
+if ($LASTEXITCODE -ne 0) { throw "tar.exe -a failed with exit $LASTEXITCODE." }

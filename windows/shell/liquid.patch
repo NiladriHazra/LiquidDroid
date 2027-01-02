@@ -272,7 +272,7 @@
 @@ -43,0 +44,4 @@
 +    pub bevel: CompositionNineGridBrush,
 +    pub wallpaper: Option<Rc<crate::Bitmap>>,
-+    pub controls: Option<Rc<crate::Bitmap>>,
++    pub controls: Option<crate::lens::Bands<Rc<crate::Bitmap>>>,
 +    pub finish: crate::material::Finish,
 @@ -58 +62,14 @@
 -        Ok(GlassStyle { backdrop, shadow: nine, shadow_reach: reach })
@@ -320,7 +320,7 @@
 +    glint: SpriteVisual,
 +    bend: SpriteVisual,
 +    wallpaper: RefCell<Option<Rc<crate::Bitmap>>>,
-+    controls: RefCell<Option<Rc<crate::Bitmap>>>,
++    controls: RefCell<Option<crate::lens::Bands<Rc<crate::Bitmap>>>>,
 +    last_bend: Cell<Option<[i32;5]>>,
 +    // One previous optical destination for a fast reversal. This is a
 +    // texture of the wallpaper alone, with no labels or foreground pixels.
@@ -360,17 +360,18 @@
 +            spot,
 +            last_light: Cell::new(None),
 +            active: Cell::new(false),
-@@ -188,0 +269,6 @@
+@@ -188,0 +269,7 @@
 +    pub fn source(&self, at: Rect) -> Option<crate::lens::Light> {
 +        let v=self.rim.Size().ok()?;
-+        let thin=self.controls.borrow();
-+        let map=thin.clone().or_else(||self.wallpaper.borrow().clone())?;
-+        Some(crate::lens::Light{map, transmit:thin.is_some(), size:(v.X,v.Y),origin:(at.x,at.y)})
++        let maps=self.controls.borrow();
++        let map=maps.as_ref().map(|b|b.thin.clone()).or_else(||self.wallpaper.borrow().clone())?;
++        let broad=maps.as_ref().map(|b|b.broad.clone());
++        Some(crate::lens::Light{map,broad,transmit:maps.is_some(), size:(v.X,v.Y),origin:(at.x,at.y)})
 +    }
-@@ -198 +284 @@
+@@ -198 +285 @@
 -    fn expr(&self, e: &HSTRING) -> Result<ExpressionAnimation> {
 +    pub(crate) fn expr(&self, e: &HSTRING) -> Result<ExpressionAnimation> {
-@@ -205,0 +292,37 @@
+@@ -205,0 +293,37 @@
 +        let active=!matches!(s.backdrop,Backdrop::Solid);
 +        self.active.set(active);
 +        self.finish.set(s.finish);
@@ -408,18 +409,18 @@
 +            expression.SetScalarParameter(h!("weight"),if edge {-1.}else if overlay {0.55}else{1.})?;
 +            sprite.StartAnimation(h!("Opacity"),&expression)?;
 +        }
-@@ -211 +334,2 @@
+@@ -211 +335,2 @@
 -                    let fx = Effect::saturation(src.cast::<IGraphicsEffectSource>()?, if p.dark { 1.55 } else { 1.35 });
 +                    let scatter = Effect::blur(src.cast::<IGraphicsEffectSource>()?, (s.shadow_reach * 0.10).clamp(2.0,8.0));
 +                    let fx = Effect::saturation(scatter.cast::<IGraphicsEffectSource>()?, if p.dark { 1.68 } else { 1.49 });
-@@ -242,0 +367 @@
+@@ -242,0 +368 @@
 +        let dye = if active { s.finish.tint(p) } else { (p.solid,p.solid) };
-@@ -246,2 +371,2 @@
+@@ -246,2 +372,2 @@
 -        tint.ColorStops()?.Append(&c.CreateColorGradientStopWithOffsetAndColor(0.0, ui_color(p.tint.0))?)?;
 -        tint.ColorStops()?.Append(&c.CreateColorGradientStopWithOffsetAndColor(1.0, ui_color(p.tint.1))?)?;
 +        tint.ColorStops()?.Append(&c.CreateColorGradientStopWithOffsetAndColor(0.0, ui_color(dye.0))?)?;
 +        tint.ColorStops()?.Append(&c.CreateColorGradientStopWithOffsetAndColor(1.0, ui_color(dye.1))?)?;
-@@ -251,3 +376,5 @@
+@@ -251,3 +377,5 @@
 -        rim.SetStartPoint(Vector2 { X: 0.0, Y: 0.0 })?;
 -        rim.SetEndPoint(Vector2 { X: 0.0, Y: 1.0 })?;
 -        rim.ColorStops()?.Append(&c.CreateColorGradientStopWithOffsetAndColor(0.0, ui_color(p.rim))?)?;
@@ -428,7 +429,7 @@
 +        rim.ColorStops()?.Append(&c.CreateColorGradientStopWithOffsetAndColor(0.0, ui_color(p.rim.alpha(if active {0.34} else {p.rim.a})))?)?;
 +        rim.ColorStops()?.Append(&c.CreateColorGradientStopWithOffsetAndColor(0.48,ui_color(p.rim.alpha(0.09)))?)?;
 +        rim.ColorStops()?.Append(&c.CreateColorGradientStopWithOffsetAndColor(0.85,ui_color(p.rim.alpha(0.21)))?)?;
-@@ -262,0 +390,58 @@
+@@ -262,0 +391,58 @@
 +    // Follow real input only. Do not submit another compositor change for
 +    // sub-pixel jitter or run any animation while reduced motion is active.
 +    pub fn light(&self, point: Option<(f32,f32)>, motion: Option<Spring>) -> Result<()> {
@@ -487,14 +488,14 @@
 +
 +    pub fn trim(&self) { self.previous_bend.take(); }
 +
-@@ -263,0 +449,2 @@
+@@ -263,0 +450,2 @@
 +        self.trim();
 +        self.last_bend.set(None);
-@@ -298,0 +486,3 @@
+@@ -298,0 +487,3 @@
 +        // Recompute only for a new destination. The visual follows the
 +        // existing expression tree during the transition.
 +        self.refract(s)?;
-@@ -349,0 +540,3 @@
+@@ -349,0 +541,3 @@
 +        if self.active.get() && self.last_light.get().is_some() {
 +            go(&self.glint,h!("Opacity"),None,if down{1.0}else{0.72},on,Duration::ZERO)?;
 +        }
@@ -1217,9 +1218,10 @@
 +                    0x42 if !self.shift && TRAY.load(Relaxed) => Some(Key::Tray),
 --- a/crates/platform/src/lib.rs
 +++ b/crates/platform/src/lib.rs
-@@ -8,0 +9,2 @@
+@@ -8,0 +9,3 @@
 +mod diffusion;
 +mod sampling;
++pub mod recovery;
 --- a/crates/platform/src/power.rs
 +++ b/crates/platform/src/power.rs
 @@ -3 +2,0 @@
@@ -1388,6 +1390,9 @@
 +}
 --- a/crates/platform/src/taskbar.rs
 +++ b/crates/platform/src/taskbar.rs
+@@ -5 +5 @@
+-use crate::util::data_dir;
++use crate::{recovery::{self, Receipt}, util::data_dir};
 @@ -22 +22 @@
 -/// Explorer's taskbars. The tray host of this app has the same class name and must not be touched.
 +/// Only Explorer-owned windows qualify. Never change the user's auto-hide setting.
@@ -1453,7 +1458,7 @@
 -    }
 -}
 -
-@@ -126,10 +86,110 @@
+@@ -126,10 +86,128 @@
 -/// It is being given back, so nobody may hide it again.
 -static RETURNED: AtomicBool = AtomicBool::new(false);
 -
@@ -1494,7 +1499,8 @@
 +    }
 +}
 +
-+pub fn hidden() -> bool { note().exists() }
++pub fn receipt_state() -> Receipt { recovery::decode(std::fs::read(note())) }
++pub fn hidden() -> bool { receipt_state() != Receipt::Absent }
 +pub fn owns_receipt(session:u32) -> bool { receipt()==Some(session) }
 +fn owner(h: HWND) -> u32 { unsafe { GetPropW(h, OWNER).0 as usize as u32 } }
 +fn visible(h: HWND) -> bool { unsafe { IsWindowVisible(h).as_bool() } }
@@ -1546,14 +1552,31 @@
 +    }
 +}
 +pub fn cover_again() { cover(); }
++// Capture the owner before enqueueing. A delayed worker must never read a
++// newer receipt and restore someone else's taskbar.
++fn queue_return(session: u32, time: Duration) -> bool {
++    ask(move || restore_session(session));
++    !time.is_zero() && finish(time)
++}
 +pub fn give_back(time: Duration) {
 +    ACTIVE.store(false, SeqCst);
-+    ask(restore);
-+    if !time.is_zero() { finish(time); }
++    queue_return(std::process::id(), time);
++}
++pub fn return_for_preview(time: Duration) -> bool {
++    ACTIVE.store(false, SeqCst);
++    recovery::confirmed(std::process::id(), receipt_state, |id| queue_return(id, time))
++}
++// Startup only, while holding the sole-instance mutex. An older supervisor
++// can retire its receipt concurrently. A newer owner always wins.
++pub fn recover_previous(time: Duration) -> bool {
++    match receipt_state() {
++        Receipt::Absent => true,
++        Receipt::Owned(id) => recovery::confirmed(id, receipt_state, |owner| queue_return(owner, time)),
++        Receipt::Unknown => false,
++    }
 +}
 +fn receipt() -> Option<u32> {
-+    let raw = std::fs::read(note()).ok()?;
-+    Some(u32::from_le_bytes(raw.try_into().ok()?)).filter(|id| *id != 0)
++    if let Receipt::Owned(id) = receipt_state() { Some(id) } else { None }
 +}
 +pub fn restore() {
 +    if let Some(session)=receipt() {restore_session(session);}
@@ -1574,7 +1597,7 @@
 +        if !owns_receipt(session) {return;}
 +        if bars.iter().all(|&h| release_bar(h, session)) {
 +            let _=std::fs::remove_file(note());
-@@ -138,86 +198,10 @@
+@@ -138,86 +216,10 @@
 -        RETURNED.store(false, SeqCst);
 -        // Out of sight first: that needs no answer.
 -        cover();
@@ -1671,7 +1694,7 @@
 +    }
 +}
 +
-@@ -288,0 +273,58 @@
+@@ -288,0 +291,58 @@
 +
 +    #[test]
 +    fn liquid_ownership_serializes_a_delayed_restore_and_new_claim() {
@@ -1779,7 +1802,10 @@
 +    Pixels { w,h,bgra }
 --- a/crates/platform/src/wins.rs
 +++ b/crates/platform/src/wins.rs
-@@ -116,4 +116,3 @@
+@@ -1,0 +2,2 @@
++#[path = "arrange.rs"]
++pub mod arrange;
+@@ -116,4 +118,3 @@
 -fn owner_of(h: HWND) -> Owner {
 -    unsafe {
 -        let mut pid = 0;
@@ -1787,7 +1813,7 @@
 +fn window_pid(h:HWND)->u32{
 +    unsafe {
 +        let mut pid=pid(h);
-@@ -126,2 +125,7 @@
+@@ -126,2 +127,7 @@
 -        Owner { aumid: window_aumid(h).or_else(|| process_aumid(pid)).unwrap_or_default(), exe: process_path(pid).unwrap_or_default(), pid }
 -    }
 +        pid
@@ -1797,7 +1823,7 @@
 +/// entry immediately before dispatching an activate or close command.
 +pub fn current(h:isize,expected:u32)->bool{
 +    expected!=0 && window_pid(hwnd(h))==expected
-@@ -150 +154,11 @@
+@@ -150 +156,11 @@
 -                let o = owners.entry(id(h)).or_insert_with(|| owner_of(h)).clone();
 +                let pid=window_pid(h);
 +                if pid==0 {return None;}
@@ -1810,7 +1836,7 @@
 +                    aumid:window_aumid(h).or_else(||process_aumid(pid)).unwrap_or_default(),
 +                    exe:process_path(pid).unwrap_or_default(),pid
 +                }).clone();
-@@ -662,0 +677,18 @@
+@@ -662,0 +679,18 @@
 +    fn liquid_rejects_a_stale_or_differently_owned_window(){
 +        // No enumeration, input, activation or close request on another app.
 +        for _ in 0..120 {
@@ -1918,7 +1944,7 @@
 @@ -133 +121 @@
 -                wins::close(h);
 +                if self.current_window(h) {wins::close(h);}
-@@ -380,29 +368,2 @@
+@@ -380,33 +368,10 @@
 -            Act::Autostart(on) => {
 -                if let Err(e) = crate::install::set_autostart(on) {
 -                    self.say(tr("That did not work"), &e.message());
@@ -1948,11 +1974,21 @@
 -                    crate::update::fetch(&self.link, r, self.run.trial);
 -                }
 -            }
+-            Act::ColorPicker => {
+-                self.close(false);
+-                crate::pick::colour(&self.link);
+-            }
 +            Act::Autostart(_) | Act::LookForUpdate | Act::Update => {}
 +            Act::Claude(to) => self.set(|c| c.ai.claude = to == Claude::App),
-@@ -412,0 +374 @@
++            Act::Arrange(h, pid, command) => {
++                self.close(false);
++                if !self.current_window(h) || !wins::arrange::request(h, pid, command) {
++                    self.windows();
++                    self.say(tr("Window"), tr("That did not work"));
++                }
++            }
 +            Act::ToggleTaskbar => self.toggle_taskbar(),
-@@ -414,12 +376 @@
+@@ -414,12 +379 @@
 -            Act::RestartExplorer => util::thread("explorer", || {
 -                let mut pids: Vec<u32> = taskbar::explorer_bars().into_iter().map(wins::pid).collect();
 -                pids.dedup();
@@ -1970,7 +2006,7 @@
 +++ b/crates/shell/src/app.rs
 @@ -169 +169,2 @@
 -    walls: HashMap<isize, Rc<Bitmap>>,
-+    walls: HashMap<isize, (Rc<Bitmap>, Option<Rc<Bitmap>>)>,
++    walls: HashMap<isize, (Rc<Bitmap>, Option<smooth_compose::lens::Bands<Rc<Bitmap>>>)>,
 +    wall_epoch: std::sync::Arc<std::sync::atomic::AtomicU64>,
 @@ -216,0 +218 @@
 +    pub page_wheel:i32,
@@ -1984,25 +2020,27 @@
 +            wall_epoch: Default::default(),
 @@ -321,0 +330 @@
 +            page_wheel:0,
-@@ -358 +367 @@
+@@ -345,0 +355 @@
++        if a.quit { return Ok(a); }
+@@ -358 +368 @@
 -        if !a.st.cfg.general.welcomed && !run.hands_off {
 +        if !a.st.cfg.general.welcomed && !run.hands_off && !run.trial {
-@@ -529 +538 @@
+@@ -529 +539 @@
 -        let dance = self.visible && !self.game && playing && !self.motion.reduced && self.screens.iter().any(|s| s.has_wave());
 +        let dance = self.st.cfg.look.audio_levels && self.visible && !self.game && playing && !self.motion.reduced && self.screens.iter().any(|s| s.has_wave());
-@@ -611 +620,3 @@
+@@ -611 +621,3 @@
 -                self.after(Tick::Look, 2000);
 +                // WinEvents bring foreground and movement changes immediately.
 +                // This is only a slow fallback for missed events.
 +                self.after(Tick::Look, if !self.visible || self.game { 15000 } else { 5000 });
-@@ -676 +687,3 @@
+@@ -676 +688,3 @@
 -                jobs::limits(&self.link, &self.st.cfg.ai);
 +                let ai = &self.st.cfg.ai;
 +                if !ai.t3 && !ai.claude && !ai.codex && ai.sources.is_empty() { return; }
 +                jobs::limits(&self.link, ai);
-@@ -704,0 +718 @@
+@@ -704,0 +719 @@
 +                    for s in &mut self.screens {s.trim();}
-@@ -788,0 +803,8 @@
+@@ -788,0 +804,8 @@
 +                let look=util::system_look();
 +                if look!=self.st.look {
 +                    self.st.look=look;
@@ -2011,7 +2049,7 @@
 +                    self.wallpaper();
 +                    self.dirty |= topic::ALL;
 +                }
-@@ -814,0 +837,7 @@
+@@ -814,0 +838,7 @@
 +            Ev::Call(Call::Preview) => {
 +                if self.run.trial {
 +                    self.open(What::Settings(Page::General), None, None);
@@ -2019,19 +2057,19 @@
 +                    self.enter_preview();
 +                }
 +            }
-@@ -1150 +1179,2 @@
+@@ -1150 +1180,2 @@
 -            Msg::Wallpaper(small, accent, blurred) => {
 +            Msg::Wallpaper(id, small, accent, blurred) => {
 +                if id != self.wall_epoch.load(Relaxed) {return;}
-@@ -1152 +1182,3 @@
+@@ -1152 +1183,3 @@
 -                self.walls = blurred.into_iter().map(|(id, p)| (id, Bitmap::new(p.w, p.h, p.bgra))).collect();
 +                self.walls = blurred.into_iter().map(|(id, p, thin)| {
-+                    (id, (Bitmap::new(p.w,p.h,p.bgra),thin.map(|t|Bitmap::new(t.w,t.h,t.bgra))))
++                    (id, (Bitmap::new(p.w,p.h,p.bgra),thin.map(|b|b.map(|t|Bitmap::new(t.w,t.h,t.bgra)))))
 +                }).collect();
-@@ -1207 +1239 @@
+@@ -1207 +1240 @@
 -        self.st.cfg.look.glass == Glass::Wallpaper || (self.st.cfg.look.glass == Glass::Live && !util::win11())
 +        matches!(self.st.cfg.look.glass, Glass::Wallpaper | Glass::Clear) || (self.st.cfg.look.glass == Glass::Live && !util::win11())
-@@ -1213,2 +1245,8 @@
+@@ -1213,2 +1246,8 @@
 -            let wall = self.walls.get(&s.m.id).filter(|_| use_wall);
 -            let _ = s.restyle(&self.st, self.motion, solid, wall);
 +            let plates = self.walls.get(&s.m.id);
@@ -2042,22 +2080,22 @@
 +            // being decoded, including at startup and during a theme switch.
 +            let pending = use_wall && wall.is_none();
 +            let _ = s.restyle(&self.st, self.motion, solid || pending, wall, edge, thin);
-@@ -1219 +1257 @@
+@@ -1219 +1258 @@
 -        let v = if self.wallpaper_glass() { self.screens.iter().map(|s| (s.m.id, s.m.x, s.m.y, s.m.w, s.m.h)).collect() } else { vec![] };
 +        let v = if !self.solid() { self.screens.iter().map(|s| (s.m.id, s.m.x, s.m.y, s.m.w, s.m.h, s.scale)).collect() } else { vec![] };
-@@ -1221 +1259,3 @@
+@@ -1221 +1260,3 @@
 -        jobs::wallpaper(&self.link, main, v);
 +        use smooth_compose::material::Finish;
 +        let finish=if self.st.cfg.look.glass==Glass::Clear {Finish::Clear} else if self.wallpaper_glass() {Finish::Regular} else {Finish::Live};
 +        jobs::wallpaper(&self.link, main, v, finish, self.st.pal.dark, self.wall_epoch.clone());
-@@ -1258,0 +1299 @@
+@@ -1258,0 +1300 @@
 +            self.work_bounds();
-@@ -1312,0 +1354 @@
+@@ -1312,0 +1355 @@
 +        keys::TRAY.store(on && self.st.replacing, Relaxed);
-@@ -1315 +1357 @@
+@@ -1315 +1358 @@
 -        let alt_tab = !self.run.trial && g.alt_tab;
 +        let alt_tab = on && g.alt_tab;
-@@ -1327,0 +1370,22 @@
+@@ -1327,0 +1371,31 @@
 +    // Explorer owns the real notification area. Reveal it without capturing
 +    // other programs' icon messages, and without persisting any preference.
 +    pub fn toggle_taskbar(&mut self) {
@@ -2069,38 +2107,47 @@
 +        self.dirty |= topic::ALL;
 +    }
 +
-+    fn enter_preview(&mut self) {
++    fn enter_preview(&mut self) -> bool {
++        keys::stop();
++        tray::stop();
++        for screen in &mut self.screens { screen.reserve(&self.st, false); }
++        if !taskbar::return_for_preview(Duration::from_secs(2)) {
++            // Keep trial false so leave() retries and the parent still owns
++            // the recovery obligation. Never claim preview on a timeout.
++            self.quit();
++            crate::install::failed(&windows::core::Error::new(windows::Win32::Foundation::E_FAIL,
++                "Preview could not confirm the Windows taskbar is back. The shell will close and retry. If needed, choose Restore Windows again."));
++            return false;
++        }
 +        self.run.trial = true;
 +        self.st.replacing = false;
 +        self.st.reveal_tray = false;
-+        keys::stop();
 +        unsafe { let _ = windows::Win32::UI::Input::KeyboardAndMouse::UnregisterHotKey(Some(util::hwnd(self.host)),421); }
 +        self.reserve();
-+        taskbar::give_back(Duration::from_secs(2));
-+        self.work_bounds();
 +        self.after(Tick::Display, 500);
++        true
 +    }
-@@ -1330 +1393,0 @@
+@@ -1330 +1403,0 @@
 -        self.take_keys();
-@@ -1333,2 +1396,9 @@
+@@ -1333,2 +1406,9 @@
 -        if on && g.replace_taskbar {
 -            taskbar::hide();
 +        self.st.replacing = on && g.replace_taskbar;
 +        if !self.st.replacing { self.st.reveal_tray = false; }
 +        if self.st.replacing && !self.st.reveal_tray {
 +            if !taskbar::hide() {
-+                self.enter_preview();
++                if !self.enter_preview() { return; }
 +                crate::install::failed(&windows::core::Error::new(windows::Win32::Foundation::E_FAIL,
 +                    "Windows could not hand over the taskbar. LiquidDroid is running in preview."));
 +                return;
 +            }
-@@ -1336,3 +1405,0 @@
+@@ -1336,3 +1415,0 @@
 -            // Better before there is a tray host of ours in between, but not at any price.
 -            taskbar::finish(Duration::from_millis(300));
 -            tray::start(self.link.post(Msg::Tray));
-@@ -1343,0 +1411 @@
+@@ -1343,0 +1421 @@
 +        self.take_keys();
-@@ -1344,0 +1413,13 @@
+@@ -1344,0 +1423,13 @@
 +    }
 +    // Preview occupies only the usable work area on each display. Its
 +    // invisible hit region must end before the native taskbar as well.
@@ -2114,16 +2161,16 @@
 +                self.dirty |= topic::ALL;
 +            }
 +        }
-@@ -1347,0 +1429 @@
+@@ -1347,0 +1439 @@
 +        self.work_bounds();
-@@ -1350 +1432 @@
+@@ -1350 +1442 @@
 -        let on = c.bar.reserve_space && c.bar.hide == Hide::Never && c.general.replace_taskbar && !self.run.trial;
 +        let on = c.bar.reserve_space && c.bar.hide == Hide::Never && self.st.replacing && !self.st.reveal_tray;
-@@ -1391,0 +1474,3 @@
+@@ -1391,0 +1484,3 @@
 +    pub fn current_window(&self,h:isize)->bool{
 +        self.st.wins.iter().find(|w|w.hwnd==h).is_some_and(|w|wins::current(h,w.pid))
 +    }
-@@ -1432,0 +1518,13 @@
+@@ -1432,0 +1528,13 @@
 +        if !self.switch_all.is_empty() && list!=st.wins {
 +            // Retain order and the user's selected owner when another
 +            // window closes. Do not adopt a different app's recycled HWND.
@@ -2137,12 +2184,12 @@
 +                .unwrap_or_else(||st.selected.min(st.switch.len().saturating_sub(1)));
 +            self.dirty|=topic::VIEW;
 +        }
-@@ -1559 +1657 @@
+@@ -1559 +1667 @@
 -        (util::monitor_at(x, y) == s.m.id).then_some(if self.st.cfg.bar.edge == Edge::Bottom { s.m.y + s.m.h - y } else { y - s.m.y })
 +        (util::monitor_at(x, y) == s.m.id).then_some(if self.st.cfg.bar.edge == Edge::Bottom { s.m.y + (s.ctx.h * s.scale).round() as i32 - y } else { y - s.m.y })
-@@ -1587,0 +1686 @@
+@@ -1587,0 +1696 @@
 +        if !self.st.cfg.bar.order.contains(&Island::ScreenTime) { return; }
-@@ -2122 +2221,2 @@
+@@ -2122 +2231,2 @@
 -            if was.look.glass != now.look.glass {
 +            if was.look.glass != now.look.glass || was.look.theme != now.look.theme {
 +                self.walls.clear();
@@ -2175,15 +2222,12 @@
 +    if preview {
 +        if !result.success() { return Err(std::io::Error::other("Supervised preview failed")); }
 +        return Ok(());
-@@ -18,0 +29,7 @@
-+    for _ in 0..30 {
-+        if !taskbar::owns_receipt(pid) { break; }
-+        taskbar::restore_session(pid);
-+        if !taskbar::owns_receipt(pid) { break; }
-+        std::thread::sleep(Duration::from_secs(1));
-+    }
-+    Ok(())
-@@ -20,52 +37,4 @@
+@@ -18,0 +29,4 @@
++    smooth_platform::recovery::recover_child(
++        pid, taskbar::receipt_state, taskbar::restore_session,
++        || std::thread::sleep(Duration::from_secs(1)),
++    )
+@@ -20,52 +34,4 @@
 -pub fn start() {
 -    spawn("--guard", std::process::id());
 -}
@@ -2240,7 +2284,7 @@
 +    use std::io::Read;
 +    let mut hello=[0;2];
 +    std::io::stdin().read_exact(&mut hello).is_ok() && &hello==b"OK"
-@@ -77,4 +46 @@
+@@ -77,4 +43 @@
 -    HSTRING::from(format!("Local\\SmoothShell-{id:016x}"))
 -}
 -fn running() -> bool {
@@ -2462,7 +2506,7 @@
 +++ b/crates/shell/src/jobs.rs
 @@ -67 +67 @@
 -    Wallpaper(Pixels, Option<Color>, Vec<(isize, Pixels)>),
-+    Wallpaper(u64, Pixels, Option<Color>, Vec<(isize, Pixels, Option<Pixels>)>),
++    Wallpaper(u64, Pixels, Option<Color>, Vec<(isize, Pixels, Option<smooth_compose::lens::Bands<Pixels>>)>),
 @@ -514 +514,5 @@
 -pub fn wallpaper(link: &Link, main: (i32, i32), screens: Vec<(isize, i32, i32, i32, i32)>) {
 +pub fn wallpaper(link: &Link, main: (i32, i32), screens: Vec<(isize, i32, i32, i32, i32, f32)>,
@@ -2516,7 +2560,7 @@
 +fn report_restore_failure(show:bool) -> ! {
 +    if show {
 +        install::failed(&windows::core::Error::new(windows::Win32::Foundation::E_FAIL,
-+            "Windows could not confirm restoration. If the visible shell is unresponsive, end it in Task Manager and choose Restore Windows again."));
++            "Windows could not confirm restoration. Choose Restore Windows to retry. If the visible shell is unresponsive, end it in Task Manager first."));
 +    }
 +    std::process::exit(4)
 +}
@@ -2527,13 +2571,16 @@
 -            std::process::exit(1);
 -        }
 -    };
-@@ -59 +58,18 @@
+@@ -59 +58,21 @@
 -        "" | "--try" => run(first == "--try"),
 +        "" | "--try" => run(true),
 +        "--replace" | "--guard-preview" => {
-+            if guard::supervise(first=="--guard-preview").is_err() {
++            if let Err(error) = guard::supervise(first=="--guard-preview") {
 +                if first=="--guard-preview" { std::process::exit(3); }
-+                install::failed(&windows::core::Error::new(windows::Win32::Foundation::E_FAIL,"Recovery could not start. Windows was left alone."));
++                if error.kind() == std::io::ErrorKind::TimedOut { report_restore_failure(true); }
++                install::failed(&windows::core::Error::new(windows::Win32::Foundation::E_FAIL,
++                    "The recovery process could not complete. Check the taskbar and choose Restore Windows to retry."));
++                std::process::exit(3);
 +            }
 +        }
 +        "--preview-child" if guard::ready() => run(true),
@@ -2547,7 +2594,7 @@
 +            }
 +            run(false);
 +        }
-@@ -66,6 +82 @@
+@@ -66,6 +85 @@
 -        "--guard" => guard::detach(arg(1).parse().unwrap_or(0)),
 -        "--watch" => guard::watch(arg(1).parse().unwrap_or(0)),
 -        "--handover" => update::hand_over(arg(1).parse().unwrap_or(0), arg(2), &args[3.min(args.len())..]),
@@ -2555,7 +2602,7 @@
 -        "--quit" => {
 -            // Come back only when it is gone, so that whatever follows can start a new one.
 +        "--restore" | "--quit" => {
-@@ -73 +84,8 @@
+@@ -73 +87,8 @@
 -                guard::ended(pid, Duration::from_secs(10));
 +                if !guard::ended(pid, Duration::from_secs(6)) {report_restore_failure(first!="--quit");}
 +            }
@@ -2565,14 +2612,14 @@
 +                if taskbar::hidden() {report_restore_failure(first!="--quit");}
 +            } else {
 +                report_restore_failure(first!="--quit");
-@@ -76,3 +93,0 @@
+@@ -76,3 +96,0 @@
 -        "--install" => end(install::install()),
 -        "--uninstall" => end(install::uninstall()),
 -        "--claude-statusline" => install::claude_line(),
-@@ -92 +107 @@
+@@ -92 +110 @@
 -        match win::call(win::Call::Show) {
 +        match win::call(if trial {win::Call::Preview} else {win::Call::Show}) {
-@@ -99,7 +114,5 @@
+@@ -99,7 +117,5 @@
 -    let screens = var("SMOOTH_SCREEN").map_or(0, |s| s.split(',').filter_map(|n| n.trim().parse::<u32>().ok()).filter(|n| *n < 32).fold(0, |bits, n| bits | 1 << n));
 -    let how = app::Run { trial, hands_off: var("SMOOTH_TEST").is_some(), screens };
 -    if !trial {
@@ -2584,20 +2631,30 @@
 +    let how = app::Run { trial, hands_off: var("LIQUIDDROID_TEST").is_some(), screens };
 +    // We own the instance mutex. Even a preview must retire a stale
 +    // replacement receipt if it starts before the prior guard wakes.
-+    if taskbar::hidden() { taskbar::give_back(PATIENCE); }
-@@ -115 +128 @@
++    if !taskbar::recover_previous(PATIENCE) { report_restore_failure(true); }
+@@ -115 +131 @@
 -            taskbar::give_back(PATIENCE);
 +            if !trial { taskbar::give_back(PATIENCE); }
-@@ -120 +133 @@
+@@ -120 +136 @@
 -            taskbar::give_back(PATIENCE);
 +            if !trial { taskbar::give_back(PATIENCE); }
 --- a/crates/shell/src/overlay.rs
 +++ b/crates/shell/src/overlay.rs
-@@ -261 +261,2 @@
+@@ -65,0 +66,9 @@
++}
++
++// Use the same position when rendering a new page, changing DPI and
++// composing an offscreen work-area fixture.
++pub fn sheet(st: &State, ctx: Ctx, what: &What, size: (f32, f32)) -> Rect {
++    match what {
++        What::Settings(_) => views::settings::frame(st, ctx),
++        _ => layout::middle(ctx, size),
++    }
+@@ -261 +270,2 @@
 -    pub fn restyle(&mut self, st: &State, motion: Motion, solid: bool, wall: Option<&Rc<Bitmap>>) -> Result<()> {
-+    pub fn restyle(&mut self, st: &State, motion: Motion, solid: bool, wall: Option<&Rc<Bitmap>>, edge: Option<&Rc<Bitmap>>, controls: Option<&Rc<Bitmap>>) -> Result<()> {
++    pub fn restyle(&mut self, st: &State, motion: Motion, solid: bool, wall: Option<&Rc<Bitmap>>, edge: Option<&Rc<Bitmap>>, controls: Option<&smooth_compose::lens::Bands<Rc<Bitmap>>>) -> Result<()> {
 +        if solid || wall.is_none() { self.wall = None; }
-@@ -274,0 +276,8 @@
+@@ -274,0 +285,8 @@
 +        use smooth_compose::material::Finish;
 +        self.style.finish = match st.cfg.look.glass {
 +            smooth_core::config::Glass::Clear => Finish::Clear,
@@ -2606,16 +2663,19 @@
 +        };
 +        self.style.wallpaper = edge.cloned().filter(|_| !solid);
 +        self.style.controls = controls.cloned().filter(|_| !solid);
-@@ -309 +318,4 @@
+@@ -309 +327,4 @@
 -            Edge::Bottom => (m.x, m.y + m.h - h, m.x + m.w, m.y + m.h),
 +            Edge::Bottom => {
 +                let bottom = m.y + (self.ctx.h*self.scale).round() as i32;
 +                (m.x, bottom - h, m.x + m.w, bottom)
 +            },
-@@ -597 +609 @@
+@@ -413 +434 @@
+-                w if in_the_middle(w) => layout::middle(cx.ctx, s),
++                w if in_the_middle(w) => sheet(st, cx.ctx, w, s),
+@@ -597 +618 @@
 -            let y = if st.cfg.bar.edge == Edge::Bottom { self.m.h - strip } else { 0 };
 +            let y = if st.cfg.bar.edge == Edge::Bottom { (self.ctx.h*k).round() as i32 - strip } else { 0 };
-@@ -673,5 +685,6 @@
+@@ -673,5 +694,6 @@
 -        let mut slots = vec![Slot::Menu, Slot::Sheet, Slot::Pop];
 -        // An open panel covers its neighbours.
 -        let (open, rest): (Vec<_>, Vec<_>) = self.bar.iter().filter(|b| self.side.shows(b.0)).partition(|b| !matches!(b.1.what, What::Island(_)));
@@ -2627,7 +2687,7 @@
 +            .map(|b| Slot::Bar(b.0));
 +        let now=Instant::now();
 +        [Slot::Menu, Slot::Sheet, Slot::Pop].into_iter().chain(visible(true)).chain(visible(false)).find_map(|s| {
-@@ -683,2 +696,8 @@
+@@ -683,2 +705,8 @@
 -            let (lx, ly) = f.local(x, y).or_else(below)?;
 -            Some((s, f.page.hit(lx, ly)))
 +            let bounds=f.rect.contains(x,y);
@@ -2638,10 +2698,10 @@
 +            // during the transfer instead of sending it to the layer below.
 +            if !f.accepts(x,y,self.scale,now,projection){return Some((s,None));}
 +            Some((s,f.page.hit(lx,ly)))
-@@ -689 +708 @@
+@@ -689 +717 @@
 -        Some((f.page.spot(p)?, f.page.place(p)?.offset(f.rect.x, f.rect.y)))
 +        Some((f.page.spot(p)?,f.projection(self.scale,Instant::now()).screen(f.page.place(p)?)))
-@@ -708,0 +728,4 @@
+@@ -708,0 +737,4 @@
 +    }
 +
 +    pub fn trim(&mut self) {
@@ -2660,7 +2720,7 @@
 +            .and_then(|(x,y)|Some((x.parse::<f32>().ok()?,y.parse::<f32>().ok()?)))
 +            .filter(|(x,y)|(390.0..=4096.0).contains(x)&&(310.0..=4096.0).contains(y))
 +            .unwrap_or((1920.,1080.));
-@@ -42,0 +53,42 @@
+@@ -42,0 +53,46 @@
 +        if !(0.5..=3.).contains(&scale) { std::process::exit(2); }
 +        if has("regular") {st.cfg.look.glass=smooth_core::config::Glass::Wallpaper;}
 +        if has("clear") {st.cfg.look.glass=smooth_core::config::Glass::Clear;}
@@ -2674,6 +2734,10 @@
 +        }
 +        if let Some(reference)=val("reference") {
 +            return specimen::gallery(&gfx,&st,reference,&args[1],val("report").expect("stats file"),has("monitor"));
++        }
++        if has("desktop") {
++            if has("still") { st.look.animations=false; }
++            if has("opaque") { st.look.transparency=false; st.cfg.look.glass=smooth_core::config::Glass::Solid; }
 +        }
 +        if has("fallback") {
 +            assert!(!smooth_compose::liquid::blood());
@@ -2703,7 +2767,7 @@
 +                glass.light(None,None)?;
 +            }
 +        }
-@@ -62,0 +115,18 @@
+@@ -62,0 +119,18 @@
 +        if let Some(path)=val("visual") {visual_proof::run(&gfx,&st,path);}
 +        if let Some(path)=val("exercise") { interaction::exercise(&gfx,&mut st,path)?; }
 +        if let Some(path)=val("motion") { motion_frames(&gfx,&st,path)?; }
@@ -2722,13 +2786,15 @@
 +            }
 +            st.selected=53;
 +        }
-@@ -71 +141 @@
+@@ -71 +145,3 @@
 -            let (w, h, px) = paint(&gfx, &st, &list, scale)?;
-+            let (w,h,px)=if name=="scene" {specimen::scene(&gfx,&st,scale)?} else {paint(&gfx,&st,&list,scale,viewport)?};
-@@ -90 +160 @@
++            let (w,h,px)=if has("desktop") {
++                specimen::desktop(&gfx,&st,scale,viewport,list.first())?
++            } else if name=="scene" {specimen::scene(&gfx,&st,scale)?} else {paint(&gfx,&st,&list,scale,viewport)?};
+@@ -90 +166 @@
 -        "bar" => return Some(vec![]),
 +        "bar" | "scene" => return Some(vec![]),
-@@ -397,7 +467,2 @@
+@@ -397,7 +473,2 @@
 -fn glass(p: &mut Painter, st: &State, r: Rect, radius: f32) {
 -    for i in (1..=14).rev() {
 -        let g = i as f32 * 1.6;
@@ -2738,30 +2804,30 @@
 -    p.stroke(r, radius, 1.0, st.pal.rim);
 +fn glass(p:&mut Painter,st:&State,r:Rect,radius:f32,frost:Option<&specimen::Films>) {
 +    specimen::surface(p,st,r,radius,frost,specimen::finish(st),false);
-@@ -431,3 +496,2 @@
+@@ -431,3 +502,2 @@
 -        for (_, r) in &out.thumbs {
 -            p.fill_gradient(*r, 9.0, &[(0.0, rgb(0x2b3350)), (1.0, rgb(0x10131f))], false);
 -        }
 +        // Leave the actual unavailable-thumbnail fallback visible.
 +        // The offscreen fixture has no desktop or DWM sources.
-@@ -452 +516 @@
+@@ -452 +522 @@
 -fn paint(gfx: &Rc<Gfx>, st: &State, list: &[What], scale: f32) -> Result<(u32, u32, Vec<u8>)> {
 +fn paint(gfx: &Rc<Gfx>, st: &State, list: &[What], scale: f32,viewport:(f32,f32)) -> Result<(u32, u32, Vec<u8>)> {
-@@ -454 +518 @@
+@@ -454 +524 @@
 -    let mut ctx = Ctx { apps: 10, monitor: 1, w: 1920.0, h: 1080.0 };
 +    let mut ctx = Ctx { apps: 10, monitor: 1, w:viewport.0,h:viewport.1 };
-@@ -462,0 +527 @@
+@@ -462,0 +533 @@
 +    let frost=st.wallpaper.as_ref().map(|wall|specimen::frost(wall,specimen::finish(st),st.pal.dark,w,h,scale));
-@@ -474 +539 @@
+@@ -474 +545 @@
 -                    glass(p, st, r, views::radius(&what, r.h));
 +                    glass(p, st, r, views::radius(&what, r.h),frost.as_ref());
-@@ -480 +545 @@
+@@ -480 +551 @@
 -                glass(p, st, r, views::radius(x, r.h));
 +                glass(p, st, r, views::radius(x, r.h),frost.as_ref());
-@@ -492 +557 @@
+@@ -492 +563 @@
 -    cfg.bar.order = vec![Island::Wallpaper, Island::Github, Island::Cpu, Island::Memory, Island::Status, Island::Pill, Island::Apps, Island::Ai, Island::Disk, Island::ShowDesktop];
 +    cfg.bar.order = vec![Island::Status, Island::Pill, Island::Apps];
-@@ -561,10 +625,0 @@
+@@ -561,10 +631,0 @@
 -    let mut cover = vec![];
 -    for y in 0..96u32 {
 -        for x in 0..96u32 {
@@ -2772,16 +2838,16 @@
 -    let cover = Arc::new(Pixels { w: 96, h: 96, bgra: cover });
 -    let tint = smooth_core::color::accent(&cover.rgba());
 -    st.cover = Some((cover.clone(), Bitmap::new(96, 96, cover.bgra.clone()), tint));
-@@ -573 +628 @@
+@@ -573 +634 @@
 -        title: "Northern Lights".into(),
 +        title: "Blue Hour".into(),
-@@ -575 +630 @@
+@@ -575 +636 @@
 -        cover: Some(cover),
 +        cover: None,
-@@ -676 +731 @@
+@@ -676 +737 @@
 -    st.wallpapers = os::wallpaper::choices(12);
 +    // Isolated rendering never opens personal wallpaper choices.
-@@ -679,0 +735,75 @@
+@@ -679,0 +741,75 @@
 +
 +// App-only motion evidence. Sample the actual compositor geometry track, then
 +// paint the panel's own Direct2D content at those coordinates. No screen DC.
@@ -2863,14 +2929,24 @@
 -    if !id.starts_with("steam:") {
 -        run.push((g::SHIELD, tr("Run as administrator"), Act::Admin(id.into())));
 -    }
+@@ -131 +128 @@
+-        ("Screenshot", g::PICTURE, Act::Url("ms-screenclip:".into())),
++        ("Background", g::PICTURE, Act::Url("ms-settings:personalization-background".into())),
+@@ -133 +130 @@
+-        ("Colour picker", g::PICKER, Act::ColorPicker),
++        ("Colors", g::PICKER, Act::Url("ms-settings:personalization-colors".into())),
 --- a/crates/shell/src/state.rs
 +++ b/crates/shell/src/state.rs
-@@ -232,0 +233 @@
+@@ -61,0 +62 @@
++    Arrange(isize, u32),
+@@ -232 +233,2 @@
+-    ColorPicker,
++    Arrange(isize, u32, os::wins::arrange::Command),
 +    ToggleTaskbar,
-@@ -435,0 +437,2 @@
+@@ -435,0 +438,2 @@
 +    pub replacing: bool,
 +    pub reveal_tray: bool,
-@@ -515,0 +519,2 @@
+@@ -515,0 +520,2 @@
 +            replacing: false,
 +            reveal_tray: false,
 --- a/crates/shell/src/surface.rs
@@ -3340,6 +3416,13 @@
 +        p.icon(glyph,r,r.h*0.58,Color::WHITE);
 +        return;
 +    }
+--- a/crates/shell/src/views/bar.rs
++++ b/crates/shell/src/views/bar.rs
+@@ -15,0 +16 @@
++pub const TOAST_H: f32 = 62.0;
+@@ -65 +66 @@
+-        Pill::Toast => 62.0,
++        Pill::Toast => TOAST_H,
 --- a/crates/shell/src/views/home.rs
 +++ b/crates/shell/src/views/home.rs
 @@ -11,3 +11,3 @@
@@ -3604,32 +3687,62 @@
 +    a.cut_top(8.0+gap*0.67);
 --- a/crates/shell/src/views/menu.rs
 +++ b/crates/shell/src/views/menu.rs
-@@ -47,3 +46,0 @@
+@@ -17 +17 @@
+-const ROW: f32 = 34.0;
++const ROW: f32 = 37.0;
+@@ -35,0 +36,13 @@
++        Menu::Arrange(h, pid) => {
++            use smooth_platform::wins::arrange::{available, Command::*};
++            let mut v = vec![i(g::WINDOW, tr("Activate"), Act::Window(*h))];
++            for (command, label) in [
++                (Restore, "Restore"), (Minimize, "Minimize"), (Maximize, "Maximize"),
++                (Left, "Left half"), (Right, "Right half"),
++            ] {
++                if available(*h, *pid, command) {
++                    v.push(i(NONE, tr(label), Act::Arrange(*h, *pid, command)));
++                }
++            }
++            v
++        }
+@@ -47,3 +59,0 @@
 -            if !game {
 -                v.push(i(g::SHIELD, tr("Run as administrator"), Act::Admin(id.clone())));
 -            }
-@@ -62,4 +58,0 @@
+@@ -50,0 +61,3 @@
++            if let [win] = st.windows_on(id, monitor).as_slice() {
++                v.push(i(g::WINDOW, tr("Arrange window"), Act::Open(What::Menu(Menu::Arrange(win.hwnd, win.pid)))));
++            }
+@@ -62,4 +74,0 @@
 -                // Explorer is also the desktop.
 -                if !id.eq_ignore_ascii_case(smooth_core::tasks::EXPLORER) {
 -                    v.push(bad(g::STOP, tr("End task"), Act::EndTask(id.clone())));
 -                }
-@@ -93,0 +87,4 @@
+@@ -93,0 +103,4 @@
 +            if st.replacing {
 +                let label = if st.reveal_tray { "Hide Windows taskbar" } else { "Show Windows taskbar" };
 +                v.push(i(g::WINDOW, label, Act::ToggleTaskbar));
 +            }
-@@ -99 +95,0 @@
+@@ -99 +111,0 @@
 -                i(g::RESTART, tr("Restart Explorer"), Act::RestartExplorer),
-@@ -124 +120 @@
+@@ -124 +136 @@
 -        Menu::Tray(pid, key) => {
 +        Menu::Tray(_, key) => {
-@@ -126,5 +122 @@
+@@ -126,5 +138 @@
 -            let mut rows = vec![i(glyph, label, super::quick::toggle_pin(key.clone()))];
 -            if let Some(pid) = pid {
 -                rows.push(bad(g::STOP, tr("End task"), Act::EndProcess(*pid)));
 -            }
 -            rows
 +            vec![i(glyph, label, super::quick::toggle_pin(key.clone()))]
+@@ -164 +172 @@
+-    let w = v.iter().flatten().map(|i| sh.measure(&i.label, 13.0, if i.glyph == QUESTION { 600 } else { 400 }, None).0 - if i.glyph == QUESTION { 28.0 } else { 0.0 });
++    let w = v.iter().flatten().map(|i| sh.measure(&i.label, 14.0, if i.glyph == QUESTION { 600 } else { 400 }, None).0 - if i.glyph == QUESTION { 28.0 } else { 0.0 });
+@@ -188 +196 @@
+-            ui.p.icon(i.glyph, place, 14.0, if i.bad { c.bad } else { c.dim });
++            ui.p.icon(i.glyph, place, 16.0, if i.bad { c.bad } else { c.dim });
+@@ -191 +199 @@
+-        ui.text(&i.label, q, 13.0, 400, col);
++        ui.text(&i.label, q, 14.0, 400, col);
 --- a/crates/shell/src/views/mod.rs
 +++ b/crates/shell/src/views/mod.rs
 @@ -9,0 +10 @@
@@ -3647,7 +3760,7 @@
 @@ -173,2 +183,2 @@
 -        What::Settings(_) => (settings::W.min(ctx.w - 24.0), settings::H.min(ctx.h - 90.0)),
 -        What::Welcome(_) => welcome::SIZE,
-+        What::Settings(_) => (settings::W.min(ctx.w - 24.0), settings::H.min(ctx.h - if ctx.h<560. {32.}else{90.})),
++        What::Settings(_) => { let r = settings::frame(st, ctx); (r.w, r.h) },
 +        What::Welcome(_) => (welcome::SIZE.0.min(ctx.w-24.),welcome::SIZE.1.min(ctx.h-24.)),
 @@ -195 +205 @@
 -        _ => 28.0,
@@ -3758,6 +3871,11 @@
 @@ -245 +259 @@
 -fn shortcuts(ui: &mut Ui, mut a: Rect) {
 +fn shortcuts(ui: &mut Ui, mut a: Rect,h:f32) {
+@@ -255,2 +269,2 @@
+-        (g::PICTURE, tr("Screenshot"), None, Act::Url("ms-screenclip:".into())),
+-        (g::PICKER, tr("Colour picker"), None, Act::ColorPicker),
++        (g::PICTURE, tr("Background"), None, Act::Url("ms-settings:personalization-background".into())),
++        (g::PICKER, tr("Colors"), None, Act::Url("ms-settings:personalization-colors".into())),
 @@ -263 +277 @@
 -        for r in a.cut_top(66.0).columns(4, 8.0) {
 +        for r in a.cut_top(h).columns(4, 8.0) {
@@ -3875,7 +3993,20 @@
 -use smooth_core::date::minutes;
 @@ -9 +7,0 @@
 -use smooth_core::release::Version;
-@@ -39,25 +37,40 @@
+@@ -14,2 +12,10 @@
+-pub const W: f32 = 880.0;
+-pub const H: f32 = 620.0;
++#[path="settings_layout.rs"]
++mod settings_layout;
++
++pub fn frame(st: &State, ctx: Ctx) -> Rect {
++    let (x, y, w, h) = settings_layout::bounds(
++        (ctx.w, ctx.h), st.cfg.bar.edge == Edge::Bottom, crate::layout::MARGIN,
++        super::bar::TOAST_H, crate::layout::GAP,
++    );
++    rect(x, y, w, h)
++}
+@@ -39,25 +45,40 @@
 -    let mut nav = a.cut_left(NAV).inset(12.0, 14.0);
 -    let mut top = nav.cut_top(46.0);
 -    top.cut_left(8.0);
@@ -3941,38 +4072,38 @@
 +    }
 +    ui.p.fill(rect(a.x,a.y+16.,1./ui.p.scale,a.h-32.),0.,c.line);
 +    let mut a=a.inset(if a.w<580. {14.}else{24.},16.);
-@@ -65 +78,3 @@
+@@ -65 +86,3 @@
 -    ui.icon_button(head.cut_right(34.0).center(32.0, 32.0), g::CLOSE, tr("Close"), Act::Close);
 +    let exit=head.cut_right(34.0).center(32.0,32.0);
 +    ui.lens(exit,16.,c.card);
 +    ui.icon_button(exit,g::CLOSE,tr("Close"),Act::Close);
-@@ -103 +118,3 @@
+@@ -103 +126,3 @@
 -        let r = self.a.cut_top(if sub.is_empty() { 50.0 } else { 62.0 }).inset(0.0, 3.0);
 +        let narrow=self.a.w-2.*ROW_PAD-ctl<158. && ctl>54.;
 +        let h=if sub.is_empty(){50.}else{62.};
 +        let r=self.a.cut_top(h+if narrow {40.}else{0.}).inset(0.,3.);
-@@ -108,3 +125,3 @@
+@@ -108,3 +133,3 @@
 -        self.ui.p.fill(r, ROW_RADIUS, c.card);
 -        let q = r.inset(ROW_PAD, 0.0);
 -        let w = q.w - ctl - 14.0;
 +        self.ui.card(r);
 +        let q = r.inset(ROW_PAD, 0.0).cut_top(h-6.);
 +        let w = if narrow {q.w} else {(q.w-ctl-14.).max(1.)};
-@@ -117 +134 @@
+@@ -117 +142 @@
 -        Some(r)
 +        Some(if narrow {rect(r.x,r.bottom()-46.,r.w,42.)} else {r})
-@@ -123 +140 @@
+@@ -123 +148 @@
 -        if let Some(r) = self.card(title, sub, 44.0) {
 +        if let Some(r) = self.card(title, sub, smooth_compose::switch::WIDTH) {
-@@ -132 +149,2 @@
+@@ -132 +157,2 @@
 -        let w = (w * items.len() as f32).min((self.a.w - 2.0 * ROW_PAD) * 0.62);
 +        let limit=(self.a.w - 2.0 * ROW_PAD).max(1.);
 +        let w = (w * items.len() as f32).min(if limit<475. {limit}else{limit*0.64});
-@@ -213,2 +231 @@
+@@ -213,2 +239 @@
 -            l.switch(tr("Start with Windows"), "", st.autostart, Act::Autostart(!st.autostart));
 -            l.toggle(tr("Replace the taskbar"), tr("The Windows taskbar hides while this runs"), cfg.general.replace_taskbar, |c| c.general.replace_taskbar ^= true);
 +            l.toggle(tr("Replace the taskbar"), "Applies after you confirm Replace taskbar", cfg.general.replace_taskbar, |c| c.general.replace_taskbar ^= true);
-@@ -222,2 +239,9 @@
+@@ -222,2 +247,9 @@
 -                tr("Live blurs what is behind; wallpaper costs less"),
 -                picks!(cfg.look.glass, look.glass; tr("Live") => Glass::Live, tr("Wallpaper") => Glass::Wallpaper, tr("Solid") => Glass::Solid),
 +                match cfg.look.glass {
@@ -3984,15 +4115,15 @@
 +                    Glass::Solid => "Use opaque surfaces",
 +                },
 +                picks!(cfg.look.glass, look.glass; tr("Live") => Glass::Live, "Regular" => Glass::Wallpaper, "Clear" => Glass::Clear, tr("Solid") => Glass::Solid),
-@@ -233,0 +258 @@
+@@ -233,0 +266 @@
 +            l.toggle("Audio visualizer", "Sample playback levels when the waveform is visible", cfg.look.audio_levels, |c| c.look.audio_levels ^= true);
-@@ -264 +289,4 @@
+@@ -264 +297,4 @@
 -            l.button(tr("Tray icons"), "", tr("Choose"), Act::Open(What::Quick(Quick::Tray)));
 +            if st.replacing {
 +                let label=if st.reveal_tray {"Hide"} else {"Show"};
 +                l.button("Windows taskbar", "Use the original notification area", label, Act::ToggleTaskbar);
 +            }
-@@ -382,9 +410 @@
+@@ -382,9 +418 @@
 -            let (now, sub) = match (cfg.ai.claude, st.claude_ready, st.found.claude) {
 -                (true, true, _) => (Claude::Code, tr("Connected: limits update while you use it")),
 -                (true, _, true) => (Claude::App, tr("Claude Code also tells when limits start over")),
@@ -4003,13 +4134,13 @@
 -            ways.retain(|w| w.1 != Claude::App || st.found.claude);
 -            l.choose("Claude", sub, &ways.into_iter().map(|(n, c)| (n.to_string(), now == c, Act::Claude(c))).collect::<Vec<_>>());
 +            l.toggle("Claude", "Read local usage limits from the Claude app", cfg.ai.claude, |c| c.ai.claude ^= true);
-@@ -463 +483 @@
+@@ -463 +491 @@
 -            l.note(tr("Login codes are forgotten when Smooth closes, unless you pin one. Notifications are only read while the home panel, the pill or login codes need them."));
 +            l.note("Unpinned codes are forgotten on exit. Windows controls notification access.");
-@@ -466 +486 @@
+@@ -466 +494 @@
 -            l.note(tr("GitHub is asked for new versions, unless you switch that off. The rest only if you switch it on: weather (Open-Meteo), calendars at the addresses you add, public contributions from GitHub. Web searches open in your browser."));
 +            l.note("Optional weather, calendars, public contributions and custom feeds contact the providers you choose. Web searches open in your browser.");
-@@ -471,12 +491 @@
+@@ -471,12 +499 @@
 -            let u = &st.update;
 -            let title = format!("{} {}", tr("Version"), Version::own());
 -            let last = || u.looked.map_or(String::new(), |t| tr("looked at {}").replace("{}", &st.clock(minutes(t))));
@@ -4023,20 +4154,20 @@
 -            }
 -            l.toggle(tr("Look for new versions"), tr("Asks GitHub a few times a day; nothing is installed by itself"), cfg.general.updates, |c| c.general.updates ^= true);
 +            l.note("LiquidDroid Shell based on Smooth 0.6. Source and licenses are included in this package.");
-@@ -498 +507,3 @@
+@@ -498 +515,3 @@
 -    let mut x = q.right();
 +    let pitch=(q.w/choices.len() as f32).min(31.);
 +    let side=pitch.min(26.);
 +    let mut x=q.right();
-@@ -500,2 +511,2 @@
+@@ -500,2 +519,2 @@
 -        let r = rect(x - 28.0, q.cy() - 13.0, 26.0, 26.0);
 -        x -= 31.0;
 +        let r=rect(x-pitch,q.cy()-13.,pitch,26.).center(side,side);
 +        x-=pitch;
-@@ -509 +520 @@
+@@ -509 +528 @@
 -        l.ui.p.circle(r.cx(), r.cy(), 10.0, col);
 +        l.ui.p.circle(r.cx(),r.cy(),side*0.385,col);
-@@ -514 +525 @@
+@@ -514 +533 @@
 -            l.ui.p.ring(r.cx(), r.cy(), 12.6, 1.8, 1.0, c.text, c.text);
 +            l.ui.p.ring(r.cx(),r.cy(),side*0.47,1.8, 1.0, c.text, c.text);
 --- a/crates/shell/src/views/start.rs
@@ -4417,3 +4548,120 @@
 @@ -495,0 +497,2 @@
 +        if pid == 0 {return None;}
 +        let _ = AllowSetForegroundWindow(pid);
+--- a/crates/shell/src/pick.rs
++++ b/crates/shell/src/pick.rs
+@@ -1,3 +1 @@
+-//! Picking a file, and picking a colour from the screen.
+-use crate::jobs::{Link, Msg};
+-use smooth_core::color::Color;
++//! Choose an icon file. Never read a desktop pixel.
+@@ -5 +2,0 @@
+-use std::sync::atomic::{AtomicI64, AtomicU8, Ordering::SeqCst};
+@@ -7,2 +3,0 @@
+-use windows::Win32::Foundation::*;
+-use windows::Win32::Graphics::Gdi::*;
+@@ -10 +4,0 @@
+-use windows::Win32::UI::Input::KeyboardAndMouse::VK_ESCAPE;
+@@ -13 +6,0 @@
+-use windows::Win32::UI::WindowsAndMessaging::*;
+@@ -27,93 +19,0 @@
+-
+-/// Where the pointer is while a colour is being picked: x above, y below.
+-static AT: AtomicI64 = AtomicI64::new(0);
+-static STATE: AtomicU8 = AtomicU8::new(IDLE);
+-const IDLE: u8 = 0;
+-const LOOKING: u8 = 1;
+-const TAKEN: u8 = 2;
+-const DROPPED: u8 = 3;
+-
+-fn under(x: i32, y: i32) -> Color {
+-    unsafe {
+-        let dc = GetDC(None);
+-        let c = GetPixel(dc, x, y).0;
+-        ReleaseDC(None, dc);
+-        smooth_core::color::rgb((c & 0xff) << 16 | (c & 0xff00) | (c >> 16 & 0xff))
+-    }
+-}
+-fn finish(state: u8) -> LRESULT {
+-    STATE.store(state, SeqCst);
+-    unsafe { PostQuitMessage(0) };
+-    LRESULT(1)
+-}
+-// Reading a pixel can take a whole frame, and every movement of the mouse waits for this
+-// function. So it only writes down where the pointer is.
+-unsafe extern "system" fn mouse(code: i32, w: WPARAM, l: LPARAM) -> LRESULT {
+-    unsafe {
+-        if code == HC_ACTION as i32 && STATE.load(SeqCst) == LOOKING {
+-            let p = (*(l.0 as *const MSLLHOOKSTRUCT)).pt;
+-            AT.store((p.x as i64) << 32 | p.y as u32 as i64, SeqCst);
+-            match w.0 as u32 {
+-                // Both the press and the release are ours, so nothing under the pointer is clicked.
+-                WM_LBUTTONDOWN | WM_RBUTTONDOWN => return LRESULT(1),
+-                WM_LBUTTONUP => return finish(TAKEN),
+-                WM_RBUTTONUP => return finish(DROPPED),
+-                _ => {}
+-            }
+-        }
+-        CallNextHookEx(None, code, w, l)
+-    }
+-}
+-unsafe extern "system" fn keys(code: i32, w: WPARAM, l: LPARAM) -> LRESULT {
+-    unsafe {
+-        if code == HC_ACTION as i32 && (*(l.0 as *const KBDLLHOOKSTRUCT)).vkCode == VK_ESCAPE.0 as u32 {
+-            return finish(DROPPED);
+-        }
+-        CallNextHookEx(None, code, w, l)
+-    }
+-}
+-
+-/// Follow the pointer until a click, Esc or the right button.
+-pub fn colour(link: &Link) {
+-    if STATE.compare_exchange(IDLE, LOOKING, SeqCst, SeqCst).is_err() {
+-        return;
+-    }
+-    let (x, y) = smooth_platform::util::cursor();
+-    AT.store((x as i64) << 32 | y as u32 as i64, SeqCst);
+-    smooth_platform::util::thread("colour hook", || unsafe {
+-        let hooks = [SetWindowsHookExW(WH_MOUSE_LL, Some(mouse), None, 0), SetWindowsHookExW(WH_KEYBOARD_LL, Some(keys), None, 0)];
+-        if hooks.iter().all(|h| h.is_ok()) {
+-            let mut m = MSG::default();
+-            while GetMessageW(&mut m, None, 0, 0).as_bool() {}
+-        } else {
+-            STATE.store(DROPPED, SeqCst);
+-        }
+-        for h in hooks.into_iter().flatten() {
+-            let _ = UnhookWindowsHookEx(h);
+-        }
+-    });
+-    let link = link.clone();
+-    smooth_platform::util::thread("colour", move || {
+-        let mut last = None;
+-        loop {
+-            let state = STATE.load(SeqCst);
+-            let at = AT.load(SeqCst);
+-            let (x, y) = ((at >> 32) as i32, at as i32);
+-            if state == DROPPED {
+-                link.send(Msg::Picked(None));
+-                break;
+-            }
+-            // What is under a resting pointer may change as well.
+-            let now = (under(x, y), x, y, state == TAKEN);
+-            if last != Some(now) {
+-                last = Some(now);
+-                link.send(Msg::Picked(last));
+-            }
+-            if state == TAKEN {
+-                break;
+-            }
+-            std::thread::sleep(std::time::Duration::from_millis(12));
+-        }
+-        STATE.store(IDLE, SeqCst);
+-    });
+-}
+--- a/crates/shell/src/views/widgets.rs
++++ b/crates/shell/src/views/widgets.rs
+@@ -485 +485,3 @@
+-        ui.spot(r, &w.title, 15.0, Act::Window(w.hwnd)).role = Role::Radio(on);
++        let s = ui.spot(r, &w.title, 15.0, Act::Window(w.hwnd));
++        s.role = Role::Radio(on);
++        s.alt = Act::Open(What::Menu(Menu::Arrange(w.hwnd, w.pid)));

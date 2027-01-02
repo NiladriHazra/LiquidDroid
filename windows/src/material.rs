@@ -1,4 +1,4 @@
-//! Material for the utility's own native Apply button only. GDI draws the
+//! Material for the utility's primary native buttons. GDI draws the
 //! system-font label and focus ring afterward at the actual monitor DPI.
 use rune_motion::{Spring, SpringTrack};
 
@@ -34,6 +34,8 @@ pub struct Button {
     pub face: u32,
     pub accent: u32,
     pub pressed: bool,
+    pub hovered: bool,
+    pub primary: bool,
 }
 impl Button {
     // COLORREF inputs, opaque BGRA output. Never read a window's pixels.
@@ -42,7 +44,7 @@ impl Button {
         let scale = self.dpi.max(48) as f32 / 96.;
         let w = self.width as f32 / (scale * 2.);
         let h = self.height as f32 / (scale * 2.);
-        let radius = 6f32.min(h).min(w);
+        let radius = (h * 0.84).min(w);
         let mut bits = vec![0; self.width * self.height];
         for (i, pixel) in bits.iter_mut().enumerate() {
             let x = (i % self.width) as f32 + 0.5;
@@ -68,9 +70,16 @@ impl Button {
             let z = (u * 9. - nx * lip).clamp(0., 9.);
             let k = (z as usize).min(8);
             let wave = row[k] + (row[k + 1] - row[k]) * (z - k as f32);
-            let shine = edge * (0.16 + 0.57 * key.max(0.)) + wave * lip * 0.24;
+            let shine = edge * (0.16 + 0.57 * key.max(0.))
+                + wave * lip * 0.24
+                + if self.hovered { 0.04 + lip * 0.08 } else { 0. };
             let shade = (if self.pressed { 0.16 } else { 0. }) + edge * 0.24 * (-key).max(0.);
-            let tint = 0.21 + wave * 0.09 + lip * 0.20 + (y / h) * 0.06;
+            let tint = if self.primary {
+                0.21 + wave * 0.09 + lip * 0.20 + (y / h) * 0.06
+            } else {
+                0.05 + wave * 0.035 + lip * 0.15
+            };
+            let tint = tint + if self.hovered { 0.09 } else { 0. };
             for n in 0..3 {
                 let face = ((self.face >> (n * 8)) & 255) as f32;
                 let accent = ((self.accent >> (n * 8)) & 255) as f32;
@@ -108,6 +117,8 @@ mod tests {
                 face: 0xf0f0f0,
                 accent: 0xd77800,
                 pressed: false,
+                hovered: false,
+                primary: true,
             };
             let l = Light::default();
             let image = b.paint(&l, 0.);
@@ -119,6 +130,50 @@ mod tests {
             assert!(green(b.height / 2 * b.width + mid) >= 180);
             let pressed = Button { pressed: true, ..b };
             assert_ne!(image, pressed.paint(&l, 0.));
+        }
+    }
+
+    #[test]
+    fn action_text_has_contrast_in_both_palettes_during_hover_and_press() {
+        // BGRA output, sRGB relative luminance. Sample the central label area.
+        fn luma(rgb: u32) -> f64 {
+            let channel = |shift: u32| {
+                let x = f64::from((rgb >> shift) & 255) / 255.;
+                if x <= 0.04045 {
+                    x / 12.92
+                } else {
+                    ((x + 0.055) / 1.055).powf(2.4)
+                }
+            };
+            channel(16) * 0.2126 + channel(8) * 0.7152 + channel(0) * 0.0722
+        }
+        for (face, accent, text) in [
+            (0xfaf7f5, 0xda6900, 0x161d24),
+            (0x251f1c, 0xffaf59, 0xf6f8fa),
+        ] {
+            for primary in [false, true] {
+                for (hovered, pressed) in [(false, false), (true, false), (true, true)] {
+                    let b = Button {
+                        width: 176,
+                        height: 36,
+                        dpi: 96,
+                        face,
+                        accent,
+                        hovered,
+                        pressed,
+                        primary,
+                    };
+                    let pixels = b.paint(&Light::default(), 0.);
+                    let ink = luma(text);
+                    for y in 10..26 {
+                        for x in 24..152 {
+                            let bg = luma(pixels[y * 176 + x]);
+                            let ratio = (ink.max(bg) + 0.05) / (ink.min(bg) + 0.05);
+                            assert!(ratio >= 4.5, "contrast {ratio} on {face:x} at {x},{y}");
+                        }
+                    }
+                }
+            }
         }
     }
 }
