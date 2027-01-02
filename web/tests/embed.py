@@ -1,5 +1,8 @@
 """Test the public API in a clean page without the studio's own UI or event handling."""
 from argparse import ArgumentParser
+from io import BytesIO
+
+from PIL import Image
 from playwright.sync_api import sync_playwright
 from render_checks import BROWSERS, launch, virtual_clock, watch_renderer
 
@@ -123,6 +126,19 @@ def exercise(page, url):
     ]:
         page.evaluate("([calendarSelection,value])=>control.configure({calendarSelection,value})", [kind, initial])
         wait_value(expected, "calendar")
+        if kind == "multiple":
+            # The dark accent is pale blue. The selected digit must resolve
+            # to dark ink in the actual paint, including in multiple mode.
+            date = page.get_by_role("gridcell", name="Tuesday, February 29, 2028")
+            page.wait_for_function("""() => document.querySelectorAll(
+                '[role=gridcell][aria-selected=true]').length===2""")
+            box = date.bounding_box()
+            x, y = box["x"]+box["width"]/2, box["y"]+box["height"]/2
+            sample = page.screenshot(scale="css", clip={"x": x-8, "y": y-6, "width": 16, "height": 12})
+            pixels = Image.open(BytesIO(sample)).convert("RGB")
+            colors = pixels.getcolors()
+            assert colors and max(colors)[1] == (120, 189, 255), colors
+            assert min(max(rgb) for _, rgb in colors) < 64, "Pale date ink on the dark-mode accent"
         page.evaluate("control.setValue('')")
         wait_value("", "calendar")
     page.evaluate("control.show('search', {value:'Alpine'})")

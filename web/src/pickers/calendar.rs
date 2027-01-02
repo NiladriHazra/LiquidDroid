@@ -230,7 +230,7 @@ impl Studio {
                 let mut hit = el().size(col_w, row_h).center().radius(cell * 0.5);
                 let strong = marked && (!state.range_preview || selected);
                 let color = if strong {
-                    if g.dark && !multiple {
+                    if g.dark {
                         Color::BLACK
                     } else {
                         Color::WHITE
