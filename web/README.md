@@ -21,6 +21,7 @@ Open [the Web gallery](http://127.0.0.1:4521/) in a browser. Use `--port 4522` i
 - **Timer** sets hours, minutes and seconds. **Countdown** moves in five-minute steps. Set `durationStyle: 'wheels'` to use these pickers or `'clock'` to start, pause and reset the clock.
 - In **Calendar**, tap the month and year to switch to wheels. Browse with the pointer or arrow keys and press Escape to return to the days. Changing the month keeps the bound date until you select a day.
 - On **Date & Time**, drag the day, hour, minute or AM/PM independently. Use `dateStyle: 'inline'` to show the calendar and time together. The calendar also supports multiple dates and inclusive ranges with `calendarSelection`.
+- Append `/code` to a Studio component link to open its example directly, such as `#/dock/code` or `#/glass-tabs/code`. You can read and save the code before loading WebAssembly. Choose **Live** to start the preview.
 - In **Code**, choose **JS** for runnable JavaScript. The Rust tab shows the source in its module context. The Compose tab uses Android APIs.
 - Local photos are decoded in your browser. The example generator leaves them out of the snippet.
 

@@ -187,6 +187,18 @@ def check(page, url):
         assert search.evaluate("field=>field.oninput===null && field.value===''")
         example("tabs")
     assert not [p for p in media if p.endswith(".wasm")]
+    # Open every code link without starting the preview or a Wasm
+    # download. The chosen component must have its own working example.
+    for key in catalog:
+        page.evaluate("id => location.hash = '#/' + id + '/code'", key)
+        example_code = page.locator(f'body.source-mode[data-page="{key}"] #code pre code')
+        example_code.wait_for()
+        source = example_code.inner_text()
+        binding = 'surface' if key.startswith('glass-') else 'react'
+        assert 'export default function Example' in source and f'liquiddroid-web/{binding}' in source, key
+        assert page.locator('#example-file').is_enabled(), key
+        assert page.locator('#code-tab').get_attribute('aria-selected') == 'true', key
+    assert not [p for p in media if p.endswith(".wasm")]
     # A standalone visit above keeps demo.html links. Inside the landing
     # page, follow a real card out to the parent router and retain the embed.
     address = url.split("#")[0].rstrip("/") + "/host.html"
@@ -201,6 +213,22 @@ def check(page, url):
     cards.first.click()
     page.wait_for_url(address + links[0][1])
     assert cards.count() == 32
+    child = page.frame_locator("iframe")
+    page.evaluate("""() => {
+        window.views=[]
+        window.addEventListener('message',e=>{
+          if(e.source===frames[0] && e.data?.type==='liquiddroid-tab') views.push(e.data.view)
+        })
+        frames[0].postMessage({type:'liquiddroid-show',id:'dock',view:'code'},location.origin)
+    }""")
+    child.locator('body.source-mode[data-page=dock] #code pre code').wait_for()
+    assert not [p for p in media if p.endswith(".wasm")]
+    child.locator('#preview-tab').click()
+    child.locator('#scene.ready').wait_for(timeout=60000)
+    child.locator('#code-tab').click()
+    page.wait_for_function("views.length===2")
+    assert page.evaluate("views") == ['preview','code']
+    assert page.evaluate("frames[0].location.hash") == '#/dock/code'
     assert not errors, errors
     print("Gallery structure, filters, preview loading and reduced motion passed. Video playback", playable)
 
