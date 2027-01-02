@@ -111,6 +111,37 @@ def exercise(page, url):
     expect_value("popover", False)
     print("OK archive, cancel, anchored popover and Escape", flush=True)
 
+    # Cancel once during the entrance, then complete a destructive action.
+    # Late Escape or another tap on the outgoing sheet cannot roll it back.
+    show("alert", False, reducedMotion=False)
+    tap("button", "Delete photo")
+    role("button", "Cancel").wait_for(state="attached")
+    page.keyboard.press("Escape")
+    role("button", "Delete").wait_for(state="detached")
+    expect_value("alert", False)
+    tap("button", "Delete photo")
+    role("button", "Delete").wait_for(state="attached")
+    page.wait_for_timeout(420)
+    tap("button", "Delete")
+    expect_value("alert", True)
+    page.keyboard.press("Escape")
+    role("button", "Delete").wait_for(state="detached")
+    expect_value("alert", True)
+    tap("button", "Undo delete")
+    expect_value("alert", False)
+    set_value("alert", True)
+    role("button", "Undo delete").wait_for(state="attached")
+    set_value("alert", False)
+    for key in ["actions", "menu-item", "menu-separator"]:
+        show(key, -1)
+        set_value(key, 1)
+        set_value(key, -1)
+    for key in ["popover", "sheet"]:
+        show(key, False)
+        set_value(key, True)
+        set_value(key, False)
+    print("OK interrupted confirmation, Delete, undo and controlled overlays", flush=True)
+
     show("search", "", reducedMotion=False)
     role("button", "Big Sur").wait_for(state="attached")
     assert not role("button", "Carmel").count()

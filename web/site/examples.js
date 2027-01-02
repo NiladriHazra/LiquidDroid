@@ -36,7 +36,7 @@ export const instructions = {
   'tab-host': 'Move between four collections with the dock or open Search.',
   scaffold: 'Scroll the recordings and switch tabs while the navigation stays in reach.',
   list: 'Scroll the field recordings and choose a track.',
-  alert: 'Confirm or cancel deleting a sample photo. Your files stay untouched.',
+  alert: 'Delete the sample photo, cancel, or undo the deletion.',
   sheet: 'Open the recording details and drag the sheet to change its height.',
   menu: 'Choose a sort order from the floating menu.',
   'menu-item': 'Open the recording menu to pick an action.',

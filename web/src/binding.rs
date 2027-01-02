@@ -353,7 +353,47 @@ impl Surface {
                     d.picked = n >= 0.;
                 }
                 "icon" if d.mobile => d.selected = usize::from(n != 0.),
-                "menu-item" if d.mobile => d.selected = (n as usize).min(1),
+                "alert" => {
+                    let deleted = n != 0.;
+                    if d.picked == deleted {
+                        return false;
+                    }
+                    d.picked = deleted;
+                    d.modal.set(false);
+                }
+                "popover" => {
+                    let visible = n != 0.;
+                    if d.modal.is_visible() == visible {
+                        return false;
+                    }
+                    d.modal.set(visible);
+                    tx.wake_after(Duration::ZERO);
+                }
+                "sheet" => {
+                    let visible = n != 0.;
+                    if (d.sheet.target() != Detent::Closed) == visible {
+                        return false;
+                    }
+                    if visible {
+                        d.sheet.show(Detent::Medium);
+                    } else {
+                        d.sheet.dismiss();
+                    }
+                    tx.wake_after(Duration::ZERO);
+                }
+                "menu-item" | "menu-separator" | "actions" => {
+                    let last = if d.id == "menu-separator" || d.mobile {
+                        1
+                    } else {
+                        2
+                    };
+                    let next = (n as usize).min(last);
+                    if d.selected == next && d.picked == (n >= 0.) {
+                        return false;
+                    }
+                    d.selected = next;
+                    d.picked = n >= 0.;
+                }
                 "dock" | "tab-host" | "scaffold" => {
                     let last = if d.mobile && d.id == "tab-host" { 1 } else { 3 };
                     let next = (n as usize).min(last);
@@ -474,8 +514,9 @@ impl Surface {
                     }
                     d.selected = next;
                 }
-                "icon" | "material" | "native" | "portable" | "select" | "menu" | "menu-item"
-                | "menu-separator" | "wallpaper" => d.selected = (n as usize).min(2),
+                "icon" | "material" | "native" | "portable" | "select" | "menu" | "wallpaper" => {
+                    d.selected = (n as usize).min(2)
+                }
                 _ => d.on = n != 0.,
             }
             true

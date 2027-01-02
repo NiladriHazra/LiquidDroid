@@ -2,6 +2,11 @@ use super::scenes::{caption, stack};
 use super::*;
 
 fn choose(s: &mut Studio, choice: Option<usize>) {
+    // Closing retains the painted panel until its last frame. A late tap
+    // during that interval must not overwrite the completed selection.
+    if !s.demo.modal.is_visible() {
+        return;
+    }
     if let Some(i) = choice {
         s.demo.selected = if s.demo.id == "menu-separator" && i == 2 {
             0
@@ -16,7 +21,9 @@ fn dismiss(s: &mut Studio) {
     s.demo.modal.set(false);
 }
 fn present(s: &mut Studio) {
-    if s.demo.id == "sheet" {
+    if s.demo.id == "alert" && s.demo.picked {
+        s.demo.picked = false;
+    } else if s.demo.id == "sheet" {
         s.demo.sheet.show(Detent::Medium);
     } else {
         s.demo.modal.set(true);
@@ -39,7 +46,7 @@ impl Studio {
         let title = match id {
             "alert" => {
                 if d.picked {
-                    "Photo deleted"
+                    "Undo delete"
                 } else {
                     "Delete photo"
                 }
@@ -75,7 +82,22 @@ impl Studio {
             Emphasis::Regular,
             present,
         );
-        let trigger = if d.mobile {
+        let trigger = if id == "alert" && d.picked {
+            // Report the outcome and keep a real action under the same key,
+            // so keyboard focus can return to the invoking control.
+            let t = 1. - d.modal.progress();
+            col()
+                .w(w)
+                .gap(12.)
+                .items_center()
+                .scale(if g.reduced_motion {
+                    1.
+                } else {
+                    0.94 + 0.06 * t
+                })
+                .child(label("Photo deleted", 17., 560., g.ink()).role("status"))
+                .child(trigger)
+        } else if d.mobile {
             match id {
                 "select" => super::scenes::card(
                     g,
@@ -172,8 +194,12 @@ impl Studio {
                 "Cancel",
                 Emphasis::Destructive,
                 |s: &mut Studio, yes| {
-                    s.demo.picked = yes;
-                    dismiss(s);
+                    if s.demo.modal.is_visible() {
+                        if yes {
+                            s.demo.picked = true;
+                        }
+                        dismiss(s);
+                    }
                 },
             ),
             "actions" if d.mobile => g.action_sheet(
@@ -210,16 +236,18 @@ impl Studio {
                 )
                 .opacity(t)
             }
-            "popover" => g.popover(
-                b,
-                a,
-                [w.min(220.), 116.],
-                "Recording format",
-                stack(w.min(220.) - 30.)
-                    .child(caption(g, "Stereo · 48 kHz"))
-                    .child(g.button("done", "Done", w.min(130.), Emphasis::Regular, dismiss)),
-                dismiss,
-            ),
+            "popover" => g
+                .popover(
+                    b,
+                    a,
+                    [w.min(220.), 116.],
+                    "Recording format",
+                    stack(w.min(220.) - 30.)
+                        .child(caption(g, "Stereo · 48 kHz"))
+                        .child(g.button("done", "Done", w.min(130.), Emphasis::Regular, dismiss)),
+                    dismiss,
+                )
+                .opacity(t),
             _ => {
                 let mut entries = options.map(MenuItem::new);
                 if id == "menu-item" && d.mobile {
