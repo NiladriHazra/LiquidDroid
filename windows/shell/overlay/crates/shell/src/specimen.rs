@@ -168,7 +168,7 @@ pub(super) fn desktop(
     if let Some(what) = panel.filter(|_| grown.is_none()) {
         let sz = size(what, ctx);
         let r = if in_the_middle(what) {
-            layout::middle(ctx, sz)
+            crate::overlay::sheet(st, ctx, what, sz)
         } else {
             let owner = panel_owner(what).ok_or_else(invalid)?;
             let from = places

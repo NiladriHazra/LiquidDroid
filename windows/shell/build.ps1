@@ -11,6 +11,10 @@ rustc --edition 2024 --test crates/shell/src/views/home_layout.rs -o HomeLayout.
 if ($LASTEXITCODE -ne 0) { throw "Home layout compilation failed with exit $LASTEXITCODE." }
 ./HomeLayout.exe
 if ($LASTEXITCODE -ne 0) { throw "./HomeLayout.exe failed with exit $LASTEXITCODE." }
+rustc --edition 2024 --test crates/shell/src/views/settings_layout.rs -o SettingsLayout.exe
+if ($LASTEXITCODE -ne 0) { throw "Settings layout compilation failed with exit $LASTEXITCODE." }
+./SettingsLayout.exe
+if ($LASTEXITCODE -ne 0) { throw "./SettingsLayout.exe failed with exit $LASTEXITCODE." }
 rustc --edition 2024 --test crates/shell/src/views/switch_layout.rs -o SwitchLayout.exe
 if ($LASTEXITCODE -ne 0) { throw "Switch layout compilation failed with exit $LASTEXITCODE." }
 ./SwitchLayout.exe

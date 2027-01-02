@@ -2640,11 +2640,21 @@
 +            if !trial { taskbar::give_back(PATIENCE); }
 --- a/crates/shell/src/overlay.rs
 +++ b/crates/shell/src/overlay.rs
-@@ -261 +261,2 @@
+@@ -65,0 +66,9 @@
++}
++
++// Use the same position when rendering a new page, changing DPI and
++// composing an offscreen work-area fixture.
++pub fn sheet(st: &State, ctx: Ctx, what: &What, size: (f32, f32)) -> Rect {
++    match what {
++        What::Settings(_) => views::settings::frame(st, ctx),
++        _ => layout::middle(ctx, size),
++    }
+@@ -261 +270,2 @@
 -    pub fn restyle(&mut self, st: &State, motion: Motion, solid: bool, wall: Option<&Rc<Bitmap>>) -> Result<()> {
 +    pub fn restyle(&mut self, st: &State, motion: Motion, solid: bool, wall: Option<&Rc<Bitmap>>, edge: Option<&Rc<Bitmap>>, controls: Option<&smooth_compose::lens::Bands<Rc<Bitmap>>>) -> Result<()> {
 +        if solid || wall.is_none() { self.wall = None; }
-@@ -274,0 +276,8 @@
+@@ -274,0 +285,8 @@
 +        use smooth_compose::material::Finish;
 +        self.style.finish = match st.cfg.look.glass {
 +            smooth_core::config::Glass::Clear => Finish::Clear,
@@ -2653,16 +2663,19 @@
 +        };
 +        self.style.wallpaper = edge.cloned().filter(|_| !solid);
 +        self.style.controls = controls.cloned().filter(|_| !solid);
-@@ -309 +318,4 @@
+@@ -309 +327,4 @@
 -            Edge::Bottom => (m.x, m.y + m.h - h, m.x + m.w, m.y + m.h),
 +            Edge::Bottom => {
 +                let bottom = m.y + (self.ctx.h*self.scale).round() as i32;
 +                (m.x, bottom - h, m.x + m.w, bottom)
 +            },
-@@ -597 +609 @@
+@@ -413 +434 @@
+-                w if in_the_middle(w) => layout::middle(cx.ctx, s),
++                w if in_the_middle(w) => sheet(st, cx.ctx, w, s),
+@@ -597 +618 @@
 -            let y = if st.cfg.bar.edge == Edge::Bottom { self.m.h - strip } else { 0 };
 +            let y = if st.cfg.bar.edge == Edge::Bottom { (self.ctx.h*k).round() as i32 - strip } else { 0 };
-@@ -673,5 +685,6 @@
+@@ -673,5 +694,6 @@
 -        let mut slots = vec![Slot::Menu, Slot::Sheet, Slot::Pop];
 -        // An open panel covers its neighbours.
 -        let (open, rest): (Vec<_>, Vec<_>) = self.bar.iter().filter(|b| self.side.shows(b.0)).partition(|b| !matches!(b.1.what, What::Island(_)));
@@ -2674,7 +2687,7 @@
 +            .map(|b| Slot::Bar(b.0));
 +        let now=Instant::now();
 +        [Slot::Menu, Slot::Sheet, Slot::Pop].into_iter().chain(visible(true)).chain(visible(false)).find_map(|s| {
-@@ -683,2 +696,8 @@
+@@ -683,2 +705,8 @@
 -            let (lx, ly) = f.local(x, y).or_else(below)?;
 -            Some((s, f.page.hit(lx, ly)))
 +            let bounds=f.rect.contains(x,y);
@@ -2685,10 +2698,10 @@
 +            // during the transfer instead of sending it to the layer below.
 +            if !f.accepts(x,y,self.scale,now,projection){return Some((s,None));}
 +            Some((s,f.page.hit(lx,ly)))
-@@ -689 +708 @@
+@@ -689 +717 @@
 -        Some((f.page.spot(p)?, f.page.place(p)?.offset(f.rect.x, f.rect.y)))
 +        Some((f.page.spot(p)?,f.projection(self.scale,Instant::now()).screen(f.page.place(p)?)))
-@@ -708,0 +728,4 @@
+@@ -708,0 +737,4 @@
 +    }
 +
 +    pub fn trim(&mut self) {
@@ -3403,6 +3416,13 @@
 +        p.icon(glyph,r,r.h*0.58,Color::WHITE);
 +        return;
 +    }
+--- a/crates/shell/src/views/bar.rs
++++ b/crates/shell/src/views/bar.rs
+@@ -15,0 +16 @@
++pub const TOAST_H: f32 = 62.0;
+@@ -65 +66 @@
+-        Pill::Toast => 62.0,
++        Pill::Toast => TOAST_H,
 --- a/crates/shell/src/views/home.rs
 +++ b/crates/shell/src/views/home.rs
 @@ -11,3 +11,3 @@
@@ -3740,7 +3760,7 @@
 @@ -173,2 +183,2 @@
 -        What::Settings(_) => (settings::W.min(ctx.w - 24.0), settings::H.min(ctx.h - 90.0)),
 -        What::Welcome(_) => welcome::SIZE,
-+        What::Settings(_) => (settings::W.min(ctx.w - 24.0), settings::H.min(ctx.h - if ctx.h<560. {32.}else{90.})),
++        What::Settings(_) => { let r = settings::frame(st, ctx); (r.w, r.h) },
 +        What::Welcome(_) => (welcome::SIZE.0.min(ctx.w-24.),welcome::SIZE.1.min(ctx.h-24.)),
 @@ -195 +205 @@
 -        _ => 28.0,
@@ -3973,7 +3993,20 @@
 -use smooth_core::date::minutes;
 @@ -9 +7,0 @@
 -use smooth_core::release::Version;
-@@ -39,25 +37,40 @@
+@@ -14,2 +12,10 @@
+-pub const W: f32 = 880.0;
+-pub const H: f32 = 620.0;
++#[path="settings_layout.rs"]
++mod settings_layout;
++
++pub fn frame(st: &State, ctx: Ctx) -> Rect {
++    let (x, y, w, h) = settings_layout::bounds(
++        (ctx.w, ctx.h), st.cfg.bar.edge == Edge::Bottom, crate::layout::MARGIN,
++        super::bar::TOAST_H, crate::layout::GAP,
++    );
++    rect(x, y, w, h)
++}
+@@ -39,25 +45,40 @@
 -    let mut nav = a.cut_left(NAV).inset(12.0, 14.0);
 -    let mut top = nav.cut_top(46.0);
 -    top.cut_left(8.0);
@@ -4039,38 +4072,38 @@
 +    }
 +    ui.p.fill(rect(a.x,a.y+16.,1./ui.p.scale,a.h-32.),0.,c.line);
 +    let mut a=a.inset(if a.w<580. {14.}else{24.},16.);
-@@ -65 +78,3 @@
+@@ -65 +86,3 @@
 -    ui.icon_button(head.cut_right(34.0).center(32.0, 32.0), g::CLOSE, tr("Close"), Act::Close);
 +    let exit=head.cut_right(34.0).center(32.0,32.0);
 +    ui.lens(exit,16.,c.card);
 +    ui.icon_button(exit,g::CLOSE,tr("Close"),Act::Close);
-@@ -103 +118,3 @@
+@@ -103 +126,3 @@
 -        let r = self.a.cut_top(if sub.is_empty() { 50.0 } else { 62.0 }).inset(0.0, 3.0);
 +        let narrow=self.a.w-2.*ROW_PAD-ctl<158. && ctl>54.;
 +        let h=if sub.is_empty(){50.}else{62.};
 +        let r=self.a.cut_top(h+if narrow {40.}else{0.}).inset(0.,3.);
-@@ -108,3 +125,3 @@
+@@ -108,3 +133,3 @@
 -        self.ui.p.fill(r, ROW_RADIUS, c.card);
 -        let q = r.inset(ROW_PAD, 0.0);
 -        let w = q.w - ctl - 14.0;
 +        self.ui.card(r);
 +        let q = r.inset(ROW_PAD, 0.0).cut_top(h-6.);
 +        let w = if narrow {q.w} else {(q.w-ctl-14.).max(1.)};
-@@ -117 +134 @@
+@@ -117 +142 @@
 -        Some(r)
 +        Some(if narrow {rect(r.x,r.bottom()-46.,r.w,42.)} else {r})
-@@ -123 +140 @@
+@@ -123 +148 @@
 -        if let Some(r) = self.card(title, sub, 44.0) {
 +        if let Some(r) = self.card(title, sub, smooth_compose::switch::WIDTH) {
-@@ -132 +149,2 @@
+@@ -132 +157,2 @@
 -        let w = (w * items.len() as f32).min((self.a.w - 2.0 * ROW_PAD) * 0.62);
 +        let limit=(self.a.w - 2.0 * ROW_PAD).max(1.);
 +        let w = (w * items.len() as f32).min(if limit<475. {limit}else{limit*0.64});
-@@ -213,2 +231 @@
+@@ -213,2 +239 @@
 -            l.switch(tr("Start with Windows"), "", st.autostart, Act::Autostart(!st.autostart));
 -            l.toggle(tr("Replace the taskbar"), tr("The Windows taskbar hides while this runs"), cfg.general.replace_taskbar, |c| c.general.replace_taskbar ^= true);
 +            l.toggle(tr("Replace the taskbar"), "Applies after you confirm Replace taskbar", cfg.general.replace_taskbar, |c| c.general.replace_taskbar ^= true);
-@@ -222,2 +239,9 @@
+@@ -222,2 +247,9 @@
 -                tr("Live blurs what is behind; wallpaper costs less"),
 -                picks!(cfg.look.glass, look.glass; tr("Live") => Glass::Live, tr("Wallpaper") => Glass::Wallpaper, tr("Solid") => Glass::Solid),
 +                match cfg.look.glass {
@@ -4082,15 +4115,15 @@
 +                    Glass::Solid => "Use opaque surfaces",
 +                },
 +                picks!(cfg.look.glass, look.glass; tr("Live") => Glass::Live, "Regular" => Glass::Wallpaper, "Clear" => Glass::Clear, tr("Solid") => Glass::Solid),
-@@ -233,0 +258 @@
+@@ -233,0 +266 @@
 +            l.toggle("Audio visualizer", "Sample playback levels when the waveform is visible", cfg.look.audio_levels, |c| c.look.audio_levels ^= true);
-@@ -264 +289,4 @@
+@@ -264 +297,4 @@
 -            l.button(tr("Tray icons"), "", tr("Choose"), Act::Open(What::Quick(Quick::Tray)));
 +            if st.replacing {
 +                let label=if st.reveal_tray {"Hide"} else {"Show"};
 +                l.button("Windows taskbar", "Use the original notification area", label, Act::ToggleTaskbar);
 +            }
-@@ -382,9 +410 @@
+@@ -382,9 +418 @@
 -            let (now, sub) = match (cfg.ai.claude, st.claude_ready, st.found.claude) {
 -                (true, true, _) => (Claude::Code, tr("Connected: limits update while you use it")),
 -                (true, _, true) => (Claude::App, tr("Claude Code also tells when limits start over")),
@@ -4101,13 +4134,13 @@
 -            ways.retain(|w| w.1 != Claude::App || st.found.claude);
 -            l.choose("Claude", sub, &ways.into_iter().map(|(n, c)| (n.to_string(), now == c, Act::Claude(c))).collect::<Vec<_>>());
 +            l.toggle("Claude", "Read local usage limits from the Claude app", cfg.ai.claude, |c| c.ai.claude ^= true);
-@@ -463 +483 @@
+@@ -463 +491 @@
 -            l.note(tr("Login codes are forgotten when Smooth closes, unless you pin one. Notifications are only read while the home panel, the pill or login codes need them."));
 +            l.note("Unpinned codes are forgotten on exit. Windows controls notification access.");
-@@ -466 +486 @@
+@@ -466 +494 @@
 -            l.note(tr("GitHub is asked for new versions, unless you switch that off. The rest only if you switch it on: weather (Open-Meteo), calendars at the addresses you add, public contributions from GitHub. Web searches open in your browser."));
 +            l.note("Optional weather, calendars, public contributions and custom feeds contact the providers you choose. Web searches open in your browser.");
-@@ -471,12 +491 @@
+@@ -471,12 +499 @@
 -            let u = &st.update;
 -            let title = format!("{} {}", tr("Version"), Version::own());
 -            let last = || u.looked.map_or(String::new(), |t| tr("looked at {}").replace("{}", &st.clock(minutes(t))));
@@ -4121,20 +4154,20 @@
 -            }
 -            l.toggle(tr("Look for new versions"), tr("Asks GitHub a few times a day; nothing is installed by itself"), cfg.general.updates, |c| c.general.updates ^= true);
 +            l.note("LiquidDroid Shell based on Smooth 0.6. Source and licenses are included in this package.");
-@@ -498 +507,3 @@
+@@ -498 +515,3 @@
 -    let mut x = q.right();
 +    let pitch=(q.w/choices.len() as f32).min(31.);
 +    let side=pitch.min(26.);
 +    let mut x=q.right();
-@@ -500,2 +511,2 @@
+@@ -500,2 +519,2 @@
 -        let r = rect(x - 28.0, q.cy() - 13.0, 26.0, 26.0);
 -        x -= 31.0;
 +        let r=rect(x-pitch,q.cy()-13.,pitch,26.).center(side,side);
 +        x-=pitch;
-@@ -509 +520 @@
+@@ -509 +528 @@
 -        l.ui.p.circle(r.cx(), r.cy(), 10.0, col);
 +        l.ui.p.circle(r.cx(),r.cy(),side*0.385,col);
-@@ -514 +525 @@
+@@ -514 +533 @@
 -            l.ui.p.ring(r.cx(), r.cy(), 12.6, 1.8, 1.0, c.text, c.text);
 +            l.ui.p.ring(r.cx(),r.cy(),side*0.47,1.8, 1.0, c.text, c.text);
 --- a/crates/shell/src/views/start.rs

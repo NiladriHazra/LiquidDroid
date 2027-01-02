@@ -357,6 +357,10 @@ fn navigation(gfx: &Rc<Gfx>, st: &mut State, dest: std::path::PathBuf) -> Result
         ..Default::default()
     };
     for (width, height, scale) in [
+        (984, 501, 1.),
+        (984, 501, 1.25),
+        (1440, 900, 1.),
+        (1440, 900, 1.5),
         (1920, 1080, 1.),
         (1366, 768, 1.25),
         (1280, 720, 1.5),
@@ -370,6 +374,7 @@ fn navigation(gfx: &Rc<Gfx>, st: &mut State, dest: std::path::PathBuf) -> Result
             w: width as f32 / scale,
             h: height as f32 / scale,
         };
+        verify_sheet(gfx, st, ctx);
         let style = GlassStyle::new(gfx, Backdrop::Solid, scale, 0.7)?;
         for float in [false, true] {
             st.cfg.bar.floating_panels = float;
@@ -429,7 +434,11 @@ fn navigation(gfx: &Rc<Gfx>, st: &mut State, dest: std::path::PathBuf) -> Result
                     lens: &lens,
                 };
                 let (w, h) = views::size(st, &gfx.shared, ctx, &what);
-                let at = rect(10., 10., w, h);
+                let at = if matches!(what, What::Settings(_)) {
+                    crate::overlay::sheet(st, ctx, &what, (w, h))
+                } else {
+                    rect(10., 10., w, h)
+                };
                 assert!(w <= ctx.w && h <= ctx.h);
                 let mut s = Surface::new(
                     &cx,
@@ -478,6 +487,7 @@ fn navigation(gfx: &Rc<Gfx>, st: &mut State, dest: std::path::PathBuf) -> Result
                         edited += 1;
                     }
                     if field
+                        || matches!(what, What::Settings(_))
                         || day
                         || energy
                         || matches!(what, What::Welcome(_) | What::Switcher | What::Quick(_))
@@ -512,4 +522,34 @@ fn navigation(gfx: &Rc<Gfx>, st: &mut State, dest: std::path::PathBuf) -> Result
     st.selected = selected;
     std::fs::write(dest, log).expect("navigation report");
     Ok(())
+}
+
+/// Check the actual work-area geometry. Testing target centres inside a
+/// detached window alone cannot detect another panel covering the bar.
+fn verify_sheet(gfx: &Rc<Gfx>, st: &mut State, mut ctx: Ctx) {
+    use smooth_core::config::Edge;
+    let old = st.cfg.bar.edge;
+    let what = What::Settings(Page::Look);
+    for edge in [Edge::Top, Edge::Bottom] {
+        st.cfg.bar.edge = edge;
+        let islands = layout::islands(st, &gfx.shared, &mut ctx, None);
+        let size = views::size(st, &gfx.shared, ctx, &what);
+        let at = crate::overlay::sheet(st, ctx, &what, size);
+        assert_eq!((at.w, at.h), size);
+        assert!(at.x >= 0. && at.right() <= ctx.w);
+        assert!(at.y >= 0. && at.bottom() <= ctx.h);
+        assert!(!islands.is_empty());
+        for (island, r) in islands {
+            let gap = if edge == Edge::Top {
+                at.y - r.bottom()
+            } else {
+                r.y - at.bottom()
+            };
+            assert!(
+                gap + 0.01 >= layout::GAP,
+                "Settings covers {island:?}, gap {gap}"
+            );
+        }
+    }
+    st.cfg.bar.edge = old;
 }
