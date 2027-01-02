@@ -47,20 +47,24 @@ class AlertTest {
                 scenario.onActivity { host ->
                     check(host.hasWindowFocus())
                     check(fixture("HomeHidden") == null)
-                    assertFalse(listener.act(checkNotNull(fixture("HomeProgress")), true))
-                    assertFalse(listener.act(item.copy(posted = item.posted - 1), false))
-                    assertTrue(listener.act(item, false))
+                    assertFalse(listener.act(host, checkNotNull(fixture("HomeProgress")), true))
+                    assertFalse(listener.act(host, item.copy(posted = item.posted - 1), false))
+                    assertTrue(listener.act(host, item, false))
                 }
-                await("the posted activity intent") { it.intent.dataString == "liquidhome://fixture/open" }
+                // send() can return normally even if Android blocks the launch.
+                // Only the posting app's private Activity can replace this row.
+                await("the posted activity intent") {
+                    fixture("HomeOpened")?.key == item.key && fixture("HomeLaunch") == null
+                }
                 scenario.onActivity { host ->
                     check(host.hasWindowFocus())
-                    assertTrue(listener.act(checkNotNull(fixture("HomeDismiss")), true))
+                    assertTrue(listener.act(host, checkNotNull(fixture("HomeDismiss")), true))
                 }
                 await("dismissal") { listener.read() != null && fixture("HomeDismiss") == null }
                 check(acted.createNewFile())
                 await("revoked access") { !it.alertsGranted() }
                 check(listener.read() == null)
-                assertFalse(listener.act(item, false))
+                scenario.onActivity { host -> assertFalse(listener.act(host, item, false)) }
             }
         } finally {
             ready.delete()

@@ -48,7 +48,7 @@ internal fun NotificationSettings(home: Home, back: () -> Unit) {
     }
     fun act(alert: Alert, dismiss: Boolean) {
         if (host.interactive && host.lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED) &&
-            service?.act(alert, dismiss) == true) return
+            service?.act(host, alert, dismiss) == true) return
         alerts = null
         granted = host.alertsGranted()
         service?.revision?.let { it.value++ }

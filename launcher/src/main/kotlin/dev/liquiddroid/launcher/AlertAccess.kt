@@ -1,6 +1,8 @@
 package dev.liquiddroid.launcher
 
+import android.app.ActivityOptions
 import android.app.KeyguardManager
+import android.app.PendingIntent
 import android.app.Notification
 import android.app.NotificationManager
 import android.content.ComponentName
@@ -12,6 +14,7 @@ import android.os.Process
 import android.provider.Settings
 import android.service.notification.NotificationListenerService
 import android.service.notification.StatusBarNotification
+import androidx.lifecycle.Lifecycle
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
@@ -69,17 +72,33 @@ class AlertAccess : NotificationListenerService() {
 
     // A notification can be replaced between pointer down and release. Recheck
     // its revision, user, grant and keyguard immediately before the action.
-    internal fun act(expected: Alert, dismiss: Boolean): Boolean = runCatching {
-        if (!canRead()) return false
+    internal fun act(host: HomeActivity, expected: Alert, dismiss: Boolean): Boolean = runCatching {
+        if (!canRead() || !host.interactive || !host.hasWindowFocus() ||
+            !host.lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) return false
         val current = getActiveNotifications(arrayOf(expected.key))?.singleOrNull() ?: return false
         if (!eligible(current) || current.toAlert() != expected || !canRead()) return false
         when {
             dismiss && expected.clearable -> cancelNotification(current.key)
-            !dismiss && expected.openable -> current.notification.contentIntent.send()
+            !dismiss && expected.openable -> openFromTap(host, current.notification.contentIntent)
             else -> return false
         }
         true
     }.getOrDefault(false)
+
+    // Android 14+ no longer lends the sender's foreground eligibility by
+    // default. Only opt in for this user-requested activity PendingIntent,
+    // never a service, broadcast, background update or listener callback.
+    @Suppress("DEPRECATION")
+    private fun openFromTap(host: HomeActivity, intent: PendingIntent) {
+        val options = if (Build.VERSION.SDK_INT >= 34) {
+            val mode = if (Build.VERSION.SDK_INT >= 36)
+                ActivityOptions.MODE_BACKGROUND_ACTIVITY_START_ALLOW_IF_VISIBLE
+            else ActivityOptions.MODE_BACKGROUND_ACTIVITY_START_ALLOWED
+            ActivityOptions.makeBasic().setPendingIntentBackgroundActivityStartMode(mode).toBundle()
+        } else null
+        check(host.hasWindowFocus() && host.interactive && canRead())
+        intent.send(host, 0, null, null, null, null, options)
+    }
 }
 
 internal data class Alert(
