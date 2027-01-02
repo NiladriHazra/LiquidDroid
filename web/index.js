@@ -53,8 +53,7 @@ function connectTabFocus(canvas) {
     if(matches.length!==1)return
     const [tab]=matches
     mirror.id ||= container.id+'-mirror'
-    tab.id ||= container.id+'-tab-'+tabs.indexOf(tab)
-    if(root.getElementById(tab.id)!==tab || root.getElementById(mirror.id)!==mirror)return
+    if(!tab.id || root.getElementById(tab.id)!==tab || root.getElementById(mirror.id)!==mirror)return
     current={container,mirror,tab}
     const owns=(canvas.getAttribute('aria-owns')||'').split(/\s+/).filter(id=>id && id!==container.id)
     canvas.setAttribute('aria-owns',[...owns,mirror.id].join(' '))

@@ -63,11 +63,25 @@ if (!existsSync(join(pkg,'rune_bg.wasm'))) throw new Error('Run the full build f
   const original = src(bridge)
   const anchor = "listen(a11y, 'focusin', flushA11y);"
   const addition = "listen(canvas, 'liquiddroid-scene', flushA11y);"
-  if (original.split(anchor).length !== 2) throw Error('Review the Rune accessibility bridge before updating the pin')
-  if (!original.includes(addition)) {
-    writeFileSync(bridge,original.replace(anchor,anchor+
-      "\n        // LiquidDroid adaptation. Refresh only the canvas whose scene was replaced.\n        "+addition))
+  const idAnchor = "if (item.i) semEl.id = item.i; else semEl.removeAttribute('id');"
+  // Tabs may have no serialized id, and group keys are only unique inside
+  // one canvas. Use the same instance number as Rune's focus proxies and
+  // the stable semantic path on both full sync and geometry-only patches.
+  const scoped = `// LiquidDroid adaptation. Keep tab ids local to this canvas across patches.
+    if (item.o === 'tablist' || item.o === 'tab') {
+        const path = item.p.replace(/[^a-zA-Z0-9-]/g, c => '_' + c.charCodeAt(0).toString(16) + '_');
+        const id = 'ld-tab-' + h.instanceId + '-' + path;
+        if (semEl.id !== id) semEl.id = id;
+    } else `
+  if ([anchor,idAnchor].some(token=>original.split(token).length!==2) ||
+      !original.includes('const instanceId = nextBridgeId++')) {
+    throw Error('Review the Rune accessibility bridge before updating the pin')
   }
+  let code = original
+  if (!code.includes(addition)) code=code.replace(anchor,anchor+
+    "\n        // LiquidDroid adaptation. Refresh only the canvas whose scene was replaced.\n        "+addition)
+  if (!code.includes(scoped)) code=code.replace(idAnchor,scoped+idAnchor)
+  if (code!==original) writeFileSync(bridge,code)
 }
 // Present literal asset URLs to bundlers as well as native browser imports.
 // Limit the rewrite to Rune's own three dynamically requested file names.

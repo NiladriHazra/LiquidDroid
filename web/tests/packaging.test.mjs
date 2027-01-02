@@ -38,7 +38,11 @@ if [ "$1" = --version ]; then echo 'wasm-bindgen 0.2.130'; exit 0; fi
 while [ "$1" != --out-dir ]; do shift; done
 cd "$2"
 mkdir -p snippets/rune-ab/src/platform/web
-echo "listen(a11y, 'focusin', flushA11y);" >snippets/rune-ab/src/platform/web/bridge.js
+cat >snippets/rune-ab/src/platform/web/bridge.js <<'BRIDGE'
+const instanceId = nextBridgeId++;
+listen(a11y, 'focusin', flushA11y);
+if (item.i) semEl.id = item.i; else semEl.removeAttribute('id');
+BRIDGE
 echo "$REPORT" >rune_bg.wasm
 echo 'export function resolveUrl(url, base) { return new URL(url, base).href; }' >snippets/rune-ab/src/platform/web/platform.js
 echo fixture >rune.js
@@ -86,6 +90,9 @@ console.log(JSON.stringify(mode==='array'?[record]:{'liquiddroid-web':record}))
   assert.equal(read('liquiddroid/projection.js'),'fixture')
   assert.equal(read('liquiddroid/Roboto.ttf'),'fixture')
   assert.equal(read('liquiddroid/licenses/Roboto-OFL.txt'),'fixture')
+  const bridge=read('liquiddroid/snippets/rune-ab/src/platform/web/bridge.js')
+  assert.equal(bridge.split("'ld-tab-' + h.instanceId").length,2)
+  assert.equal(bridge.split("'liquiddroid-scene'").length,2)
   const resolver=read('liquiddroid/snippets/rune-ab/src/platform/web/platform.js')
   for (const weight of ['Regular','Medium','SemiBold']){
     const font='Inter-'+weight+'.ttf'
