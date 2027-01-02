@@ -64,23 +64,42 @@ if (!existsSync(join(pkg,'rune_bg.wasm'))) throw new Error('Run the full build f
   const anchor = "listen(a11y, 'focusin', flushA11y);"
   const addition = "listen(canvas, 'liquiddroid-scene', flushA11y);"
   const idAnchor = "if (item.i) semEl.id = item.i; else semEl.removeAttribute('id');"
-  // Tabs may have no serialized id, and group keys are only unique inside
-  // one canvas. Use the same instance number as Rune's focus proxies and
-  // the stable semantic path on both full sync and geometry-only patches.
-  const scoped = `// LiquidDroid adaptation. Keep tab ids local to this canvas across patches.
-    if (item.o === 'tablist' || item.o === 'tab') {
-        const path = item.p.replace(/[^a-zA-Z0-9-]/g, c => '_' + c.charCodeAt(0).toString(16) + '_');
-        const id = 'ld-tab-' + h.instanceId + '-' + path;
+  // Rune keys are local to an app. A page can mount several copies of
+  // that app, each with its own calendar, tabs, list and focus proxies.
+  // Apply the same mapping to both ends of aria-controls and aria-owns.
+  const focus = 'const f = json ? JSON.parse(json) : null;'
+  const scopedFocus = 'const f = json ? liquidRefs(h, JSON.parse(json)) : null;'
+  const itemStart = 'function applyA11yItem(h, el, item, tag, origin) {'
+  const helpers = String.raw`// LiquidDroid adaptation. Map semantic IDs without changing Rune's cached records.
+function liquidId(h, key) {
+    const clean = key.replace(/[^a-zA-Z0-9-]/g, c => '_' + c.charCodeAt(0).toString(16) + '_');
+    return clean + '--ld-' + h.instanceId;
+}
+function liquidRefs(h, item) {
+    if (!item?.ct && !item?.ow) return item;
+    const map = ids => ids?.replace(/\S+/g, key => liquidId(h, key));
+    return {...item, ct:map(item.ct), ow:map(item.ow)};
+}
+
+`+itemStart+'\n    item = liquidRefs(h, item);'
+  // Unnamed focusable controls need a stable path through geometry-only
+  // refreshes. Custom actions share their parent path and have no proxy.
+  const scoped = `const needsId = !item.ca && item.p && (semTag === 'button' ||
+        ['tab', 'tablist', 'spinbutton', 'button', 'gridcell'].includes(item.o));
+    if (item.i || needsId) {
+        const id = liquidId(h, item.i || 'ld-node-' + item.p);
         if (semEl.id !== id) semEl.id = id;
-    } else `
-  if ([anchor,idAnchor].some(token=>original.split(token).length!==2) ||
-      !original.includes('const instanceId = nextBridgeId++')) {
-    throw Error('Review the Rune accessibility bridge before updating the pin')
+    } else semEl.removeAttribute('id');`
+  const listen = anchor+"\n        // LiquidDroid adaptation. Refresh only the canvas whose scene was replaced.\n        "+addition
+  let code=original
+  for (const [before,after] of [[anchor,listen],[itemStart,helpers],[focus,scopedFocus],[idAnchor,scoped]]) {
+    if (code.split(after).length===2) continue
+    if (code.split(before).length!==2 || !original.includes('const instanceId = nextBridgeId++') ||
+        original.includes('Keep tab ids local to this canvas')) {
+      throw Error('Rebuild the Rune bindings or review the accessibility bridge before updating the pin')
+    }
+    code=code.replace(before,after)
   }
-  let code = original
-  if (!code.includes(addition)) code=code.replace(anchor,anchor+
-    "\n        // LiquidDroid adaptation. Refresh only the canvas whose scene was replaced.\n        "+addition)
-  if (!code.includes(scoped)) code=code.replace(idAnchor,scoped+idAnchor)
   if (code!==original) writeFileSync(bridge,code)
 }
 // Present literal asset URLs to bundlers as well as native browser imports.
@@ -89,13 +108,47 @@ if (!existsSync(join(pkg,'rune_bg.wasm'))) throw new Error('Run the full build f
   const dir=join(pkg,'snippets')
   const host=readdirSync(dir).find(name=>/^rune-[0-9a-f]+$/.test(name))
   const platform=join(dir,host,'src/platform/web/platform.js')
-  const code=src(platform)
+  const original=src(platform)
+  let code=original
+  // A borrowed canvas can be sized by the host stylesheet or a layout
+  // container. Rune's unconditional 100% overrides both and can feed a
+  // flex item's bitmap width back into its layout on every resize.
+  const widthRule="['width', '100%'],"
+  const styleStart='export function styleInlineCanvas(canvas, specHeight, fitHeight) {'
+  const helper=`// LiquidDroid adaptation. Fill only an otherwise intrinsically sized canvas.
+function liquidNeedsWidth(canvas) {
+    if (canvas.style.width || canvas.style.inlineSize) return false;
+    const css = canvas.computedStyleMap?.().get('width');
+    if (css) return String(css) === 'auto';
+    // Without Typed OM, distinguish a stylesheet from an intrinsic size
+    // before Rune allocates the bitmap, as Rune does for height below.
+    const before = getComputedStyle(canvas).width;
+    if (before === 'auto') return true;
+    const original = canvas.getAttribute('width');
+    try {
+        canvas.width = canvas.width === 1 ? 2 : 1;
+        return getComputedStyle(canvas).width !== before;
+    } finally {
+        if (original === null) canvas.removeAttribute('width');
+        else canvas.setAttribute('width', original);
+    }
+}
+
+`+styleStart
+  const conditional="...(liquidNeedsWidth(canvas) ? [['width', '100%']] : []),"
+  if (!code.includes(conditional)) {
+    if (code.split(widthRule).length!==2 || code.split(styleStart).length!==2) {
+      throw Error('Review the Rune inline canvas styles before updating the pin')
+    }
+    code=code.replace(styleStart,helper).replace(widthRule,conditional)
+  }
   const anchor='export function resolveUrl(url, base) {'
   const prefix=relative(dirname(platform),pkg).replaceAll('\\','/')+'/'
   const urls=faces.map(file=>`    if (url === '${file}') return new URL('${prefix}${file}', import.meta.url).href;`).join('\n')
   if(code.split(anchor).length!==2)throw Error('Review the Rune asset resolver before updating the pin')
-  if(!code.includes(urls))writeFileSync(platform,code.replace(anchor,anchor+
-    '\n    // LiquidDroid adaptation. Keep lazy font assets visible to bundlers.\n'+urls))
+  if(!code.includes(urls))code=code.replace(anchor,anchor+
+    '\n    // LiquidDroid adaptation. Keep lazy font assets visible to bundlers.\n'+urls)
+  if(code!==original)writeFileSync(platform,code)
 }
 if (distribution || !siteOnly || !['br','gz'].every(ext=>existsSync(join(pkg,'rune_bg.wasm.'+ext)))) {
   const file = join(pkg,'rune_bg.wasm')
