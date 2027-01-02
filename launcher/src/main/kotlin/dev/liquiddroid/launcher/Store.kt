@@ -30,8 +30,9 @@ internal class Store(context: Context) {
 
     var systemQuiet by mutableStateOf(false)
     var systemSolid by mutableStateOf(false)
-    val style get() = saved.copy(quiet = saved.quiet || systemQuiet, solid = saved.solid || systemSolid)
-    private var saved by mutableStateOf(with(data) {
+    val style get() = effective(snapshot.preferences)
+    fun effective(value: Preferences) = value.effective(systemQuiet, systemSolid)
+    var snapshot by mutableStateOf(SavedStyle(with(data) {
         Preferences(
             styling = readStyling(),
             finish = named(getString("finish", null), Finish.ColorGlass),
@@ -58,7 +59,7 @@ internal class Store(context: Context) {
                 Tool.entries.find { it.name == name }
             }?.distinct() ?: defaultTools
         )
-    })
+    }))
         private set
 
     fun arrange(next: Layout) {
@@ -67,16 +68,21 @@ internal class Store(context: Context) {
     }
 
     fun styleApps(styling: Styling) {
-        if (saved.styling != styling) customize(saved.copy(styling = styling))
+        if (snapshot.preferences.styling != styling) customize(snapshot.preferences.copy(styling = styling))
     }
 
     fun customize(input: Preferences) {
-        val next = input.copy(
-            solid = if (systemSolid) saved.solid else input.solid,
-            quiet = if (systemQuiet) saved.quiet else input.quiet
-        )
-        val stylingChanged = next.styling != saved.styling
-        saved = next
+        commit(snapshot.edit(input, systemQuiet, systemSolid))
+    }
+
+    fun applyPlan(expected: SavedStyle, plan: Preferences) = commit(snapshot.plan(expected, plan))
+    fun undoPlan(expected: SavedStyle) = commit(snapshot.restore(expected))
+
+    private fun commit(change: SavedStyle?): Boolean {
+        if (change == null || change === snapshot) return false
+        val next = change.preferences
+        val stylingChanged = next.styling != snapshot.preferences.styling
+        snapshot = change
         data.edit {
             if (stylingChanged) {
                 putString("scope", next.styling.scope.name)
@@ -103,5 +109,6 @@ internal class Store(context: Context) {
             putBoolean("widgets", next.widgets)
             putString("tools", next.tools.joinToString(",") { it.name })
         }
+        return true
     }
 }

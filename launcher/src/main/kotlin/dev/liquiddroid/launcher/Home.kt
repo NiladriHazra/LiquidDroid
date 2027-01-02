@@ -49,7 +49,7 @@ internal class Home(
     private val proposed: Preferences? = null
 ) {
     val store get() = host.store
-    val style get() = proposed ?: store.style
+    val style get() = if (proposed == null) store.style else store.effective(proposed)
     val inspecting get() = proposed != null
     var inspection by mutableStateOf<PlanInspection?>(null)
     val layout get() = store.layout ?: Layout(emptyMap())
@@ -59,7 +59,6 @@ internal class Home(
     var menu by mutableStateOf<App?>(null)
     var settings by mutableStateOf(false)
     var planning by mutableStateOf(false)
-    var undoPlan by mutableStateOf<Pair<Preferences, Preferences>?>(null)
     var query by mutableStateOf("")
     var focusSearch by mutableStateOf(false)
     var pickSlot by mutableStateOf<Int?>(null)

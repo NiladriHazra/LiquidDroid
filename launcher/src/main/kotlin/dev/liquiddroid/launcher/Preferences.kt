@@ -91,6 +91,10 @@ internal fun PreferencesScreen(home: Home) {
                 if (preview && !pinPreview) item("preview") { StylePreview(home, intensity) }
                 if (overview) {
                     item("scope") {
+                        val snapshot = home.store.snapshot
+                        if (snapshot.undo != null) {
+                            MenuItem("Undo plan", Glyph.Left) { home.store.undoPlan(snapshot) }
+                        }
                         Section("LiquidDroid style")
                         StyleChoices(home, requestReset = { reset = true }) { choosing = true }
                         MenuItem(if (host.isHome) "Change default Home app" else "Set Liquid Home as default",
@@ -105,12 +109,6 @@ internal fun PreferencesScreen(home: Home) {
                         HomeGroup {
                             SettingsPage.entries.drop(1).forEach { next ->
                                 MenuItem(next.title, next.icon) { page = next }
-                            }
-                        }
-                        if (home.undoPlan?.second == style) {
-                            MenuItem("Undo plan", Glyph.Left) {
-                                home.undoPlan?.takeIf { it.second == home.style }?.let { home.store.customize(it.first) }
-                                home.undoPlan = null
                             }
                         }
                     }

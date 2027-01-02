@@ -579,7 +579,16 @@ class SessionTest {
                 }
             }
             assertTrue(runCatching { pearlUri(host, Sky.Lagoon) }.isFailure)
-            val previous = host.store.style
+            val previous = host.store.snapshot.preferences
+            val oldQuiet = host.store.systemQuiet
+            val oldSolid = host.store.systemSolid
+            // Simulate observer updates on the Store. Leave Android's actual
+            // power and accessibility settings untouched.
+            fun constraints(enabled: Boolean) = scenario.onActivity {
+                it.store.systemQuiet = enabled
+                it.store.systemSolid = enabled
+                if (enabled) assertTrue(it.store.style.quiet && it.store.style.solid)
+            }
             val positions = host.store.layout
             try {
                 click("Home settings")
@@ -601,6 +610,7 @@ class SessionTest {
                 visible("Apply plan")
                 assertEquals("Preview mutated preferences", previous, Store(host).style)
                 assertEquals("Preview changed pins", positions, host.store.layout)
+                constraints(true)
                 click("Apply plan")
                 await("minimal plan saved") { host.store.style.minimal }
                 visible("Search App Library")
@@ -608,6 +618,9 @@ class SessionTest {
                 assertEquals(Sky.Midnight, minimal.sky)
                 assertEquals(ClockFace.Digital, minimal.face)
                 assertEquals(previous.styling, minimal.styling)
+                assertEquals(previous.quiet, minimal.quiet)
+                assertEquals(previous.solid, minimal.solid)
+                constraints(false)
                 assertEquals(positions, host.store.layout)
                 click("Home settings")
                 click("Plan Home")
@@ -624,6 +637,18 @@ class SessionTest {
                 click("Apply plan")
                 await("depth face saved") { host.store.style.face == ClockFace.Depth }
                 visible("Search App Library")
+                constraints(true)
+                click("Home settings")
+                click("Undo plan")
+                await("settings undo during forced effects") { host.store.snapshot.preferences == previous }
+                assertTrue(host.store.style.quiet && host.store.style.solid)
+                assertEquals(previous, Store(host).style)
+                constraints(false)
+                assertEquals(previous, host.store.style)
+                click("Plan Home")
+                click("Vivid")
+                click("Apply plan")
+                visible("Search App Library")
                 scenario.recreate()
                 scenario.onActivity { host = it }
                 visible("Search App Library")
@@ -631,7 +656,13 @@ class SessionTest {
                 assertEquals(positions, host.store.layout)
                 report("plan preview, apply, undo, depth clock, activity recreation and pin preservation passed")
             } finally {
-                scenario.onActivity { it.store.customize(previous) }
+                scenario.onActivity {
+                    it.store.systemQuiet = false
+                    it.store.systemSolid = false
+                    it.store.customize(previous)
+                    it.store.systemQuiet = oldQuiet
+                    it.store.systemSolid = oldSolid
+                }
             }
         }
     }
