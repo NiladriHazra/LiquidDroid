@@ -268,11 +268,17 @@ internal fun LiquidHome(host: HomeActivity) {
     val style = scene.style
     // Only reveal Home after Android has dismissed its own keyguard.
     val reveal = remember { Animatable(1f) }
+    val bedside = chargingClock(host)
+    LaunchedEffect(host.interactive, host.isHome, bedside) {
+        if (home.glance && (!host.isHome || !bedside && !home.store.lockStyle.afterUnlock)) {
+            home.glance = false
+        }
+    }
     LaunchedEffect(host.wake) {
         if (host.wake > 0) {
             home.showControls(false)
             home.finishSettle()
-            if (host.interactive && host.isHome && home.store.lockStyle.afterUnlock &&
+            if (host.interactive && host.isHome && (home.store.lockStyle.afterUnlock || bedside) &&
                 !home.settings && !home.editing && home.menu == null) home.glance = true
             if (!style.quiet) {
                 reveal.snapTo(0f)
@@ -468,7 +474,8 @@ internal fun LiquidHome(host: HomeActivity) {
                 (menu ?: departing)?.let { session ->
                     key(session) { AppMenu(home, session, visible = menu != null) }
                 }
-                if (home.glance) FullGlance(home, home.store.lockStyle, preview = false) { home.glance = false }
+                if (home.glance) FullGlance(home, home.store.lockStyle, preview = false,
+                    bedside = bedside) { home.glance = false }
                 home.dragging?.let { app ->
                     Box(Modifier.graphicsLayer {
                         translationX = home.finger.x - 35.dp.toPx()

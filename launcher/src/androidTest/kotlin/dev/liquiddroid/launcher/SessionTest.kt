@@ -595,9 +595,18 @@ class SessionTest {
             val saved = host.store.lockStyle
             val initial = LockStyle()
             try {
+                verifyPrivateWallpaper(host)
                 scenario.onActivity { it.store.saveLock(initial) }
                 click("Home settings")
                 click("Lock preview")
+                visible("Edit date")
+                visible("Edit widgets")
+                visible("Edit left shortcut")
+                visible("Edit right shortcut")
+                visible("Edit notification privacy")
+                val clock = bounds("Edit time")
+                assertTrue("Time is too small to edit", clock.width() >= host.resources.displayMetrics.widthPixels / 2)
+                click("Edit time")
                 click("Serif")
                 visible("Undo")
                 capture("lock-editor")
@@ -623,6 +632,7 @@ class SessionTest {
                 assertEquals(initial, Store(host).lockStyle)
                 click("Lock preview")
                 actionBounds("Cancel")
+                click("Edit time")
                 // Do not wait for another frame or the Undo button. This
                 // pair must commit the final choice even on a busy renderer.
                 click("Serif")
@@ -637,6 +647,32 @@ class SessionTest {
                 assertEquals(changed, host.store.lockStyle)
                 assertEquals(changed, Store(host).lockStyle)
                 report("Home lock preview, interrupted pull, undo, cancel and save across recreation passed")
+                visible("Plan Home")
+                click("Lock preview")
+                click("Looks")
+                click("Tide")
+                click("Close controls")
+                click("Edit date")
+                click("Numeric")
+                click("Edit left shortcut")
+                click("Calculator")
+                click("Edit right shortcut")
+                click("Files")
+                click("Edit widgets")
+                click("Week")
+                click("Edit notification privacy")
+                click("Show notification count")
+                click("Done")
+                val scene = LockLook.Tide.applyTo(changed).copy(date = LockDate.Numeric,
+                    left = Tool.Calculator, right = Tool.Files, widgets = GlanceWidget.Week, counts = true)
+                visible("Plan Home")
+                await("saved preset and personal controls") { host.store.lockStyle == scene }
+                assertEquals(scene, Store(host).lockStyle)
+                scenario.recreate()
+                scenario.onActivity { host = it }
+                assertEquals(scene, host.store.lockStyle)
+                assertFalse("No automatic display opt-in", host.store.lockStyle.afterUnlock)
+                report("Full-size scene, type, date, widgets, both shortcuts and count persisted")
             } finally {
                 scenario.onActivity { it.store.saveLock(saved) }
             }

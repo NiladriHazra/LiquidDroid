@@ -67,6 +67,7 @@ internal fun Modifier.press(action: () -> Unit): Modifier {
 
 internal enum class Glyph(val path: String) {
     Music("M9 17V6L20 3V14M9 10L20 7M9 17Q9 21 5 21Q1 21 3 18Q4 16 9 16M20 14Q20 18 16 18Q12 18 14 15Q15 13 20 13"),
+    Undo("M10 5L4 10L10 15M5 10H15A5 5 0 1 1 15 20H12"),
     Expand("M14 4H20V10M4 14V20H10M20 4L14 10M4 20L10 14"),
     Collapse("M20 10H14V4M10 20V14H4M14 10L20 4M10 14L4 20"),
     Plus("M5 12H19M12 5V19"),
