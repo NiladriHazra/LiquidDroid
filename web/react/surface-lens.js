@@ -111,6 +111,7 @@ export function createLens(host, initial, surface) {
   const oldSelect = host.style.userSelect
   if (!oldSelect) host.style.userSelect = 'none'
   if (!oldTouch) host.style.touchAction = 'pan-y pinch-zoom'
+  const ownedTouch = !oldTouch && host.style.touchAction
   let closed = false, frame = 0, lastTime = 0, selected = state.value ?? 0
   let pointer, dragged = false, downX = 0, dragX = 0, preview = null, suppressClick = false
   let model, items = [], direction = 1, box, values, extents, field, chip, signature
@@ -122,14 +123,23 @@ export function createLens(host, initial, surface) {
   resize.observe(host)
   // Scale and zoom on a preview wrapper need not change any layout box,
   // so ResizeObserver alone cannot realign the finger, text and rail.
+  function moved() {
+    const r = host.getBoundingClientRect()
+    return !box || box.width !== r.width || box.height !== r.height ||
+      box.left !== r.left || box.top !== r.top
+  }
+  function sourceChanged() {
+    // A draggable host can move without resizing. Sample the new plate
+    // with the corresponding host rectangle, including CSS transforms.
+    if (moved()) updateLayout()
+    else request()
+  }
   let checkTransform = 0
   const wrappers = new win.MutationObserver(() => {
     if (checkTransform) return
     checkTransform = win.requestAnimationFrame(() => {
       checkTransform = 0
-      const r = host.getBoundingClientRect()
-      if (!box || box.width !== r.width || box.height !== r.height ||
-          box.left !== r.left || box.top !== r.top) {
+      if (moved()) {
         updateLayout()
         model?.refresh()
       }
@@ -309,9 +319,9 @@ export function createLens(host, initial, surface) {
     model = surface()
     const optics = model?.optical()
     if (optics?.changed !== sourceListener) {
-      sourceListener?.delete(request)
+      sourceListener?.delete(sourceChanged)
       sourceListener = optics?.changed
-      sourceListener?.add(request)
+      sourceListener?.add(sourceChanged)
     }
     const options = model?.settings() || {}
     const desired = target()
@@ -428,10 +438,19 @@ export function createLens(host, initial, surface) {
     preview = null
     request()
   }
+  const disabled = () => host.matches(':disabled,[disabled],[aria-disabled=true],[inert]')
+  function cancelIfDisabled() {
+    if (pointer == null || !disabled()) return false
+    suppressClick = true
+    cancel()
+    return true
+  }
+  const availability = new win.MutationObserver(cancelIfDisabled)
+  availability.observe(host,{ attributes:true, attributeFilter:['disabled','aria-disabled','inert'] })
   on(host,'selectstart',event=>{ if (pointer != null) event.preventDefault() })
   on(host,'pointerdown',event => {
     if (pointer != null || event.button !== 0 || !event.isPrimary ||
-        host.matches(':disabled,[aria-disabled=true]')) return
+        disabled()) return
     if (event.target.closest(':disabled,[aria-disabled=true]')) return
     updateLayout()
     pointer = event.pointerId
@@ -448,7 +467,7 @@ export function createLens(host, initial, surface) {
     request()
   })
   on(win,'pointermove',event => {
-    if (pointer !== event.pointerId) return
+    if (pointer !== event.pointerId || cancelIfDisabled()) return
     if (!dragged && Math.abs(event.clientX-downX)>3) {
       dragged = true
       host.setPointerCapture?.(pointer)
@@ -461,7 +480,7 @@ export function createLens(host, initial, surface) {
     request()
   })
   on(win,'pointerup',event => {
-    if (pointer !== event.pointerId) return
+    if (pointer !== event.pointerId || cancelIfDisabled()) return
     const next = at(event.clientX)
     if (state.control === 'switch') commit(dragged ? Math.round(next) : 1-selected)
     else commit(next)
@@ -469,7 +488,7 @@ export function createLens(host, initial, surface) {
     cancel(!dragged && position[4] < .65)
   })
   on(host,'click',event => {
-    if (host.matches(':disabled,[aria-disabled=true]')) return
+    if (disabled()) return
     if (suppressClick && event.detail) {
       suppressClick = false
       return
@@ -480,7 +499,7 @@ export function createLens(host, initial, surface) {
     } else if (state.control === 'switch') commit(1-selected)
   })
   on(host,'keydown',event => {
-    if (host.matches(':disabled,[aria-disabled=true]') || event.defaultPrevented || event.altKey || event.shiftKey || event.metaKey || event.ctrlKey) return
+    if (disabled() || event.defaultPrevented || event.altKey || event.shiftKey || event.metaKey || event.ctrlKey) return
     const delta = state.control === 'slider' ? .05 : 1
     const keys = { ArrowLeft:-direction,ArrowRight:direction,ArrowDown:-1,ArrowUp:1 }
     let next
@@ -528,13 +547,14 @@ export function createLens(host, initial, surface) {
       cancel()
       tree.disconnect()
       wrappers.disconnect()
+      availability.disconnect()
       win.cancelAnimationFrame(checkTransform)
       resize.disconnect()
-      sourceListener?.delete(request)
+      sourceListener?.delete(sourceChanged)
       for (const off of remove) off()
       win.cancelAnimationFrame(frame)
       resetControl()
-      host.style.touchAction = oldTouch
+      if (ownedTouch && host.style.touchAction === ownedTouch) host.style.touchAction = oldTouch
       if (!oldSelect && host.style.userSelect === 'none') host.style.userSelect = ''
       projection?.clear()
       body.remove()

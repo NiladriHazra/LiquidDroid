@@ -69,6 +69,81 @@ def prepare(work, source, library):
                     "--outfile=app.js", "--log-level=error"], cwd=work, check=True)
 
 
+def moving_media_root(page):
+    # A coordinate ramp makes a stale lens rectangle distinguishable from
+    # an aligned one. Only the surface gets a movement notification.
+    result = page.evaluate("""async () => {
+      const settle = async () => {
+        for(let i=0;i<5;i++) await new Promise(requestAnimationFrame)
+      }
+      const media = document.createElement('canvas')
+      media.width = 256
+      media.height = 80
+      media.style.cssText = 'position:fixed;top:0;left:0'
+      const rail = document.createElement('div')
+      rail.style.cssText = 'position:fixed;top:10px;left:10px;width:160px;height:60px;display:flex'
+      for (const name of ['Home','Listen']) {
+        const button = document.createElement('button')
+        button.style.cssText = 'width:80px;height:60px'
+        button.textContent = name
+        rail.append(button)
+      }
+      document.body.append(media,rail)
+      const ctx = media.getContext('2d')
+      for(let x=0;x<256;x++) {
+        ctx.fillStyle='rgb('+x+','+x+','+x+')'
+        ctx.fillRect(x,0,1,80)
+      }
+      const errors = []
+      const surface = mountGlassSurface(rail,{backdropRoot:media, intro:false, frost:0,
+        tintOpacity:0, adaptive:false, shine:0, onError:e=>errors.push(e.name)})
+      const lens = mountGlassLens(rail,{control:'tabs',value:0})
+      const read = () => {
+        const c = rail.querySelector('[data-glass-lens] canvas')
+        return c.getContext('2d').getImageData(c.width/2,c.height/2,1,1).data[0]
+      }
+      const mode = () => rail.querySelector('[data-liquid-surface]').dataset.liquidSurface
+      const proto = CanvasRenderingContext2D.prototype
+      const draw = proto.drawImage
+      try {
+        await settle()
+        const start = read()
+        rail.style.transform = 'translateX(40px)'
+        surface.update()
+        await settle()
+        const shifted = read()
+        lens.update()
+        await settle()
+        const corrected = read()
+        // Simulate a security failure while reading this bitmap only.
+        proto.drawImage = function(source,...args) {
+          if(source===media) throw new DOMException('Blocked bitmap','SecurityError')
+          return draw.call(this,source,...args)
+        }
+        surface.update()
+        await settle()
+        const fallback = mode()
+        proto.drawImage = draw
+        media.width = media.width
+        ctx.fillStyle = '#bababa'
+        ctx.fillRect(0,0,256,80)
+        surface.update()
+        await settle()
+        return {start,shifted,corrected,fallback,recovered:mode(),end:read(),errors}
+      } finally {
+        proto.drawImage = draw
+        lens.destroy()
+        surface.destroy()
+        rail.remove()
+        media.remove()
+      }
+    }""")
+    assert 37 <= result["shifted"] - result["start"] <= 43, result
+    assert abs(result["corrected"] - result["shifted"]) <= 1, result
+    assert result["errors"] == ["SecurityError"] and result["fallback"] == "blur", result
+    assert result["recovered"] == "refracted" and result["end"] > 170, result
+
+
 def check(page, address, picture):
     faults = []
     def failure(error):
@@ -233,6 +308,17 @@ def check(page, address, picture):
     assert .23 < float(slider.get_attribute("aria-valuenow")) < .35
     assert js("values.length > 3")
     wait("() => parseFloat(track.style.getPropertyValue('--glass-fill')) < 100")
+    # Disabling during capture cancels immediately. Re-enabling before
+    # release must not revive the gesture or the browser's compatibility click.
+    page.mouse.move(129, 372)
+    page.mouse.down()
+    page.mouse.move(154, 372)
+    last = js("values.slice()")
+    js("track.setAttribute('aria-disabled','true')")
+    page.mouse.move(248, 372)
+    js("track.removeAttribute('aria-disabled')")
+    page.mouse.up()
+    assert js("values") == last
     # A fast full-width move and reversal must not send the thumb off
     # its track even at the highest public elasticity. Measure the real
     # center each frame including the release, not just the final value.
@@ -280,7 +366,18 @@ def check(page, address, picture):
     assert third.get_attribute("aria-selected") == "true"
     js("toggle.update({value:0}); toggle.destroy(); control.destroy()")
     assert not first.get_attribute("aria-selected")
+    ownership = js("""() => {
+      return ['','pan-y'].map(initial => {
+        track.style.touchAction = initial
+        const owned = mountGlassLens(track,{control:'switch'})
+        track.style.touchAction = 'none'
+        owned.destroy()
+        return track.style.touchAction
+      })
+    }""")
+    assert ownership == ["none","none"], ownership
     js("track.remove()")
+    moving_media_root(page)
     # CSS-only content can still be displaced by the browser without reading
     # any page pixels. Check the actual composite independently from the canvas.
     js("""() => {
@@ -440,7 +537,7 @@ def check(page, address, picture):
       host.parentElement.prepend(photo)
       photo.src = url
       await photo.decode()
-      lens.update({backdrop:photo, backdropRoot:undefined, backdropFit:undefined, refraction:0})
+      lens.update({backdrop:undefined, backdropRoot:photo, backdropFit:undefined, refraction:0})
     }""")
     wait("() => read(32,30)[0] === 117")
     js("photo.style.objectPosition='left top'; lens.update()")

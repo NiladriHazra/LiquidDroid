@@ -505,7 +505,7 @@ export function mountGlassSurface(element, initial = {}) {
     if (provided == null || provided instanceof win.Element) {
       const owner = provided || target
       const styles = win.getComputedStyle(owner)
-      if (owner.matches('img,video,canvas')) sourceElement = owner
+      if (owner.matches('img,video,canvas')) provided = sourceElement = owner
       else {
         const match = /^url\(["']?(.+?)["']?\)$/.exec(styles.backgroundImage)
         if (match) provided = match[1]
@@ -904,6 +904,10 @@ export function mountGlassSurface(element, initial = {}) {
   return {
     update(patch = {}) {
       if (closed) throw new Error('Glass surface has been destroyed')
+      // A caller can replace a tainted bitmap without replacing its canvas.
+      // Retry only on an explicit update. The fallback draw scheduled by
+      // failed() must not continuously retry an unreadable source.
+      if (!image && previousSource instanceof win.HTMLCanvasElement) previousSource = undefined
       if (!arguments.length) return reposition()
       const next = { ...raw, ...patch }
       const before = settings
