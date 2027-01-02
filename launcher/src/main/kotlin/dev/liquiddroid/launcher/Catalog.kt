@@ -159,6 +159,7 @@ internal class IconCache(private val pixels: Int) {
         val full = createBitmap(pixels, pixels)
         val canvas = Canvas(full)
         var symbol: Bitmap? = null
+        var background = 0
         var monochrome = false
         if (native) {
             // Draw the complete Android drawable, including its mask and profile badge.
@@ -167,6 +168,7 @@ internal class IconCache(private val pixels: Int) {
             // Preserve the safe zone when removing Android's device-specific outer mask.
             val inset = -(pixels * AdaptiveIconDrawable.getExtraInsetFraction()).toInt()
             icon.background?.paint(canvas, inset)
+            if (color) background = full.getPixel(pixels / 2, pixels / 2)
             icon.foreground?.paint(canvas, inset)
             val themeLayer = if (!color && Build.VERSION.SDK_INT >= 33) icon.monochrome else null
             monochrome = themeLayer != null
@@ -204,7 +206,8 @@ internal class IconCache(private val pixels: Int) {
             symbol = null
             monochrome = false
         }
-        Artwork(full.asImageBitmap(), symbol?.asImageBitmap(), monochrome, levels)
+        Artwork(full.asImageBitmap(), symbol?.asImageBitmap(), monochrome,
+            if (background != 0) levels.copy(background = background) else levels)
     }.getOrNull()
 
     private fun Drawable.paint(canvas: Canvas, inset: Int, preserveAspect: Boolean = false) {

@@ -122,46 +122,36 @@ private fun GlyphLayer(art: Artwork, treatment: IconTreatment, accent: Color, da
     val boost = art.symbol != null && !LocalStyle.current.solid && LocalWallpaperFrame.current != null
     val shade = remember(art, treatment, accent, dark, boost) {
         val ink = when {
+            !tinted && dark -> Color(0xff10203b)
             !tinted -> Color.White
-            dark || !boost -> accent
-            else -> lerp(accent, Color.White, .30f)
+            boost -> accent.onIconPlate(dark)
+            else -> accent
         }
         if (color) null
-        else if (art.monochrome || art.levels.high - art.levels.low < 17) ColorFilter.tint(when {
-            !dark -> ink
-            !tinted -> Color(0xff10203b)
-            else -> Color(ink.red * .27f, ink.green * .22f, ink.blue * .31f)
-        })
+        else if (art.monochrome || boost && art.levels.high - art.levels.low < 17) ColorFilter.tint(ink)
         else ColorFilter.colorMatrix(ColorMatrix().apply {
             setToSaturation(0f)
+            val inkRange = if (boost) art.levels.inkRange(dark, tinted) else InkRange(.59f, 104f)
             for (row in 0..2) {
                 val hue = when (row) {
                     0 -> ink.red
                     1 -> ink.green
                     else -> ink.blue
                 }
-                // Keep the original features of a layered icon when it
-                // lacks a monochrome drawable, including low-contrast rules
-                // in a memo or the hands of a clock. Reverse only the ink
-                // ramp on a light backing. Preserve the legacy tile path.
-                val levels = art.levels
-                val gain = (207f / (levels.high - levels.low)).coerceAtMost(3.8f)
-                val mid = (levels.high + levels.low) * .5f
-                // Put the dominant part of the mark on the contrasting
-                // end of the ramp, even for a dark logo with light detail.
-                val invert = dark == (levels.median >= mid)
-                val range = if (!boost) .59f else if (invert) -gain else gain
-                val base = if (!boost) 104f else (if (dark) 117f else 146f) - mid * range
-                for (col in 0..2) this[row, col] *= hue * range
-                this[row, 4] = base * hue
+                // On a pale plate add detail above a dark accent. Scaling
+                // the whole ramp by a dark tint would crush interior lines.
+                val gain = if (dark) .77f else hue
+                for (col in 0..2) this[row, col] *= gain * inkRange.scale
+                this[row, 4] = inkRange.offset * gain + if (dark) 255f * hue - 7.7f else 0f
             }
         })
     }
     val shadow = remember { ColorFilter.tint(Color(0xFF092340)) }
     val highlight = remember { ColorFilter.tint(Color.White) }
-    val shine = remember { Brush.verticalGradient(
+    val shine = remember(boost) { Brush.verticalGradient(
         0f to Color.White.copy(.98f), .25f to Color.White.copy(.98f),
-        .66f to Color.White.copy(.86f), 1f to Color.White.copy(.95f)
+        .66f to Color.White.copy(if (boost) .86f else .62f),
+        1f to Color.White.copy(if (boost) .95f else .86f)
     ) }
     Canvas(Modifier.fillMaxSize().then(if (color) Modifier else Modifier.graphicsLayer {
         compositingStrategy = CompositingStrategy.Offscreen
