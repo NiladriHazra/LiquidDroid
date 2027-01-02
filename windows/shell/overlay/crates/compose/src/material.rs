@@ -123,6 +123,7 @@ impl Tap {
 struct Ray {
     x: Tap,
     y: Tap,
+    dispersion: [f32; 2],
     shoulder: f32,
     alpha: f32,
     spec: f32,
@@ -132,13 +133,19 @@ struct Ray {
 impl Ray {
     #[inline]
     fn paint(self, map: &[u8], x: Tap, y: Tap, pixel: &mut [u8]) {
-        let sample = |row: usize, c: usize| {
-            let a = map[row + x.first + c] as f32;
-            a + (map[row + x.next + c] as f32 - a) * x.t
-        };
+        // Differentiate the same bilinear footprint along the surface
+        // normal. Split red and blue only at the lip. A neutral field stays
+        // neutral and a high-contrast edge cannot develop a rainbow halo.
         for (k, out) in pixel[..3].iter_mut().enumerate() {
-            let a = sample(y.first, k);
-            let color = a + (sample(y.next, k) - a) * y.t;
+            let taps = |row: usize| {
+                let left = map[row + x.first + k] as f32;
+                let slope = map[row + x.next + k] as f32 - left;
+                (left + slope * x.t, slope)
+            };
+            let (a, da) = taps(y.first);
+            let (b, db) = taps(y.next);
+            let grad = (da + (db - da) * y.t) * self.dispersion[0] + (b - a) * self.dispersion[1];
+            let color = a + (b - a) * y.t + (k as f32 - 1.) * grad.clamp(-9., 9.);
             let body = color - self.shoulder;
             let exposed = body + (body * self.gain + self.lift) * self.spec;
             *out = (exposed.clamp(0., 255.) * self.alpha + 0.5) as u8;
@@ -219,7 +226,9 @@ impl Optic {
             (r.h + phase.1).ceil() as usize,
         );
         let (ew, eh) = image.extent;
-        if !(2..=8192).contains(&w)
+        if r.w < 1.
+            || r.h < 1.
+            || !(2..=8192).contains(&w)
             || !(2..=8192).contains(&h)
             || w * h > 4_500_000
             || image.source.w == 0
@@ -278,7 +287,14 @@ impl Optic {
                 } else {
                     1.
                 };
+            // At most 0.65 DIP either side of the green ray. Express
+            // displacement in source texels, including a downsampled plate.
+            let spread = 0.65 * self.dpi * t * t;
             Some(Ray {
+                dispersion: [
+                    nx * spread * map.w as f32 / ew,
+                    ny * spread * map.h as f32 / eh,
+                ],
                 x: xtap(r.cx() + x - nx * shift),
                 y: ytap(r.cy() + y - ny * shift),
                 alpha,
@@ -462,4 +478,32 @@ fn liquid_device_grid_subpixel_edges_remain_symmetric() {
         assert_eq!(channel(i), channel(rim.h - 1 - i));
     }
     assert!(lens.bend_on_grid(input, (f32::NAN, 0.)).is_none());
+}
+
+#[test]
+fn liquid_dispersion_tracks_the_slope_and_preserves_neutral_light() {
+    let x = Tap::at(1., 2, 2., 4);
+    let y = Tap::at(0.5, 1, 1., 8);
+    let ray = Ray {
+        x,
+        y,
+        dispersion: [0.5, 0.],
+        shoulder: 0.,
+        alpha: 1.,
+        spec: 0.,
+        gain: 0.,
+        lift: 0.,
+    };
+    let mut px = [0; 4];
+    ray.paint(&[80; 8], x, y, &mut px);
+    assert_eq!(px, [80, 80, 80, 255]);
+    let edge = [0, 0, 0, 255, 240, 240, 240, 255];
+    ray.paint(&edge, x, y, &mut px);
+    assert_eq!(px, [111, 120, 129, 255]);
+    Ray {
+        dispersion: [-0.5, 0.],
+        ..ray
+    }
+    .paint(&edge, x, y, &mut px);
+    assert_eq!(px, [129, 120, 111, 255]);
 }

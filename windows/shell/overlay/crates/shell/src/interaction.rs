@@ -119,12 +119,18 @@ pub(super) fn exercise(gfx: &Rc<Gfx>, st: &mut State, file: &str) -> Result<()> 
             points.iter().find(|(_, k, _)| *k == Slide::Volume).unwrap();
         let mut redraw = Vec::new();
         let mut retained = Vec::new();
+        let mut input = Vec::new();
         for phase in 0..2 {
             for i in 0..128 {
                 let x = track.x + track.w * (0.345 + ((i * 37) % 113) as f32 * 0.0027);
                 let t = Instant::now();
-                let value = value_at(track, false, x);
-                st.sound.volume = value;
+                let value = value_at(std::hint::black_box(track), false, std::hint::black_box(x));
+                st.sound.volume = std::hint::black_box(value);
+                let mapped = t.elapsed().as_nanos();
+                if i >= 8 {
+                    input.push(mapped);
+                }
+                let t = Instant::now();
                 if phase == 0 {
                     surface.update(&context!(), &panel, rect, views::topic::SOUND, None)?;
                 } else {
@@ -143,6 +149,7 @@ pub(super) fn exercise(gfx: &Rc<Gfx>, st: &mut State, file: &str) -> Result<()> 
                 assert_eq!(surface.page.spot(place).unwrap().value, value);
             }
         }
+        sample(&mut report, "level_input", scale, &mut input);
         sample(&mut report, "page_submit", scale, &mut redraw);
         sample(&mut report, "level_submit", scale, &mut retained);
         assert!(surface.page.meter(&context!(), place, kind, start, None)?);

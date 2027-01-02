@@ -54,7 +54,7 @@ impl Tile {
             ui.p.icon(
                 self.glyph,
                 icon,
-                18.,
+                19.,
                 if self.on { c.on_accent } else { c.text },
             );
             a.cut_left(9.);
@@ -64,11 +64,11 @@ impl Tile {
             ui.text(
                 &self.label,
                 rect(a.x, a.cy() - 18., a.w, 18.),
-                13.5,
+                14.,
                 600,
                 c.text,
             );
-            ui.text(sub, rect(a.x, a.cy() + 1., a.w, 16.), 12., 400, c.dim);
+            ui.text(sub, rect(a.x, a.cy() + 1., a.w, 17.), 12.5, 400, c.text);
         } else {
             // A positive state has an unmistakable filled silhouette
             // in both themes. Do not rely on a small hue change alone.
@@ -99,7 +99,7 @@ impl Tile {
             ui.center(
                 &self.label,
                 rect(r.x + 3., r.bottom() - 24., r.w - 6., 16.),
-                11.,
+                12.,
                 if self.on { 600 } else { 400 },
                 if self.on {
                     if ui.glass() {
