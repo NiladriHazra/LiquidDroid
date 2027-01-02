@@ -103,18 +103,7 @@ $reference = (Resolve-Path '../docs/images/lagoon.png').Path
 # Optional, hosted only. No third-party photo in the product or source tree.
 $photo = $null
 if ($env:GITHUB_ACTIONS -eq 'true' -and $env:RUNNER_ENVIRONMENT -eq 'github-hosted') {
-    $candidate = Join-Path $env:RUNNER_TEMP 'liquiddroid-contrast-coffee.png'
-    try {
-        Invoke-WebRequest -Uri 'https://raw.githubusercontent.com/scikit-image/scikit-image/v0.24.0/skimage/data/coffee.png' -OutFile $candidate -TimeoutSec 20
-    } catch {
-        Write-Warning 'The optional photographic fixture could not be downloaded.'
-    }
-    if (Test-Path -LiteralPath $candidate) {
-        if ((Get-FileHash $candidate -Algorithm SHA256).Hash -ne 'cc02f8ca188b167c775a7101b5d767d1e71792cf762c33d6fa15a4599b5a8de7') {
-            throw 'Photographic fixture checksum mismatch'
-        }
-        $photo = $candidate
-    }
+    $photo = & "$PSScriptRoot/photo-fixture.ps1" -Folder $env:RUNNER_TEMP
 }
 Push-Location target/shell
 try {
