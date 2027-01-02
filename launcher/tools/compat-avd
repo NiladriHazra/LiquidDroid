@@ -20,6 +20,11 @@ skin.dynamic=yes
 skin.name=630x1365
 skin.path=630x1365
 PHONE
+# The hosted runner can reset /dev/kvm when the previous guest exits.
+# Repeat launcher.yml's per-runner, per-user permission check for each VM.
+if [[ ! -w /dev/kvm ]]; then
+    sudo setfacl -m "u:$(id -un):rw" /dev/kvm
+fi
 emulator -accel-check
 echo "Testing Android API $api on $name, 630x1365 at 264 dpi"
 emulator -avd "$name" -port 5586 -accel on -cores 2 -memory 2560 -gpu swiftshader \

@@ -47,6 +47,11 @@ skin.path=630x1365
 PHONE
 # KVM permissions can reset when the previous virtual machine exits.
 # Refuse to wait for a guest that cannot possibly start.
+# The hosted runner can reset /dev/kvm when the previous guest exits.
+# Repeat launcher.yml's per-runner, per-user permission check for each VM.
+if [[ ! -w /dev/kvm ]]; then
+    sudo setfacl -m "u:$(id -un):rw" /dev/kvm
+fi
 emulator -accel-check
 # The second AVD is outside adb's default emulator discovery range.
 # The server inherits this limit only on startup. Use a fresh server for

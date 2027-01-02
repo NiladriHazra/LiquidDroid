@@ -83,30 +83,60 @@ def home_role(device):
     roles = device.shell("dumpsys", "role")
     if not re.search(r"name\s*=\s*android\.app\.role\.", roles):
         raise Blocked("Cannot verify HOME role on this image.")
-    return tuple(" ".join(row.split()) for row in
-                 re.findall(r"name\s*=\s*android\.app\.role\.HOME\b([^}]*)", roles))
+    found = re.findall(r"name\s*=\s*android\.app\.role\.HOME\b([^}]*)", roles)
+    if len(found) != 1:
+        raise Blocked("Expected one primary user HOME role.")
+    record = found[0].strip()
+    if not record:
+        return None
+    holder = re.fullmatch(r"holders\s*=\s*([\w.]+)", record)
+    if not holder:
+        raise Blocked("Unexpected HOME role shape.")
+    return holder.group(1)
+
+
+def stable_candidate(device, stock):
+    # Android 10 may withdraw its implicit holder while two packages qualify.
+    # Never pick either app. Check the exact installed state around every
+    # grant, then require the original resolver and holder after uninstall.
+    stock_app = stock[0].partition("/")[0]
+    last = None
+    stable = 0
+    for _ in range(30):
+        current = device.home_identity(), home_role(device)
+        resolver, holder = current
+        if holder not in (None, stock_app) or resolver not in (
+                stock, ("android/com.android.internal.app.ResolverActivity", None)):
+            raise Blocked("Unexpected Home owner or resolver after installation.")
+        stable = stable + 1 if current == last else 1
+        if stable == 4:
+            print("Installed candidates. Home resolves to", "stock" if stock == resolver else "system chooser",
+                  "and holder is", "stock" if holder else "empty", flush=True)
+            return current
+        last = current
+        time.sleep(1)
+    raise Blocked("HOME did not settle after adding a second candidate.")
 
 
 def compatibility(device):
     original = device.stable_home()
     before = listeners(device)
     role = home_role(device)
+    if role not in (None, original[0].partition("/")[0]):
+        raise Blocked("Unexpected pre-install Home holder.")
+    print("Pre-install HOME holder is", "stock" if role else "empty", flush=True)
     if device.shell("pm", "list", "packages", PACKAGE):
         raise Blocked("Expected a new compatibility emulator.")
     try:
         device.install()
-        current = device.home_identity()
-        # An implicit single match becomes a system chooser on some Android
-        # 10/11 images. Never answer it or set a default. Check role ownership
-        # separately, including on each interrupted listener grant.
-        if current != original:
-            if current[0] != "android/com.android.internal.app.ResolverActivity":
-                raise Blocked("Installation resolved HOME to a different app.")
-            print("Second HOME candidate routes to the Android system chooser.", flush=True)
-        if home_role(device) != role:
-            raise Blocked("Installing Home changed the actual role holder.")
+        current, installed_role = stable_candidate(device, original)
         check_restored(device, before, current)
-        exercise(device, current, before, True)
+        try:
+            exercise(device, current, before, True)
+        finally:
+            check_restored(device, before, current)
+            if home_role(device) != installed_role:
+                raise AssertionError("Alert exercise changed the installed HOME role.")
     finally:
         try:
             for package in (PACKAGE + ".test", PACKAGE):
@@ -115,6 +145,9 @@ def compatibility(device):
                     if "Success" not in device.run("uninstall", package, timeout=120):
                         raise AssertionError("Could not remove the compatibility fixture.")
         finally:
+            until = time.monotonic() + 20
+            while time.monotonic() < until and (home_role(device) != role or device.home_identity() != original):
+                time.sleep(.4)
             check_restored(device, before, original)
             if home_role(device) != role:
                 raise AssertionError("HOME role changed from pre-install state.")
