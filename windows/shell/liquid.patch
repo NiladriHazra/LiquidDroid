@@ -1944,20 +1944,21 @@
 +        panic!("Cannot embed the application manifest: {e}");
 --- a/crates/shell/src/acts.rs
 +++ b/crates/shell/src/acts.rs
-@@ -203 +203 @@
+@@ -84 +83,0 @@
+-            | Act::RestartExplorer
+@@ -203 +201,0 @@
 -            Act::Admin(id) => self.launch(id, true),
-+            Act::Admin(_) => self.say(tr("Open"), tr("Use Windows to run as administrator.")),
-@@ -285 +285 @@
+@@ -285 +283 @@
 -                    wins::close(h);
 +                    if self.current_window(h) { wins::close(h); }
-@@ -686 +685,0 @@
+@@ -686 +683,0 @@
 -                let shot = u.starts_with("ms-screenclip:");
-@@ -689,4 +687,0 @@
+@@ -689,4 +685,0 @@
 -                    if shot {
 -                        // Our own panel should not be in the picture.
 -                        std::thread::sleep(Duration::from_millis(350));
 -                    }
-@@ -728,12 +722,0 @@
+@@ -728,12 +720,0 @@
 -            Act::Autostart(on) => {
 -                if let Err(e) = crate::install::set_autostart(on) {
 -                    self.say(tr("That did not work"), &e.message());
@@ -1970,7 +1971,7 @@
 -                    self.say(tr("That did not work"), &e.message());
 -                }
 -            }
-@@ -752,29 +735,23 @@
+@@ -752,19 +733,4 @@
 -            Act::Claude(to) => {
 -                let done = if to == Claude::Code { crate::install::claude_setup() } else { crate::install::claude_undo() };
 -                match &done {
@@ -1990,7 +1991,11 @@
 -                self.dirty |= topic::VIEW | topic::LIMITS;
 -            }
 -            Act::LookForUpdate => self.look_for_update(),
--            Act::Update => {
++            Act::Claude(to) => self.set(|c| {
++                c.ai.claude = to != Claude::Off;
++                c.ai.ask_claude = to == Claude::Code;
++            }),
+@@ -772,9 +738,15 @@
 -                if let (Some(r), false) = (self.st.update.newer().cloned(), self.st.update.busy()) {
 -                    self.st.update.stage = Stage::Fetching(0.0);
 -                    self.dirty |= topic::UPDATE;
@@ -2000,14 +2005,6 @@
 -            Act::ColorPicker => {
 -                self.close(false);
 -                crate::pick::colour(&self.link);
-+            Act::Claude(to) => self.set(|c| {
-+                c.ai.claude = to != Claude::Off;
-+                c.ai.ask_claude = to == Claude::Code;
-+            }),
-+            Act::Autostart(_) | Act::Install | Act::RestartExplorer => {
-+                self.say(smooth_core::APP, tr("Unavailable in this portable build."));
-+            }
-+            Act::LookForUpdate | Act::Update => {
 +                self.act(Act::Url("https://github.com/NiladriHazra/LiquidDroid/releases".into()), at);
 +            }
 +            Act::Arrange(h, pid, command) => {
@@ -2023,7 +2020,7 @@
 +                if self.st.replacing && self.enter_preview() {
 +                    self.dirty |= topic::ALL;
 +                }
-@@ -783,12 +759,0 @@
+@@ -783,12 +754,0 @@
 -            Act::RestartExplorer => util::thread("explorer", || {
 -                let mut pids: Vec<u32> = taskbar::explorer_bars().into_iter().map(wins::pid).collect();
 -                pids.dedup();
@@ -2036,7 +2033,7 @@
 -                    util::run(&util::explorer(), "", false);
 -                }
 -            }),
-@@ -1136 +1101 @@
+@@ -1136 +1096 @@
 -            self.copy(&hex);
 +            if !self.copy(&hex) { self.say(tr("Colour picker"), &hex); return; }
 --- a/crates/shell/src/app.rs
@@ -2440,7 +2437,11 @@
 @@ -1164 +1166 @@
 -        let leaves = self.screens[n].surface(slot).filter(|s| s.page.out.leaves.zip(s.local(x, y)).is_some_and(|(r, (x, y))| r.contains(x, y)));
 +        let leaves = self.screens[n].surface(slot).filter(|s| s.page.on_calendar(s.local(x, y)));
-@@ -1844,7 +1846 @@
+@@ -1511,2 +1513 @@
+-                        let admin = h.more.iter().find(|m| ctrl && matches!(m.2, Act::Admin(_))).map(|m| m.2.clone());
+-                        self.act(admin.unwrap_or(h.act), self.keyboard());
++                        self.act(h.act, self.keyboard());
+@@ -1844,7 +1845 @@
 -            Key::Tray => {
 -                let here = self.here();
 -                let arrow = self.screens.iter().any(|s| s.m.id == here && !crate::views::bar::other_tray(&self.st, s.ctx).is_empty());
@@ -2449,14 +2450,14 @@
 -                self.focus_tray = true;
 -            }
 +            Key::Tray => self.toggle_taskbar(),
-@@ -1898 +1894 @@
+@@ -1898 +1893 @@
 -            VK_S if shift => "ms-screenclip:".into(),
 +            VK_S if shift => "ms-screensketch:".into(),
-@@ -1956,0 +1953 @@
+@@ -1956,0 +1952 @@
 +        if !self.current_window(h) { self.windows(); return; }
-@@ -1979,0 +1977 @@
+@@ -1979,0 +1976 @@
 +        if !self.current_window(h) { self.windows(); return; }
-@@ -2008 +2006,15 @@
+@@ -2008 +2005,15 @@
 -            VK_UP | VK_DOWN => return self.go_switcher(if k == VK_UP { -1.0 } else { 1.0 }),
 +            VK_UP | VK_DOWN | VK_PRIOR | VK_NEXT => {
 +                let Some((n, _)) = self.front() else { return };
@@ -2473,7 +2474,7 @@
 +                }
 +                return;
 +            }
-@@ -2019,2 +2031,4 @@
+@@ -2019,2 +2030,4 @@
 -                if i < self.st.switch.len() {
 -                    self.st.selected = i;
 +                let Some((n, _)) = self.front() else { return };
@@ -2482,9 +2483,22 @@
 +                    self.st.selected = index;
 --- a/crates/shell/src/jobs.rs
 +++ b/crates/shell/src/jobs.rs
-@@ -124 +124 @@
+@@ -67,0 +68 @@
++    #[expect(dead_code, reason = "portable build has no tray hook or updater")]
+@@ -115,0 +117 @@
++    #[expect(dead_code, reason = "portable build has no tray hook or updater")]
+@@ -117,0 +120 @@
++    #[expect(dead_code, reason = "portable build has no tray hook or updater")]
+@@ -119,0 +123 @@
++    #[expect(dead_code, reason = "portable build has no tray hook or updater")]
+@@ -124 +128 @@
 -    Wallpaper(Vec<(isize, Pixels)>, Option<Color>, Vec<(isize, Pixels)>),
 +    Wallpaper(u64, Vec<(isize, Pixels)>, Option<Color>, Vec<(isize, crate::plates::Key, Pixels, Option<smooth_compose::lens::Bands<Pixels>>)>),
+@@ -559,4 +562,0 @@
+-/// Where the status line command leaves what Claude Code told it about an account; the usual one has no name.
+-pub fn claude_file(account: &str) -> PathBuf {
+-    data_dir().join(if account.is_empty() { "claude.json".into() } else { format!("claude-{account}.json") })
+-}
 @@ -799,4 +799,7 @@
 -/// `screens`: all with a bar, the main one first, as id, x, y, width, height. `blur`: whether the glass needs pictures too.
 -pub fn wallpaper(link: &Link, screens: Vec<(isize, i32, i32, i32, i32)>, blur: bool) {
@@ -3155,15 +3169,26 @@
 +++ b/crates/shell/src/state.rs
 @@ -76,0 +77 @@
 +    Arrange(isize, u32),
-@@ -401,0 +403,2 @@
+@@ -253 +253,0 @@
+-    Admin(String),
+@@ -391,3 +390,0 @@
+-    Autostart(bool),
+-    /// Copy this program to the user's programs and go on from there.
+-    Install,
+@@ -399,2 +395,0 @@
+-    /// Ask for a new version now.
+-    LookForUpdate,
+@@ -401,0 +397,2 @@
 +    Arrange(isize, u32, os::wins::arrange::Command),
 +    ToggleTaskbar,
-@@ -402,0 +406 @@
+@@ -402,0 +400 @@
 +    EnterPreview,
-@@ -793,0 +798,2 @@
+@@ -404 +401,0 @@
+-    RestartExplorer,
+@@ -793,0 +791,2 @@
 +    pub replacing: bool,
 +    pub reveal_tray: bool,
-@@ -974,0 +981,2 @@
+@@ -974,0 +974,2 @@
 +            replacing: false,
 +            reveal_tray: false,
 --- a/crates/shell/src/surface.rs
@@ -3550,9 +3575,20 @@
 +    }
 @@ -621,0 +643 @@
 +    l.toggle("Audio visualizer", "Sample playback levels when the waveform is visible", cfg.look.audio_levels, |c| c.look.audio_levels ^= true);
-@@ -1193 +1214,0 @@
+@@ -823,5 +845,2 @@
+-    l.button(tr("Tray icons"), "", tr("Choose"), Act::Open(What::Quick(Quick::Tray)));
+-    l.toggle(tr("An arrow for the other tray icons"), tr("Opens them next to the bar instead of in quick settings"), cfg.bar.tray_arrow, |c| {
+-        c.bar.tray_arrow ^= true;
+-        c.bar.place_tray();
+-    });
++    // Explorer is the only owner of the notification area in this build.
++    l.button(tr("Tray icons"), tr("Windows taskbar"), tr("Choose"), Act::Url("ms-settings:taskbar".into()));
+@@ -1161 +1180 @@
+-        l.toggle(tr("When a window or a tray icon flashes"), tr("Some messengers do nothing else when somebody writes"), cfg.alerts.flashing, |c| c.alerts.flashing ^= true);
++        l.toggle(tr("When a window flashes"), tr("Some messengers do nothing else when somebody writes"), cfg.alerts.flashing, |c| c.alerts.flashing ^= true);
+@@ -1193 +1211,0 @@
 -        ("Ctrl + ↵", tr("Open a result as administrator")),
-@@ -1239,11 +1260,3 @@
+@@ -1239,11 +1257,3 @@
 -    let (now, sub) = match (cfg.ai.claude, st.claude_ready, st.found.claude) {
 -        (true, true, _) => (Claude::Code, tr("Connected: limits update while you use it")),
 -        (true, _, true) => (Claude::App, tr("Claude Code also tells when limits start over")),
@@ -3567,10 +3603,10 @@
 +    let now = if cfg.ai.ask_claude { Claude::Code } else if cfg.ai.claude { Claude::App } else { Claude::Off };
 +    let ways = [(tr("Off"), Claude::Off), (tr("App"), Claude::App), ("Claude Code", Claude::Code)];
 +    l.choose("Claude", tr("Usage limits"), &ways.into_iter().map(|(n, c)| (n.to_string(), now == c, Act::Claude(c))).collect::<Vec<_>>());
-@@ -1375,2 +1387,0 @@
+@@ -1375,2 +1384,0 @@
 -    let st = l.ui.st;
 -    let cfg = &st.cfg;
-@@ -1378,14 +1389,4 @@
+@@ -1378,14 +1386,4 @@
 -    let u = &st.update;
 -    let title = format!("{} {}", tr("Version"), Version::own());
 -    let last = || u.looked.map_or(String::new(), |t| tr("looked at {}").replace("{}", &st.clock(minutes(t))));
