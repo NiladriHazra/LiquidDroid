@@ -5,6 +5,7 @@ layers and build directories stay in the runner's temporary directory. Evidence
 contains app-rendered demo panels and their layout, never a desktop capture.
 """
 from pathlib import Path
+import csv
 import hashlib
 import json
 import os
@@ -22,6 +23,18 @@ REVISIONS = {
 VIEWS = (
     "bar", "home", "start", "search", "quick", "wifi", "bluetooth",
     "sound", "switcher", "menu-start", "settings-look",
+)
+
+
+# More pages for the new pin. Keep the small common set on 0.6, which
+# has no corresponding renderer for some of these.
+EXTRA = (
+    "calendar", "notes", "player", "windows", "power", "mixer", "vpn",
+    "wifi-password", "wifi-refreshing", "quick-all", "menu-bar", "menu-power",
+    "menu-desktops", "menu-system", "note", "start-folder", "start-rename",
+    "settings-general", "settings-bar", "settings-islands", "settings-apps",
+    "settings-home", "settings-quick", "settings-search", "settings-alerts",
+    "settings-keys", "settings-ai", "settings-feeds", "settings-privacy", "settings-about",
 )
 
 
@@ -45,11 +58,12 @@ def clean_build(tmp, name, revision):
 
 
 def measure(exe, folder, tmp, version):
+    panels = VIEWS if folder.name == "smooth-0.6.0" else VIEWS + EXTRA
     folder.mkdir()
     capture = {}
     for theme in ("light", "dark"):
         paper = ROOT.parent / f"gallery/art/rune_pearl_{theme}.png"
-        for view in VIEWS:
+        for view in panels:
             name = f"{theme}-{view}.png"
             png = folder / name
             run(exe, "--render", view, png, "en", theme, "scale=1", "accent=#146de6",
@@ -63,15 +77,69 @@ def measure(exe, folder, tmp, version):
     # Both upstream versions export the same layout fields. These are the
     # declarative spots, not a count of all native or scrolling hit targets.
     layers = tmp / (folder.name + "-layers")
-    run(exe, "--render", "layers", layers, "scale=1", "en", *VIEWS, cwd=tmp, timeout=90)
+    run(exe, "--render", "layers", layers, "scale=1", "en", *panels, cwd=tmp, timeout=90)
     raw = json.loads((layers / "layers.json").read_text(encoding="utf-8"))
     views = {k: {f: v[f] for f in ("at", "radius", "spots")} for k, v in raw.items() if k != "palette"}
-    for view in VIEWS:
+    for view in panels:
         if not any(k.split("/")[0] == view for k in views):
             raise RuntimeError(f"No geometry for {view}")
     result = dict(revision=version, frames=capture, views=views)
     (folder / "layout.json").write_text(json.dumps(result, indent=2), encoding="utf-8")
     print(folder.name, version, len(capture), "frames,", len(views), "surfaces", flush=True)
+
+
+# Exceptions are specific actions, never whole panels. Removing one menu
+# row can reflow later rows and change the menu size.
+EXCEPTIONS = {
+    "menu-bar": ("Restart Explorer", "Lock screen"),
+    "menu-system": ("Terminal (Admin)", None),
+    "menu-start": ("Run as administrator", None),
+    "search": ("Run as administrator", None),
+}
+
+
+def compare(out):
+    def surfaces(which):
+        path = out / which / "layout.json"
+        return json.loads(path.read_text(encoding="utf-8"))["views"]
+
+    original = surfaces("smooth-0.7.2")
+    port = surfaces("liquiddroid")
+    if original.keys() != port.keys():
+        raise RuntimeError(f"Unmatched surfaces: {original.keys() ^ port.keys()}")
+    failures = []
+    with (out / "geometry.csv").open("w", encoding="utf-8", newline="") as f:
+        rows = csv.writer(f)
+        rows.writerow(["view", "source_hits", "shell_hits", "identical_hits", "frame_equal",
+                       "radius_equal", "expected_action_change", "status"])
+        for key, source in original.items():
+            actual = port[key]
+            left, right = source["spots"], actual["spots"]
+            old = [item["name"] for item in left]
+            new = [item["name"] for item in right]
+            equal = sum(item in right for item in left)
+            frame = source["at"] == actual["at"]
+            radius = source["radius"] == actual["radius"]
+            change = ""
+            ok = left == right and frame and radius
+            if key in EXCEPTIONS:
+                remove, add = EXCEPTIONS[key]
+                change = f"{remove} -> {add or 'removed'}"
+                expected = [add if label == remove else label for label in old]
+                expected = [label for label in expected if label is not None]
+                ok = (old.count(remove) == 1 and expected == new and radius
+                      and all(s["at"][2] > 0 and s["at"][3] > 0 for s in right))
+            rows.writerow([key, len(left), len(right), equal, frame, radius, change, "pass" if ok else "fail"])
+            if not ok:
+                failures.append(key)
+                print("Mismatch", key, source["at"], actual["at"], flush=True)
+                for i, (one, two) in enumerate(zip(left, right)):
+                    if one != two:
+                        print("First difference", i, one, two, flush=True)
+                        break
+    if failures:
+        raise RuntimeError(f"Unexpected Smooth layout differences: {failures}")
+    print("Checked", len(original), "surfaces against Smooth 0.7.2", flush=True)
 
 
 def main():
@@ -88,6 +156,7 @@ def main():
             exe = clean_build(tmp, name, sha)
             measure(exe, out / name, tmp, sha)
         measure(dist / "Shell/liquiddroid-shell.exe", out / "liquiddroid", tmp, os.environ["GITHUB_SHA"])
+        compare(out)
 
 
 if __name__ == "__main__":
