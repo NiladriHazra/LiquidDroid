@@ -108,6 +108,81 @@ def exercise(page, url):
     check_replay()
     print("OK dock, retained player state, track and brightness replays", flush=True)
 
+    show("calendar", "2027-06-16")
+    heading = role("button", "June 2027")
+    expect(heading).to_have_attribute("aria-expanded", "false")
+    previous = role("button", "Previous month").bounding_box()
+    following = role("button", "Next month").bounding_box()
+    title = heading.bounding_box()
+    assert title["x"] < previous["x"] < following["x"]
+    assert min(previous["width"], following["width"], title["height"]) >= 44
+    # Reverse the page while July is still sliding in. Adjacent-month
+    # padding must expose neither an invisible focus stop nor a day target.
+    expect(stage.get_by_role("gridcell")).to_have_count(30)
+    before = page.evaluate("historyOfValues.length")
+    tap("button", "Next month")
+    expect(role("button", "July 2027")).to_be_attached()
+    expect(stage.get_by_role("gridcell")).to_have_count(31)
+    tap("button", "Previous month")
+    expect(heading).to_be_attached()
+    expect(stage.get_by_role("gridcell")).to_have_count(30)
+    expect(stage.locator("#calendar-day-2027-06-16")).to_have_attribute("aria-selected", "true")
+    assert page.evaluate("historyOfValues.length") == before
+    tap("button", "June 2027")
+    expect(heading).to_have_attribute("aria-expanded", "true")
+    month = role("spinbutton", "Month")
+    year = role("spinbutton", "Year")
+    expect(month).to_have_attribute("aria-valuetext", "June")
+    expect(year).to_have_attribute("aria-valuetext", "2027")
+    expect(stage.get_by_role("grid")).to_have_count(0)
+
+    # Opening routes keyboard focus to Month without another click.
+    # Browsing, including changing the year, never commits a day.
+    page.wait_for_function("""() => document.getElementById(surface.getAttribute(
+        'aria-activedescendant'))?.getAttribute('aria-label') === 'Month'""")
+    page.keyboard.press("ArrowDown")
+    expect(month).to_have_attribute("aria-valuetext", "July")
+    tap("spinbutton", "Year")
+    page.keyboard.press("ArrowDown")
+    expect(year).to_have_attribute("aria-valuetext", "2028")
+    expect(page.get_by_role("spinbutton")).to_have_count(2)
+    page.keyboard.press("Escape")
+    expect(role("button", "July 2028")).to_have_attribute("aria-expanded", "false")
+    expect_value("calendar", "2027-06-16")
+    # Wait through the entire closing animation to catch a replaced focus scope.
+    page.wait_for_timeout(500)
+    expect(page.get_by_role('button', name='July 2028')).to_have_count(1)
+    page.wait_for_function("""() => {
+        const focused=document.getElementById(surface.getAttribute('aria-activedescendant'))
+        return focused?.closest('[data-rune-a11y]') &&
+          (focused.getAttribute('aria-label') || focused.textContent) === 'July 2028'
+    }""")
+    tap("gridcell", "Wednesday, July 19, 2028")
+    expect_value("calendar", "2028-07-19")
+    expect(page.get_by_role("gridcell", name="Wednesday, July 19, 2028")).to_have_count(1)
+    page.evaluate("ctrl.configure({reducedMotion:true})")
+    tap("button", "July 2028")
+    expect(year).to_have_attribute("aria-valuetext", "2028")
+    set_value("calendar", "2024-02-29")
+    expect(month).to_have_attribute("aria-valuetext", "February")
+    expect(year).to_have_attribute("aria-valuetext", "2024")
+    tap("button", "February 2024")
+    expect(stage.locator("#calendar-day-2024-02-29")).to_have_attribute("aria-selected", "true")
+    expect(stage.get_by_role("gridcell")).to_have_count(29)
+    tap("gridcell", "Thursday, February 29, 2024")
+    page.keyboard.press("ArrowRight")
+    expect(role("button", "March 2024")).to_be_attached()
+    expect(stage.locator("#calendar-day-2024-03-01")).to_be_attached()
+    expect_value("calendar", "2024-02-29")
+    page.keyboard.press("Enter")
+    expect_value("calendar", "2024-03-01")
+    set_value("calendar", "1900-01-01")
+    expect(role("button", "Previous month")).to_be_disabled()
+    set_value("calendar", "2100-12-31")
+    expect(role("button", "Next month")).to_be_disabled()
+    page.evaluate("ctrl.configure({reducedMotion:false})")
+    print("OK calendar browsing, keyboard focus, controlled leap date and year limits", flush=True)
+
     show("date-time", "2027-06-16T09:30")
     set_value("date-time", "2027-06-20T21:29", "2027-06-20T21:25")
     show("time", "09:30")

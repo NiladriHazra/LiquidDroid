@@ -20,14 +20,21 @@ export function optics(s={}) {
 }
 
 // Rune sends focus to a small proxy right away and refreshes the full
-// accessibility tree independently. With a tablist on the page this can
-// expose a fifth tab and two different selections. Point at the real tab
-// in this canvas's tree. Arrow focus and selection need not be the same.
-function connectTabFocus(canvas) {
+// accessibility tree independently. Point at the matching control in
+// this canvas's own mirror to avoid an extra selected tab, date or wheel.
+// Preserve the proxy for ambiguous names and editable fields.
+function connectControlFocus(canvas, scene) {
   const root=canvas.getRootNode()
   let current
+  // Rune removes generated ids during a geometry-only patch, without
+  // re-announcing focus. Keep our one active reference valid on resize.
+  const identity=new MutationObserver(()=>{
+    if(current && !current.control.id && current.control.isConnected &&
+      canvas.getAttribute('aria-activedescendant')===current.id)current.control.id=current.id
+  })
   function reset() {
     if (!current) return
+    identity.disconnect()
     const {container,mirror}=current
     container.hidden=false
     const owns=(canvas.getAttribute('aria-owns')||'').split(/\s+/).filter(id=>id && id!==mirror.id)
@@ -38,9 +45,10 @@ function connectTabFocus(canvas) {
   function update() {
     const id=canvas.getAttribute('aria-activedescendant')
     const proxy=id ? root.getElementById(id) : null
-    if(current && current.tab===proxy)return
+    if(current && current.control===proxy)return
     reset()
-    if(proxy?.getAttribute('role')!=='tab')return
+    const role=proxy?.getAttribute('role')
+    if(role!=='tab' && !(scene()==='calendar' && ['button','spinbutton','gridcell'].includes(role)))return
     const container=proxy.closest('[data-rune-focus-container]')
     const label=proxy.getAttribute('aria-label')
     if(!container?.id || !label)return
@@ -48,16 +56,19 @@ function connectTabFocus(canvas) {
     if(canvas.getAttribute('aria-activedescendant')!==id || !proxy.isConnected)return
     const mirror=root.querySelector('[data-rune-a11y][data-rune-canvas-id="'+CSS.escape(canvas.id)+'"]')
     if(!mirror)return
-    const tabs=Array.from(mirror.querySelectorAll('[role="tab"]'))
-    const matches=tabs.filter(tab=>(tab.getAttribute('aria-label')||tab.textContent)===label)
+    const selector=role==='button'?'button:not([role]),[role="button"]':'[role="'+role+'"]'
+    const controls=Array.from(mirror.querySelectorAll(selector))
+    const matches=controls.filter(node=>(node.getAttribute('aria-label')||node.textContent)===label)
     if(matches.length!==1)return
-    const [tab]=matches
+    const [control]=matches
     mirror.id ||= container.id+'-mirror'
-    if(!tab.id || root.getElementById(tab.id)!==tab || root.getElementById(mirror.id)!==mirror)return
-    current={container,mirror,tab}
+    if(role!=='tab')control.id ||= container.id+'-'+role+'-'+controls.indexOf(control)
+    if(!control.id || root.getElementById(control.id)!==control || root.getElementById(mirror.id)!==mirror)return
+    current={container,mirror,control,id:control.id}
+    if(role!=='tab')identity.observe(control,{attributes:true,attributeFilter:['id']})
     const owns=(canvas.getAttribute('aria-owns')||'').split(/\s+/).filter(id=>id && id!==container.id)
     canvas.setAttribute('aria-owns',[...owns,mirror.id].join(' '))
-    canvas.setAttribute('aria-activedescendant',tab.id)
+    canvas.setAttribute('aria-activedescendant',control.id)
     container.hidden=true
   }
   const observer=new MutationObserver(update)
@@ -435,7 +446,7 @@ export async function mount(canvas, options={}) {
     const typeface=new URL('./Roboto.ttf',import.meta.url).href
     surface=run(canvas.id,component,t.getFullYear(),t.getMonth()+1,t.getDate(),software,typeface)
     detach=installPointer(canvas,surface,()=>lastFollow,()=>current)
-    if(component!=='launcher')disconnectFocus=connectTabFocus(canvas)
+    if(component!=='launcher')disconnectFocus=connectControlFocus(canvas,()=>current)
     // A scene change and its CSS resize can land in different frames.
     // Refresh Rune's accessibility bounds once the new size has painted.
     // Coalesce continuous resizes and never dispatch inside a Wasm callback.
@@ -469,8 +480,14 @@ export async function mount(canvas, options={}) {
     // The first visible frame must already use the chosen gallery style.
     configure(options)
     if(backdrop)await setBackdrop(backdrop)
-    surface.observe((value,snapshot)=>{
+    surface.observe((value,snapshot,structure)=>{
       const id=current
+      // A month heading can change while the committed date stays put.
+      // Refresh Rune's semantics after it commits the new grid. Keep user
+      // callbacks below deduplicated, including controlled React updates.
+      if(structure && !pendingScene)queueMicrotask(()=>{
+        if(!closed && id===current)canvas.dispatchEvent(new Event('liquiddroid-scene'))
+      })
       // React tracks the initial value of a replacement layout even when
       // it equals the previous value. Ordinary observers stay deduplicated.
       const initial=snapshot && options.onSnapshot
@@ -502,7 +519,7 @@ export async function mount(canvas, options={}) {
         cancelRun?.()
         surface.show(id)
         current=id
-        if (!disconnectFocus && id!=='launcher') disconnectFocus=connectTabFocus(canvas)
+        if (!disconnectFocus && id!=='launcher') disconnectFocus=connectControlFocus(canvas,()=>current)
         galleryStyle=calendarSelection=dateStyle=colorStyle=durationStyle=undefined
         pendingScene=true
         sceneShift=.62

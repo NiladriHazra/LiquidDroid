@@ -19,6 +19,7 @@ Open [the Web gallery](http://127.0.0.1:4521/) in a browser. Use `--port 4522` i
 - In Swipe Actions, drag right to save a recording or left to remove it. Use the arrow keys to reveal an action, then Tab and Enter to apply it. Escape closes the row. **Restore all** brings deleted recordings back.
 - The color picker supports the Android gallery’s 120 swatches, Spectrum, RGB sliders and opacity. Use **+** to save the current color in the open example. The newest save is beside **+**. Switching controls or restarting clears the saves. Color Well opens the same spectrum in a smaller panel. Press Escape or select the swatch again to fold it away.
 - **Timer** sets hours, minutes and seconds. **Countdown** moves in five-minute steps. Set `durationStyle: 'wheels'` to use these pickers or `'clock'` to start, pause and reset the clock.
+- In **Calendar**, tap the month and year to switch to wheels. Browse with the pointer or arrow keys and press Escape to return to the days. Changing the month keeps the bound date until you select a day.
 - On **Date & Time**, drag the day, hour, minute or AM/PM independently. Use `dateStyle: 'inline'` to show the calendar and time together. The calendar also supports multiple dates and inclusive ranges with `calendarSelection`.
 - In **Code**, choose **JS** for runnable JavaScript. The Rust tab shows the source in its module context. The Compose tab uses Android APIs.
 - Local photos are decoded in your browser. The example generator leaves them out of the snippet.

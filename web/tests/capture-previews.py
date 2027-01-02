@@ -207,9 +207,13 @@ def events(p, key):
             yield from drag(302, 774, -87, 0, at=55, n=10)
             yield from click(359, 866, 69, 4)
         elif k == 'calendar':
-            yield from click(158, 211)
-            yield from click(328, 56, 33, 6)
-            yield from click(92, 56, 56, 5)
+            yield from click(*point('Tuesday, June 15, 2027', role='gridcell'), 4, 4)
+            yield from click(*point('Next month'), 13, 4)
+            yield from tap_when_visible('July 2027', 23, 4)
+            yield from tap_when_visible('Month', 39, 3, role='spinbutton')
+            yield (44, lambda: p.keyboard.press('ArrowDown'))
+            yield (54, lambda: p.keyboard.press('Escape'))
+            yield from tap_when_visible('Wednesday, August 11, 2027', 69, 4, role='gridcell')
         elif k == 'dock':
             x, y = point('Home', role='tab')
             yield from drag(x, y, point('Settings', role='tab')[0]-x, 0, n=30)
