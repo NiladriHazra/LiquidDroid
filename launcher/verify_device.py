@@ -199,6 +199,9 @@ def exercise_windows(device, capture, gallery=False):
         device.start()
         try:
             device.test("controls", suite="GalleryTest")
+            if device.avd == "LiquidHomeCi":
+                device.start()
+                device.test("mixed", suite="IconContrastTest")
         except AssertionError:
             failures.append("gallery")
     methods = ["silentSession", "gestures", "styleChoices", "planHome", "pageNavigation", "lockPreview"]

@@ -1,0 +1,246 @@
+package dev.liquiddroid.launcher
+
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
+import android.graphics.Rect
+import android.os.Build
+import android.os.Handler
+import android.os.Looper
+import android.os.SystemClock
+import android.view.PixelCopy
+import androidx.activity.compose.setContent
+import androidx.compose.foundation.layout.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.asAndroidBitmap
+import androidx.compose.ui.layout.boundsInWindow
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.unit.IntSize
+import androidx.compose.ui.unit.dp
+import androidx.test.core.app.ActivityScenario
+import androidx.test.ext.junit.runners.AndroidJUnit4
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicReference
+import kotlin.math.abs
+import kotlin.math.pow
+import kotlin.math.roundToInt
+import kotlinx.coroutines.runBlocking
+import org.junit.Test
+import org.junit.runner.RunWith
+
+/** Aggregate samples from the disposable Android image only. Do not export
+ * pixels, installed package identifiers, display names or notifications. */
+@RunWith(AndroidJUnit4::class)
+class IconContrastTest {
+    private data class Scene(
+        val sky: Sky, val solid: Boolean = false, val quiet: Boolean = false, val glyphs: Boolean = true
+    )
+    private val scene = mutableStateOf(Scene(Sky.Pearl))
+    private val committed = AtomicReference<Scene?>()
+    private val regions = mutableMapOf<Int, Rect>()
+    private val finishes = listOf(Finish.ColorGlass, Finish.Clear, Finish.Tinted)
+    private val waves = mutableMapOf<Sky, WallpaperFrame>()
+    private val art = mutableMapOf<Int, Bitmap>()
+    private lateinit var host: HomeActivity
+    private lateinit var apps: List<App>
+    private val slots get() = apps.size * finishes.size
+
+    @Composable
+    private fun Comparison() {
+        val state = scene.value
+        val plate = waves.getValue(state.sky)
+        // The last column on the second row stays on the Android-only path.
+        val scope = Styling(StyleScope.Selected, apps.dropLast(1).map { it.installation }.toSet())
+        val style = Preferences(styling = scope, sky = state.sky, quiet = state.quiet, solid = state.solid)
+        val light = remember(state.quiet) { Illumination(!state.quiet) }
+        val view = androidx.compose.ui.platform.LocalView.current
+        DisposableEffect(view, state) {
+            val observer = view.viewTreeObserver
+            val callback = Runnable { committed.set(state) }
+            observer.registerFrameCommitCallback(callback)
+            view.invalidate()
+            onDispose { if (observer.isAlive) observer.unregisterFrameCommitCallback(callback) }
+        }
+        CompositionLocalProvider(LocalStyle provides style, LocalLight provides light, LocalWallpaperFrame provides plate) {
+            LauncherContainer(Modifier.fillMaxSize(), wallpaper = { Box(Modifier.fillMaxSize().wallpaper(plate)) }) {
+                BoxWithConstraints(Modifier.fillMaxSize()) {
+                    val available = maxWidth
+                    val size = homeMetrics(available, maxHeight, style).icon
+                    Column(Modifier.fillMaxSize().padding(vertical = 42.dp), Arrangement.SpaceEvenly) {
+                        finishes.forEachIndexed { group, finish ->
+                            val variant = style.copy(finish = finish, symbolTint = GlassTheme.Iris.accent.toInt())
+                            val shape = iconShape(size)
+                            for (row in 0..1) {
+                                Row(Modifier.fillMaxWidth().padding(horizontal = available * .04f)) {
+                                    for (x in 0..3) {
+                                        val offset = row * 4 + x
+                                        val index = group * apps.size + offset
+                                        val app = apps[offset]
+                                        Box(Modifier.weight(1f), contentAlignment = Alignment.Center) {
+                                            Box(Modifier.size(size).onGloballyPositioned {
+                                                val r = it.boundsInWindow()
+                                                regions[index] = Rect(r.left.roundToInt(),r.top.roundToInt(),
+                                                    r.right.roundToInt(),r.bottom.roundToInt())
+                                            }) {
+                                                if (state.glyphs) AppIcon(app, size, host.icons, variant)
+                                                else if (app.installation in scope.selected) {
+                                                    IconPane(Modifier.size(size), shape, inDock = false, preview = false) {}
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    private fun copy(scenario: ActivityScenario<HomeActivity>): Array<IntArray> {
+        val done = CountDownLatch(1)
+        lateinit var frame: Bitmap
+        val rects = mutableListOf<Rect>()
+        var result = PixelCopy.ERROR_UNKNOWN
+        scenario.onActivity {
+            check(host === it && it.hasWindowFocus())
+            val root = it.window.decorView
+            frame = Bitmap.createBitmap(root.width, root.height, Bitmap.Config.ARGB_8888)
+            repeat(slots) { index -> rects += regions.getValue(index) }
+            PixelCopy.request(it.window, frame, { value -> result = value; done.countDown() }, Handler(Looper.getMainLooper()))
+        }
+        try {
+            check(done.await(5, TimeUnit.SECONDS) && result == PixelCopy.SUCCESS)
+            return Array(slots) { i ->
+                val r = rects[i]
+                check(r.width() > 0 && r.width() == r.height())
+                IntArray(r.width() * r.height()).also {
+                    frame.getPixels(it, 0, r.width(), r.left, r.top, r.width(), r.height())
+                }
+            }
+        } finally {
+            frame.recycle()
+        }
+    }
+
+    private fun read(scenario: ActivityScenario<HomeActivity>, value: Scene): Array<IntArray> {
+        scenario.onActivity { scene.value = value }
+        val start = SystemClock.elapsedRealtime()
+        while (committed.get() != value) {
+            check(SystemClock.elapsedRealtime() - start < 30_000) { "Uncommitted icon sample" }
+            SystemClock.sleep(80)
+        }
+        SystemClock.sleep(950)
+        var last = copy(scenario)
+        while (SystemClock.elapsedRealtime() - start < 40_000) {
+            SystemClock.sleep(300)
+            val next = copy(scenario)
+            if (next.indices.all { next[it].contentEquals(last[it]) }) return next
+            last = next
+        }
+        error("Unsettled icon sample")
+    }
+
+    private val linear = DoubleArray(256) {
+        val value = it / 255.0
+        if (value <= .04045) value / 12.92 else ((value + .055) / 1.055).pow(2.4)
+    }
+    private fun luminance(p: Int) = linear[p ushr 16 and 255] * .2126 +
+        linear[p ushr 8 and 255] * .7152 + linear[p and 255] * .0722
+    private fun contrast(p: Int, other: Int): Double {
+        val a = luminance(p)
+        val b = luminance(other)
+        return (maxOf(a,b) + .05) / (minOf(a,b) + .05)
+    }
+    private fun measure(i: Int, pixels: IntArray, plain: IntArray): String {
+        val icon = art[i] ?: return "native"
+        val width = regions.getValue(i).width()
+        val mask = Bitmap.createScaledBitmap(icon,width,width,true)
+        val sample = IntArray(width * width)
+        mask.getPixels(sample,0,width,0,0,width,width)
+        if (mask !== icon) mask.recycle()
+        val ratios = pixels.indices.filter { sample[it] ushr 24 >= 238 }
+            .map { contrast(pixels[it],plain[it]) }.sorted()
+        if (ratios.isEmpty()) return "empty"
+        val middle = (ratios[ratios.size/2] * 100).roundToInt()
+        val low = (ratios[ratios.size/10] * 100).roundToInt()
+        val clear = ((ratios.count { it >= 3 } * 100.0) / ratios.size).roundToInt()
+        return "$low/$middle/$clear"
+    }
+
+    private fun delta(a: IntArray,b: IntArray) = a.indices.sumOf { i ->
+        (0..2).sumOf { n -> abs((a[i] ushr (8*n) and 255) - (b[i] ushr (8*n) and 255)) }
+    } / (3.0 * a.size)
+
+    @Test fun mixed() {
+        check(Build.HARDWARE == "ranchu" && Build.VERSION.SDK_INT == 35)
+        ActivityScenario.launch(HomeActivity::class.java).use { scenario ->
+            val start = SystemClock.elapsedRealtime()
+            var ready = false
+            var window = IntSize.Zero
+            while (!ready) {
+                scenario.onActivity {
+                    host = it
+                    val v = host.window.decorView
+                    window = IntSize(v.width, v.height)
+                    ready = it.hasWindowFocus() && v.width > 0 && !it.apps.isNullOrEmpty()
+                }
+                check(SystemClock.elapsedRealtime() - start < 45_000L)
+                SystemClock.sleep(200)
+            }
+            val skies = listOf(Sky.Pearl, Sky.Midnight)
+            skies.forEach { sky ->
+                val photo = host.assets.open(sky.file).use { BitmapFactory.decodeStream(it, null,
+                    BitmapFactory.Options().apply { inSampleSize = 2 }) }!!
+                waves[sky] = wallpaperFrame(sky, window, photo)
+            }
+            val sources = requireNotNull(host.apps).distinctBy { it.installation }.sortedBy { it.packageName }
+            runBlocking {
+                apps = sources.filter { app ->
+                    host.icons.load(app, native = false, color = true)?.symbol != null &&
+                        host.icons.load(app, native = false, color = false)?.symbol != null
+                }.take(8)
+                check(apps.size == 8) { "The hosted image needs eight adaptive activities" }
+                finishes.forEachIndexed { group, finish ->
+                    apps.forEachIndexed { offset, app ->
+                        val native = offset == apps.lastIndex
+                        val layer = requireNotNull(host.icons.load(app, native, finish == Finish.ColorGlass))
+                        if (!native) art[group * apps.size + offset] = requireNotNull(layer.symbol).asAndroidBitmap()
+                    }
+                }
+            }
+            scenario.onActivity { it.setContent { Comparison() } }
+            val surfaces = mutableListOf<Pair<Array<IntArray>, Array<IntArray>>>()
+            for (sky in skies) {
+                val state = Scene(sky)
+                val normal = read(scenario, state)
+                val geometry = regions.toMap()
+                val quiet = read(scenario, state.copy(quiet = true))
+                val glass = read(scenario, state.copy(glyphs = false))
+                val flat = read(scenario, state.copy(solid = true, glyphs = false))
+                val solid = read(scenario, state.copy(solid = true))
+                check(geometry == regions)
+                surfaces += glass to flat
+                val motion = normal.indices.maxOf { delta(normal[it],quiet[it]) }
+                report("icons $sky geometry=${geometry[0]?.width()} quiet mean channel max=$motion")
+                for ((group, finish) in finishes.withIndex()) {
+                    val startAt = group * apps.size
+                    val selected = startAt until startAt + apps.lastIndex
+                    for ((name,pair) in listOf("glass" to (normal to glass), "solid" to (solid to flat))) {
+                        val values = selected.joinToString(" ") { i -> measure(i,pair.first[i],pair.second[i]) }
+                        report("icons $sky $finish $name low/mid x100 and percent at 3:1 = $values")
+                    }
+                    val native = startAt + apps.lastIndex
+                    report("icons $sky $finish native change=${delta(normal[native],solid[native])}")
+                }
+            }
+            val selected = (0 until slots).filter { it in art }
+            val optical = selected.map { delta(surfaces[0].first[it], surfaces[1].first[it]) }.average()
+            val opaque = selected.map { delta(surfaces[0].second[it], surfaces[1].second[it]) }.average()
+            report("icons wallpaper response glass=$optical solid=$opaque")
+        }
+    }
+}
