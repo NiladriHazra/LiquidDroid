@@ -72,11 +72,12 @@ private fun glanceCount(host: HomeActivity, preview: Boolean): String {
     if (preview) return "3 alerts · Example"
     if (!host.interactive) return ""
     val listener = AlertAccess.connected ?: return "Alerts off"
-    val count by produceState<Int?>(null, listener) {
+    val filter = remember(host.store.alertPolicy, host.apps) { host.alertFilter() }
+    val count by key(filter, listener) { produceState<Int?>(null, listener, filter) {
         listener.revision.collect {
-            value = withContext(Dispatchers.IO) { listener.activeCount() }
+            value = withContext(Dispatchers.IO) { listener.activeCount(filter) }
         }
-    }
+    } }
     return when (count) {
         null -> "Alerts off"
         0 -> "No alerts"

@@ -1,6 +1,6 @@
 package dev.liquiddroid.launcher
 
-import android.view.WindowManager
+import android.os.Build
 import androidx.activity.compose.BackHandler
 import androidx.lifecycle.Lifecycle
 import kotlinx.coroutines.Dispatchers
@@ -24,23 +24,25 @@ import androidx.compose.ui.unit.sp
 
 @Composable
 internal fun NotificationSettings(home: Home, back: () -> Unit) {
+    var configure by remember { mutableStateOf(false) }
+    if (configure) {
+        AlertPreferences(home) { configure = false }
+        return
+    }
     val host = home.host
     // Never save alert data or searches across activity recreation.
+    val policy = home.store.alertPolicy
+    val filter = remember(policy, host.apps) { host.alertFilter() }
     val service = AlertAccess.connected
     val visible = host.interactive && !home.inspecting
     var granted by remember(visible, service) { mutableStateOf(visible && host.alertsGranted()) }
-    var alerts by remember(visible, service) { mutableStateOf<List<Alert>?>(null) }
+    var alerts by remember(visible, service, filter) { mutableStateOf<List<Alert>?>(null) }
     var ask by remember { mutableStateOf(false) }
-    DisposableEffect(host) {
-        val secure = WindowManager.LayoutParams.FLAG_SECURE
-        val added = host.window.attributes.flags and secure == 0
-        if (added) host.window.addFlags(secure)
-        onDispose { if (added) host.window.clearFlags(secure) }
-    }
-    LaunchedEffect(visible, service, granted) {
+    SecureSurface(host)
+    LaunchedEffect(visible, service, granted, filter) {
         if (visible && granted && service != null) {
             service.revision.collectLatest {
-                val rows = withContext(Dispatchers.IO) { service.read() }
+                val rows = withContext(Dispatchers.IO) { service.read(filter) }
                 granted = host.alertsGranted()
                 alerts = rows.takeIf { granted && host.interactive && host.unlocked() }
             }
@@ -54,14 +56,8 @@ internal fun NotificationSettings(home: Home, back: () -> Unit) {
         service?.revision?.let { it.value++ }
         host.note("Alert no longer available")
     }
-    HomeConfirmation(ask, "Show alerts in Home",
-        "Android notification access can expose messages and allow dismissal. Choose Liquid Home · Alerts. " +
-            "Home shows recent alerts only while unlocked and keeps no history. Revoke access in Android settings.",
-        "Open Android settings", "Not now", destructive = false, close = { ask = false }) {
-        ask = false
-        host.alertSettings()
-    }
-    var query by remember { mutableStateOf("") }
+    AskForAlerts(host, ask) { ask = false }
+    var query by remember(visible, service, filter) { mutableStateOf("") }
     val apps = remember(host.apps, query) {
         val search = AppSearch(query)
         host.apps.orEmpty().distinctBy { it.packageName }.filter {
@@ -90,10 +86,12 @@ internal fun NotificationSettings(home: Home, back: () -> Unit) {
                 HomeGroup {
                     val message = when {
                         !visible -> "Alerts hidden"
-                        !granted -> "Access is off. Connect Alerts to open or dismiss notifications here."
+                        !granted -> "Access is off. Connect Alerts to see recent notifications here."
                         alerts == null -> "Waiting for Android to connect Alerts"
+                        policy.selectedOnly && policy.selected.isEmpty() -> "Choose apps to show alerts"
                         alerts.isNullOrEmpty() -> "No active alerts"
                         shown.isEmpty() -> "No matching alerts"
+                        Build.VERSION.SDK_INT < 31 -> "Open alerts from the Android notification shade."
                         else -> "Recent alerts"
                     }
                     Text(message,
@@ -103,6 +101,7 @@ internal fun NotificationSettings(home: Home, back: () -> Unit) {
                         if (granted) MenuItem("Manage alert access", Glyph.Notifications) { host.alertSettings() }
                         else MenuItem("Connect Alerts", Glyph.Notifications) { ask = true }
                     }
+                    MenuItem("Alerts and activities", Glyph.Controls) { configure = true }
                     MenuItem("System settings", Glyph.Settings) { host.open(Tool.Notifications) }
                 }
             }
@@ -110,16 +109,23 @@ internal fun NotificationSettings(home: Home, back: () -> Unit) {
                 val source = host.apps?.firstOrNull { it.packageName == alert.source }?.name ?: alert.source
                 Spacer(Modifier.height(10.dp))
                 HomeGroup {
-                    Column(Modifier.fillMaxWidth().padding(horizontal = 18.dp, vertical = 12.dp)) {
+                    Column(Modifier.fillMaxWidth().padding(horizontal = 18.dp,
+                        vertical = if (policy.compact) 6.dp else 12.dp)) {
                         Text(source, color = Mist, fontSize = 13.sp, maxLines = 1)
                         if (alert.title.isNotBlank()) Text(alert.title, color = Color.White,
-                            fontSize = 17.sp, fontWeight = FontWeight.SemiBold, maxLines = 2)
+                            fontSize = 17.sp, fontWeight = FontWeight.SemiBold, maxLines = if (policy.compact) 1 else 2)
                         if (alert.body.isNotBlank()) Text(alert.body, color = Color.White,
-                            fontSize = 15.sp, lineHeight = 20.sp, maxLines = 4)
-                        if (alert.openable || alert.clearable) {
-                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                if (alert.openable) Pill("Open") { act(alert, false) }
-                                if (alert.clearable) Pill("Dismiss") { act(alert, true) }
+                            fontSize = 15.sp, lineHeight = 20.sp, maxLines = if (policy.compact) 1 else 4)
+                        if (alert.openable || alert.clearable || alert.reply) {
+                            AlertActions(host, alert, source, { act(alert, false) }, { act(alert, true) }) { message ->
+                                val accepted = service?.reply(host, alert, message) == true
+                                if (!accepted) {
+                                    alerts = null
+                                    granted = host.alertsGranted()
+                                    service?.revision?.let { it.value++ }
+                                    host.note("Reply no longer available")
+                                }
+                                accepted
                             }
                         }
                     }

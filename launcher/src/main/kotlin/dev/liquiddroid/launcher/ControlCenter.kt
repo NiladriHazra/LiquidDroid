@@ -9,7 +9,6 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.Text
 import androidx.compose.material3.LocalContentColor
 import androidx.compose.runtime.*
-import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.repeatOnLifecycle
@@ -34,13 +33,11 @@ import kotlin.math.roundToInt
 @Composable
 internal fun ControlCenter(home: Home) {
     val host = home.host
-    var notifications by rememberSaveable { mutableStateOf(false) }
     val lifecycle = LocalLifecycleOwner.current.lifecycle
-    if (notifications) {
-        NotificationSettings(home) { notifications = false }
+    if (home.notifications) {
+        NotificationSettings(home) { home.notifications = false }
         return
     }
-    if (home.style.showPlayer && !home.editingTools && host.interactive && !home.inspecting) ObserveMusic(host.sessions)
     LaunchedEffect(host, lifecycle, home.editingTools) {
         if (home.editingTools) return@LaunchedEffect
         lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
@@ -113,7 +110,7 @@ internal fun ControlCenter(home: Home) {
                         fontSize = 15.sp, lineHeight = 21.sp,
                         modifier = Modifier.padding(bottom = 12.dp))
                 }
-                ToolGrid(home) { notifications = true }
+                ToolGrid(home) { home.notifications = true }
                 if (editing) {
                     WallpaperText("Panel layout", fontSize = 19.sp, textAlign = TextAlign.Start, maxLines = Int.MAX_VALUE,
                         modifier = Modifier.fillMaxWidth().padding(top = 20.dp, bottom = 8.dp))

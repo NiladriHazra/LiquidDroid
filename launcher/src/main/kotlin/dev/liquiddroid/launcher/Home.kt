@@ -92,6 +92,7 @@ internal class Home(
     fun finishSettle() = sheet.finish()
     var editingTools by mutableStateOf(false)
     var expandedPlayer by mutableStateOf(false)
+    var notifications by mutableStateOf(false)
 
     private var activeDrag: ControlDrag? = null
 
@@ -113,6 +114,7 @@ internal class Home(
             focusSearch = false
         } else {
             editingTools = false
+            notifications = false
             expandedPlayer = false
         }
         sheet.aim(scope, if (open) 1f else 0f, .36f, velocity, style.quiet)
@@ -266,6 +268,18 @@ internal fun LiquidHome(host: HomeActivity) {
         preview
     }
     val style = scene.style
+    // The player and activity capsule share a single set of controller callbacks.
+    // No subscription while covered, backgrounded, or displaying a proposed layout.
+    if (host.interactive && !home.glance && !home.settings && !scene.inspecting) {
+        val active = home.store.alertPolicy
+        val panel = home.controlsVisible && style.showPlayer && !home.editingTools && !home.notifications
+        val desktop = active.playback && !home.controlsVisible && !home.editing &&
+            home.menu == null && pager.currentPage != home.library
+        if (panel || desktop) {
+            val filter = remember(active, host.apps) { host.alertFilter() }
+            ObserveMusic(host.sessions, filter, active.playback)
+        }
+    }
     // Only reveal Home after Android has dismissed its own keyguard.
     val reveal = remember { Animatable(1f) }
     val bedside = chargingClock(host)
@@ -549,7 +563,10 @@ private fun Pages(home: Home, apps: Map<String, App>) {
     val pager = home.pager
     BoxWithConstraints(Modifier.fillMaxSize().safeDrawingPadding(), contentAlignment = Alignment.TopCenter) {
         val width = maxWidth.coerceAtMost(536.dp)
-        val metrics = homeMetrics(width, maxHeight, home.style)
+        // Safe drawing insets include the actual display cutout. Never draw
+        // over the status bar or add a simulated camera on the device.
+        val items = liveItems(home)
+        val metrics = homeMetrics(width, maxHeight, home.style, items.isNotEmpty())
         HorizontalPager(
             pager, Modifier.fillMaxSize(),
             userScrollEnabled = !home.inspecting && home.dragging == null,
@@ -569,6 +586,10 @@ private fun Pages(home: Home, apps: Map<String, App>) {
             }) {
                 CompositionLocalProvider(LocalSurface provides HomeSurface.Dock) { Dock(home, apps, metrics) }
             }
+        }
+        if (items.isNotEmpty()) {
+            SecureSurface(home.host)
+            if (!home.controlsVisible && !pager.isScrollInProgress) ActivityCapsule(home, items)
         }
     }
 }

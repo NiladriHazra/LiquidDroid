@@ -98,7 +98,17 @@ internal fun AppIcon(
             art == null && result.second -> Text(app.name.take(1), color = Color.White,
                 fontSize = 22.sp, fontWeight = FontWeight.Medium)
             art == null -> Unit
-            glass -> Box(Modifier.fillMaxSize().clip(shape)) { GlyphLayer(art, treatment, Color(ink)) }
+            glass -> {
+                // In a mixed grid the animated lens shares a render pass with
+                // stock drawables. Isolate only its foreground so changing
+                // motion policy cannot change their rounding or clip its rim.
+                val glyph = if (!PortableLenses && !style.styling.full) Modifier.graphicsLayer {
+                    compositingStrategy = CompositingStrategy.Offscreen
+                } else Modifier
+                Box(Modifier.fillMaxSize().then(glyph).clip(shape)) {
+                    GlyphLayer(art, treatment, Color(ink))
+                }
+            }
             else -> Canvas(Modifier.fillMaxSize()) {
                 val side = this.size.width.roundToInt()
                 drawImage(art.full, dstSize = IntSize(side, side), filterQuality = FilterQuality.Medium)

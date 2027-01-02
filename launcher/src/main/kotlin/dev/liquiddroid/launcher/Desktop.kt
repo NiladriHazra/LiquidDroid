@@ -33,20 +33,21 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 
 internal data class HomeMetrics(
-    val width: Dp, val icon: Dp, val row: Dp, val top: Dp, val dock: Dp, val navigation: Dp
+    val width: Dp, val icon: Dp, val row: Dp, val top: Dp, val dock: Dp, val navigation: Dp,
+    val live: Boolean = false
 )
 
 @Composable
-internal fun homeMetrics(width: Dp, height: Dp, style: Preferences): HomeMetrics {
+internal fun homeMetrics(width: Dp, height: Dp, style: Preferences, live: Boolean = false): HomeMetrics {
     val icon = (width * if (style.large) .179f else .158f).coerceIn(44.dp, 80.dp)
     val caption = if (style.labels) with(LocalDensity.current) { 19.sp.toDp() } else 2.dp
     val dock = (width * .251f).coerceIn(icon + 26.dp, icon + 44.dp)
-    val top = (height * .045f).coerceIn(10.dp, 44.dp)
+    val top = if (live) capsuleHeight() + 8.dp else (height * .045f).coerceIn(10.dp, 44.dp)
     val navigation = (height * .084f).coerceIn(52.dp, 70.dp)
     val available = (height - dock - 7.dp - navigation - top) / 6
     val minimum = icon + caption + 5.dp
     val row = available.coerceIn(minimum, maxOf(minimum, width * .257f))
-    return HomeMetrics(width, icon, row, top, dock, navigation)
+    return HomeMetrics(width, icon, row, top, dock, navigation, live)
 }
 
 @Composable
@@ -56,7 +57,7 @@ internal fun HomePage(home: Home, page: Int, apps: Map<String, App>, m: HomeMetr
     val rows = if (page == 0) 4 else 6
     val widgets = page == 0 && home.style.widgets
     val visibleHeight = m.dock + m.navigation + 7.dp
-    Box(Modifier.fillMaxSize().padding(bottom = visibleHeight), contentAlignment = Alignment.TopCenter) {
+    Box(Modifier.fillMaxSize().padding(top = if (m.live) m.top else 0.dp, bottom = visibleHeight), contentAlignment = Alignment.TopCenter) {
         Column(
             Modifier.width(m.width).fillMaxHeight()
                 .homeSwipes(home, scroll).verticalScroll(scroll)
@@ -80,7 +81,7 @@ internal fun HomePage(home: Home, page: Int, apps: Map<String, App>, m: HomeMetr
                 },
             horizontalAlignment = Alignment.CenterHorizontally
         ) {
-            Spacer(Modifier.height(m.top))
+            Spacer(Modifier.height(if (m.live) 0.dp else m.top))
             if (widgets) {
                 Widgets(home.host, Modifier.fillMaxWidth().height(m.row * 2).padding(horizontal = m.width * .027f))
             }

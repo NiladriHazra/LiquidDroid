@@ -511,7 +511,7 @@ class SessionTest {
 
     // Target the launcher's editable accessibility node, never an IME or
     // system window. Write text without sending Enter or launching any app.
-    private fun searchLibrary(term: String) {
+    private fun setSearchText(term: String) {
         fun field(n: AccessibilityNodeInfo): AccessibilityNodeInfo? {
             if (n.isVisibleToUser && n.isEnabled && n.isEditable &&
                 n.actionList.any { it.id == AccessibilityNodeInfo.ACTION_SET_TEXT }) return n
@@ -521,12 +521,30 @@ class SessionTest {
         val args = android.os.Bundle().apply {
             putCharSequence(AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE, term)
         }
-        await("edit library search", ui = true) {
+        await("edit search", ui = true) {
             val automation = device.uiAutomation
             if (Build.VERSION.SDK_INT >= 34) automation.clearCache()
             val root = automation.rootInActiveWindow?.takeIf { it.packageName == device.targetContext.packageName }
             root?.let(::field)?.performAction(AccessibilityNodeInfo.ACTION_SET_TEXT, args) == true
         }
+    }
+
+    // Called only by the hosted posting fixture. Never click a generic
+    // Dismiss button. The test dismisses the probe's verified key directly.
+    internal fun compatibilityAlertRow() {
+        click("Control Center")
+        click("Notifications")
+        visible("Open alerts from the Android notification shade.")
+        setSearchText("HomeLaunch")
+        visible("HomeLaunch")
+        visible("LiquidHomeFixture")
+        visible("Dismiss")
+        assertNull("Unverifiable action exposed on older Android", node("Open"))
+        click("Done")
+        visible("Close Control Center")
+        click("Close Control Center")
+        visible("Search App Library")
+        report("API ${Build.VERSION.SDK_INT} retained a posted activity row with Dismiss and delegated opening")
     }
 
     @Test fun pageNavigation() {
@@ -565,10 +583,10 @@ class SessionTest {
                 assertTrue(Store(host).style.pageDots)
                 click("Search App Library")
                 visible("App Library")
-                searchLibrary("no.such.app.liquid.home.search")
+                setSearchText("no.such.app.liquid.home.search")
                 visible("No matching apps")
                 val app = requireNotNull(host.apps).first()
-                searchLibrary(app.packageName)
+                setSearchText(app.packageName)
                 visible("Options for ${app.name}")
                 click("Home settings")
                 visible("Plan Home")
@@ -775,6 +793,36 @@ class SessionTest {
         report("Landscape Home closed and previous scene restored")
     }
 
+    @Test fun alertChoices() {
+        ActivityScenario.launch(HomeActivity::class.java).use { scenario ->
+            lateinit var host: HomeActivity
+            scenario.onActivity { host = it }
+            visible("Search App Library")
+            val original = host.store.alertPolicy
+            val access = host.alertsGranted()
+            try {
+                click("Home settings")
+                click("Alerts and activities")
+                click("Compact alerts")
+                click("Show ongoing activities")
+                click("Show Now Playing on Home")
+                val next = original.copy(compact = !original.compact, activities = !original.activities,
+                    playback = !original.playback)
+                await("independent alert preferences") { host.store.alertPolicy == next }
+                assertEquals(next, Store(host).alertPolicy)
+                click("Done")
+                visible("Plan Home")
+                scenario.recreate()
+                scenario.onActivity { host = it }
+                assertEquals(next, host.store.alertPolicy)
+                assertEquals(access, host.alertsGranted())
+                report("independent alert, media and activity choices survived recreation without a grant change")
+            } finally {
+                scenario.onActivity { it.store.configureAlerts(original) }
+            }
+        }
+    }
+
     @Test fun planHome() {
         ActivityScenario.launch(HomeActivity::class.java).use { scenario ->
             lateinit var host: HomeActivity
@@ -934,6 +982,97 @@ class SessionTest {
         }
     }
 
+    private fun expandActivity(name: String) {
+        val activity = actionOwner("Live activity, $name") { it.isLongClickable && it.isVisibleToUser }
+        assertTrue("Expand activity", activity.performAction(AccessibilityNodeInfo.ACTION_LONG_CLICK))
+        visible("Collapse activity")
+    }
+
+    // AlertTest supplies two real posted rows. All input is scoped to this
+    // focused Home window. The ongoing sources must survive a cancelled swipe.
+    internal fun postedActivities(host: HomeActivity) {
+        val clock = "Live activity, HomeOpened"
+        val progress = "Live activity, HomeProgress"
+        val area = bounds(clock)
+        val x = area.exactCenterX()
+        val y = area.exactCenterY()
+        val left = x - area.width() * .55f
+        swipe(host, x, y, left, y, cancel = true)
+        visible(clock)
+        swipe(host, x, y, left, y, reverse = true)
+        visible(clock)
+        swipe(host, x, y, left, y)
+        visible(progress)
+        expandActivity("HomeProgress")
+        visible("42%")
+        click("Next activity")
+        visible("HomeOpened")
+        device.runOnMainSync { host.onBackPressedDispatcher.onBackPressed() }
+        visible(clock)
+        assertNull(node("Collapse activity"))
+        report("two posted activities, cancelled and reversed swipes, progress, switching and Back passed")
+    }
+
+    // A single, selected fixture app exposes one reply. Enter a synthetic
+    // draft, then cancel it. Never click a generic Send or Dismiss target.
+    internal fun cancelPostedDraft(host: HomeActivity, source: String) {
+        check(host.alertFilter().accepts(source) && host.store.alertPolicy.selectedOnly)
+        click("Control Center")
+        visible("Home brightness")
+        if (node("Notifications") { it.isVisibleToUser } == null) {
+            val page = actionOwner("Home brightness") { it.isScrollable && it.rangeInfo == null }
+            check(page.performAction(AccessibilityNodeInfo.ACTION_SCROLL_FORWARD))
+        }
+        click("Notifications")
+        visible("Manage alert access")
+        setSearchText("HomeDismiss")
+        visible("HomeDismiss")
+        visible("LiquidHomeFixture")
+        click("Reply")
+        var editor: android.widget.EditText? = null
+        await("focused private reply field", ui = true) {
+            device.runOnMainSync {
+                val field = host.currentFocus as? android.widget.EditText
+                if (host.hasWindowFocus() && field != null && field.hint?.startsWith("Reply to ") == true) {
+                    check(host.window.attributes.flags and android.view.WindowManager.LayoutParams.FLAG_SECURE != 0)
+                    check(!field.isSaveEnabled && !field.isSaveFromParentEnabled)
+                    check(field.imeOptions and android.view.inputmethod.EditorInfo.IME_FLAG_NO_PERSONALIZED_LEARNING != 0)
+                    check(field.importantForAutofill == android.view.View.IMPORTANT_FOR_AUTOFILL_NO_EXCLUDE_DESCENDANTS)
+                    if (Build.VERSION.SDK_INT >= 30) {
+                        check(field.importantForContentCapture ==
+                            android.view.View.IMPORTANT_FOR_CONTENT_CAPTURE_NO_EXCLUDE_DESCENDANTS)
+                    }
+                    editor = field
+                }
+            }
+            editor != null
+        }
+        val input = requireNotNull(editor)
+        device.runOnMainSync {
+            check(input.isFocused && input.text.isEmpty())
+            input.setText("Cancel this fixture draft")
+            host.onBackPressedDispatcher.onBackPressed()
+        }
+        visible("Reply")
+        await("discarded reply draft") {
+            var cleared = false
+            device.runOnMainSync { cleared = !input.isAttachedToWindow && input.text.isEmpty() }
+            cleared
+        }
+        click("Done")
+        click("Close Control Center")
+        visible("Search App Library")
+        report("isolated reply field received focus and cleared its unsent draft on Back")
+    }
+
+    internal fun postedActivitiesGone() {
+        await("cleared activity after access revocation", ui = true) {
+            node("Search App Library") != null && node("Live activity, HomeOpened") == null &&
+                node("Live activity, HomeProgress") == null && node("Collapse activity") == null
+        }
+        report("activity capsule cleared on revocation")
+    }
+
     @Test fun controllerCallbacks() = exercise(ui = false)
     @Test fun silentSession() = exercise(ui = true)
 
@@ -1029,10 +1168,34 @@ class SessionTest {
             .putLong(MediaMetadata.METADATA_KEY_DURATION, 180000L)
             .putBitmap(MediaMetadata.METADATA_KEY_ALBUM_ART, artwork).build())
         update(PlaybackState.STATE_PAUSED, 18000)
+        val saved = Store(device.targetContext).alertPolicy
         try {
+            if (ui) Store(device.targetContext).configureAlerts(AlertPolicy(playback = true))
             val activity = if (ui) ActivityScenario.launch(HomeActivity::class.java) else null
             activity.use { scenario ->
                 if (ui) {
+                    // Only this in-process silent MediaSession is provided. No
+                    // MediaSessionManager grant or external media key is used.
+                    visible("Search App Library")
+                    val host = requireNotNull(scenario)
+                    update(PlaybackState.STATE_PLAYING, 18000)
+                    host.onActivity { it.sessions.connect(listOf(session.controller)) }
+                    expandActivity("Glass Current")
+                    click("Pause")
+                    visible("Play")
+                    click("Play")
+                    visible("Pause")
+                    click("Collapse activity")
+                    visible("Live activity, Glass Current")
+                    update(PlaybackState.STATE_PAUSED, 18000)
+                    host.onActivity {
+                        it.sessions.stop()
+                        it.store.configureAlerts(saved)
+                    }
+                    await("quiet Home after session", ui = true) {
+                        node("Search App Library") != null && node("Live activity, Glass Current") == null
+                    }
+                    report("live media capsule, expansion, play, pause, collapse and release passed")
                     val search = actionOwner("Search App Library") { node ->
                         node.actionList.any { it.label?.toString() == "Control Center" }
                     }
@@ -1126,6 +1289,7 @@ class SessionTest {
                 }
             }
         } finally {
+            if (ui) Store(device.targetContext).configureAlerts(saved)
             session.release()
         }
     }
