@@ -33,6 +33,10 @@ foreach ($state in @(
 }
 cargo test --locked --release trace_lens -- --ignored --nocapture | Tee-Object "$proof/lens-timing.txt"
 if ($LASTEXITCODE -ne 0) { throw "cargo test failed with exit $LASTEXITCODE." }
+# Record optimized dispatch and repaint separately from the debug probe.
+cargo test --locked --release print_only_the_native_dialog_and_its_controls
+if ($LASTEXITCODE -ne 0) { throw "Release dialog test failed with exit $LASTEXITCODE." }
+Copy-Item 'target/dialog/scroll-release.csv' "$proof/dialog-scroll-release.csv"
 cargo test --locked --features blood
 if ($LASTEXITCODE -ne 0) { throw "cargo test failed with exit $LASTEXITCODE." }
 cargo build --locked --release --features blood

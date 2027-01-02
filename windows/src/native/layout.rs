@@ -237,6 +237,7 @@ impl Layout {
             let target = (normal * short) as f64 / NORMAL as f64;
             (regular as f64 + (target - regular as f64) * shrink).round() as i32
         };
+        let mut targets = Vec::with_capacity(self.children.len());
         for &(id, r) in &self.children {
             let Ok(child) = (unsafe { GetDlgItem(Some(h), id) }) else {
                 continue;
@@ -260,16 +261,25 @@ impl Layout {
             } else {
                 mix(height, short_h) + if id == SAMPLE { tall } else { 0 }
             };
-            unsafe {
-                let _ = SetWindowPos(
-                    child,
-                    None,
-                    left,
-                    top,
-                    width,
-                    height,
-                    SWP_NOZORDER | SWP_NOACTIVATE,
-                );
+            targets.push((child, left, top, width, height));
+        }
+        // A single frame for every sibling, including partially visible
+        // controls. ScrollWindowEx(SW_SCROLLCHILDREN) leaves stale regions
+        // when a child extends outside the viewport.
+        let flags = SWP_NOZORDER | SWP_NOACTIVATE;
+        unsafe {
+            let batch = BeginDeferWindowPos(targets.len() as i32).and_then(|group| {
+                targets
+                    .iter()
+                    .try_fold(group, |next, &(child, x, y, w, h)| {
+                        DeferWindowPos(next, child, None, x, y, w, h, flags)
+                    })
+            });
+            // DeferWindowPos invalidates the entire batch on failure.
+            if batch.and_then(|group| EndDeferWindowPos(group)).is_err() {
+                for (child, x, y, w, h) in targets {
+                    let _ = SetWindowPos(child, None, x, y, w, h, flags);
+                }
             }
         }
     }

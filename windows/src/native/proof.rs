@@ -377,7 +377,12 @@ fn scroll_probe(h: HWND) -> Result<(), String> {
             writeln!(report, "{},{dispatch},{paint}", i - 5).unwrap();
         }
     }
-    std::fs::write("target/dialog/scroll.csv", report).map_err(|e| e.to_string())?;
+    let name = if cfg!(debug_assertions) {
+        "target/dialog/scroll.csv"
+    } else {
+        "target/dialog/scroll-release.csv"
+    };
+    std::fs::write(name, report).map_err(|e| e.to_string())?;
     scroll(SB_TOP);
     if rect(lens)? != top {
         return Err("Scroll drift".into());
