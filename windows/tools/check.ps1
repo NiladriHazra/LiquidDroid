@@ -105,3 +105,10 @@ try {
 foreach ($file in @("Shell/liquiddroid-shell.exe","Shell/liquid_motion.dll","Shell/Source.zip")) {
     "$((Get-FileHash "$dist/$file" -Algorithm SHA256).Hash)  $file" | Add-Content "$dist/SHA256SUMS.txt" -Encoding ascii
 }
+
+# Opt-in comparison on a disposable runner. The clean renderers never enter
+# the distribution. Pull requests and push builds use the regular suite above.
+if ($env:GITHUB_EVENT_NAME -eq 'workflow_dispatch' -and $env:RUNNER_ENVIRONMENT -eq 'github-hosted') {
+    python tools/smooth_reference.py
+    if ($LASTEXITCODE -ne 0) { throw "Smooth reference render failed with exit $LASTEXITCODE." }
+}
