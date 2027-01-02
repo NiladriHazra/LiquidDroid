@@ -424,7 +424,12 @@ def check(page, address, picture):
     first.press("ArrowRight")
     assert first.get_attribute("aria-selected") == "false"
     assert third.get_attribute("aria-selected") == "true"
-    js("toggle.update({value:0}); toggle.destroy(); control.destroy()")
+    assert js("track.querySelectorAll(':scope > canvas').length") == 0
+    js("toggle.update({control:'tabs', value:0})")
+    assert js("track.querySelectorAll(':scope > canvas').length") == 1
+    js("toggle.update({control:'switch', value:0})")
+    assert js("track.querySelectorAll(':scope > canvas').length") == 0
+    js("toggle.destroy(); control.destroy()")
     assert not first.get_attribute("aria-selected")
     ownership = js("""() => {
       return ['','pan-y'].map(initial => {

@@ -52,6 +52,21 @@ def check(page, url, chromium):
         }""")
         box = lens.bounding_box()
         assert box["width"] < width * 1.8 and hypot(center(lens)[0] - tx, center(lens)[1] - ty) < 24, box
+        # Check the held pose too. A single frame of inertial overshoot
+        # can cross the stretch threshold and then contract too early.
+        held = page.evaluate("""async () => {
+            const lens=document.querySelector('.lens-tabs [data-glass-lens]')
+            const target=document.querySelector('.lens-tabs button:last-child')
+            let last, stable=0
+            for (let i=0;i<100;i++){
+                await new Promise(requestAnimationFrame)
+                const b=lens.getBoundingClientRect()
+                stable=last && Math.abs(b.x-last.x)<.02 && Math.abs(b.width-last.width)<.02 ? stable+1 : 0
+                if(stable>=5)return [b.width/target.getBoundingClientRect().width,b.x+b.width/2,b.y+b.height/2]
+                last=b
+            }
+        }""")
+        assert held and 1.22 < held[0] < 1.8 and hypot(held[1]-tx,held[2]-ty)<24, held
         touch("Cancel")
         at_rest(2)
         touch("Start", sx, sy)

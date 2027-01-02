@@ -68,12 +68,23 @@ export function createLens(host, initial, surface) {
   const tint = knob(doc,'position:absolute;inset:0;border-radius:inherit;')
   body.append(lens,tint)
   // Insert immediately above the glass but below the native item labels.
-  const rail = doc.createElement('canvas')
-  rail.style.cssText = 'position:absolute;inset:0;z-index:-1;pointer-events:none;width:100%;height:100%;display:none'
-  rail.setAttribute('aria-hidden','true')
-  rail.inert = true
-  host.append(rail,body)
-  let validRail = false
+  host.append(body)
+  const tabLens = () => !state.control || state.control === 'tabs'
+  let rail, validRail = false
+  // A switch or slider needs the native fill immediately below the
+  // thumb. Only tab rows use a separate pressure layer.
+  function syncRail() {
+    if (tabLens() && !rail) {
+      rail = doc.createElement('canvas')
+      rail.style.cssText = 'position:absolute;inset:0;z-index:-1;pointer-events:none;width:100%;height:100%;display:none'
+      rail.setAttribute('aria-hidden','true')
+      rail.inert = true
+      host.insertBefore(rail,body)
+    } else if (!tabLens() && rail) {
+      rail.remove()
+      rail = null
+    }
+  }
   let projection, labelLayer, labelOrigin, scaleX = 1, scaleY = 1
   const remove = []
   const changed = new Map()
@@ -195,6 +206,7 @@ export function createLens(host, initial, surface) {
   function updateLayout() {
     if (closed) return
     releaseRow()
+    syncRail()
     validRail = false
     model = surface()
     box = host.getBoundingClientRect()
@@ -298,6 +310,7 @@ export function createLens(host, initial, surface) {
   // Lift only the pressed member of a group. Reuse the last optically
   // resolved plate so a stationary rail needs no per-frame ray tracing.
   function raiseRail(optics, options, lift, strain, dark) {
+    if (!rail) return
     if (!lift || !optics?.source || options.bare || options.shape || options.opaque) {
       rail.style.display = 'none'
       return
@@ -321,7 +334,7 @@ export function createLens(host, initial, surface) {
 
   function glassAt(x, y, w, h, pressure, optics, vx, moving) {
     const source = optics?.source
-    const refractBar = state.control === 'tabs' || !state.control
+    const refractBar = tabLens()
     if (!source || (!pressure && !refractBar) || optics.settings.opaque) {
       lens.style.display = 'none'
       return
@@ -373,7 +386,7 @@ export function createLens(host, initial, surface) {
     if (!desired || !box.width || !box.height) {
       releaseRow()
       projection?.clear()
-      rail.style.display = 'none'
+      if (rail) rail.style.display = 'none'
       body.style.display = 'none'
       return
     }
@@ -389,7 +402,7 @@ export function createLens(host, initial, surface) {
     const impulse = elasticity > 0 && now < liftUntil
     if (impulse && !held) desired[4] = .73
     if (dragged && tabs()) desired[1] += 4 * Math.tanh((dragY-downY)/44)*elasticity
-    const tab = state.control === 'tabs' || !state.control
+    const tab = tabLens()
     let moving = impulse
     for (let i=0; i<desired.length; i++) {
       if (position[i] === undefined || !elasticity) {
@@ -444,7 +457,11 @@ export function createLens(host, initial, surface) {
       lastSpeed = speed
       moving ||= squeeze !== 0 || squeezeRate !== 0
     } else squeeze = squeezeRate = lastSpeed = 0
-    const pull = (tab ? clamp(squeeze/w+.011*speed,-.14,.14) : speed*.115)*stretch
+    // Once the center meets an end stop, carry a small part of the
+    // remaining travel in the width, even while the finger is still.
+    const excess = center - clamp(center,Math.min(first,last),Math.max(first,last))
+    const tension = reach ? .056*pressure*unit(Math.abs(excess)/reach) : 0
+    const pull = (tab ? clamp(squeeze/w+.011*speed+tension,-.14,.14) : speed*.115)*stretch
     const sx = 1 + pull + pressure*(tab ? .246 : .095)*stretch
     const sy = 1 - pull*(tab ? .87 : .53) + pressure*(tab ? .375 : .22)*stretch
     const dark = model?.ink() ?? true
@@ -647,7 +664,7 @@ export function createLens(host, initial, surface) {
       if (!oldSelect && host.style.userSelect === 'none') host.style.userSelect = ''
       releaseRow()
       projection?.clear()
-      rail.remove()
+      rail?.remove()
       body.remove()
       bound.delete(host)
     },
