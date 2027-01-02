@@ -4,11 +4,10 @@
 //! There is no window fallback, HostBackdropBrush, picker or global input.
 use super::*;
 use crate::surface::{Cx, Place, Surface};
-use smooth_compose::{material::Finish, parts::Lens, Backdrop, GlassStyle};
+use smooth_compose::{Backdrop, GlassStyle, material::Finish, parts::Lens};
 use smooth_motion::Motion;
 use std::fmt::Write;
 use std::path::Path;
-use windows::core::*;
 use windows::Graphics::Capture::*;
 use windows::Graphics::DirectX::{Direct3D11::IDirect3DDevice, DirectXPixelFormat};
 use windows::Win32::Foundation::{E_FAIL, E_INVALIDARG};
@@ -17,23 +16,26 @@ use windows::Win32::Graphics::Dxgi::Common::DXGI_FORMAT_B8G8R8A8_UNORM;
 use windows::Win32::System::WinRT::Direct3D11::{
     CreateDirect3D11DeviceFromDXGIDevice, IDirect3DDxgiInterfaceAccess,
 };
-use windows::Win32::UI::WindowsAndMessaging::{DispatchMessageW, PeekMessageW, MSG, PM_REMOVE};
+use windows::Win32::UI::WindowsAndMessaging::{DispatchMessageW, MSG, PM_REMOVE, PeekMessageW};
+use windows::core::*;
 use windows_numerics::Vector2;
 
 const W: u32 = 464;
 const H: u32 = 552;
 
 struct Readback {
+    width: u32,
+    height: u32,
     ctx: ID3D11DeviceContext,
     staging: ID3D11Texture2D,
 }
 
 impl Readback {
-    fn new(device: &ID3D11Device) -> Result<Self> {
+    fn new(device: &ID3D11Device, width: u32, height: u32) -> Result<Self> {
         let mut tex = None;
         let desc = D3D11_TEXTURE2D_DESC {
-            Width: W,
-            Height: H,
+            Width: width,
+            Height: height,
             MipLevels: 1,
             ArraySize: 1,
             Format: DXGI_FORMAT_B8G8R8A8_UNORM,
@@ -48,23 +50,26 @@ impl Readback {
         unsafe {
             device.CreateTexture2D(&desc, None, Some(&mut tex))?;
             Ok(Self {
+                width,
+                height,
                 ctx: device.GetImmediateContext()?,
                 staging: tex.ok_or_else(Error::empty)?,
             })
         }
     }
     fn read(&self, frame: &Direct3D11CaptureFrame) -> Result<Pixels> {
+        let (w, h) = (self.width, self.height);
         let size = frame.ContentSize()?;
-        if size.Width != W as i32 || size.Height != H as i32 {
+        if size.Width != w as i32 || size.Height != h as i32 {
             return Err(E_INVALIDARG.into());
         }
         let api = frame.Surface()?.cast::<IDirect3DDxgiInterfaceAccess>()?;
-        let mut bgra = Vec::with_capacity((W * H * 4) as usize);
+        let mut bgra = Vec::with_capacity((w * h * 4) as usize);
         unsafe {
             let tex: ID3D11Texture2D = api.GetInterface()?;
             let mut desc = D3D11_TEXTURE2D_DESC::default();
             tex.GetDesc(&mut desc);
-            if desc.Width != W || desc.Height != H || desc.Format != DXGI_FORMAT_B8G8R8A8_UNORM {
+            if desc.Width != w || desc.Height != h || desc.Format != DXGI_FORMAT_B8G8R8A8_UNORM {
                 return Err(E_INVALIDARG.into());
             }
             self.ctx.CopyResource(&self.staging, &tex);
@@ -73,17 +78,17 @@ impl Readback {
                 .Map(&self.staging, 0, D3D11_MAP_READ, 0, Some(&mut map))?;
             // Staging is the exact width, height and pixel format checked
             // above. Row padding belongs to the driver and is never saved.
-            if map.pData.is_null() || map.RowPitch < W * 4 {
+            if map.pData.is_null() || map.RowPitch < w * 4 {
                 self.ctx.Unmap(&self.staging, 0);
                 return Err(E_FAIL.into());
             }
-            for y in 0..H as usize {
+            for y in 0..h as usize {
                 let row = map.pData.cast::<u8>().add(y * map.RowPitch as usize);
-                bgra.extend_from_slice(std::slice::from_raw_parts(row, (W * 4) as usize));
+                bgra.extend_from_slice(std::slice::from_raw_parts(row, (w * 4) as usize));
             }
             self.ctx.Unmap(&self.staging, 0);
         }
-        Ok(Pixels { w: W, h: H, bgra })
+        Ok(Pixels { w, h, bgra })
     }
 }
 
@@ -93,12 +98,50 @@ struct Probe<'a> {
     log: String,
 }
 
+#[path = "bar_proof.rs"]
+mod bar;
+#[path = "sheet_proof.rs"]
+mod sheet;
+
 impl Probe<'_> {
-    fn record(&mut self, gfx: &Rc<Gfx>, st: &State) -> Result<()> {
+    fn start(
+        &mut self,
+        gfx: &Rc<Gfx>,
+        root: &windows::UI::Composition::ContainerVisual,
+        w: u32,
+        h: u32,
+    ) -> Result<(GraphicsCaptureSession, Direct3D11CaptureFramePool, Readback)> {
         self.stage = "GraphicsCaptureSession.IsSupported";
         if !GraphicsCaptureSession::IsSupported()? {
             return Err(E_FAIL.into());
         }
+        self.stage = "CreateFromVisual";
+        let item = GraphicsCaptureItem::CreateFromVisual(root)?;
+        let size = item.Size()?;
+        if size.Width != w as i32 || size.Height != h as i32 {
+            return Err(E_INVALIDARG.into());
+        }
+        self.stage = "D3D11 readback";
+        let device = gfx.test_device();
+        let copy = Readback::new(&device, w, h)?;
+        let dxgi = device.cast::<windows::Win32::Graphics::Dxgi::IDXGIDevice>()?;
+        let d: IDirect3DDevice = unsafe { CreateDirect3D11DeviceFromDXGIDevice(&dxgi)? }.cast()?;
+        self.stage = "CreateFreeThreaded";
+        let pool = Direct3D11CaptureFramePool::CreateFreeThreaded(
+            &d,
+            DirectXPixelFormat::B8G8R8A8UIntNormalized,
+            3,
+            size,
+        )?;
+        let session = pool.CreateCaptureSession(&item)?;
+        self.stage = "exclude cursor";
+        session.SetIsCursorCaptureEnabled(false)?;
+        self.stage = "start isolated visual";
+        session.StartCapture()?;
+        Ok((session, pool, copy))
+    }
+
+    fn record(&mut self, gfx: &Rc<Gfx>, st: &mut State) -> Result<()> {
         self.stage = "build private visual";
         let c = &gfx.compositor;
         let root = c.CreateContainerVisual()?;
@@ -107,8 +150,8 @@ impl Probe<'_> {
             Y: H as f32,
         })?;
         let original = st
-            .wallpaper
-            .as_ref()
+            .desktops
+            .get(&1)
             .ok_or_else(|| Error::from(E_INVALIDARG))?;
         let wall = gfx.layer()?;
         wall.paint(W as f32, H as f32, 1., |p| {
@@ -127,7 +170,13 @@ impl Probe<'_> {
         let map = gfx.layer()?;
         map.paint(W as f32, H as f32, 1., |p| p.blit(&blurry, p.area(), 1.))?;
         map.stretch()?;
-        let mut style = GlassStyle::new(gfx, Backdrop::Wallpaper(map.brush().cast()?), 1., 0.6)?;
+        let mut style = GlassStyle::new(
+            gfx,
+            Backdrop::Wallpaper(map.brush().cast()?),
+            1.,
+            overlay::Overlay::shadow(st),
+            (0., 1.),
+        )?;
         style.finish = Finish::Regular;
         style.wallpaper = Some(blurry);
         style.controls = controls;
@@ -139,53 +188,37 @@ impl Probe<'_> {
         };
         let lens = Lens::new(gfx)?;
         let motion = Motion::default();
-        let cx = Cx {
-            gfx,
-            st,
-            motion,
-            ctx,
-            scale: 1.,
-            lens: &lens,
-        };
+        macro_rules! cx {
+            () => {
+                Cx {
+                    gfx,
+                    st: &*st,
+                    motion,
+                    ctx,
+                    scale: 1.,
+                    lens: &lens,
+                }
+            };
+        }
         let bar = What::Island(Island::Status);
         let panel = What::Quick(Quick::Main);
         let place = |what: &What| {
             let (w, h) = views::size(st, &gfx.shared, ctx, what);
             rect((W as f32 - w) * 0.5, H as f32 - 40. - h, w, h)
         };
+        let compact = place(&bar);
+        let expanded = place(&panel);
         let mut s = Surface::new(
-            &cx,
+            &cx!(),
             &style,
             (W as f32, H as f32),
             &bar,
-            place(&bar),
+            compact,
             (0.5, 1.),
         )?;
         root.Children()?.InsertAtTop(&s.glass.root)?;
         s.glass.show()?;
-        self.stage = "CreateFromVisual";
-        let item = GraphicsCaptureItem::CreateFromVisual(&root)?;
-        let size = item.Size()?;
-        if size.Width != W as i32 || size.Height != H as i32 {
-            return Err(E_INVALIDARG.into());
-        }
-        self.stage = "D3D11 readback";
-        let device = gfx.test_device();
-        let copy = Readback::new(&device)?;
-        let dxgi = device.cast::<windows::Win32::Graphics::Dxgi::IDXGIDevice>()?;
-        let d: IDirect3DDevice = unsafe { CreateDirect3D11DeviceFromDXGIDevice(&dxgi)? }.cast()?;
-        self.stage = "CreateFreeThreaded";
-        let pool = Direct3D11CaptureFramePool::CreateFreeThreaded(
-            &d,
-            DirectXPixelFormat::B8G8R8A8UIntNormalized,
-            3,
-            size,
-        )?;
-        let session = pool.CreateCaptureSession(&item)?;
-        self.stage = "exclude cursor";
-        session.SetIsCursorCaptureEnabled(false)?;
-        self.stage = "start isolated visual";
-        session.StartCapture()?;
+        let (session, pool, copy) = self.start(gfx, &root, W, H)?;
         let _submit = c.RequestCommitAsync()?;
         let start = Instant::now();
         let mut prev: Vec<u8> = Vec::new();
@@ -275,17 +308,16 @@ impl Probe<'_> {
             if phase == 0 && shots[0].is_some() && elapsed >= 220 {
                 self.stage = "open actual page";
                 issued[1] = start.elapsed().as_micros();
-                s.update(
-                    &cx,
-                    &panel,
-                    place(&panel),
-                    views::topic::ALL,
-                    motion.panel(),
-                )?;
-                writeln!(self.log, "detail_effect_on_open={}", s.page.resolving()).unwrap();
+                s.update(&cx!(), &panel, expanded, views::topic::ALL, motion.panel())?;
+                writeln!(
+                    self.log,
+                    "opening_motion_left_us={}",
+                    s.glass.left(Instant::now()).as_micros()
+                )
+                .unwrap();
                 for (i, spot) in s.page.out.spots.iter().enumerate() {
                     if matches!(spot.act, Act::Slide(Slide::Volume)) {
-                        level = Some(Place::Chrome(i));
+                        level = Some((Place::Chrome(i), spot.r));
                     }
                     if matches!(spot.act, Act::Wifi(_)) {
                         selection = Some((Place::Chrome(i), spot.r.center_point()));
@@ -294,30 +326,32 @@ impl Probe<'_> {
                 phase = 1;
             } else if phase == 1 && elapsed >= 850 {
                 self.stage = "press actual tile";
-                writeln!(self.log, "detail_effect_at_rest={}", s.page.resolving()).unwrap();
+                writeln!(
+                    self.log,
+                    "settled_motion_left_us={}",
+                    s.glass.left(Instant::now()).as_micros()
+                )
+                .unwrap();
                 issued[2] = start.elapsed().as_micros();
                 let (p, at) = selection.ok_or_else(|| Error::from(E_INVALIDARG))?;
-                s.page.hover(&cx, Some(p))?;
-                s.page.press(&cx, p, Some(at))?;
+                s.page.hover(&cx!(), Some(p))?;
+                s.page.press(&cx!(), p, Some(at))?;
                 phase = 2;
             } else if phase == 2 && elapsed >= 310 {
                 self.stage = "set app-only level";
                 issued[3] = start.elapsed().as_micros();
-                s.page.press(&cx, selection.unwrap().0, None)?;
-                s.page.hover(&cx, None)?;
-                if !s
-                    .page
-                    .meter(&cx, level.unwrap(), &Slide::Volume, 0.25, Some(0.))?
-                {
-                    return Err(E_FAIL.into());
-                }
+                s.page.press(&cx!(), selection.unwrap().0, None)?;
+                s.page.hover(&cx!(), None)?;
+                st.sound.volume = 0.25;
+                s.update(&cx!(), &panel, expanded, views::topic::LEVEL, None)?;
+                let (index, _) = level.ok_or_else(|| Error::from(E_INVALIDARG))?;
+                assert_eq!(s.page.spot(index).unwrap().value, 0.25);
                 phase = 3;
             } else if phase == 3 && elapsed >= 480 {
                 self.stage = "return to island";
                 issued[4] = start.elapsed().as_micros();
-                s.page
-                    .meter(&cx, level.unwrap(), &Slide::Volume, 0.25, None)?;
-                s.update(&cx, &bar, place(&bar), views::topic::ALL, motion.retreat())?;
+                st.sound.volume = 0.62;
+                s.update(&cx!(), &bar, compact, views::topic::ALL, motion.retreat())?;
                 phase = 4;
             } else if phase == 4 && elapsed >= 750 {
                 break;
@@ -350,18 +384,62 @@ impl Probe<'_> {
             "minimum_bright_pixels={lowest:?} roi=[92,420,372,511) threshold=100"
         )
         .unwrap();
+        self.stage = "check island transition";
+        // A steady light background could hide a missing frame. This
+        // Night fixture has a dark, fixed bottom edge and light text in
+        // both states. Require visible ink through both directions.
+        if lowest[1] < 40 || lowest[4] < 40 {
+            return Err(E_FAIL.into());
+        }
         self.stage = "validate level pixels";
-        let panel = place(&panel);
-        let x = (panel.x + 148.) as usize;
-        let y = (panel.y + 16. + 62. * 2. + 8. + 12. + 54. + 22.) as usize;
-        let sample = |shot: &Option<Pixels>| {
-            let p = (y * W as usize + x) * 4;
-            let bytes = &shot.as_ref().unwrap().bgra[p..p + 3];
-            bytes.iter().map(|v| *v as i32).sum::<i32>() / 3
+        // The same pixel lies on the accent at 62% and on the track at 25%.
+        // Use the actual hit rectangle so a layout change cannot sample another tile.
+        let r = level.unwrap().1.offset(expanded.x, expanded.y);
+        let x = (r.x + r.h + 0.43 * (r.w - r.h)).round() as usize;
+        let y = r.cy().round() as usize;
+        let i = (y * W as usize + x) * 4;
+        let color = |j: usize| {
+            let b = &shots[j].as_ref().unwrap().bgra;
+            [b[i], b[i + 1], b[i + 2]]
         };
-        let (wide, narrow) = (sample(&shots[1]), sample(&shots[3]));
-        writeln!(self.log, "meter_brightness={wide}->{narrow}").unwrap();
-        if wide - narrow < 50 {
+        let (wide, narrow) = (color(1), color(3));
+        let change: u32 = wide
+            .iter()
+            .zip(narrow)
+            .map(|(a, b)| a.abs_diff(b) as u32)
+            .sum();
+        writeln!(
+            self.log,
+            "meter_at={x},{y} bgr={wide:?}->{narrow:?} delta={change}"
+        )
+        .unwrap();
+        // Inspect the moving edge of the actual 62% fill against the
+        // uncovered track in the 25% frame. A single-sample geometric
+        // clip can pass the level check with no blended contour at all.
+        let a = &shots[1].as_ref().unwrap().bgra;
+        let b = &shots[3].as_ref().unwrap().bgra;
+        let right = (r.x + r.h + (r.w - r.h) * 0.62).round() as usize;
+        let mut blended = 0;
+        let mut lines = 0;
+        for row in (r.y as usize + 2)..(r.bottom() as usize - 2) {
+            let side = right - r.h as usize / 2 - 8;
+            let delta = |x: usize| {
+                let i = (row * W as usize + x) * 4;
+                a[i].saturating_sub(b[i]) as u32
+            };
+            let peak = (side..right + 4).map(delta).max().unwrap();
+            if peak > 50 {
+                lines += 1;
+                if (side..right + 4)
+                    .map(delta)
+                    .any(|v| v * 100 > peak * 12 && v * 100 < peak * 88)
+                {
+                    blended += 1;
+                }
+            }
+        }
+        writeln!(self.log, "volume_blended_rows={blended}/{lines}").unwrap();
+        if change < 50 || lines < 24 || blended * 2 < lines {
             return Err(E_FAIL.into());
         }
         let compact = &shots[0].as_ref().unwrap().bgra;
@@ -476,11 +554,15 @@ impl Probe<'_> {
             .enumerate()
         {
             match stage {
-                1 => surface
-                    .page
-                    .press(&cx!(), first, Some(cell.center_point()))?,
+                1 => {
+                    surface.page.hover(&cx!(), Some(first))?;
+                    surface
+                        .page
+                        .press(&cx!(), first, Some(cell.center_point()))?;
+                }
                 2 => {
                     surface.page.press(&cx!(), first, None)?;
+                    surface.page.hover(&cx!(), None)?;
                     st.mode = Some(Mode::Efficiency);
                     surface.update(&cx!(), &power, p, views::topic::ALL, motion.panel())?;
                 }
@@ -490,24 +572,26 @@ impl Probe<'_> {
                         .page
                         .order()
                         .into_iter()
-                        .find(|&i| surface.page.spot(i).is_some_and(|s| s.is_switch))
+                        .find(|&i| {
+                            surface.page.spot(i).is_some_and(|s| {
+                                matches!(s.role, Role::Toggle(true))
+                                    && matches!(s.act, Act::Wifi(false))
+                            })
+                        })
                         .ok_or_else(|| Error::from(E_INVALIDARG))?;
                     checked = Some(i);
                     toggle = surface.page.place(i);
                 }
-                4 => surface.page.press(
+                4 => surface.page.hover(&cx!(), checked)?,
+                5 => surface.page.press(
                     &cx!(),
                     checked.unwrap(),
                     Some(toggle.unwrap().center_point()),
                 )?,
-                5 => {
-                    if !surface.page.preview_switch(checked.unwrap(), 0.25)? {
-                        return Err(E_FAIL.into());
-                    }
-                }
                 6 => {
-                    // Cancellation must restore the same pixels and value.
+                    // Leave and cancel without dispatching an OS action.
                     surface.page.press(&cx!(), checked.unwrap(), None)?;
+                    surface.page.hover(&cx!(), None)?;
                     assert_eq!(st.net.wifi, Some(true));
                 }
                 7 => {
@@ -564,8 +648,8 @@ impl Probe<'_> {
             "power-press",
             "efficiency",
             "wifi",
-            "wifi-lift",
-            "wifi-drag",
+            "wifi-hover",
+            "wifi-press",
             "wifi-cancel",
             "wifi-off",
         ]) {
@@ -600,12 +684,13 @@ impl Probe<'_> {
                 .sum::<u64>();
             diff as f32 / (3 * samples(r).count()).max(1) as f32
         };
-        let area = toggle.unwrap().offset(a.x, a.y);
+        let target = toggle.unwrap().offset(a.x, a.y);
+        let area = rect(target.right() - 42., target.cy() - 12., 42., 24.);
         let thumb = |frame: usize| {
             let mut count = 0;
             let mut x = 0;
             for (col, _, i) in samples(area) {
-                if rgb(frame, i).iter().all(|v| *v >= 230) {
+                if rgb(frame, i).iter().all(|v| *v >= 185) {
                     x += col;
                     count += 1;
                 }
@@ -617,16 +702,20 @@ impl Probe<'_> {
         let travel = checked_at - off_at;
         let marker = change(cell.offset(p.x, p.y).inset(5., 5.), 0, 2);
         let held = change(area, 3, 4);
-        let drag = change(area, 4, 5);
+        // Compare just the 42 x 24 switch, not the network list or panel.
+        // On ten hosted runs the settled press changed 1.19–1.83 levels
+        // per RGB channel, while the return to rest differed by <= 0.001.
+        let press = change(area, 4, 5);
+        writeln!(self.log, "switch_roi={area:?} min_press_mae_rgb=0.50").unwrap();
         let cancel = change(area, 3, 6);
-        writeln!(self.log,"selector_delta={marker:.2} lift_delta={held:.2} drag_delta={drag:.2} cancel_mae_rgb={cancel:.3} travel_px={travel:.2} white_pixels={n1},{n0}").unwrap();
+        writeln!(self.log,"selector_delta={marker:.2} hover_delta={held:.2} press_delta={press:.2} cancel_mae_rgb={cancel:.3} travel_px={travel:.2} thumb_pixels={n1},{n0}").unwrap();
         if marker < 5.
-            || held < 8.
-            || drag < 4.
+            || held < 0.25
+            || press < 0.50
             || cancel > 4.
-            || n1 < 200
-            || n0 < 200
-            || (travel - smooth_compose::switch::TRAVEL).abs() > 1.5
+            || n1 < 160
+            || n0 < 160
+            || (travel - 18.).abs() > 1.5
         {
             return Err(E_FAIL.into());
         }
@@ -652,7 +741,18 @@ fn save_film(name: &str, film: &[(i64, Vec<u8>)]) {
     }
 }
 
-pub(super) fn run(gfx: &Rc<Gfx>, st: &State, output: &str) {
+pub(super) enum Target {
+    Settings,
+    Quick,
+    Bar,
+}
+
+pub(super) fn run(
+    gfx: &Rc<Gfx>,
+    st: &mut State,
+    output: &str,
+    desktop: Option<(Target, (f32, f32), f32)>,
+) {
     // This diagnostic is never part of preview, replacement or the picker.
     if std::env::var("RUNNER_ENVIRONMENT").as_deref() != Ok("github-hosted")
         || std::env::var("GITHUB_ACTIONS").as_deref() != Ok("true")
@@ -664,17 +764,65 @@ pub(super) fn run(gfx: &Rc<Gfx>, st: &State, output: &str) {
         folder: Path::new(output),
         log: String::new(),
     };
-    match probe.record(gfx, st) {
+    let (report, outcome) = if let Some((target, size, scale)) = desktop {
+        let name = match target {
+            Target::Settings => "sheet-proof.txt",
+            Target::Quick => "quick-proof.txt",
+            Target::Bar => "bar-proof.txt",
+        };
+        let paired = matches!(target, Target::Quick) && size == (984., 501.) && scale == 1.;
+        let mut result = probe.desktop(gfx, st, target, size, scale);
+        if result.is_ok() && paired {
+            // Measure the background beneath every glyph. Recreate the
+            // same detached scene, changing only the synthetic ink alpha.
+            // Preserve RGB for accent selection and contrast adjustment.
+            let ink = st.pal;
+            let mut colors = String::from("name,r,g,b,a\n");
+            for (role, c) in [
+                ("text", ink.text),
+                ("dim", ink.dim),
+                ("accent", ink.on_accent),
+            ] {
+                writeln!(colors, "{role},{},{},{},{}", c.r, c.g, c.b, c.a).unwrap();
+            }
+            std::fs::write(probe.folder.join("quick-ink.csv"), colors).expect("ink colors");
+            st.pal.text.a = 0.;
+            st.pal.dim.a = 0.;
+            st.pal.on_accent.a = 0.;
+            result = probe.desktop(gfx, st, Target::Quick, size, scale);
+            st.pal = ink;
+            // A successful primary readback established host support.
+            if result.is_err() {
+                probe.stage = "paired Quick underlay";
+            }
+        }
+        (name, result)
+    } else {
+        ("visual-proof.txt", probe.record(gfx, st))
+    };
+    // A validation failure after capture started must never be recorded
+    // as a host without capture support.
+    let failed = outcome.is_err()
+        && !matches!(
+            probe.stage,
+            "GraphicsCaptureSession.IsSupported"
+                | "CreateFromVisual"
+                | "CreateFreeThreaded"
+                | "start isolated visual"
+        );
+    match outcome {
         Ok(()) => probe
             .log
             .push_str("Verified app-only Windows Composition visuals. No desktop target.\n"),
         Err(e) => writeln!(
             probe.log,
-            "Unavailable at {}. HRESULT {:#010x}. No desktop fallback.",
+            "{} at {}. HRESULT {:#010x}. No desktop fallback.",
+            if failed { "Failed" } else { "Unavailable" },
             probe.stage,
             e.code().0
         )
         .unwrap(),
     }
-    std::fs::write(probe.folder.join("visual-proof.txt"), probe.log).expect("probe status");
+    std::fs::write(probe.folder.join(report), &probe.log).expect("probe status");
+    assert!(!failed, "{}", probe.log);
 }

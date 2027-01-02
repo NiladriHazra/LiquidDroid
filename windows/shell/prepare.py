@@ -9,7 +9,7 @@ import tempfile
 import shutil
 
 HERE = Path(__file__).resolve().parent
-REV = "f8599a83c7216d11eca02cb884f4af203839281f"
+REV = "ab01cff09f4b0603bb0640538bc5282001fb2d7b"
 REPO = "https://github.com/fursonek/smooth.git"
 
 

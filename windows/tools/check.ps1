@@ -10,6 +10,10 @@ if (Test-Path $dist) { throw "Use a fresh staging folder to avoid shipping stale
 $proof = Join-Path $dist 'evidence'
 New-Item -ItemType Directory -Path $proof -Force | Out-Null
 
+& "$PSScriptRoot/test-check-exits.ps1"
+python -B tools/test_smooth_reference.py
+if ($LASTEXITCODE -ne 0) { throw "Menu comparison tests failed with exit $LASTEXITCODE." }
+
 & $env:BLOOD --version
 if ($LASTEXITCODE -ne 0) { throw "Blood failed with exit $LASTEXITCODE." }
 Push-Location blood/motion
@@ -98,10 +102,24 @@ $pearl = (Resolve-Path '../gallery/art/rune_pearl_light.png').Path
 $night = (Resolve-Path '../gallery/art/rune_pearl_dark.png').Path
 $lagoon = (Resolve-Path '../library/glass/assets/lagoon.jpg').Path
 $reference = (Resolve-Path '../docs/images/lagoon.png').Path
+# A high-contrast photographic test, independent of the gallery lagoon.
+# Rachel Michetti, CC0. See scikit-image v0.24.0 skimage/data/_fetchers.py.
+# Optional, hosted only. No third-party photo in the product or source tree.
+$photo = $null
+if ($env:GITHUB_ACTIONS -eq 'true' -and $env:RUNNER_ENVIRONMENT -eq 'github-hosted') {
+    $photo = & "$PSScriptRoot/photo-fixture.ps1" -Folder $env:RUNNER_TEMP
+}
 Push-Location target/shell
 try {
-    ./build.ps1 -Distribution $dist -Pearl $pearl -Night $night -Lagoon $lagoon -Reference $reference
+    ./build.ps1 -Distribution $dist -Pearl $pearl -Night $night -Lagoon $lagoon -Reference $reference -Photo $photo
 } finally { Pop-Location }
 foreach ($file in @("Shell/liquiddroid-shell.exe","Shell/liquid_motion.dll","Shell/Source.zip")) {
     "$((Get-FileHash "$dist/$file" -Algorithm SHA256).Hash)  $file" | Add-Content "$dist/SHA256SUMS.txt" -Encoding ascii
+}
+
+# Opt-in comparison on a disposable runner. The clean renderers never enter
+# the distribution. Pull requests and push builds use the regular suite above.
+if ($env:GITHUB_EVENT_NAME -eq 'workflow_dispatch' -and $env:RUNNER_ENVIRONMENT -eq 'github-hosted') {
+    python tools/smooth_reference.py
+    if ($LASTEXITCODE -ne 0) { throw "Smooth reference render failed with exit $LASTEXITCODE." }
 }
