@@ -168,7 +168,7 @@ pub(super) fn exercise(gfx: &Rc<Gfx>, st: &mut State, file: &str, scales: &[f32]
             let t = Instant::now();
             let under = surface.page.hit(center.0, center.1);
             hits.push(t.elapsed().as_nanos());
-            assert_eq!(under, Some(p));
+            assert_eq!(under, Some(p), "Quick settings control {i} {center:?}");
             let t = Instant::now();
             surface.page.hover(&context!(), Some(p))?;
             hover.push(t.elapsed().as_nanos());
@@ -230,9 +230,10 @@ pub(super) fn exercise(gfx: &Rc<Gfx>, st: &mut State, file: &str, scales: &[f32]
 /// Exercise actual WinRT controls, including virtual strips and hit
 /// testing, without dispatching any keyboard input or system action.
 pub(super) fn navigation(gfx: &Rc<Gfx>, st: &mut State, dest: std::path::PathBuf) -> Result<()> {
+    use crate::surface::Pull;
     use smooth_core::config::Glass;
     let mut log = String::from(
-        "width,height,dpi,layout,page,panel_w,panel_h,controls,hit_centers,editor_reachable\n",
+        "width,height,dpi,layout,page,panel_w,panel_h,controls,hit_centers,editor_reachable,overflow_dip\n",
     );
     let lens = Lens::new(gfx)?;
     let (floating, month, tab, trans, material, day) = (
@@ -374,6 +375,30 @@ pub(super) fn navigation(gfx: &Rc<Gfx>, st: &mut State, dest: std::path::PathBuf
                     (0.5, 1.),
                 )?;
                 let order = s.page.order();
+                let overflow = crate::viewport::height(st, ctx, &what, h) - h;
+                if overflow > 1. {
+                    // This point belongs to the outer page, never an embedded list.
+                    let at = Some((1., 1.));
+                    let first = order[0];
+                    let y = s.page.place(first).unwrap().y;
+                    for _ in 0..2 {
+                        assert!(s.page.finger(&cx, &what, at, Pull::By(9000.))?);
+                        let moved = y - s.page.place(first).unwrap().y;
+                        assert!(
+                            (moved - overflow).abs() <= 1.,
+                            "touch failed on {name} at {scale}: {moved} vs {overflow}"
+                        );
+                        let wheel = crate::win::Wheel {
+                            delta: 12000,
+                            fine: true,
+                        };
+                        assert!(s.page.scroll(&cx, &what, at, wheel)?);
+                        if crate::win::wheel_lines() == 0 {
+                            s.page.finger(&cx, &what, at, Pull::By(-9000.))?;
+                        }
+                        assert!((y - s.page.place(first).unwrap().y).abs() <= 0.01);
+                    }
+                }
                 if what == What::Switcher {
                     let pages = views::switcher::pages(st, ctx);
                     assert_eq!(order.len(), pages.count);
@@ -430,7 +455,7 @@ pub(super) fn navigation(gfx: &Rc<Gfx>, st: &mut State, dest: std::path::PathBuf
                 s.page.focus(&cx, &what, None)?;
                 assert_eq!(s.glass.left(Instant::now()), Duration::ZERO);
                 let layout = if float { "floating" } else { "attached" };
-                writeln!(log,"{width},{height},{scale:.2},{layout},{name},{w:.1},{h:.1},{},{centers},{edited}",order.len()).unwrap();
+                writeln!(log,"{width},{height},{scale:.2},{layout},{name},{w:.1},{h:.1},{},{centers},{edited},{overflow:.1}",order.len()).unwrap();
             }
         }
     }
@@ -742,7 +767,10 @@ fn verify_bar(
                     let s = surface.page.spot(p).unwrap();
                     let r = s.r;
                     assert!(r.w >= 23.99 && r.h >= 23.99, "{island:?} {r:?}");
-                    assert!(r.y >= -0.01 && r.bottom() <= at.h + 0.01 && r.right() <= at.w + 0.01);
+                    assert!(
+                        r.y >= -0.01 && r.bottom() <= at.h + 0.01 && r.right() <= at.w + 0.01,
+                        "{island:?} at {at:?} {r:?}"
+                    );
                     assert!(!s.label.is_empty());
                     for (x, y) in [
                         (r.cx(), r.cy()),
@@ -751,7 +779,11 @@ fn verify_bar(
                         (r.x + 1., r.cy()),
                         (r.right() - 1., r.cy()),
                     ] {
-                        assert_eq!(surface.page.hit(x, y), Some(p));
+                        assert_eq!(
+                            surface.page.hit(x, y),
+                            Some(p),
+                            "{island:?} {x},{y} {p:?} {r:?}"
+                        );
                     }
                     let (mut dx, mut dy) = (String::new(), String::new());
                     if let Some(key) = &s.pic {
@@ -764,7 +796,10 @@ fn verify_bar(
                             .unwrap()
                             .r;
                         let (x, y) = (icon.cx() - r.cx(), icon.cy() - r.cy());
-                        assert!(x.abs() <= 0.5 && y.abs() <= 1.5);
+                        assert!(
+                            x.abs() <= 0.5 && y.abs() <= 1.5,
+                            "{island:?} {key} icon {icon:?} cell {r:?}"
+                        );
                         dx = format!("{x:.2}");
                         dy = format!("{y:.2}");
                     }

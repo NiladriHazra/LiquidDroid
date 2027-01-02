@@ -2468,6 +2468,9 @@
 @@ -945 +947 @@
 -                self.dirty |= topic::SOUND;
 +                self.dirty |= topic::LEVEL;
+@@ -1164 +1166 @@
+-        let leaves = self.screens[n].surface(slot).filter(|s| s.page.out.leaves.zip(s.local(x, y)).is_some_and(|(r, (x, y))| r.contains(x, y)));
++        let leaves = self.screens[n].surface(slot).filter(|s| s.page.on_calendar(s.local(x, y)));
 @@ -1844,7 +1846 @@
 -            Key::Tray => {
 -                let here = self.here();
@@ -2585,7 +2588,9 @@
 +mod controls;
 @@ -13,0 +15 @@
 +mod plates;
-@@ -32,8 +34 @@
+@@ -23,0 +26 @@
++mod viewport;
+@@ -32,8 +35 @@
 -const HELP: &str = "smooth [option]
 -  (nothing)     start, or open the settings of the running copy
 -  --try         start beside the Windows taskbar: nothing is hidden, no keys are taken
@@ -2595,7 +2600,7 @@
 -  --uninstall   remove that copy
 -  --version";
 +const HELP: &str = "LiquidDroid Shell [--try | --replace | --quit | --restore | --version]";
-@@ -42,0 +38,8 @@
+@@ -42,0 +39,8 @@
 +
 +fn report_restore_failure(show:bool) -> ! {
 +    if show {
@@ -2604,14 +2609,14 @@
 +    }
 +    std::process::exit(4)
 +}
-@@ -52,6 +54,0 @@
+@@ -52,6 +55,0 @@
 -    let end = |r: windows::core::Result<()>| {
 -        if let Err(e) = r {
 -            install::failed(&e);
 -            std::process::exit(1);
 -        }
 -    };
-@@ -61 +58,21 @@
+@@ -61 +59,21 @@
 -        "" | "--try" => run(first == "--try"),
 +        "" | "--try" => run(true),
 +        "--replace" | "--guard-preview" => {
@@ -2634,7 +2639,7 @@
 +            }
 +            run(false);
 +        }
-@@ -68,6 +85 @@
+@@ -68,6 +86 @@
 -        "--guard" => guard::detach(arg(1).parse().unwrap_or(0)),
 -        "--watch" => guard::watch(arg(1).parse().unwrap_or(0)),
 -        "--handover" => update::hand_over(arg(1).parse().unwrap_or(0), arg(2), &args[3.min(args.len())..]),
@@ -2642,7 +2647,7 @@
 -        "--quit" => {
 -            // Come back only when it is gone, so that whatever follows can start a new one.
 +        "--restore" | "--quit" => {
-@@ -75 +87,8 @@
+@@ -75 +88,8 @@
 -                guard::ended(pid, Duration::from_secs(10));
 +                if !guard::ended(pid, Duration::from_secs(6)) {report_restore_failure(first!="--quit");}
 +            }
@@ -2652,11 +2657,11 @@
 +                if taskbar::hidden() {report_restore_failure(first!="--quit");}
 +            } else {
 +                report_restore_failure(first!="--quit");
-@@ -78,3 +96,0 @@
+@@ -78,3 +97,0 @@
 -        "--install" => end(install::install()),
 -        "--uninstall" => end(install::uninstall()),
 -        "--claude-statusline" => install::claude_line(),
-@@ -93,3 +109,5 @@
+@@ -93,3 +110,5 @@
 -        // One that is about to end no longer answers. Then this one takes its place.
 -        if win::call(win::Call::Show).is_some() || since.elapsed() > Duration::from_secs(5) {
 -            return;
@@ -2665,9 +2670,9 @@
 +            Some(pid) if !guard::ended(pid, Duration::from_millis(1500)) => return,
 +            _ if since.elapsed() > Duration::from_secs(5) => return,
 +            _ => std::thread::sleep(Duration::from_millis(50)),
-@@ -97 +114,0 @@
+@@ -97 +115,0 @@
 -        std::thread::sleep(Duration::from_millis(50));
-@@ -100,10 +117,5 @@
+@@ -100,10 +118,5 @@
 -    let screens = var("SMOOTH_SCREEN").map_or(0, |s| s.split(',').filter_map(|n| n.trim().parse::<u32>().ok()).filter(|n| *n < 32).fold(0, |bits, n| bits | 1 << n));
 -    let how = app::Run { trial, hands_off: var("SMOOTH_TEST").is_some(), screens };
 -    if !trial {
@@ -2683,9 +2688,9 @@
 +    // We own the instance mutex. Even a preview must retire a stale
 +    // replacement receipt if it starts before the prior guard wakes.
 +    if !taskbar::recover_previous(PATIENCE) { report_restore_failure(true); }
-@@ -115 +126,0 @@
+@@ -115 +127,0 @@
 -        panicked()
-@@ -117,4 +128,11 @@
+@@ -117,4 +129,11 @@
 -    if let Err(e) = app::start(how) {
 -        taskbar::give_back(PATIENCE);
 -        install::failed(&e);
@@ -2701,7 +2706,7 @@
 +            if !trial { taskbar::give_back(PATIENCE); }
 +            std::process::exit(guard::PANIC as i32);
 +        }
-@@ -123,11 +140,0 @@
+@@ -123,11 +141,0 @@
 -
 -/// Ends what cannot go on, without going back up the stack: the code for that would be a third of the program.
 -fn panicked() -> ! {
@@ -3028,36 +3033,45 @@
 -    p.stroke(r, radius, if st.pal.edge.is_some() { 2.0 } else { 1.0 }, st.pal.rim.0);
 +fn glass(p:&mut Painter,st:&State,r:Rect,radius:f32,frost:Option<&specimen::Films>) {
 +    specimen::surface(p,st,r,radius,frost,specimen::finish(st),false);
-@@ -826,0 +899 @@
+@@ -796 +868,5 @@
+-    p.inner(r, |p| {
++    let height = crate::viewport::height(st, ctx, w, r.h);
++    let shifted = scroll.clamp(0., height - r.h);
++    let scroll = (scroll - shifted).max(0.);
++    if height > r.h { p.clip(r); }
++    p.inner(rect(r.x, r.y - shifted, r.w, height), |p| {
+@@ -826,0 +903 @@
 +        p.light = None; // Independent scrolling layers, as in Surface.
-@@ -853 +926 @@
+@@ -853 +930 @@
 -            p.inner(rect(r.x, r.y, r.w, h), |p| views::day(&mut Ui::new(p, st, ctx)));
 +            p.inner(rect(r.x, r.y, r.w, h), |p| views::secondary(&mut Ui::new(p, st, ctx), w));
-@@ -871 +944 @@
+@@ -856,0 +934 @@
++    if height > r.h { p.unclip(); }
+@@ -871 +949 @@
 -fn paint(gfx: &Rc<Gfx>, st: &State, list: &[What], open: Option<&What>, screen: (f32, f32), scale: f32, scroll: f32) -> Result<(u32, u32, Vec<u8>)> {
 +fn paint(gfx: &Rc<Gfx>, st: &State, list: &[What], open: Option<&What>, screen: (f32, f32), scale: f32, scroll: f32, desktop: bool) -> Result<(u32, u32, Vec<u8>)> {
-@@ -882 +955 @@
+@@ -882 +960 @@
 -            edge.turn((edge.turn(screen).0, far + 40.0))
 +            if desktop {screen} else {edge.turn((edge.turn(screen).0, far + 40.0))}
-@@ -889 +962,4 @@
+@@ -889 +967,4 @@
 -    let (pw, ph) = ((w * scale) as u32, (h * scale) as u32);
 +    let (pw, ph) = if desktop { ((w*scale).round() as u32,(h*scale).round() as u32) } else { ((w * scale) as u32,(h * scale) as u32) };
 +    let frost = st.desktops.get(&ctx.monitor)
 +        .filter(|_|st.look.transparency && st.contrast.is_none() && st.cfg.look.glass != smooth_core::config::Glass::Solid)
 +        .map(|wall| specimen::frost(wall,specimen::finish(st),st.pal.dark,w,h,scale));
-@@ -913 +989 @@
+@@ -913 +994 @@
 -                        glass(p, st, r, views::radius(st, &what, (r.w, r.h)));
 +                        glass(p, st, r, views::radius(st, &what, (r.w, r.h)),frost.as_ref());
-@@ -919 +995 @@
+@@ -919 +1000 @@
 -                    glass(p, st, r, views::radius(st, what, (r.w, r.h)));
 +                    glass(p, st, r, views::radius(st, what, (r.w, r.h)),frost.as_ref());
-@@ -925 +1001 @@
+@@ -925 +1006 @@
 -                glass(p, st, r, views::radius(st, x, (r.w, r.h)));
 +                glass(p, st, r, views::radius(st, x, (r.w, r.h)),frost.as_ref());
-@@ -933 +1009 @@
+@@ -933 +1014 @@
 -                    glass(p, st, folder, radius);
 +                    glass(p, st, folder, radius,frost.as_ref());
-@@ -945,0 +1022,9 @@
+@@ -945,0 +1027,9 @@
 +    // The same fixture as upstream, with explicit demo data only. These
 +    // choices never apply to a running desktop or the user's preferences.
 +    cfg.home.notifications = true;
@@ -3067,18 +3081,18 @@
 +    cfg.ai.claude = true;
 +    cfg.ai.codex = true;
 +    cfg.ai.t3 = true;
-@@ -958 +1043 @@
+@@ -958 +1048 @@
 -        Some(f) => os::image::load(f, if accent.is_some() { 4096 } else { 480 }).ok(),
 +        Some(f) => os::image::load(f, 4096).ok(),
-@@ -965 +1050 @@
+@@ -965 +1055 @@
 -    if let Some(mut p) = picture {
 +    if let Some(p) = picture {
-@@ -973 +1057,0 @@
+@@ -973 +1062,0 @@
 -                p.blur(9);
-@@ -1199 +1283 @@
+@@ -1199 +1288 @@
 -    st.wallpapers = os::wallpaper::choices(12);
 +    st.wallpapers.clear();
-@@ -1202,0 +1287,75 @@
+@@ -1202,0 +1292,75 @@
 +
 +// App-only motion evidence. Sample the actual compositor geometry track, then
 +// paint the panel's own Direct2D content at those coordinates. No screen DC.
@@ -3183,19 +3197,66 @@
 @@ -199 +199 @@
 -                        views::day(&mut ui);
 +                        views::secondary(&mut ui, w);
-@@ -461,0 +462 @@
+@@ -461,0 +462,3 @@
 +    meters: crate::controls::Meters,
-@@ -498,0 +500 @@
++    viewport: Option<crate::viewport::Scroll>,
++    visible: Rect,
+@@ -498,0 +502,3 @@
 +            meters: Default::default(),
-@@ -598,0 +601 @@
++            viewport: None,
++            visible: Rect::default(),
+@@ -579,2 +585,4 @@
+-        let p = px(at, k);
+-        if (p.w, p.h) != (self.size.w, self.size.h) {
++        let visible = px(at, k);
++        let height = crate::viewport::height(cx.st, cx.ctx, w, at.h);
++        let p = px(Rect { h: height, ..at }, k);
++        if (p.w, p.h, visible.h) != (self.size.w, self.size.h, self.visible.h) {
+@@ -582,2 +590,10 @@
+-            glass.pin(&self.root, p.w, p.h)?;
+-            glass.pin(&self.above, p.w, p.h)?;
++            self.visible = visible;
++            if self.viewport.is_none() && p.h > visible.h {
++                self.viewport = Some(crate::viewport::Scroll::mount(cx, glass, &self.root, &self.above)?);
++            }
++            if let Some(viewport) = &mut self.viewport {
++                viewport.size(cx, glass, visible, p, [&self.root, &self.above])?;
++            } else {
++                glass.pin(&self.root, p.w, p.h)?;
++                glass.pin(&self.above, p.w, p.h)?;
++            }
+@@ -599 +615,3 @@
+-        self.chrome.paint(at.w, at.h, k, |p| {
 +        let light = glass.source(p);
-@@ -599,0 +603 @@
++        self.chrome.paint(at.w, height, k, |p| {
 +            p.light = light;
-@@ -600,0 +605 @@
+@@ -600,0 +619 @@
 +            ui.retain_levels = matches!(w, What::Quick(crate::state::Quick::Main));
-@@ -604,0 +610 @@
+@@ -604,0 +624 @@
 +        self.meters.layout(cx, &self.root, &self.chrome, glass, at, w, &mut self.out)?;
-@@ -1001 +1007,6 @@
+@@ -932,0 +953 @@
++        let at = self.in_page(at);
+@@ -963,0 +985,9 @@
++    fn offset(&self) -> f32 {
++        self.viewport.as_ref().map_or(0., |v| v.y())
++    }
++    fn in_page(&self, at: Option<(f32, f32)>) -> Option<(f32, f32)> {
++        at.map(|(x, y)| (x, y + self.offset()))
++    }
++    pub fn on_calendar(&self, at: Option<(f32,f32)>) -> bool {
++        self.out.leaves.zip(self.in_page(at)).is_some_and(|(r, (x, y))| r.contains(x, y))
++    }
+@@ -965,0 +996 @@
++        let y = y + self.offset();
+@@ -975,0 +1007 @@
++        let y = y + self.offset();
+@@ -991 +1023 @@
+-        Some(self.part(p).map_or(r, |b| r.offset(b.area.x, b.area.y - b.scroll)))
++        Some(self.part(p).map_or(r, |b| r.offset(b.area.x, b.area.y - b.scroll)).offset(0., -self.offset()))
+@@ -994,0 +1027,2 @@
++        if self.viewport.as_ref().is_some_and(|v| !v.shown(r)) { return false; }
++        let r = r.offset(0., self.offset());
+@@ -1001 +1035,6 @@
 -        for (b, place) in [(&self.body, Place::Body as fn(usize) -> Place), (&self.day, Place::Day)] {
 +        let mut lists = [(&self.body, Place::Body as fn(usize) -> Place), (&self.day, Place::Day)];
 +        // On short settings sheets the navigation has its own scroll area.
@@ -3203,12 +3264,66 @@
 +            lists.reverse();
 +        }
 +        for (b, place) in lists {
-@@ -1299 +1310,4 @@
+@@ -1016 +1055 @@
+-        })
++        }).map(|(r,q)| (r.offset(0., -self.offset()),q))
+@@ -1023 +1062 @@
+-        })
++        }).map(|r| r.offset(0., -self.offset()))
+@@ -1096 +1135,6 @@
+-        }
++        }?;
++        let local = self.part(p).map_or(r, |b| r.offset(b.area.x, b.area.y - b.scroll));
++        if let Some(v) = &mut self.viewport {
++            v.show(local)?;
++        }
++        Ok(())
+@@ -1123,0 +1168,8 @@
++        let at = self.in_page(at);
++        if self.viewport.as_ref().is_some_and(|v| v.active()) {
++            if let Some(b) = self.list(at).filter(|b| at.is_some_and(|(x,y)| b.area.contains(x,y))) {
++                let to = (b.scroll + turn.distance(crate::win::wheel_lines(), b.area.h)).clamp(0., b.limit());
++                if to != b.scroll { return b.go(cx, w, to, spring).map(|_| true); }
++            }
++            return self.viewport.as_mut().unwrap().wheel(turn, spring);
++        }
+@@ -1134,0 +1187,12 @@
++        let at = self.in_page(at);
++        if self.viewport.as_ref().is_some_and(|v| v.active()) {
++            if let Some(b) = self.list(at).filter(|b| at.is_some_and(|(x,y)| b.area.contains(x,y))) {
++                match does {
++                    Pull::Stop if b.stop(cx,w)? => return Ok(true),
++                    Pull::By(d) if b.scroll != (b.scroll+d).clamp(0.,b.limit()) => return b.go(cx,w,b.scroll+d,None).map(|_| true),
++                    Pull::Push(speed) if (speed < 0. && b.scroll > 0.) || (speed > 0. && b.scroll < b.limit()) => return b.push(cx,w,speed).map(|_| true),
++                    _ => {}
++                }
++            }
++            return self.viewport.as_mut().unwrap().finger(cx, does);
++        }
+@@ -1143,0 +1208 @@
++        let y = y + self.offset();
+@@ -1157,0 +1223 @@
++        let top = top + self.offset();
+@@ -1179,0 +1246,4 @@
++        if let Some(v) = &self.viewport {
++            let _ = glass.content.Children().and_then(|c| c.Remove(&v.anchor));
++            return;
++        }
+@@ -1266 +1336 @@
+-        let sized = (px(r, cx.scale).w, px(r, cx.scale).h) != (self.page.size.w, self.page.size.h);
++        let sized = (px(r, cx.scale).w, px(r, cx.scale).h) != (self.page.visible.w, self.page.visible.h);
+@@ -1282,0 +1353 @@
++                    next.visible = next.size;
+@@ -1299 +1370,4 @@
 -            self.page.paint(cx, &self.glass, what, r, false)?;
 +            let partial = !sized && !other && r == self.rect && dirty & views::topics(what) == views::topic::LEVEL;
 +            if !partial || !self.page.meters.refresh(cx, &self.glass, r, &mut self.page.out, false)? {
 +                self.page.paint(cx, &self.glass, what, r, false)?;
 +            }
+@@ -1316,0 +1391,3 @@
++        }
++        if let Some(v) = &mut next.viewport {
++            v.go(self.page.offset(), None)?;
 --- a/crates/shell/src/ui.rs
 +++ b/crates/shell/src/ui.rs
 @@ -274,0 +275 @@
@@ -3254,6 +3369,16 @@
 @@ -607 +618 @@
 -        None => p.fill(r, radius, col),
 +        None => p.lens(r, radius, col),
+--- a/crates/shell/src/views/home.rs
++++ b/crates/shell/src/views/home.rs
+@@ -106,0 +107,4 @@
++pub fn content_height(st: &State, ctx: Ctx) -> f32 {
++    parts(st, ctx).height(st, weeks(st))
++}
++
+@@ -108 +112 @@
+-    (W, parts(st, ctx).height(st, weeks(st)).min(ctx.h - 24.0))
++    (W, content_height(st, ctx).min(ctx.h - 24.0))
 --- a/crates/shell/src/views/menu.rs
 +++ b/crates/shell/src/views/menu.rs
 @@ -51,0 +52,13 @@
@@ -3295,13 +3420,25 @@
 +    /// A local volume/brightness edit can reuse the rest of Quick settings.
 +    pub const LEVEL: u32 = 1 << 31;
 +    pub const SOUND: u32 = (1 << 2) | LEVEL;
+@@ -204 +207 @@
+-    match w {
++    let (width, height) = match w {
 @@ -222 +225,4 @@
 -        What::Settings(_) => (settings::W.min(ctx.w - 24.0), settings::H.min(ctx.h - 90.0)),
 +        What::Settings(_) => {
 +            let r = crate::layout::settings(st, ctx, st.settings_at).0;
 +            (r.w, r.h)
 +        }
-@@ -280 +286,8 @@
+@@ -224 +230,7 @@
+-    }
++    };
++    let viewport = match w {
++        What::Welcome(_) => ctx.h - 16.,
++        What::Home | What::Calendar | What::Player | What::Quick(_) | What::Start => crate::layout::room(st, ctx),
++        _ => height,
++    };
++    (width, height.min(viewport.max(1.)))
+@@ -280 +292,8 @@
 -pub use home::{crowded_out, day, day_row};
 +pub use home::{crowded_out, day_row};
 +pub fn secondary(ui: &mut Ui, what: &What) {
@@ -3313,19 +3450,34 @@
 +}
 --- a/crates/shell/src/views/quick.rs
 +++ b/crates/shell/src/views/quick.rs
-@@ -309 +309 @@
+@@ -225,0 +226,14 @@
++/// Keep enough of the inner tile list visible for a complete target and its gap.
++pub fn content_height(st: &State, ctx: Ctx, q: Quick) -> f32 {
++    match q {
++        Quick::Main => {
++            let sliders = 1.0 + brightness(st, ctx).is_some() as u8 as f32;
++            let space = if st.mixer { 104. } else { SMALL.1 + 8. };
++            PAD * 2.0 + tiles_height(tiles(st, true).len(), WIDE) + sliders * 48.0 +
++                small_height(st).min(space) + drives_height(st) + foot_height(st)
++        }
++        Quick::Power => size(st, Ctx {h: 2048., ..ctx}, q).1.min(392.),
++        _ => 0.,
++    }
++}
++
+@@ -309 +323 @@
 -    ui.p.circle(i.cx(), i.cy(), 18.0, if on { c.accent } else { c.track });
 +    if on { ui.cap(i,18.0,c.accent); } else { ui.plate(i,18.0,c.track); }
-@@ -325 +325 @@
+@@ -325 +339 @@
 -        ui.p.fill(r, 15.0, c.accent);
 +        ui.cap(r, 15.0, c.accent);
-@@ -426 +426 @@
+@@ -426 +440 @@
 -        Tile::Screenshot => (None, Act::Url("ms-screenclip:".into())),
 +        Tile::Screenshot => (None, Act::Url("ms-screensketch:".into())),
-@@ -458 +458 @@
+@@ -458 +472 @@
 -    if !ui.st.cfg.quick.percent {
 +    if ui.retain_levels || !ui.st.cfg.quick.percent {
-@@ -467,0 +468,13 @@
+@@ -467,0 +482,13 @@
 +}
 +
 +/// Shared by the still renderer and the two small retained Composition layers.
@@ -3339,11 +3491,11 @@
 +    let loud = if st.sound.muted { 0.0 } else { value };
 +    ui.slider(volume, loud, Some(volume_glyph(st)), tr("Volume"), Slide::Volume).alt = Act::Open(What::Quick(Quick::Sound));
 +    level(ui, volume, loud, &if st.sound.muted { tr("Muted").to_string() } else { percent(loud) });
-@@ -483,2 +496 @@
+@@ -483,2 +510 @@
 -        ui.slider(r, s.level, Some(g::SUN), tr("Brightness"), Slide::Brightness(s.monitor));
 -        level(ui, r, s.level, &percent(s.level));
 +        meter(ui, r, &Slide::Brightness(s.monitor), s.level);
-@@ -490,3 +502 @@
+@@ -490,3 +516 @@
 -    let loud = if st.sound.muted { 0.0 } else { st.sound.volume };
 -    ui.slider(volume, loud, Some(volume_glyph(st)), tr("Volume"), Slide::Volume).alt = Act::Open(What::Quick(Quick::Sound));
 -    level(ui, volume, loud, &if st.sound.muted { tr("Muted").to_string() } else { percent(loud) });
