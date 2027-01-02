@@ -102,16 +102,18 @@ export function liveGlass(host, onValue, movePhoto) {
     let frame=0,from=0,at=0,goal=0
     function ease(t){
       frame=0
-      const dt=Math.min(40,t-from||16)
+      const dt=Math.max(1,Math.min(40,t-from||16))
       from=t
       at+=(goal-at)*(1-Math.exp(-dt/48))
       if(Math.abs(goal-at)<.03)at=goal
-      search.style.transform='translateX('+(-at)+'px)'
+      search.style.transform='translateX('+(search.matches(':dir(rtl)')?at:-at)+'px)'
       group.update({})
       if(at!==goal)frame=requestAnimationFrame(ease)
     }
     const move=distance=>{
-      goal=previous.reducedMotion||previous.opaque?0:distance*Math.min(1,previous.elasticity)
+      const gap=parseFloat(getComputedStyle(box).columnGap)
+      const amount=Math.min(gap,distance)*Math.min(1,previous.elasticity)
+      goal=previous.reducedMotion||previous.opaque?0:amount
       if(!frame&&goal!==at){from=performance.now();frame=requestAnimationFrame(ease)}
     }
     search.onpointerenter=()=>move(6)

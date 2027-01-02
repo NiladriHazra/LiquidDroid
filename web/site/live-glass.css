@@ -17,7 +17,7 @@
 #quick-search button:hover{background:#ffffff24}
 #playground :is(button,input):focus-visible{outline:2px solid white;outline-offset:-2px}
 #glass-bar{position:relative;z-index:1}
-.live-shape{height:min(222px,75cqw);aspect-ratio:1}
+.live-shape{height:min(280px,75cqw,78cqh);aspect-ratio:1}
 .live-slider,.live-switch{cursor:pointer;touch-action:pan-y}
 .live-slider{width:min(256px,80cqw);height:44px;cursor:ew-resize}
 .live-switch{width:92px;height:54px}

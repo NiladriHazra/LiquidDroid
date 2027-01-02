@@ -156,51 +156,40 @@ export const dockItems=[
 // The live dock, the React example and the DOM example share their
 // sizing rules. The container follows the host even inside a narrow embed.
 export const dockCSS=`.lens-set {
-  --height:78px; --size:42px; --label:13px; --pad:6px; --inset:10.75px; --join:-21px;
-  width:min(474px,100% - 36px); display:flex; gap:4px; align-items:center;
-  isolation:isolate; font-family:system-ui,-apple-system,sans-serif
+  --height:62px; --size:25px; --label:12px; --pad:4px; --join:-11px; --gap:12px;
+  width:min(440px,100% - 32px); display:flex; gap:var(--gap); align-items:center;
+  isolation:isolate; font-family:'DM Sans',system-ui,-apple-system,sans-serif
 }
 .lens-set .lens-tabs { flex:1; min-width:0; display:grid; align-items:center; height:var(--height) }
-.lens-set .lens-search { height:var(--height); width:var(--height); flex:none }
+.lens-set .lens-search { height:calc(var(--height) + 2px); aspect-ratio:1; flex:none }
 .lens-set nav {
   box-sizing:border-box; display:flex; margin:0; width:100%; min-width:0;
-  height:calc(var(--height) - 2 * var(--pad)); padding:0 calc(var(--inset) - .5px) 0 var(--inset)
+  height:calc(var(--height) - 2 * var(--pad)); padding:0 var(--pad)
 }
 .lens-set button {
   display:flex; flex:1; align-items:center; justify-content:center; flex-direction:column;
-  color:inherit; min-width:0; gap:0; font:510 var(--label)/1.15 'DM Sans',system-ui,sans-serif;
-  letter-spacing:.035em; border-radius:100px; border:none; background:transparent;
-  padding:0 0 3.5px; cursor:pointer; touch-action:pan-y pinch-zoom; -webkit-tap-highlight-color:transparent
+  color:inherit; min-width:0; gap:3px; font:580 var(--label)/1.15 'DM Sans',system-ui,sans-serif;
+  letter-spacing:-.012em; border-radius:100px; border:none; background:transparent;
+  padding:0; cursor:pointer; touch-action:pan-y pinch-zoom; -webkit-tap-highlight-color:transparent
 }
 .lens-set button:enabled:active { transform:none }
 .lens-set button:focus-visible { outline:2px solid currentColor; outline-offset:-3px }
 .lens-set nav button > * {
-  scale:calc(1 + var(--glass-lift,0));
   color:color-mix(in srgb,var(--glass-accent,currentColor) var(--glass-coverage,0%),currentColor)
 }
 .lens-set nav svg { width:var(--size); height:var(--size); fill:currentColor }
-.lens-set nav button:nth-child(2) svg { transform:translate(-3%,1%) scale(1.1,1.05) }
-.lens-set nav button:nth-child(3) svg { transform:translateY(1%) scaleY(.94) }
-.lens-set nav button:nth-child(4) svg { transform:scale(1,.92) }
-.lens-set nav button span {
-  translate:0 calc(22px * var(--glass-lift,0));
-  transform:scaleX(calc(1 + .78 * var(--glass-lift,0)))
-}
 .lens-set .lens-search button { width:100%; height:100%; padding:0 }
-.lens-set .lens-search svg { width:min(34px,45%); height:auto; aspect-ratio:1; fill:none; stroke:currentColor; stroke-width:1.95; stroke-linecap:round }
+.lens-set .lens-search svg { width:min(26px,45%); height:auto; aspect-ratio:1; fill:none; stroke:currentColor; stroke-width:1.95; stroke-linecap:round }
 @media (prefers-reduced-motion:no-preference) {
   .lens-set .lens-search { transition:translate .26s cubic-bezier(.2,.85,.2,1) }
   .lens-set:has([data-glass-edge="end"]) .lens-search { translate:var(--join) }
   .lens-set:dir(rtl):has([data-glass-edge="end"]) .lens-search { translate:calc(-1 * var(--join)) }
 }
-@container (max-width:475px) {
-  .lens-set { --height:64px; --size:31px; --label:12px; --pad:4px; --inset:5px; --join:-13px }
-}
 @container (max-width:385px) {
-  .lens-set { --height:56px; --size:26px; --label:11px; --pad:3px; --inset:3px; --join:-10px; width:calc(100% - 22px) }
+  .lens-set { --height:56px; --size:23px; --label:11px; --pad:3px; --join:-7px; --gap:8px; width:calc(100% - 22px) }
 }
 @container (max-width:294px) {
-  .lens-set { --height:50px; --size:22px; --label:10px; --pad:2px; --inset:2px; --join:-8px }
+  .lens-set { --height:50px; --size:21px; --label:10px; --pad:2px; --join:-5px; --gap:6px; width:calc(100% - 12px) }
 }`
 
 const searchPath='M17 10a7 7 0 1 1-14 0 7 7 0 1 1 14 0Zm-2 5 6 6'
