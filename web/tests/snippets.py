@@ -163,9 +163,9 @@ def exercise(page, address, names):
             page.get_by_role("img", name="LiquidDroid glass mark").wait_for()
             wait("""() => {
               const c = document.querySelector('[role=img] [data-liquid-surface=refracted] canvas')
-              if (!c || c.width !== 222) return false
+              if (!c || c.width !== 280 || c.height !== 280) return false
               const alpha = (x,y) => c.getContext('2d').getImageData(x,y,1,1).data[3]
-              return alpha(111,111) === 255 && !alpha(18,18)
+              return alpha(140,140) === 255 && !alpha(18,18)
             }""")
         elif dom:
             wait("() => !!document.querySelector('[data-liquid-surface=refracted]')")
@@ -181,10 +181,14 @@ def exercise(page, address, names):
     for scene in demos:
         verify_demo(scene)
     surface("Lagoon")
-    page.get_by_role("button", name="Next wallpaper").click()
-    surface("Pearl")
-    page.get_by_role("button", name="Previous wallpaper").press("Space")
-    surface("Lagoon")
+    # Cycle the complete bundled list in both directions, including the
+    # artwork used in the Mobile gallery and both wraparound boundaries.
+    for label in ("Glacier", "Grouped", "Pearl", "Pearl Dark", "Lagoon"):
+        page.get_by_role("button", name="Next wallpaper").click()
+        surface(label)
+    for label in ("Pearl Dark", "Pearl", "Grouped", "Glacier", "Lagoon"):
+        page.get_by_role("button", name="Previous wallpaper").press("Space")
+        surface(label)
     assert not any(url.endswith(".wasm") for url in requests)
 
     def show(name):

@@ -43,7 +43,15 @@ def check(page, url):
         field.fill("Color picker")
         page.locator(".web-card[data-id=color] video.playing").wait_for()
         assert page.locator("video").count() == 1
+        # Back-to-back preference changes can be coalesced in WebKit. Make
+        # sure the browser dispatches the first one before testing the next.
+        page.evaluate("""() => {
+          const query = matchMedia('(prefers-reduced-motion: reduce)')
+          window.motionChanged = false
+          query.addEventListener('change', e => { motionChanged = !e.matches }, {once:true})
+        }""")
         page.emulate_media(reduced_motion="no-preference")
+        page.wait_for_function("()=>motionChanged")
         page.emulate_media(reduced_motion="reduce")
         page.wait_for_function("()=>!document.querySelector('video')")
     for width in (320, 375, 609, 780, 1024, 1360):
@@ -100,6 +108,7 @@ def check(page, url):
       window.railWrites = []
       window.overlap = () => document.querySelector('.lens-tabs').getBoundingClientRect().right -
         document.querySelector('.lens-search').getBoundingClientRect().left
+      window.restGap = -overlap()
       const put = rail.putImageData
       rail.putImageData = function(...args) { window.railWrites.push(args[5] ?? args[0].width); return put.apply(this,args) }
     }""")
@@ -117,7 +126,10 @@ def check(page, url):
         page.wait_for_function("() => overlap() > 14")
     page.mouse.up()
     assert page.locator("[data-target='3']").get_attribute("aria-pressed") == "true"
-    page.wait_for_function("() => overlap() < -3.9")
+    # Wait for the complete resting gap. At 4px the return from a 12px
+    # layout is still moving, even though the two pieces have separated.
+    assert page.evaluate("restGap") >= 6
+    page.wait_for_function("() => Math.abs(overlap() + restGap) < .1")
     # Only the small joining region around Search needs updates during a
     # terminal gesture. Never repaint the full plate or keep drawing at rest.
     result = page.evaluate("""async () => {

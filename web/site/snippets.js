@@ -156,7 +156,7 @@ export const dockItems=[
 // The live dock, the React example and the DOM example share their
 // sizing rules. The container follows the host even inside a narrow embed.
 export const dockCSS=`.lens-set {
-  --height:62px; --size:25px; --label:12px; --pad:4px; --join:-11px; --gap:12px;
+  --height:62px; --size:25px; --label:12px; --pad:4px; --gap:12px;
   width:min(440px,100% - 32px); display:flex; gap:var(--gap); align-items:center;
   isolation:isolate; font-family:'DM Sans',system-ui,-apple-system,sans-serif
 }
@@ -181,15 +181,23 @@ export const dockCSS=`.lens-set {
 .lens-set .lens-search button { width:100%; height:100%; padding:0 }
 .lens-set .lens-search svg { width:min(26px,45%); height:auto; aspect-ratio:1; fill:none; stroke:currentColor; stroke-width:1.95; stroke-linecap:round }
 @media (prefers-reduced-motion:no-preference) {
-  .lens-set .lens-search { transition:translate .26s cubic-bezier(.2,.85,.2,1) }
-  .lens-set:has([data-glass-edge="end"]) .lens-search { translate:var(--join) }
-  .lens-set:dir(rtl):has([data-glass-edge="end"]) .lens-search { translate:calc(-1 * var(--join)) }
+  .lens-set .lens-search {
+    --ease:cubic-bezier(.2,.85,.2,1); transform-origin:right center;
+    transition:translate .26s var(--ease),scale .26s var(--ease)
+  }
+  .lens-set:dir(rtl) .lens-search { transform-origin:left center }
+  .lens-set .lens-search svg { transition:scale .26s var(--ease) }
+  .lens-set:has([data-glass-edge="end"]) .lens-search {
+    translate:calc(-1 * var(--gap)); scale:1.28 1
+  }
+  .lens-set:dir(rtl):has([data-glass-edge="end"]) .lens-search { translate:var(--gap) }
+  .lens-set:has([data-glass-edge="end"]) .lens-search svg { scale:.78125 1 }
 }
 @container (max-width:385px) {
-  .lens-set { --height:56px; --size:23px; --label:11px; --pad:3px; --join:-7px; --gap:8px; width:calc(100% - 22px) }
+  .lens-set { --height:56px; --size:23px; --label:11px; --pad:3px; --gap:8px; width:calc(100% - 22px) }
 }
 @container (max-width:294px) {
-  .lens-set { --height:50px; --size:21px; --label:10px; --pad:2px; --join:-5px; --gap:6px; width:calc(100% - 12px) }
+  .lens-set { --height:50px; --size:21px; --label:10px; --pad:2px; --gap:6px; width:calc(100% - 12px) }
 }`
 
 const searchPath='M17 10a7 7 0 1 1-14 0 7 7 0 1 1 14 0Zm-2 5 6 6'
@@ -256,7 +264,7 @@ function surfaceReact(props,art,pan,scene){
         </GlassSurface>
       </GlassGroup>`
   else if(shape)demo=`      <GlassSurface role="img" aria-label="LiquidDroid glass mark"
-        width={222} height={222} shape={mark}
+        width={280} height={280} shape={mark}
         ${optics}
       />`
   else demo=`      <output style={{ background: '#111b', color: 'white', padding: '5px 12px', borderRadius: 15 }}>
@@ -350,7 +358,7 @@ ${dockItems.map(([name,path])=>`      <button type="button">${icon('"'+path+'"',
   }else if(shape){
     markup='  <div id="glass" role="img" aria-label="LiquidDroid glass mark"></div>'
     script=`  const surface = mountGlassSurface(el, {
-    ...options, shape: './liquiddroid/mark.svg', width: 222, height: 222
+    ...options, shape: './liquiddroid/mark.svg', width: 280, height: 280
   })
 
   // Call surface.destroy() when removing the scene.`
