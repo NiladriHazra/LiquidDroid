@@ -1915,8 +1915,8 @@
 -                dim: Color::WHITE.alpha(0.66),
 -                faint: Color::WHITE.alpha(0.48),
 -                card: Color::WHITE.alpha(0.065),
-+                dim: Color::WHITE.alpha(0.90),
-+                faint: Color::WHITE.alpha(0.84),
++                dim: Color::WHITE.alpha(0.96),
++                faint: Color::WHITE.alpha(0.79),
 +                card: Color::WHITE.alpha(0.055),
 @@ -187,2 +188,2 @@
 -                well: Color::WHITE.alpha(0.065),

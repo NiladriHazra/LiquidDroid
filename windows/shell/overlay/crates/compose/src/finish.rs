@@ -60,9 +60,9 @@ impl Finish {
                 // backgrounds without clipping individual primaries.
                 (Self::Clear | Self::Regular, true) => {
                     let (toe, slope, knee, ceiling) = if self == Self::Clear {
-                        (0.032, 1.15, 0.142, 0.329)
+                        (0.032, 1.15, 0.142, 0.302)
                     } else {
-                        (0.046, 1.06, 0.148, 0.327)
+                        (0.046, 1.06, 0.148, 0.308)
                     };
                     let low = toe + slope * y.min(knee);
                     let x = (y - knee).max(0.) * slope;
@@ -71,7 +71,7 @@ impl Finish {
                     let positive = (r.max(g).max(b) - y).max(0.001);
                     let negative = (y - r.min(g).min(b)).max(0.001);
                     let sat = 1.22_f32
-                        .min((0.49 - level) / positive)
+                        .min((0.47 - level) / positive)
                         .min(level / negative);
                     (level, sat)
                 }
