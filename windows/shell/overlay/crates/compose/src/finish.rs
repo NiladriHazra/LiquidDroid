@@ -22,6 +22,22 @@ impl Finish {
         }
     }
 
+    /// A physical-pixel border. The sampled perimeter already contains
+    /// specular light, so only the unlit parts need a gentle contour.
+    /// A user who turns the border off keeps just the optical light.
+    pub fn rim(self, p: &Palette) -> [(f32, Color); 4] {
+        let levels = match (self, p.dark) {
+            (Self::Live, _) => [0.34, 0.09, 0.21, p.rim.0.a * 0.3],
+            (Self::Regular, true) => [0.17, 0.024, 0.12, 0.025],
+            (Self::Regular, false) => [0.34, 0.055, 0.22, 0.05],
+            (Self::Clear, _) => [0.12, 0.018, 0.084, 0.02],
+        };
+        std::array::from_fn(|i| {
+            let alpha = if p.rim.0.a == 0. { 0. } else { levels[i] };
+            ([0., 0.48, 0.85, 1.][i], p.rim.0.alpha(alpha))
+        })
+    }
+
     /// Surface dye is independent of the edge rays. Map the whole Tint
     /// range without clipping its low end. Live needs more protection
     /// because the incoming compositor image can be pure white or black.
@@ -239,4 +255,18 @@ fn liquid_sunlit_wallpaper_retains_local_detail_under_dark_glass() {
     let mut wide = original.clone();
     Finish::expose(&mut wide, &mut thin, &[30, 30, 30, 255].repeat(256));
     assert_eq!(wide, original);
+}
+
+#[test]
+fn liquid_normal_contour_respects_border_off() {
+    use smooth_shapes::color::rgb;
+    for dark in [true, false] {
+        for finish in [Finish::Regular, Finish::Clear, Finish::Live] {
+            let mut p = Palette::new(dark, rgb(0x146de6), 0.48);
+            let [key, low, back, _] = finish.rim(&p).map(|(_, c)| c.a);
+            assert!(key > back && back > low && low > 0.);
+            p.rim.0.a = 0.;
+            assert!(finish.rim(&p).iter().all(|(_, c)| c.a == 0.));
+        }
+    }
 }

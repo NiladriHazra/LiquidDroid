@@ -409,11 +409,11 @@
 +        self.last_light.set(None);
 +        self.glint.SetOpacity(0.0)?;
 +        self.glint.SetIsVisible(active)?;
-+        // The sampled wallpaper edge already includes its highlight.
-+        // Double exposure creates a white contour, especially under Clear.
++        // Only the gentle, optional contour is shared by both paths.
++        // Crossfade the travelling bevel with the sampled edge below.
 +        let overlay = matches!(s.backdrop,Backdrop::Live) || s.wallpaper.is_none();
 +        self.bevel.SetIsVisible(active)?;
-+        self.rim.SetIsVisible((overlay || !active || s.strong_border) && p.rim.0.a > 0.)?;
++        self.rim.SetIsVisible(p.rim.0.a > 0.)?;
 +        if active { self.bevel.SetBrush(&s.bevel)?; }
 +        // A destination texture stretched over a travelling corner leaves
 +        // bands of the wrong wallpaper in the interior. A shared nine-slice
@@ -446,18 +446,17 @@
 -        tint.ColorStops()?.Append(&c.CreateColorGradientStopWithOffsetAndColor(1.0, ui_color(p.tint.1))?)?;
 +        tint.ColorStops()?.Append(&c.CreateColorGradientStopWithOffsetAndColor(0.0, ui_color(dye.0))?)?;
 +        tint.ColorStops()?.Append(&c.CreateColorGradientStopWithOffsetAndColor(1.0, ui_color(dye.1))?)?;
-@@ -267,0 +410,8 @@
+@@ -267,0 +410,7 @@
 +        if active && !s.strong_border {
-+        rim.SetStartPoint(Vector2 { X: 0.08, Y: 0.0 })?;
-+        rim.SetEndPoint(Vector2 { X: 0.89, Y: 1.0 })?;
-+        rim.ColorStops()?.Append(&c.CreateColorGradientStopWithOffsetAndColor(0.0, ui_color(p.rim.0.alpha(if active {0.34} else {p.rim.0.a})))?)?;
-+        rim.ColorStops()?.Append(&c.CreateColorGradientStopWithOffsetAndColor(0.48,ui_color(p.rim.0.alpha(0.09)))?)?;
-+        rim.ColorStops()?.Append(&c.CreateColorGradientStopWithOffsetAndColor(0.85,ui_color(p.rim.0.alpha(0.21)))?)?;
-+        rim.ColorStops()?.Append(&c.CreateColorGradientStopWithOffsetAndColor(1.0, ui_color(p.rim.0.alpha(p.rim.0.a * 0.3)))?)?;
++            rim.SetStartPoint(Vector2 { X: 0.08, Y: 0.0 })?;
++            rim.SetEndPoint(Vector2 { X: 0.89, Y: 1.0 })?;
++            for (at, color) in s.finish.rim(p) {
++                rim.ColorStops()?.Append(&c.CreateColorGradientStopWithOffsetAndColor(at, ui_color(color))?)?;
++            }
 +        } else {
-@@ -271,0 +422 @@
+@@ -271,0 +421 @@
 +        }
-@@ -282,0 +434,58 @@
+@@ -282,0 +433,58 @@
 +    // Follow real input only. Do not submit another compositor change for
 +    // sub-pixel jitter or run any animation while reduced motion is active.
 +    pub fn light(&self, point: Option<(f32,f32)>, motion: Option<Spring>) -> Result<()> {
@@ -516,10 +515,10 @@
 +
 +    pub fn trim(&self) { self.previous_bend.take(); }
 +
-@@ -283,0 +493,2 @@
+@@ -283,0 +492,2 @@
 +        self.trim();
 +        self.last_bend.set(None);
-@@ -317,0 +529,12 @@
+@@ -317,0 +528,12 @@
 +        self.refract(s)?;
 +        self.position(s, spring)
 +    }
@@ -532,10 +531,10 @@
 +    }
 +
 +    fn position(&self, s: Shape, spring: Option<Spring>) -> Result<()> {
-@@ -386 +609 @@
+@@ -386 +608 @@
 -        let parts: [Visual; 4] = [self.shadow.cast()?, self.backdrop.cast()?, self.tint.cast()?, self.rim.cast()?];
 +        let parts: [Visual; 3] = [self.shadow.cast()?, self.optics.cast()?, self.rim.cast()?];
-@@ -398,0 +622,3 @@
+@@ -398,0 +621,3 @@
 +        if self.active.get() && self.last_light.get().is_some() {
 +            go(&self.glint,h!("Opacity"),None,if down{1.0}else{0.72},on,Duration::ZERO)?;
 +        }
@@ -557,7 +556,7 @@
 @@ -365 +369 @@
 -        Self { dc, gfx, base, scale, size, seen: rect(0.0, 0.0, size.0, size.1), clips: vec![], mirrored: false, verbatim: Cell::new(false) }
 +        Self { dc, gfx, base, scale, size, light:None, material:false, seen: rect(0.0, 0.0, size.0, size.1), clips: vec![], mirrored: false, verbatim: Cell::new(false) }
-@@ -440,0 +445,45 @@
+@@ -440,0 +445,53 @@
 +        }
 +    }
 +    // Cached control rims and the independent painted face. Clip and
@@ -603,7 +602,15 @@
 +    pub fn blit(&self,b:&Bitmap,area:Rect,opacity:f32) {
 +        if let Some(img)=self.upload(b) {
 +            unsafe {self.dc.DrawBitmap(&img,Some(&r(area)),opacity,D2D1_INTERPOLATION_MODE_LINEAR,None,None)}
-@@ -645,0 +695,33 @@
++        }
++    }
++    pub fn rim(&self, area: Rect, radius: f32, stops: &[(f32, Color)]) {
++        let width = 1. / self.scale;
++        let a = self.at(area).inset(width / 2., width / 2.);
++        let q = (radius - width / 2.).max(0.).min(a.w / 2.).min(a.h / 2.);
++        if let Some(b) = self.gradient(stops, (a.x + 0.08 * a.w, a.y), (a.x + 0.89 * a.w, a.bottom())) {
++            unsafe { self.dc.DrawRoundedRectangle(&D2D1_ROUNDED_RECT { rect: r(a), radiusX: q, radiusY: q }, &b, width, None) }
+@@ -645,0 +703,33 @@
 +    // Same crop as image() but reveal only the material's bounds.
 +    pub fn frosted(&self,b:&Bitmap,a:Rect,radius:f32) {
 +        let full=self.area();
@@ -637,7 +644,7 @@
 +        }
 +        false
 +    }
-@@ -681,0 +764,2 @@
+@@ -681,0 +772,2 @@
 +        p.material = self.material;
 +        p.light = self.light.as_ref().map(|l|l.offset(r.x*self.scale,r.y*self.scale));
 --- a/crates/compose/src/thumbs.rs
@@ -2792,15 +2799,25 @@
 +    fn inside(gfx: &Rc<Gfx>, st: &State, display: &Monitor, m: &Monitor, show: isize, input: isize, covered: bool, game: bool) -> Result<Overlay> {
 @@ -326,0 +341 @@
 +            display: display.clone(),
-@@ -392 +407 @@
+@@ -392,2 +407,10 @@
 -    fn shadow(st: &State) -> (f32, f32) {
+-        (if st.pal.edge.is_some() { 0.0 } else { st.cfg.look.shadows / 100.0 } * if st.pal.dark { 1.0 } else { 0.55 }, st.cfg.look.corners / 100.0)
 +    pub(crate) fn shadow(st: &State) -> (f32, f32) {
-@@ -424,2 +439,2 @@
++        let glass = st.look.transparency && st.cfg.look.glass != smooth_core::config::Glass::Solid;
++        let gain = match (glass, st.pal.dark) {
++            (true, true) => 0.42,
++            (true, false) => 0.26,
++            (false, true) => 1.,
++            (false, false) => 0.55,
++        };
++        let strength = if st.pal.edge.is_some() { 0. } else { gain * st.cfg.look.shadows / 100. };
++        (strength, st.cfg.look.corners / 100.)
+@@ -424,2 +447,2 @@
 -    pub fn off_edge(&self, (sx, sy): (i32, i32)) -> i32 {
 -        self.edge.seat(self.whole_screen(), rect((sx - self.m.x) as f32, (sy - self.m.y) as f32, 0.0, 0.0)).off as i32
 +    pub fn off_edge(&self, (sx, sy): (i32, i32)) -> Option<i32> {
 +        bounds(&self.m).depth(sx,sy,self.edge)
-@@ -434,2 +449,10 @@
+@@ -434,2 +457,10 @@
 -    /// Glass made of a blurred picture of the wallpaper; `None` for live blur or a plain colour.
 -    pub fn restyle(&mut self, st: &State, motion: Motion, solid: bool, wall: Option<&Rc<Bitmap>>) -> Result<()> {
 +    pub fn plate_key(&self, finish: smooth_compose::material::Finish, dark: bool) -> crate::plates::Key {
@@ -2813,7 +2830,7 @@
 +        // No flash of live content while preparing a wallpaper finish.
 +        let solid = solid || use_wall && wall.is_none();
 +        self.wall = None;
-@@ -448,0 +472,8 @@
+@@ -448,0 +480,8 @@
 +        self.style.finish = finish;
 +        self.style.strong_border = st.cfg.look.border == smooth_core::config::Border::Clear;
 +        if !solid {
@@ -2822,21 +2839,21 @@
 +        }
 +        self.style.wall_origin = bounds(&self.m).offset_from(bounds(&self.display));
 +        self.style.wall_size = Some((self.display.w as f32,self.display.h as f32));
-@@ -863 +894 @@
+@@ -863 +902 @@
 -        let (r, by) = layout::aside(self.ctx, (s.rect.w, s.rect.h), by);
 +        let (r, by) = layout::settings(st, self.ctx, by);
-@@ -865 +895,0 @@
+@@ -865 +903,0 @@
 -            let what = s.what.clone();
-@@ -867 +897,3 @@
+@@ -867 +905,3 @@
 -            let _ = s.update(&cx, &what, r, 0, None);
 +            if s.drag_to(&cx, r).is_err() {
 +                return layout::settings(st, self.ctx, st.settings_at).1;
 +            }
-@@ -1033 +1065,2 @@
+@@ -1033 +1073,2 @@
 -            let r = strip_rect(&Monitor { x: 0, y: 0, ..self.m.clone() }, self.edge, self.strip());
 +            let (left,top,right,bottom,_) = bounds(&self.m).strip(k,self.edge);
 +            let r = RECT { left, top, right, bottom };
-@@ -1211,0 +1245,4 @@
+@@ -1211,0 +1253,4 @@
 +    }
 +    pub fn trim_lenses(&self) {
 +        for (_,s) in &self.bar { s.glass.trim(); }

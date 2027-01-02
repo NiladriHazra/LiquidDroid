@@ -120,6 +120,11 @@ pub(super) fn surface(
     if !sample {
         let dye = recipe.tint(&st.pal);
         p.fill_gradient(r, radius, &[(0., dye.0), (1., dye.1)], false);
+        if st.cfg.look.border == smooth_core::config::Border::Clear {
+            p.stroke(r, radius, 1. / dpi, st.pal.rim.0);
+        } else if st.pal.rim.0.a > 0. {
+            p.rim(r, radius, &recipe.rim(&st.pal));
+        }
     }
     // A calibrated wallpaper lens contains its own specular lobe.
     // Only Live needs the independent contour over the system blur.
@@ -388,7 +393,10 @@ pub(super) fn gallery(
             // the registered face and edge separately from the captions.
             if index < 2 {
                 let limit = if index == 0 { 8. } else { 12. };
-                assert!(mean <= limit, "{name} {region}: mean {mean:.3} exceeds {limit}");
+                assert!(
+                    mean <= limit,
+                    "{name} {region}: mean {mean:.3} exceeds {limit}"
+                );
             }
             writeln!(component_csv, "{name},{region},{count},{mean:.4},{p95}").unwrap();
         }

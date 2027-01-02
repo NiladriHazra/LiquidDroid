@@ -172,7 +172,7 @@ impl Probe<'_> {
             gfx,
             Backdrop::Wallpaper(map.brush().cast()?),
             1.,
-            (0.6, 1.),
+            overlay::Overlay::shadow(st),
             (0., 1.),
         )?;
         style.finish = Finish::Regular;
