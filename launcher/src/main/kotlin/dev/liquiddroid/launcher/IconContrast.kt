@@ -70,10 +70,10 @@ internal fun IconFace(
     val darkInk = adaptive && bright && !original
     val wash = when {
         !adaptive -> Color.Transparent
-        !original && bright -> Color(0x48F9FAFF)
-        !original -> Color(0x24132547)
-        art.foreground == Foreground.Bright -> if (bright) Color(0xA00C1933) else Color(0x500C1933)
-        art.foreground == Foreground.Dark -> if (bright) Color(0x5CFFFFFF) else Color(0xB0FFFFFF)
+        !original && bright -> Color(0x58F9FAFF)
+        !original -> Color(0x5A0A1830)
+        art.foreground == Foreground.Bright -> if (bright) Color(0xC9040E21) else Color(0x7D040E21)
+        art.foreground == Foreground.Dark -> if (bright) Color(0x7DFFFFFF) else Color(0xD1FFFFFF)
         else -> Color.Transparent
     }
     Box(Modifier.fillMaxSize().then(location).clip(shape)) {
@@ -81,7 +81,7 @@ internal fun IconFace(
         // Keep the core treatment below the symbol and fade into the lens.
         if (wash.alpha > 0f) {
             val lift = remember(wash) {
-                Brush.radialGradient(0f to wash, .62f to wash, 1f to wash.copy(alpha = 0f))
+                Brush.radialGradient(0f to wash, .68f to wash, 1f to wash.copy(alpha = 0f))
             }
             Canvas(Modifier.fillMaxSize()) { drawCircle(lift) }
         }

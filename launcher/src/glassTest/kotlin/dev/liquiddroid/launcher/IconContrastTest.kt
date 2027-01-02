@@ -175,6 +175,21 @@ class IconContrastTest {
         return "$low/$middle/$clear"
     }
 
+    private fun lightRange(i: Int, pixels: IntArray, plate: IntArray): String {
+        val width = regions.getValue(i).width()
+        val symbol = art.getValue(i)
+        val mask = Bitmap.createScaledBitmap(symbol, width, width, true)
+        val inside = pixels.indices.filter { mask.getPixel(it % width, it / width) ushr 24 >= 238 }
+        if (mask !== symbol) mask.recycle()
+        if (inside.isEmpty()) return "empty"
+        fun range(colors: IntArray): String {
+            val levels = inside.map { (luminance(colors[it]) * 100).roundToInt() }.sorted()
+            return listOf(10,50,90).joinToString("/") { levels[it * levels.size / 100].toString() }
+        }
+        val tone = sourcesBySlot.getValue(i).foreground
+        return "$tone-${range(pixels)}-${range(plate)}"
+    }
+
     private fun delta(a: IntArray,b: IntArray) = a.indices.sumOf { i ->
         (0..2).sumOf { n -> abs((a[i] ushr (8*n) and 255) - (b[i] ushr (8*n) and 255)) }
     } / (3.0 * a.size)
@@ -238,6 +253,8 @@ class IconContrastTest {
                         val values = selected.joinToString(" ") { i -> measure(i,pair.first[i],pair.second[i]) }
                         report("icons $sky $finish $name low/mid x100 and percent at 3:1 = $values")
                     }
+                    val levels = selected.joinToString(" ") { i -> lightRange(i, normal[i], glass[i]) }
+                    report("icons $sky $finish linear x100 p10/50/90 symbol-plate $levels")
                     val native = startAt + apps.lastIndex
                     report("icons $sky $finish native change=${delta(normal[native],solid[native])}")
                 }

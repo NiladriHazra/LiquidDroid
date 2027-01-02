@@ -119,13 +119,18 @@ private fun GlyphLayer(art: Artwork, treatment: IconTreatment, accent: Color, da
     val tinted = treatment == IconTreatment.Tinted
     val symbol = art.symbol ?: art.full
     // Preserve interior detail in adaptive foregrounds without a dedicated monochrome resource.
-    val shade = remember(art, treatment, accent, dark) {
-        val ink = if (tinted) accent else Color.White
+    val boost = art.symbol != null && !LocalStyle.current.solid && LocalWallpaperFrame.current != null
+    val shade = remember(art, treatment, accent, dark, boost) {
+        val ink = when {
+            !tinted -> Color.White
+            dark || !boost -> accent
+            else -> androidx.compose.ui.graphics.lerp(accent, Color.White, .18f)
+        }
         if (color) null
         else if (art.monochrome) ColorFilter.tint(when {
             !dark -> ink
             !tinted -> Color(0xff10203b)
-            else -> Color(ink.red * .39f, ink.green * .29f, ink.blue * .44f)
+            else -> Color(ink.red * .27f, ink.green * .22f, ink.blue * .31f)
         })
         else ColorFilter.colorMatrix(ColorMatrix().apply {
             setToSaturation(0f)
@@ -135,8 +140,10 @@ private fun GlyphLayer(art: Artwork, treatment: IconTreatment, accent: Color, da
                     1 -> ink.green
                     else -> ink.blue
                 }
-                for (col in 0..2) this[row, col] *= hue * if (dark) -.26f else .38f
-                this[row, 4] = (if (dark) 89f else 158f) * hue
+                val range = if (dark) -.20f else if (boost) .30f else .38f
+                val base = if (dark) 70f else if (boost) 178f else 158f
+                for (col in 0..2) this[row, col] *= hue * range
+                this[row, 4] = base * hue
             }
         })
     }
