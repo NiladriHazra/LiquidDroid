@@ -88,7 +88,7 @@ def observer_timing(page, server):
           const emit = next => options.onChange(next, options.component)
           window.writes = []
           window.edit = next => { value = next; emit(next) }
-          queueMicrotask(() => emit(value))
+          queueMicrotask(() => options.onSnapshot(value, options.component))
           return {
             setValue(next) {
               writes.push(next)
@@ -192,6 +192,31 @@ def exercise(page, server):
       try { await demo.ref.current.surface.measure({frames:4}) }
       catch (error) { return /motion/i.test(error.message) }
     }""")
+    # Neither style change below changes the initial value. The first real
+    # edit must be reported, then rolled back by the controlled prop.
+    start = js("demo.events.length")
+    assert start == 3, js("demo.events")
+    for style in ("compact", "mobile", "compact"):
+        js("""style=>demo.scene('switch', undefined, true,
+          {galleryStyle:style, value:true, label:style})""", style)
+        switch(style, True)
+        assert js("demo.events.length") == start, js("demo.events")
+        press("switch", style)
+        wait("n=>demo.events.length>n", arg=start)
+        switch(style, True)
+        assert js("n=>demo.events.slice(n)", start) == [[False, "switch"]]
+        start += 1
+    js("demo.scene('timer', undefined, true, {durationStyle:'clock'})")
+    page.get_by_role("button", name="Start", exact=True).wait_for(state="attached")
+    js("demo.scene('timer', undefined, true, {durationStyle:'wheels',value:0})")
+    wait("()=>document.querySelectorAll('[role=spinbutton]').length===3")
+    assert js("demo.events.length") == start, js("demo.events")
+    last = page.get_by_role("spinbutton").last
+    r = last.bounding_box()
+    page.mouse.click(r["x"] + r["width"] / 2, r["y"] + r["height"] / 2 + 38)
+    wait("n=>demo.events.length>n", arg=start)
+    assert js("n=>demo.events.slice(n)", start) == [[1, "timer"]], js("demo.events")
+    wait("()=>[...document.querySelectorAll('[role=spinbutton]')].every(n=>n.getAttribute('aria-valuetext')==='0')")
     count = js("demo.surfaces.length")
     js("demo.scene('calendar', './node_modules/liquiddroid-web/lagoon.svg')")
     page.get_by_role("button", name="Next month").wait_for(state="attached")
@@ -263,7 +288,7 @@ def exercise(page, server):
     switch("Spatial audio", True)
     wait("() => sampleGlass() === baseline")
     assert js("demo.surfaces.length") == count
-    assert js("demo.events.length") == 3
+    assert js("demo.events.length") == 7, js("demo.events")
     names = js("demo.names")
     assert len(names) == 51
     for name in names:

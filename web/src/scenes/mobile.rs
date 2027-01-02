@@ -103,7 +103,7 @@ impl Demo {
                 self.wheel = WheelPickerState::at(self.selected);
             }
             "stepper" => self.count = 2,
-            "material" | "app" => self.on = false,
+            "material" | "app" | "portable" => self.on = false,
             "select" => self.selected = 1,
             "editor" => self.edit = TextEdit::new("Morning on the coast"),
             "reorder" | "swipe" => self.rows = (0..STOPS.len()).collect(),

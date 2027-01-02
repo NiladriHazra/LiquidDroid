@@ -89,7 +89,7 @@ Other scenes manage their own state and report edits through `onChange`. Timer a
 
 `LiquidDateTimePicker` shows four scrolling columns by default. Set `dateStyle="inline"` and allow at least 510 CSS pixels of height for the calendar and time wheels together. Use local date parts to build values so a conversion to UTC cannot change the selected day.
 
-To add a close button and a swatch that reopens the picker, use `colorStyle="sheet"`. The color picker keeps the selected alpha as you switch between Grid, Spectrum and Sliders. The **+** button saves a color with its opacity in the current picker. Save the bound string in your app for persistence across sessions. Smaller canvases show fewer swatches. Use a height of at least 480 CSS pixels for both rows.
+To add a close button and a swatch that reopens the picker, use `colorStyle="sheet"`. The color picker keeps the selected alpha as you switch between Grid, Spectrum and Sliders. The **+** button saves a color with its opacity in the current picker. Save the bound string in your app for persistence across sessions. Smaller canvases show fewer swatches. To show both saved-color rows, reserve at least 478 CSS pixels of height inline or 514 CSS pixels in sheet mode.
 
 ## Switch scenes and access the renderer
 

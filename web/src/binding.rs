@@ -4,10 +4,12 @@ use std::cell::RefCell;
 
 #[wasm_bindgen]
 extern "C" {
-    #[wasm_bindgen(typescript_type = "(value: number | boolean | string) => void")]
+    #[wasm_bindgen(
+        typescript_type = "(value: number | boolean | string, snapshot: boolean) => void"
+    )]
     pub type Change;
     #[wasm_bindgen(method, js_name = call)]
-    fn report(this: &Change, ctx: &JsValue, value: &JsValue);
+    fn report(this: &Change, ctx: &JsValue, value: &JsValue, snapshot: bool);
 }
 #[derive(Default)]
 pub(super) struct Binding {
@@ -247,7 +249,7 @@ impl Binding {
             };
             let mut prev = self.last.borrow_mut();
             if prev.as_ref() != Some(&value) {
-                handler.report(&JsValue::NULL, &value.js());
+                handler.report(&JsValue::NULL, &value.js(), prev.is_none());
                 *prev = Some(value);
             }
         }
@@ -292,6 +294,7 @@ impl Surface {
             d.started = None;
             d.seconds = 0.;
             d.duration = visible.then(|| pickers::DurationWheels::new(d.id == "countdown"));
+            s.stats.events.reset();
             true
         });
     }

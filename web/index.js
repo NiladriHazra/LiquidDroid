@@ -222,6 +222,7 @@ export async function mount(canvas, options={}) {
     if(galleryStyle!==settings.galleryStyle){
       galleryStyle=settings.galleryStyle
       surface.mobile_gallery(galleryStyle==='mobile')
+      moveLayer()
       calendarSelection=dateStyle=colorStyle=durationStyle=undefined
     }
     if (next.label!==undefined) surface.set_label(next.label)
@@ -414,9 +415,12 @@ export async function mount(canvas, options={}) {
     // The first visible frame must already use the chosen gallery style.
     configure(options)
     if(backdrop)await setBackdrop(backdrop)
-    surface.observe(value=>{
+    surface.observe((value,snapshot)=>{
       const id=current
-      if (replaying || value===last)return
+      // React tracks the initial value of a replacement layout even when
+      // it equals the previous value. Ordinary observers stay deduplicated.
+      const initial=snapshot && options.onSnapshot
+      if (replaying || (value===last && !initial))return
       last=value
       queueMicrotask(()=>{
         if(closed || id!==current)return
@@ -433,7 +437,8 @@ export async function mount(canvas, options={}) {
           if(id==='host')sceneShift=value?1:sceneShift===1?0:.62
           moveLayer()
         }
-        onChange?.(value,id)
+        if(initial)initial(value,id)
+        else onChange?.(value,id)
       })
     })
     for (const m of media)m.addEventListener('change',sync)

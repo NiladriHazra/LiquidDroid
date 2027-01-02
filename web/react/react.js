@@ -59,12 +59,11 @@ function written(session, value) {
   queueMicrotask(() => session.pendingWrites.delete(write))
 }
 
-function changed(session, value, id) {
+function changed(session, value, id, snapshot = false) {
   if (session.closed || !session.canvas.isConnected || session.props.component !== id) return
   // Rune emits the initial snapshot and echoes programmatic writes. Neither
   // constitutes a user edit. In particular, do not reset a text field's caret.
-  if (session.first) {
-    session.first = false
+  if (snapshot) {
     if (!session.pendingWrites.size) session.actual = value
     return
   }
@@ -109,7 +108,6 @@ function reconcile(session) {
     if (key in before && !(key in next)) next[key] = undefined
   }
   if (applied.component !== props.component) {
-    session.first = true
     session.pendingWrites.clear()
     const value = normalizeValue(props, props.value ?? props.defaultValue)
     surface.show(props.component, { ...next, value })
@@ -117,7 +115,6 @@ function reconcile(session) {
   } else {
     if (settings.some(key => next[key] !== before[key])) {
       if (next.galleryStyle !== before.galleryStyle) {
-        session.first = true
         session.pendingWrites.clear()
         const value = normalizeValue(props, props.value ?? props.defaultValue)
         surface.configure({ ...next, value })
@@ -131,7 +128,6 @@ function reconcile(session) {
       } else if ((props.component === 'timer' || props.component === 'countdown') &&
                  next.durationStyle !== before.durationStyle) {
         const value = normalizeValue(props, props.value ?? props.defaultValue)
-        session.first = true
         surface.configure({ ...next, value })
         written(session, value)
       } else surface.configure(next)
@@ -160,6 +156,7 @@ async function start(session) {
   const surface = await mount(session.canvas, {
     ...presentation(props), component: props.component, renderer: props.renderer,
     value: session.actual, onChange: (value, id) => changed(session, value, id),
+    onSnapshot: (value, id) => changed(session, value, id, true),
     onDimChange: amount => { if (!session.closed) session.props.onDimChange?.(amount) },
     // Decode independently so a slow image cannot hold a renderer open on unmount.
     backdrop: null,
@@ -206,7 +203,7 @@ export const LiquidControl = forwardRef(function LiquidControl(props, ref) {
     const previous = session.current
     const state = {
       canvas: canvas.current, props: committed.current,
-      refresh, image: 0, first: true, closed: false, pendingWrites: new Set(),
+      refresh, image: 0, closed: false, pendingWrites: new Set(),
     }
     session.current = state
     // If React reconnects this exact node mid-initialization, let the prior

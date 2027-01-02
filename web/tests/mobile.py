@@ -62,6 +62,31 @@ def exercise(page, url):
     assert abs(rect["x"] - 38) < 1 and abs(rect["width"] - 344) < 1, rect
     tap("tab", "Settings")
     expect_value("dock", 3)
+    show("host", False, galleryStyle="compact")
+    page.evaluate("""() => {
+      ctrl.pan(.8)
+      ctrl.configure({galleryStyle:'mobile'})
+    }""")
+    role("button", "Live backdrop").wait_for(state="attached")
+    # A repeated pan must be a no-op even though neither layout emitted a
+    # new value. Equality of the bound value says nothing about the crop.
+    positions = page.evaluate("""() => {
+      const before = surface.style.backgroundPosition
+      ctrl.pan(.8)
+      return [before,surface.style.backgroundPosition]
+    }""")
+    assert positions[0] and positions[0] == positions[1], positions
+    page.evaluate("ctrl.pan(.5)")
+    show("portable", 0)
+    floating = role("button", "Frosted glass")
+    start_x = floating.bounding_box()["x"]
+    tap("button", "Frosted glass")
+    expect_value("portable", 1)
+    expect(floating).to_be_attached()
+    page.wait_for_function("x => document.querySelector('[aria-label=\"Frosted glass\"]').getBoundingClientRect().x > x+80",
+                           arg=start_x)
+    tap("button", "Frosted glass")
+    expect_value("portable", 0)
     show("tab-host", 0)
     tap("button", "Play")
     role("button", "Pause").wait_for(state="attached")
