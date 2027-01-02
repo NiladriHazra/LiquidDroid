@@ -9,26 +9,31 @@ import kotlinx.coroutines.withContext
 
 /** Transient models. Only the source app may report progress or start a clock. */
 internal sealed class LiveItem(val key: Any) {
+    data class Timer(val timer: Countdown) : LiveItem(timer)
     data class Player(val track: Track) : LiveItem(track.token)
     data class Posted(val row: Alert, val app: App?) : LiveItem(row.key)
 
     val title get() = when (this) {
+        is Timer -> "Home countdown"
         is Player -> track.title
         is Posted -> row.title.ifBlank { app?.name ?: row.source }
     }
 
     val subtitle get() = when (this) {
+        is Timer -> "${timer.minutes} min · Silent"
         is Player -> track.artist
         is Posted -> app?.name ?: row.source
     }
 
     val canOpen get() = when (this) {
+        is Timer -> false
         is Player -> true
         is Posted -> row.openable
     }
 
     fun open(host: HomeActivity) {
         when (this) {
+            is Timer -> Unit
             is Player -> host.sessions.openPlayer(host, track)
             is Posted -> if (AlertAccess.connected?.act(host, row, false) != true) {
                 host.note("Activity no longer available")
@@ -40,6 +45,10 @@ internal sealed class LiveItem(val key: Any) {
 internal data class ActivityReadout(val text: String, val fraction: Float? = null)
 
 internal fun LiveItem.readout(elapsed: Long, wall: Long): ActivityReadout = when (this) {
+    is LiveItem.Timer -> {
+        val left = timer.remaining(elapsed)
+        ActivityReadout(clockLabel(left, true), left.toFloat() / timer.duration)
+    }
     is LiveItem.Player -> {
         val transport = track.transport
         val position = transport.at(elapsed)
@@ -71,21 +80,24 @@ internal fun clockLabel(ms: Long, countdown: Boolean) = timelineLabel(
 // and an idle Home require no frame clock or periodic work.
 @Composable
 internal fun readout(item: LiveItem): ActivityReadout {
+    val timer = (item as? LiveItem.Timer)?.timer
     val time = (item as? LiveItem.Posted)?.row?.ongoing as? Ongoing.Clock
     val state = (item as? LiveItem.Player)?.track?.transport
     var value by remember(item) {
         mutableStateOf(item.readout(SystemClock.elapsedRealtime(), System.currentTimeMillis()))
     }
-    if (time != null || state?.playing == true) LaunchedEffect(item) {
+    if (timer != null || time != null || state?.playing == true) LaunchedEffect(item) {
         while (true) {
             val now = SystemClock.elapsedRealtime()
             val wall = System.currentTimeMillis()
             value = item.readout(now, wall)
-            if (time != null && time.expired(wall) || time == null && state?.movingAt(now) != true) break
-            val remainder = time?.duration(wall)?.rem(1000)
+            val left = timer?.remaining(now)
+            if (left == 0L || time?.expired(wall) == true) break
+            if (timer == null && time == null && state?.movingAt(now) != true) break
+            val remainder = (left ?: time?.duration(wall))?.rem(1000)
             delay(when {
                 remainder == null || remainder == 0L -> 1000L
-                time.down -> remainder
+                timer != null || time?.down == true -> remainder
                 else -> 1000L - remainder
             })
         }
@@ -142,15 +154,16 @@ internal fun liveItems(home: Home): List<LiveItem> {
     if (home.inspecting || !home.host.interactive || home.glance || home.settings ||
         home.editing || home.menu != null || home.pager.currentPage == home.library) return emptyList()
     val policy = home.store.alertPolicy
-    if (!policy.activities && !policy.playback) return emptyList()
+    val own = home.store.countdown
+    if (!policy.activities && !policy.playback && own == null) return emptyList()
     val filter = remember(policy, home.host.apps) { home.host.alertFilter() }
     val players = if (policy.playback) currentPlayers(home, filter) else emptyList()
     val rows = if (policy.activities) liveRows(home, filter) else emptyList()
-    return remember(players, rows, home.host.apps) {
+    return remember(own, players, rows, home.host.apps) {
         val entries = rows.mapNotNull { entry ->
             if (entry.media && players.any { it.track.source == entry.source }) null
             else LiveItem.Posted(entry, home.host.apps?.firstOrNull { it.packageName == entry.source })
         }
-        players + entries
+        listOfNotNull(own?.let { LiveItem.Timer(it) }) + players + entries
     }
 }

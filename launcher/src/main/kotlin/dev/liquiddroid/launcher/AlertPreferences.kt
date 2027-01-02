@@ -19,6 +19,11 @@ import androidx.compose.ui.unit.sp
 
 @Composable
 internal fun AlertPreferences(home: Home, back: () -> Unit) {
+    var countdown by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(false) }
+    if (countdown) {
+        CountdownEditor(home) { countdown = false }
+        return
+    }
     val host = home.host
     val policy = home.store.alertPolicy
     // Coalesced accessibility actions can update two switches before a new
@@ -57,6 +62,7 @@ internal fun AlertPreferences(home: Home, back: () -> Unit) {
             contentPadding = PaddingValues(horizontal = 18.dp, vertical = 12.dp)) {
             if (query.isBlank()) item {
                 HomeGroup {
+                    MenuItem("Home countdown", Glyph.Alarm) { countdown = true }
                     Toggle("Compact alerts", policy.compact) { update { copy(compact = it) } }
                     Toggle("Show ongoing activities", policy.activities) { update { copy(activities = it) } }
                     Toggle("Show Now Playing on Home", policy.playback) { update { copy(playback = it) } }

@@ -29,6 +29,16 @@ internal class Store(context: Context) {
     var layout by mutableStateOf(data.getString("positions", null)?.let(Layout::restore))
         private set
 
+    var countdown by mutableStateOf(data.getString("countdown", null)?.let { saved ->
+        Countdown.restore(saved, android.os.SystemClock.elapsedRealtime(), context.bootCount())
+    })
+        private set
+
+    fun saveCountdown(timer: Countdown?) {
+        countdown = timer
+        data.edit { putString("countdown", timer?.encode()) }
+    }
+
     var alertPolicy by mutableStateOf(AlertPolicy(
         selectedOnly = data.getBoolean("filterAlerts", false),
         selected = data.getStringSet("alertApps", null).orEmpty().toSet(),
