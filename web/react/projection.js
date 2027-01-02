@@ -30,16 +30,8 @@ export function projectContent(host, layer, foreground = false) {
     values:'0 0 0 0 '+r+'  0 0 0 0 '+g+'  0 0 0 0 '+b+'  0 0 0 .57 0'})
   const merge = svg('feMerge',{result:'projected'})
   merge.append(svg('feMergeNode',{in:'fringe'}),svg('feMergeNode',{in:'type'}))
-  // A full-size foreground already has a colored optical layer behind
-  // it. Avoid allocating intermediate full-viewport fringe textures.
   filter.append(svg('feFlood',{'flood-color':'#808080',result:'neutral'}),image,
-    svg('feComposite',{in:'field',in2:'neutral',operator:'over',result:'offsets'}))
-  const blur = svg('feGaussianBlur',{in:'type',stdDeviation:.34,result:'smooth'})
-  if (foreground) filter.append(warp,blur,
-    svg('feComposite',{in:'smooth',in2:'field',operator:'in',result:'inside'}),
-    svg('feComposite',{in:'SourceGraphic',in2:'field',operator:'out',result:'outside'}),
-    svg('feComposite',{in:'inside',in2:'outside',operator:'arithmetic',k2:1,k3:1}))
-  else filter.append(
+    svg('feComposite',{in:'field',in2:'neutral',operator:'over',result:'offsets'}),
     svg('feColorMatrix',{in:'field',result:'edge',values:'0 0 0 0 0  0 0 0 0 0  0 0 0 0 0  0 0 1 0 0'}),
     near,far,color('near',.11,.8,1),color('far',1,.38,.13),
     svg('feComposite',{in:'nearTint',in2:'farTint',operator:'over',result:'colors'}),
@@ -47,10 +39,14 @@ export function projectContent(host, layer, foreground = false) {
     // Blend a narrow reconstruction footprint with the original rays.
     // A full blur here washes out the strokes in a two-line tab.
     warp,merge,svg('feGaussianBlur',{stdDeviation:.44,result:'soft'}),
-    svg('feComposite',{in:'soft',in2:'projected',operator:'arithmetic',k2:.35,k3:.65,result:'smooth'}),
+    svg('feComposite',{in:'soft',in2:'projected',operator:'arithmetic',k2:foreground ? .63 : .35,k3:foreground ? .37 : .65,result:'smooth'}),
     svg('feComposite',{in:'smooth',in2:'field',operator:'in',result:'inside'}),
     svg('feComposite',{in:'SourceGraphic',in2:'field',operator:'out',result:'outside'}),
     svg('feComposite',{in:'inside',in2:'outside',operator:'arithmetic',k2:1,k3:1}))
+  // Keep intermediate maps, shifted channels and the reconstruction
+  // footprint inside the lens, even when projecting a full Rune canvas.
+  // Only the last two passes need to see the uncovered surroundings.
+  const region = foreground ? Array.from(filter.children).slice(0,-2) : [image]
   defs.append(filter)
   layer.append(defs)
   const url = 'url("#'+id+'")'
@@ -77,7 +73,7 @@ export function projectContent(host, layer, foreground = false) {
     // the magnification back to unity there, before the returning ray
     // can pull an outer letter into the lower corner a second time.
     const room = unit((width/height-1.08)/.58)
-    const foldWidth = Math.min(foreground ? 9 : 1.2+9.6*room,radius*.55)
+    const foldWidth = Math.min(foreground ? 7+6*room : 1.2+9.6*room,radius*.55)
     for (let row=0, i=0; row<h; row++) {
       const y = ((row+.5)/h-.5)*height
       for (let col=0; col<w; col++,i+=4) {
@@ -92,11 +88,15 @@ export function projectContent(host, layer, foreground = false) {
         const t = unit(1-depth/Math.min(10,radius))
         const fold = t*t * foldWidth/Math.max(1,r)
         const focus = 1-t*t*(1-room*.36)
-        data[i] = 128 + 5.1*(-dx*fold - x*(foreground ? .092 : .16*focus))
+        const xLift = foreground ? .16*(1-.6*t*t) : .16*focus
+        // Turn the horizontal sample outwards at grazing incidence. A
+        // neighboring glyph can appear before its center enters the lens.
+        const through = foreground ? 1 - 1.72*unit(1-depth/2.8) : 1
+        data[i] = 128 + 5.1*(-dx*fold*through - x*xLift)
         // Keep the reflection of a low caption at the long edge out of
         // the lettering. Most of the fold occurs on the rounded ends.
         const tangent = Math.abs(dx)/Math.max(1,r)
-        data[i+1] = 128 + 5.1*(-dy*fold*(foreground ? .05+.95*tangent : .22+.78*tangent) - y*(foreground ? .12 : .18*focus))
+        data[i+1] = 128 + 5.1*(-dy*fold*(foreground ? .13+.64*tangent : .22+.78*tangent) - y*(foreground ? .145 : .18*focus))
         data[i+2] = 255*unit(t*2)*(foreground ? 1 : room)
         data[i+3] = 255*unit(depth*1.3)
       }
@@ -122,16 +122,14 @@ export function projectContent(host, layer, foreground = false) {
     else prepare(w,h)
     // Limit the smoothing operation to the projected pixels, even when
     // the foreground is the full canvas of a phone-size application.
-    for (const rect of foreground ? [image,warp,blur] : [image]) {
-      rect.setAttribute('x', x-origin.x-w*sx/2)
-      rect.setAttribute('y', y-origin.y-h*sy/2)
-      rect.setAttribute('width', w*sx)
-      rect.setAttribute('height', h*sy)
+    const bounds = {x:x-origin.x-w*sx/2, y:y-origin.y-h*sy/2, width:w*sx, height:h*sy}
+    for (const key of Object.keys(bounds)) {
+      if (image.getAttribute(key) !== String(bounds[key])) {
+        for (const rect of region) rect.setAttribute(key,bounds[key])
+      }
     }
-    if (!foreground) {
-      near.setAttribute('scale', 40*strength)
-      far.setAttribute('scale', 60*strength)
-    }
+    near.setAttribute('scale', 40*strength)
+    far.setAttribute('scale', 60*strength)
     warp.setAttribute('scale', 50*strength)
   }}
 }

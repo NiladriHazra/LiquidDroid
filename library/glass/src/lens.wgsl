@@ -26,6 +26,7 @@ struct Raster {
     @builtin(position) pos: vec4f,
     @location(0) px: vec2f,
     @location(1) @interpolate(flat) slot: u32,
+    // @web-incident
 }
 @vertex fn vs(@builtin(vertex_index) id:u32, @builtin(instance_index) idx:u32) -> Raster {
     let pane=panes[idx];
@@ -34,11 +35,13 @@ struct Raster {
     // The lower rim of a raised lens casts a soft band beyond the thumb.
     let pad=select(vec2f(shadow),vec2f(9.,17.),pane.material.w>=4.);
     let px=pane.rect.xy+pane.rect.zw*p+(2.*p-1.)*pad*pane.geometry.y;
-    return Raster(vec4f(px/pane.window.xy*vec2f(2.,-2.)+vec2f(-1.,1.),0.,1.),px,idx);
+    return Raster(vec4f(px/pane.window.xy*vec2f(2.,-2.)+vec2f(-1.,1.),0.,1.),px,idx /* @web-probe */);
 }
 fn read_source(uv:vec2f)->vec4f {
     return textureSampleLevel(source,linear_sampler,uv,0.);
 }
+
+// @web-light
 
 // Feather a compact highlight over an antialiased silhouette. The strip on
 // the far side of the fold has a wider but much fainter footprint.
@@ -164,12 +167,13 @@ fn transmission(uv:vec2f, pane:Pane, distance:f32, normal:vec2f, local:vec2f,
         merged=mix(l/max(a,0.001),r/max(b,0.001),weight);
         edge_distance=inside/max(length(merged),0.35);
     }
+    // @web-pair
     let clip=clip_alpha_stops(input.px,pane.clip,pane.fade,pane.window.zw);
     // The analytical gradient avoids four finite-difference distance samples.
     let axial=select(vec2f(0.,1.),vec2f(1.,0.),q.x>=q.y);
     let analytic=sign(local)*select(axial,outward/max(len,0.0001),len>0.0001);
     let curved_normal=surface_gradient*inverseSqrt(max(dot(surface_gradient,surface_gradient),0.0001));
-    let normal=select(select(analytic,curved_normal,curved),merged,group);
+    let normal=select(select(analytic,curved_normal,curved),merged,group /* @web-normal */);
     let pixel=max(abs(normal.x)+abs(normal.y),0.0001)/density;
     if pane.material.w>=4. {
         return transmission(input.px,pane,inside,normal,local,half_size,radius,pixel,pane.geometry.z*clip);
@@ -182,6 +186,7 @@ fn transmission(uv:vec2f, pane:Pane, distance:f32, normal:vec2f, local:vec2f,
             let oq=abs(offset)-half_size+vec2f(radius);
             var occluder=length(max(oq,vec2f(0.)))+min(max(oq.x,oq.y),0.)-radius;
             if curved { occluder=sd_continuous(offset,half_size,radius); }
+            // @web-cast
             return vec4f(0.,0.,0.,exterior(occluder,pane.material.w < -1.5)*pane.geometry.z*clip /* @shadow */);
         }
         return vec4f(0.);

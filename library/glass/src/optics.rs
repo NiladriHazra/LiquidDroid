@@ -10,7 +10,7 @@ use rune::{
 #[cfg(not(target_arch = "wasm32"))]
 const RECORD: usize = 112;
 #[cfg(target_arch = "wasm32")]
-const RECORD: usize = 112 + 3 * 16;
+const RECORD: usize = 112 + 4 * 16;
 const LABEL: Option<&str> = Some("LiquidDroid glass");
 
 // The storage buffer is read-only in WGSL. Keep its exact bytes until the
@@ -45,6 +45,11 @@ impl Resources {
     }
 
     fn new(key: DeviceKey, device: &gpu::Device, needed: usize) -> Self {
+        // Web reads a small grid of incident light samples once per rail
+        // vertex. The native shader samples only in its fragment pass.
+        #[cfg(target_arch = "wasm32")]
+        let fr = gpu::ShaderStages::VERTEX_FRAGMENT;
+        #[cfg(not(target_arch = "wasm32"))]
         let fr = gpu::ShaderStages::FRAGMENT;
         let entry = |binding, visibility, ty| gpu::BindGroupLayoutEntry {
             binding,
@@ -90,7 +95,27 @@ impl Resources {
                 .concat()
                 .replace(
                     "// @web-settings",
-                    "tint:vec4f, lens:vec4f, lighting:vec4f,",
+                    "tint:vec4f, lens:vec4f, lighting:vec4f, coat:vec4f,",
+                )
+                .replace("// @web-light", include_str!("web-light.wgsl"))
+                .replace(
+                    "// @web-incident",
+                    "@location(2) @interpolate(flat) incident: vec4f,",
+                )
+                .replace("/* @web-probe */", ",web_incident(pane)")
+                .replace(
+                    "// @web-pair",
+                    "if pane.material.w==WEB_PAIR {
+        let junction=web_pair(local,half_size,pane);
+        merged=junction.xy;
+        inside=junction.z;
+        edge_distance=inside/max(0.35,length(merged));
+    }",
+                )
+                .replace("/* @web-normal */", "|| pane.material.w==WEB_PAIR")
+                .replace(
+                    "// @web-cast",
+                    "if pane.material.w==WEB_PAIR { occluder=-web_pair(offset,half_size,pane).z; }",
                 )
                 .replace(
                     "/* @shadow */",
@@ -374,7 +399,9 @@ impl<S: 'static> Compositor<S> for GlassCompositor {
                 if web.follow && web.pointer != [0., 0.] {
                     let dx = web.pointer[0] * window[0] - quad.rect[0] - quad.rect[2] * 0.5;
                     let dy = web.pointer[1] * window[1] - quad.rect[1] - quad.rect[3] * 0.5;
-                    fields[2][0] += dy.atan2(dx) + 2.09;
+                    let rail =
+                        matches!(quad.uv[3], crate::WebOptics::RAIL | crate::WebOptics::PAIR);
+                    fields[2][0] += dy.atan2(dx) + if rail { 1.691 } else { 2.09 };
                 }
                 for f in fields.into_iter().flatten() {
                     self.records.extend_from_slice(&f.to_le_bytes());

@@ -22,6 +22,14 @@ pub struct TabState {
     selected: usize,
     preview: usize,
     lens: Lens,
+    #[cfg(target_arch = "wasm32")]
+    strain: Spring,
+    #[cfg(target_arch = "wasm32")]
+    recoil: Spring,
+    #[cfg(target_arch = "wasm32")]
+    pressure: Spring,
+    #[cfg(target_arch = "wasm32")]
+    pull: Spring,
     dragging: bool,
 }
 const CELL: f32 = 88.;
@@ -36,6 +44,14 @@ impl TabState {
             selected,
             preview: selected,
             lens: Lens::for_control(selected as f32 * CELL, LensProfile::Tab),
+            #[cfg(target_arch = "wasm32")]
+            strain: Spring::default(),
+            #[cfg(target_arch = "wasm32")]
+            recoil: Spring::default(),
+            #[cfg(target_arch = "wasm32")]
+            pressure: Spring::default(),
+            #[cfg(target_arch = "wasm32")]
+            pull: Spring::default(),
             dragging: false,
         }
     }
@@ -50,6 +66,18 @@ impl TabState {
         if index != self.selected && !self.dragging && !self.lens.active() {
             self.lens.target(index as f32 * CELL, true);
         }
+        // When the lens is already over the released stop it contracts
+        // across the rail before settling. A cancel travelling to a
+        // different stop conserves its horizontal momentum instead.
+        #[cfg(target_arch = "wasm32")]
+        if self.dragging {
+            let pose = self.lens.pose(false);
+            if (pose.center - index as f32 * CELL).abs() < 0.24 * CELL {
+                self.recoil.release(0., 8.4 * pose.lift);
+            }
+        }
+        #[cfg(target_arch = "wasm32")]
+        self.pressure.retarget(0.);
         self.selected = index;
         self.preview = index;
         self.dragging = false;
@@ -59,6 +87,8 @@ impl TabState {
         if self.dragging {
             return;
         }
+        #[cfg(target_arch = "wasm32")]
+        self.pressure.retarget(f32::from(held));
         self.preview = if held { index } else { self.selected };
         self.lens.target(self.preview as f32 * CELL, held);
     }
@@ -66,6 +96,32 @@ impl TabState {
         let changed = self.lens.active();
         if changed {
             self.lens.advance(dt, reduced);
+            #[cfg(target_arch = "wasm32")]
+            {
+                // The rim initially resists acceleration. Its trailing edge
+                // catches up after the center moves. Preserve this strain
+                // on a reversal, but never schedule frames just for strain.
+                let pose = self.lens.pose(reduced);
+                if pose.lift <= 0.01 {
+                    self.strain = Spring::default();
+                    self.recoil = Spring::default();
+                    self.pull = Spring::default();
+                    if reduced || !self.lens.active() {
+                        self.pressure = Spring::default();
+                    }
+                } else {
+                    self.strain.retarget(pose.scale_x - 1.);
+                    self.strain.step(dt, 0.37);
+                    self.recoil.step(dt, 0.39);
+                    self.pressure.step(dt, 0.25);
+                    self.pull.retarget(if self.dragging {
+                        ((pose.sample / CELL - self.selected as f32) * 1.2).clamp(-4., 4.)
+                    } else {
+                        0.
+                    });
+                    self.pull.step(dt, 0.22);
+                }
+            }
         }
         changed
     }
@@ -159,18 +215,9 @@ impl Glass {
         let cell = (w - 12.).max(1.) / n as f32;
         let rtl = self.rtl;
         let pose = state.lens.pose(self.reduced_motion);
-        #[cfg(target_arch = "wasm32")]
-        let pose = if let Some(web) = self.web {
-            let mut p = pose;
-            p.scale_x = 1. + (p.scale_x - 1.) * web.elasticity;
-            p.scale_y = 1. + (p.scale_y - 1.) * web.elasticity;
-            p
-        } else {
-            pose
-        };
-        // Track the faster sample while a finger is down. Preserve the
-        // position spring and its velocity on release and immediate re-grab.
-        let lead = if web { 0.55 } else { 0.1 };
+        // A large lead teleports the center across the rail on cancel.
+        // Keep a continuous fraction of the faster optical sample.
+        let lead = if web && !state.dragging { 0.02 } else { 0.1 };
         let logical = (pose.center + lead * (pose.sample - pose.center)) / CELL;
         #[cfg(target_arch = "wasm32")]
         let (elasticity, project_labels) = self.web.map_or((0., false), |m| {
@@ -198,36 +245,71 @@ impl Glass {
         };
         let left = 6. + cell * coordinate.clamp(-reach, (n - 1) as f32 + reach);
         let (width, height) = LensProfile::Tab.extent(cell, 50., pose.lift);
-        // A scale transform isolates a moving WebGPU effect on a transient
-        // transparent texture. Fit the actual ellipse to the spring instead.
-        let (width, height) = if web {
+        // A scale transform would isolate the WebGPU effect on a transient
+        // texture. Fit the physical ellipse to the spring. Its ends can draw
+        // outward past the first and last stops, without moving the targets.
+        #[cfg(target_arch = "wasm32")]
+        let (left, width, height) = if web {
             let pressure = pose.lift.clamp(0., 1.) * elasticity;
+            let end = (n - 1) as f32;
+            let side = coordinate - coordinate.clamp(0., end);
+            let pull = (side.abs() / 0.12).min(1.);
+            let edge = (coordinate - end + 1.).clamp(0., 1.) - (1. - coordinate).clamp(0., 1.);
+            // On release the center can be far from the selected target.
+            // Let the rim catch up before it expands again on arrival.
+            let speed = pose.scale_x - 1.;
+            let drag = state.pressure.position().clamp(0., 1.);
+            let delayed = state.strain.position();
+            let release = 1. - drag;
+            let returning = release * release * (0.96 * delayed + 0.22 * speed);
+            let strain =
+                (1.7 * delayed - 0.76 * speed + 0.032 * pull - returning).clamp(-0.065, 0.115);
+            let stretch = pressure * strain;
+            // Flatten the meniscus as it extends. A compressed rim has a
+            // smaller vertical response, keeping its projected text clear.
+            let compression = 1. + stretch + 0.78 * stretch.max(0.);
+            // Let the lens lose height as contact fades, independently of
+            // a long horizontal return. Keep its resting height unchanged.
+            let height = (52. + pressure * (21. - 5.8 * release)) / compression;
+            let recoil =
+                state.recoil.position().clamp(0., 0.2) * elasticity * (pose.lift * 5.).min(1.);
             (
-                cell * (1. + pressure * 0.25) * pose.scale_x.min(1.17),
-                (50. + 19. * pressure) * pose.scale_y,
+                left + edge * pressure * 5.5,
+                cell * (1. + pressure * 0.27) * (1. + stretch) * (1. - recoil),
+                height * (1. + 0.18 * recoil),
             )
         } else {
-            (width, height)
+            (left, width, height)
         };
         let face = el()
             .absolute(left + (cell - width) * 0.5, (58. - height) * 0.5)
             .size(width, height)
             .radius(height * 0.5);
         let face = if web {
-            face
+            // Moving the lens above the glyphs must retain the same effect
+            // slot. An entering sibling fades in its own isolated layer and
+            // samples transparent black instead of the rail until it settles.
+            face.key(format!("{key}-lens"))
+                .transition(rune::Transition::none())
+                .a11y_hidden()
         } else {
             face.scale_xy(pose.scale_x, pose.scale_y)
         };
-        let face = if pose.lift > 0.01 {
-            // Keep the moving rail out of its own source capture.
+        #[cfg(target_arch = "wasm32")]
+        let sampled = self.web.is_some_and(|m| m.samples_rail(self));
+        #[cfg(not(target_arch = "wasm32"))]
+        let sampled = false;
+        let face = if pose.lift > 0.01 || sampled {
+            // At rest the same lens grades the light beneath the selection.
+            // Leave it below the labels until their projection is needed.
             self.moving_lens(face, height * 0.5, LensProfile::Tab, pose.lift, self.body())
         } else if web {
             if self.reduced_transparency {
                 face.fill(Color::srgb(if self.dark { 0x09254c } else { 0xffffff }))
             } else {
-                let tone = if self.dark { 0x050823 } else { 0x592e12 };
+                let tone = if self.dark { 0x000324 } else { 0x8d3700 };
                 let tint = Color::srgb(tone);
-                let amount = if self.dark { 0.32 } else { 0.14 };
+                let amount = if self.dark { 0.33 } else { 0.16 };
                 face.linear_gradient(
                     std::f32::consts::PI,
                     [
@@ -244,19 +326,47 @@ impl Glass {
         // draw it last to sample the actual glyphs. On CPU the plate is on
         // its own layer and the foreground projection uses the same pose.
         let bar = el().key(key).size(w, 58.);
+        // Pressure stretches the material and its ink around the center.
+        // Keep the hit targets and semantic nodes at their resting bounds.
+        #[cfg(target_arch = "wasm32")]
+        let (expand, pull) = (
+            state.pressure.position().clamp(0., 1.) * elasticity,
+            state.pull.position() * elasticity * if rtl { -1. } else { 1. },
+        );
+        #[cfg(not(target_arch = "wasm32"))]
+        let (expand, pull) = (0., 0.);
+        let dx = expand * (0.0225 * w).min(8.5);
+        let dy = expand * 1.4;
+        let (plate, span) = (self, w + 2. * dx);
+        // Stretch only the tab side of a paired silhouette. Search keeps
+        // its own center and independent semantics throughout the gesture.
+        #[cfg(target_arch = "wasm32")]
+        let (plate, span) = if let Some(gap) = self.web.and_then(|m| m.search_gap) {
+            let mut plate = self;
+            if let Some(m) = &mut plate.web {
+                m.search_gap = Some((gap - pull - dx).max(0.));
+            }
+            (plate, w + 58. + gap - pull + dx)
+        } else {
+            (plate, span)
+        };
         let bar = if web {
-            bar.child(self.material(
-                el().absolute(0., 0.).size(w, 58.).a11y_hidden(),
-                29.,
-                Material::RegularSmall,
-            ))
+            bar.child(
+                plate.material(
+                    el().absolute(pull - dx, -dy)
+                        .size(span, 58. + 2. * dy)
+                        .a11y_hidden(),
+                    29. + dy,
+                    Material::RegularSmall,
+                ),
+            )
         } else {
             self.material(bar, 29., Material::RegularSmall)
         };
         let mut bar = bar.role("tablist");
         let mut foreground = None;
         if project_labels {
-            foreground = Some(face.a11y_hidden());
+            foreground = Some(face);
         } else {
             bar = bar.child(face);
         }
@@ -269,17 +379,23 @@ impl Glass {
                 f32::from(i == state.preview)
             };
             let magnification = 1. + 0.035 * pose.lift.clamp(0., 1.) * coverage;
-            let c = if web {
-                self.ink().mix(
-                    Color::srgb(if self.dark { 0x46d4ff } else { 0x004ba6 }),
-                    coverage,
-                )
+            // Coverage belongs to the material behind the label. Keep the
+            // same high-contrast ink as the lens passes over a partial glyph.
+            let c = if web && !self.reduced_transparency {
+                self.ink()
             } else if i == state.preview {
                 self.accent()
             } else {
                 self.ink()
             };
             let x = 6. + cell * (if rtl { n - 1 - i } else { i }) as f32;
+            let place = |node: El| {
+                if web && (dx != 0. || pull != 0.) {
+                    node.offset(pull + dx * ((2. * x + cell) / w.max(1.) - 1.), 0.)
+                } else {
+                    node
+                }
+            };
             let cb = change.clone();
             let badge = badges.get(i).filter(|s| !s.trim().is_empty());
             let mut tab = col()
@@ -304,12 +420,12 @@ impl Glass {
                     access(s).select(i);
                     cb(s, i);
                 })
-                .child(
+                .child(place(
                     icon(item.icon, if web { 25. * magnification } else { 23. })
                         .color(c)
                         .a11y_hidden(),
-                )
-                .child(
+                ))
+                .child(place(
                     self.chrome_label(
                         item.label,
                         if web && cell >= 64. {
@@ -325,7 +441,7 @@ impl Glass {
                     .max_w((cell - 3.).max(1.))
                     .truncate()
                     .a11y_hidden(),
-                );
+                ));
             tab = if let Some(value) = badge {
                 let width = (11. + value.chars().count() as f32 * 6.).clamp(18., 34.);
                 let bx = if rtl {
@@ -334,7 +450,7 @@ impl Glass {
                     cell * 0.5 + 5.
                 };
                 tab.label(format!("{}, {value}", item.label)).child(
-                    el().absolute(bx.clamp(0., (cell - width).max(0.)), 1.)
+                    place(el().absolute(bx.clamp(0., (cell - width).max(0.)), 1.))
                         .size(width, 18.)
                         .radius(9.)
                         .center()
@@ -404,6 +520,8 @@ impl Glass {
                     }
                 } else {
                     tab.dragging = true;
+                    #[cfg(target_arch = "wasm32")]
+                    tab.pressure.retarget(1.);
                     if index != tab.preview {
                         tx.haptic(Haptic::Selection);
                     }

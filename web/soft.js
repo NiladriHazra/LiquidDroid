@@ -1,4 +1,127 @@
 import {createPalette} from './spectrum.js'
+import {finishSurface,geometry,illuminate} from './surface-light.js'
+
+const samples = new WeakMap()
+
+// Give an exposed Rune rail and its lens the same optical path as a glass
+// surface on the DOM. Keep the transmitted (ungraded) rail for the moving
+// lens. The alpha edge, incident field and projection stay in one space.
+function railLight(tile, image, x, y, w, h, radius, scale, optics, dark, point, rail, lift, gap, pose) {
+  const [refraction, frost, red, green, blue, density, depth, zoom, dispersion, shine,
+    angle, shadow, saturation, brightness, , merge, automatic] = optics
+  const tintOpacity = automatic ?? density
+  // Limit only the raised lens. The underlying glass and the original
+  // foreground remain at presentation density throughout the gesture.
+  const native = scale
+  const raised = lift > .01
+  const ratio = raised ? Math.max(1, native / 1.36) : 1
+  const focus = Math.min(1, Math.min(w, h) / scale / 140)
+  const blur = frost * (.024 + focus*focus*(.25 + .7*focus*focus)) * (.25 + tintOpacity)
+  const data = image.read(rail ? 0 : blur)
+  let source = samples.get(data)
+  if (!source) {
+    const detail = image.read(0)
+    source = {width:image.w, height:image.h, data, detail:detail === data ? null : detail}
+    samples.set(data, source)
+  }
+  const left = rail ? x - rail.x + (w - rail.w) / 2 : 0
+  const top = rail ? y - rail.y + (h - rail.h) / 2 : 0
+  const dx = point ? clamp(2 * point.x/w - 1, -1, 1) : 0
+  const dy = point ? clamp(2 * point.y/h - 1, -1, 1) : 0
+  source.offsetX = x + (w - image.w) / 2 - left
+  source.offsetY = y + (h - image.h) / 2 - top
+  const settings = {navigation:true, dark, refraction, frost, depth, zoom, dispersion, shine,
+    lightAngle:angle*180/Math.PI, shadow, saturation, brightness, tintOpacity,
+    followPointer:!!point, merge:gap == null ? 0 : clamp(merge, 0, 16)}
+  scale /= ratio
+  w = Math.max(2, Math.round(w / ratio))
+  h = Math.max(2, Math.round(h / ratio))
+  if (rail) radius = h / (2 * scale)
+  const key = [w, h, scale, radius, refraction, depth, zoom, !!rail, raised, gap, settings.merge].join()
+  let region
+  if (pose) {
+    // During a pull only the joint changes shape. Map the circular
+    // button back into the settled texture so its center and size stay
+    // fixed on screen as the rest of the rail stretches underneath.
+    const [bar, button] = tile.field.pieces
+    const sx = scale*w/pose.width, sy = scale*h/pose.height
+    const bw = 58*sx, bh = 58*sy, end = w-bw-pose.gap*sx
+    if (Math.max(Math.abs(bar.w-end),Math.abs(bw-button.w),Math.abs(bh-button.h)) < .2) return
+    // Include both old and new caps, the support of the smooth union and
+    // the stencil for its gradient. A retreat has to erase the old bridge.
+    const start = Math.floor(Math.min(bar.w,end) - Math.max(bar.r,2*settings.merge*scale) - 3)
+    region = {left:Math.max(0,start), right:w, top:0, bottom:h}
+    bar.w = end
+    Object.assign(button, {x:w-bw, y:(h-bh)/2, w:bw, h:bh, r:Math.min(bw,bh)/2})
+    tile.field = geometry(w, h, scale, [bar,button], settings, null, null, tile.field, region)
+    tile.geometryKey = null
+  } else if (tile.geometryKey !== key) {
+    // One distance field gives both pieces a continuous normal and a
+    // single shadow at the join. Neither layout nor hit testing moves.
+    const bar = {x:0, y:0, w, h, r:radius*scale, color:[241,248,255], alpha:0}
+    const pieces = [bar]
+    if (gap != null) {
+      const d = 58 * scale
+      bar.w -= d + gap * scale
+      pieces.push({...bar, x:w-d, y:(h-d)/2, w:d, h:d, r:d/2})
+    }
+    const rays = !rail ? settings : raised
+      ? {...settings, zoom:Math.max(1+.07*Math.min(1,refraction), zoom), refraction:refraction*.38}
+      : {...settings, zoom:1, refraction:0}
+    tile.field = geometry(w, h, scale, pieces, rays, null, null, tile.field)
+    tile.plate = tile.output.createImageData(w, h)
+    tile.geometryKey = key
+  }
+  if (!rail && !region) {
+    const [bar, button] = tile.field.pieces
+    if (automatic == null) {
+      bar.color = [red*255, green*255, blue*255]
+      bar.alpha = density * .47
+      bar.reflection = bar.color.map(c => c * bar.alpha)
+      bar.sky = bar.scatter = bar.diffusion = 0
+    } else {
+      const ink = finishSurface(source, bar, w, h, settings, dark)
+      if (ink !== dark) {
+        // Keep authored type readable on photographs of the opposite polarity.
+        finishSurface(null, bar, w, h, settings, dark)
+        bar.alpha = Math.min(.93, tintOpacity * (dark ? .96 : 1.08))
+        bar.reflection = bar.color.map(c => c * bar.alpha)
+      } else if (dark) {
+        // A narrow rail reflects more of the sky than a full-height panel.
+        bar.sky += .235 * tintOpacity * clamp(1 - bar.level/174, 0, 1)
+      }
+    }
+    if (button) {
+      const {color, alpha, reflection, sky, scatter, diffusion} = bar
+      Object.assign(button, {color, alpha, reflection, sky, scatter, diffusion})
+    }
+  }
+  illuminate(tile.field, source, tile.plate, settings, dx, dy, lift, false,
+    left, top, rail?.plate, region, ratio)
+  // Apply the color response once, after the second refraction.
+  const raw = tile.plate.data, out = tile.rgba.data
+  // The resting selection absorbs light without painting over the
+  // local hue. Fade that contrast away as the finger lifts the lens.
+  const rest = rail ? 1 - lift : 0
+  const exposure = brightness * (1 + lift * (dark ? .168 : .072))
+  const strength = exposure * (1 + rest*.19)
+  const loss = rest * (dark ? 42 : 63)
+  const start = region?.left ?? 0
+  for (let row = 0; row < h; row++) {
+    let j = (row * tile.rgba.width + start) * 4
+    for (let i = (row*w+start)*4, end = (row+1)*w*4; i < end; i+=4, j+=4) {
+      const luma = raw[i]*.213 + raw[i+1]*.715 + raw[i+2]*.072
+      const gray = luma * (1 - saturation)
+      const level = luma * strength - loss
+      const guard = rest * (dark ? Math.min(0,109-level) : Math.max(0,128-level))
+      out[j] = (gray + raw[i]*saturation) * strength - loss + guard
+      out[j+1] = (gray + raw[i+1]*saturation) * strength - loss + guard
+      out[j+2] = (gray + raw[i+2]*saturation) * strength - loss + guard
+      out[j+3] = raw[i+3]
+    }
+  }
+  if (region) tile.output.putImageData(tile.rgba, 0, 0, start, 0, w-start, h)
+}
 
 // Browser fallback for transparent Rune canvases. Only the decoded wallpaper
 // is sampled. Rune owns geometry, hit testing and IME.
@@ -140,6 +263,9 @@ function backdrop(photo, width, height, scale, overscan) {
           boxPass(pixels, row, w, h, r, false)
           boxPass(row, pixels, w, h, r, true)
         }
+        // The decoded wallpaper was flattened onto an opaque backing.
+        // boxPass only processes RGB. Keep coverage for nested optics.
+        for (let i=3; i<pixels.length; i+=4) pixels[i]=255
       }
       if (levels.size >= 4) levels.delete(levels.keys().next().value)
       levels.set(radius, pixels)
@@ -211,7 +337,7 @@ function shade(tile, src, image, x0, y0, w, h, radius, depth, scale, optics, dar
   const body = dark ? .08 + .35*depth : 0
   // A negative depth delegates the foreground coat from WebOptics to the
   // cached tile. Match the four color stops in WebOptics::coat per scanline.
-  const veil = Math.min(.90, .064 + .36 * depth + frost * .008 + amount * .21)
+  const veil = Math.min(.90, (.064 + .36 * depth + frost * .008 + amount * .21) * ((optics[16] ?? .7) / .7))
   const cr = amount ? 255*red : dark ? 16 : 248
   const cg = amount ? 255*green : dark ? 33 : 251
   const cb = amount ? 255*blue : dark ? 57 : 255
@@ -222,7 +348,7 @@ function shade(tile, src, image, x0, y0, w, h, radius, depth, scale, optics, dar
     const mist = (.018 + .046 * power + .10 * falloff * falloff) * (1 - depth * .36)
     const sky = Math.max(0,(falloff-.79)/.21)
     const foot = Math.min(falloff/.13, (.79-falloff)/.66)
-    const coat = panel ? veil + .07*sky - .06*Math.max(0,foot) : 0
+    const coat = panel ? Math.max(0,veil + .07*sky - .06*Math.max(0,foot)) : 0
     const reflect = coat * sky * .56
     // When the entire rail is already in the sample the lens needs
     // only its front reflection. Leave the two folded edges transparent.
@@ -503,8 +629,11 @@ export function createLayer(canvas, onSampleable, projectContent) {
     }
     // The foreground retains native resolution. Cap the wallpaper's work
     // when many panes animate together (notably during launcher gestures).
-    const scale = Math.min(window.devicePixelRatio || 1, scene === 'launcher' ? 1.2 : 1.6,
-      Math.sqrt(560_000 / (width * height)), 3584 / Math.max(width, height))
+    // Preserve a two-sample highlight on short, exposed navigation rails.
+    // Full pages, the Launcher and larger hosts retain their existing caps.
+    const rail = scene === 'dock' || scene === 'tab-host'
+    const scale = Math.min(window.devicePixelRatio || 1, scene === 'launcher' ? 1.2 : rail ? 2 : 1.6,
+      Math.sqrt((rail ? 620_000 : 560_000) / (width * height)), 3584 / Math.max(width, height))
     const w = Math.ceil(width * scale), h = Math.ceil(height * scale)
     if (!active || pixels.width !== w || pixels.height !== h) {
       pixels.width = w
@@ -518,7 +647,7 @@ export function createLayer(canvas, onSampleable, projectContent) {
       image ??= backdrop(photo, width, height, scale, overscan)
       const shift = Math.round((image.w - w) * clamp(pan + travel, 0, 1))
       const shadow = lens[11]
-      let drawn = false, panel, projected = false
+      let drawn = false, panel, presented, projected = false
       tiles.length = panes.length / stride
       for (let n = 0; n < panes.length; n += stride) {
         const x = Math.round(panes[n] * scale), y = Math.round(panes[n + 1] * scale)
@@ -530,20 +659,32 @@ export function createLayer(canvas, onSampleable, projectContent) {
             x >= w || y >= h || alpha <= .001) continue
         const spot = pointFor(x, y, tw, th, scale)
         let tile = tiles[n / stride]
+        const paired = depth === -1.4375
+        const bar = Math.abs(depth + .68) < .001
+        // During a press the rail only stretches a few percent. Project
+        // its settled transmission with the same transform as the labels.
+        // Pair contours, moving light and scrolling sources stay live.
+        const stretch = (bar || paired) && !follow && !dim && tile?.plate && tile.depth === depth &&
+          tile.version === version && tile.shift === shift && panes[n+stride+6] < -.01 &&
+          Math.abs(tile.w - tw) <= tw*.08 && Math.abs(tile.h - th) <= th*.08
+        if (stretch && paired) {
+          railLight(tile, image, tile.x, tile.y, tile.w, tile.h, tile.h/(2*scale), scale,
+            lens, dark, null, null, 0, sigma, {width:tw, height:th, gap:sigma})
+        }
         // Poses that stretch by a few points reuse their backing stores.
         // A shrinking panel shouldn't retain its full-screen allocation.
-        if (!tile || tile.node.width < tw || tile.node.height < th ||
-            tile.node.width * tile.node.height > 5 * Math.max(256, tw * th)) {
+        if (!stretch && (!tile || tile.node.width < tw || tile.node.height < th ||
+            tile.node.width * tile.node.height > 5 * Math.max(256, tw * th))) {
           const node = backing(Math.ceil(tw / 16) * 16, Math.ceil(th / 16) * 16)
           const output = node.getContext('2d')
           tile = tiles[n / stride] = {node, output, rgba: output.createImageData(node.width, node.height)}
         }
         // WebOptics encodes pressure as negative diffusion for tab lenses.
         const lift = sigma < 0 ? -sigma : 0
-        const rail = lift ? tiles[n / stride - 1] : null
+        const rail = lift ? presented : null
         // Rune draws the labels at native density on a transparent canvas.
         // Project that live foreground without reading or copying its pixels.
-        if (lift && projectContent && scene !== 'launcher' && lens[0] && canvas.parentElement) {
+        if (lift > .01 && projectContent && scene !== 'launcher' && lens[0] && canvas.parentElement) {
           projection ??= projectContent(canvas,canvas.parentElement,true)
           const width = panes[n+2], height = panes[n+3]
           projection.draw(canvas,{x:0,y:0},panes[n]+width/2,panes[n+1]+height/2,
@@ -552,13 +693,22 @@ export function createLayer(canvas, onSampleable, projectContent) {
         }
         const shadeBehind = depth < 0 ? dim : 0
         const key = [version, x + shift, y, tw, th, radius, depth, sigma, scale, shadeBehind, rail?.key].join(',')
-        const relight = tile.key === key
-        if (!relight || tile.lightX !== spot?.x || tile.lightY !== spot?.y) {
-          const ring = shade(tile.rgba, image.read(sigma), image, x + shift, y, tw, th,
-            radius, depth, scale, lens, dark, spot, relight, scene !== 'launcher', rail, lift, shadeBehind)
+        const relight = tile.key === key && (!paired || tile.geometryKey != null)
+        if (!stretch && (!relight || tile.lightX !== spot?.x || tile.lightY !== spot?.y)) {
+          const exposed = paired || (!shadeBehind && (lift ? rail?.plate : bar))
+          let ring
+          if (exposed) {
+            railLight(tile, image, x+shift, y, tw, th, radius, scale, lens, dark,
+              spot, rail, lift, paired ? sigma : null)
+          } else {
+            tile.plate = tile.field = tile.geometryKey = null
+            ring=shade(tile.rgba, image.read(sigma), image, x + shift, y, tw, th,
+              radius, depth, scale, lens, dark, spot, relight, scene !== 'launcher', rail, lift, shadeBehind)
+          }
           // WebKit shadows can sample beyond the drawImage source crop.
           // Clear a larger previous pose before reusing its backing store.
-          if (tile.w > tw || tile.h > th) tile.output.clearRect(0, 0, tile.node.width, tile.node.height)
+          const sw = tile.plate?.width ?? tw, sh = tile.plate?.height ?? th
+          if (tile.sw > sw || tile.sh > sh) tile.output.clearRect(0, 0, tile.node.width, tile.node.height)
           if (ring) {
             const {side, cap} = ring
             tile.output.putImageData(tile.rgba, 0, 0, 0, 0, tw, cap)
@@ -566,8 +716,13 @@ export function createLayer(canvas, onSampleable, projectContent) {
             tile.output.putImageData(tile.rgba, 0, 0, 0, cap, side, th - 2 * cap)
             tile.output.putImageData(tile.rgba, 0, 0, tw - side, cap, side, th - 2 * cap)
           } else {
-            tile.output.putImageData(tile.rgba, 0, 0, 0, 0, tw, th)
+            tile.output.putImageData(tile.rgba, 0, 0, 0, 0, sw, sh)
           }
+          tile.sw = sw
+          tile.sh = sh
+          tile.version = version
+          tile.depth = depth
+          tile.shift = shift
           tile.lightX = spot?.x
           tile.lightY = spot?.y
           tile.x = x + shift
@@ -586,11 +741,17 @@ export function createLayer(canvas, onSampleable, projectContent) {
         // A canvas crops the blur at its own boundary. Leave room for the
         // penumbra on snug picker hosts so there is no straight cutoff line.
         const space = Math.max(0, Math.min(x, y, w - x - tw, h - y - th))
-        const blur = shadow ? Math.min(12, th * .10, space * .54) : 0
-        ctx.shadowColor = 'rgba(0,8,35,' + shadow * .46 * Math.min(1, space / 15) + ')'
+        const contact = bar || paired
+        const raised = lift && rail?.plate
+        const blur = shadow ? Math.min(12, th * (contact ? .035 : .10), space * .54) : 0
+        const opacity = shadow * (contact ? .08+.32*shadow*shadow : raised ? .29*lift : .46)
+        ctx.shadowColor = 'rgba(0,8,35,' + opacity * Math.min(1, space / 15) + ')'
         ctx.shadowBlur = blur
-        ctx.shadowOffsetY = Math.min(5, blur * .42)
-        ctx.drawImage(tile.node, 0, 0, tw, th, x, y, tw, th)
+        ctx.shadowOffsetY = Math.min(5, blur * (contact ? .12 : .42))
+        ctx.drawImage(tile.node, 0, 0, tile.sw, tile.sh, x, y, tw, th)
+        presented = stretch ? {key, x:x+shift, y, w:tw, h:th, coated:true, plate:{
+          width:tile.w, height:tile.h, data:tile.plate.data, scaleX:tile.w/tw, scaleY:tile.h/th
+        }} : tile
         drawn = true
       }
       if (!projected) projection?.clear()
@@ -658,7 +819,7 @@ export function createLayer(canvas, onSampleable, projectContent) {
       wallpaper()
       request()
     },
-    configure(values, config, track, id, moving = false) {
+    configure(values, config, track, id, moving = false, auto) {
       const extent = moving ? .4 : .15
       if (overscan !== extent) {
         overscan = extent
@@ -669,6 +830,7 @@ export function createLayer(canvas, onSampleable, projectContent) {
         request()
       }
       const next = parameters(values)
+      next[16] = auto == null ? null : clamp(auto, 0, 1)
       const changed = !lens || dark !== config[0] || opaque !== config[1] || track !== follow ||
         scene !== id || next.some((n, i) => n !== lens[i])
       if (!changed) return

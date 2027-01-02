@@ -238,7 +238,7 @@ export async function mount(canvas, options={}) {
   }
   active.add(canvas)
   let surface, layer, sceneShift=.62, closed=false, imageRequest=0, isMeasuring=false, replaying=false, cancelRun
-  let detach, disconnectFocus, lastConfig, lastLens, lastFollow, layout, resizeFrame, galleryStyle, dateStyle, calendarSelection, colorStyle, durationStyle
+  let detach, disconnectFocus, lastConfig, lastLens, lastFollow, lastAuto, layout, resizeFrame, galleryStyle, dateStyle, calendarSelection, colorStyle, durationStyle
   let settings={appearance:'dark',opaque:false,reducedMotion:false,quality:'auto',...options}
   let last=Symbol(), current=component, panning=.5, pendingScene=false
   const media=['(prefers-reduced-motion: reduce)','(prefers-reduced-transparency: reduce)',
@@ -252,9 +252,13 @@ export async function mount(canvas, options={}) {
     const config=[dark,Boolean(settings.opaque||media[1].matches||media[2].matches),
       Boolean(settings.reducedMotion||media[0].matches),Math.max(0,modes.indexOf(settings.quality))]
     const follow=!!settings.followPointer && !config[1] && !config[2]
-    layer?.configure(lens,config,follow,current,galleryStyle==='mobile'&&current==='host')
-    if(lastFollow!==follow||!lastLens||lens.some((n,i)=>n!==lastLens[i])) {
-      surface.optics(lens,follow)
+    // Keep the public 16-value lens array and explicit RGBA tint intact.
+    // An automatic tint has no RGB triple, but its opacity still matters.
+    const auto=current!=='launcher' && (settings.tint??'auto')==='auto' ? settings.tintOpacity??.7 : undefined
+    layer?.configure(lens,config,follow,current,galleryStyle==='mobile'&&current==='host',auto)
+    if(lastAuto!==auto||lastFollow!==follow||!lastLens||lens.some((n,i)=>n!==lastLens[i])) {
+      surface.optics(lens,follow,auto)
+      lastAuto=auto
       lastLens=lens
       lastFollow=follow
     }
