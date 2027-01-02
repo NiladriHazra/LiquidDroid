@@ -11,11 +11,13 @@ export function optics(s={}) {
   const hex=s.tint??'auto'
   if(hex!=='auto'&&!/^#[0-9a-f]{6}$/i.test(hex))throw new TypeError('Use a six-digit hex tint or auto')
   const color=hex==='auto'?0:parseInt(hex.slice(1),16)
+  const opacity=s.tintOpacity??.7
   const values=[s.refraction??s.strength??.78,s.frost??2.4,
-    (color>>16)/255,((color>>8)&255)/255,(color&255)/255,hex==='auto'?0:(s.tintOpacity??.7),
+    (color>>16)/255,((color>>8)&255)/255,(color&255)/255,hex==='auto'?0:opacity,
     s.depth??20,s.zoom??1,s.dispersion??.16,s.shine??1,s.lightAngle??0,s.shadow??.5,
     s.saturation??1.15,s.brightness??1,s.elasticity??1,s.merge??3]
-  if(!values.every(Number.isFinite))throw new TypeError('Glass settings must be finite numbers')
+  const valid=n=>Number.isFinite(n)&&Number.isFinite(Math.fround(n))
+  if(!valid(opacity)||!values.every(valid))throw new TypeError('Glass settings must be finite numbers')
   return new Float32Array(values)
 }
 
@@ -242,13 +244,13 @@ export async function mount(canvas, options={}) {
   const media=['(prefers-reduced-motion: reduce)','(prefers-reduced-transparency: reduce)',
     '(prefers-contrast: more)','(prefers-color-scheme: dark)'].map(query=>matchMedia(query))
   function ensureLive(){ if (closed) throw new Error('Surface has been disposed') }
-  function sync() {
+  function sync() { syncMaterial(optics(settings)) }
+  function syncMaterial(lens) {
     cancelRun?.()
     const dark=current==='app'&&typeof last==='boolean'?last:
       settings.appearance==='system'?media[3].matches:settings.appearance==='dark'
     const config=[dark,Boolean(settings.opaque||media[1].matches||media[2].matches),
       Boolean(settings.reducedMotion||media[0].matches),Math.max(0,modes.indexOf(settings.quality))]
-    const lens=optics(settings)
     const follow=!!settings.followPointer && !config[1] && !config[2]
     layer?.configure(lens,config,follow,current,galleryStyle==='mobile'&&current==='host')
     if(lastFollow!==follow||!lastLens||lens.some((n,i)=>n!==lastLens[i])) {
@@ -261,17 +263,30 @@ export async function mount(canvas, options={}) {
       lastConfig=config
     }
   }
+  function checkValue(value) {
+    if(typeof value!=='string' && typeof value!=='boolean' && !Number.isFinite(value))
+      throw new TypeError('Expected a number, boolean or string')
+  }
   function setValue(value) {
     ensureLive()
+    checkValue(value)
     cancelRun?.()
     if (typeof value==='string') surface.set_text(value)
-    else if (typeof value==='boolean'||Number.isFinite(value)) surface.set_number(Number(value))
-    else throw new TypeError('Expected a number, boolean or string')
+    else surface.set_number(Number(value))
+  }
+  function prepare(next) {
+    ensureLive()
+    // Bad optical input must not replace the current scene or cancel a drag.
+    const candidate={...settings,...next}
+    if(next.value!==undefined) checkValue(next.value)
+    return {candidate,lens:optics(candidate)}
   }
   function configure(next) {
-    ensureLive()
+    apply(next,prepare(next))
+  }
+  function apply(next,{candidate,lens}) {
     cancelRun?.()
-    settings={...settings,...next}
+    settings=candidate
     if(galleryStyle!==settings.galleryStyle){
       galleryStyle=settings.galleryStyle
       surface.mobile_gallery(galleryStyle==='mobile')
@@ -296,7 +311,7 @@ export async function mount(canvas, options={}) {
       surface.set_number(dateStyle==='inline'?2:0)
     }
     if (next.value!==undefined) setValue(next.value)
-    sync()
+    syncMaterial(lens)
   }
   function moveLayer() {
     if(!layer)return
@@ -507,7 +522,7 @@ export async function mount(canvas, options={}) {
     for (const m of media)m.addEventListener('change',sync)
     return {
       show(id,values={}){
-        ensureLive()
+        const update=prepare(values)
         cancelRun?.()
         surface.show(id)
         current=id
@@ -517,7 +532,7 @@ export async function mount(canvas, options={}) {
         sceneShift=.62
         moveLayer()
         last=Symbol()
-        configure(values)
+        apply(values,update)
       },
       launcherSkin(full,selected){
         ensureLive()

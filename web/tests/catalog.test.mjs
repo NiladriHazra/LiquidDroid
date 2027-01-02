@@ -6,7 +6,7 @@ import {catalog} from '../build/site/catalog.js'
 import {source} from '../build/site/source.js'
 import {htmlExample,instructions,rustFile,rustLine,caption} from '../site/examples.js'
 import {reactExample} from '../site/snippets.js'
-import {controlReplay,summarize} from '../build/site/liquiddroid/index.js'
+import {controlReplay,optics,summarize} from '../build/site/liquiddroid/index.js'
 
 test('each Android example has one live preview, an integrator example and all three code tabs',()=>{
   const ids=catalog.map(({id})=>id)
@@ -29,6 +29,15 @@ test('user settings travel with the snippet, local files stay private',()=>{
   const sample=htmlExample(catalog[0],{appearance:'light',quality:'full',opaque:true,reducedMotion:true,art:'lagoon'})
   for(const key of ['appearance','quality','opaque','reducedMotion','backdrop'])assert.ok(sample.includes(key+':'))
   assert.ok(!htmlExample(catalog[0],{art:'file'}).includes('backdrop:'))
+})
+test('automatic tint retains the public lens layout and rejects non-finite opacity',()=>{
+  const auto=optics({tint:'auto',tintOpacity:.4})
+  assert.equal(auto.length,16)
+  assert.deepEqual([...auto.slice(2,6)],[0,0,0,0])
+  assert.deepEqual([...optics({tint:'#00ff00',tintOpacity:.5}).slice(2,6)],[0,1,0,.5])
+  for(const tint of ['auto','#00ff00']){
+    for(const tintOpacity of [Infinity,NaN,Number.MAX_VALUE,'0.5'])assert.throws(()=>optics({tint,tintOpacity}),TypeError)
+  }
 })
 test('friendly values match controls',()=>{
   assert.equal(caption(0,'dock'),'Explore')
