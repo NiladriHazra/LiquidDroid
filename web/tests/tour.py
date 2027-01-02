@@ -1,6 +1,7 @@
 """Exercise the live screens behind the Web app tour in a real browser."""
 import argparse
 from pathlib import Path
+from time import monotonic
 
 from playwright.sync_api import expect, sync_playwright
 from render_checks import BROWSERS, launch, watch_renderer
@@ -23,7 +24,13 @@ def delayed_start(page, args):
             page.get_by_role("button", name="Wheels", exact=True).click()
         header = page.locator('[data-click="theme"]')
         header.click()
-        assert len(requests) == 1, len(requests)
+        # A slow dynamic import can still be resolving when the first edit
+        # lands. Hold the real request until all input is complete, whether
+        # the route callback runs before or after the theme button.
+        deadline = monotonic() + 15
+        while not requests and monotonic() < deadline:
+            page.wait_for_timeout(10)
+        assert len(requests) == 1, (screen, len(requests))
         requests[0].continue_()
         expect(page.locator("#demo")).to_have_attribute("data-ready", screen, timeout=70000)
         page.unroute("**/*.wasm*")
