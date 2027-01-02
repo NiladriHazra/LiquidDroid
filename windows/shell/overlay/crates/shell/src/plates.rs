@@ -42,7 +42,7 @@ impl Plan {
         if stale() {
             return None;
         }
-        let thin = if self.finish == Finish::Live {
+        let mut thin = if self.finish == Finish::Live {
             None
         } else {
             let mut thin = pixels.clone();
@@ -79,6 +79,21 @@ impl Plan {
             return None;
         }
         pixels.diffuse(self.finish.diffusion() * self.density);
+        // This is a cancellable wallpaper job, never a frame tick.
+        // Exposure uses monitor coordinates, independent of panel size.
+        if dark && self.finish == Finish::Regular {
+            if let Some(thin) = &mut thin {
+                if stale() {
+                    return None;
+                }
+                let mut field = pixels.clone();
+                field.diffuse(47. * self.density);
+                if stale() {
+                    return None;
+                }
+                Finish::expose(&mut pixels.bgra, &mut thin.bgra, &field.bgra);
+            }
+        }
         let controls = thin.map(|thin| Bands {
             thin,
             broad: clear.unwrap_or_else(|| broad(&pixels)),

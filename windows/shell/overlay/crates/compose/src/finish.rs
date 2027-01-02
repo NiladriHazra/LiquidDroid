@@ -44,6 +44,37 @@ impl Finish {
         (p.tint.0.alpha(a), p.tint.1.alpha((a + depth).min(0.97)))
     }
 
+    /// Meter both frosted images against the same, much wider area of
+    /// the wallpaper. Preserve the incident light on a dark screen. On
+    /// bright ones, expose *before* the contrast shoulder so nearby sand
+    /// and its shadows do not all hit the same ceiling. Never touch alpha.
+    pub fn expose(wide: &mut [u8], thin: &mut [u8], field: &[u8]) {
+        debug_assert_eq!(wide.len(), field.len());
+        debug_assert_eq!(thin.len(), field.len());
+        let luma = |p: &[u8]| p[0] as f32 * 0.0722 + p[1] as f32 * 0.7152 + p[2] as f32 * 0.2126;
+        for ((wide, thin), area) in wide
+            .chunks_exact_mut(4)
+            .zip(thin.chunks_exact_mut(4))
+            .zip(field.chunks_exact(4))
+        {
+            let m = luma(area);
+            let high = m - 41.;
+            if high <= 0. {
+                continue;
+            }
+            let local = m - high * high / (high + 15.);
+            let gain = 1. - 0.23 * (high / 164.).min(1.);
+            for point in [wide, thin] {
+                let light = luma(point);
+                let level = (local + gain * (light - m)).clamp(0.1 * light, light);
+                let sat = (level / light.max(1.)).max(0.62);
+                for c in &mut point[..3] {
+                    *c = (level + (*c as f32 - light) * sat + 0.5) as u8;
+                }
+            }
+        }
+    }
+
     /// BGRA, sRGB display space. Separate chroma from luminance before
     /// reducing highlights. One pass per wallpaper or theme, never per tick.
     pub fn grade(self, data: &mut [u8], dark: bool) {
@@ -185,4 +216,27 @@ fn liquid_regular_keeps_dark_wallpaper_detail_at_default_tint() {
             assert!(display(245) < 86.);
         }
     }
+}
+
+#[test]
+fn liquid_sunlit_wallpaper_retains_local_detail_under_dark_glass() {
+    let field = [185, 185, 185, 255].repeat(256);
+    let mut wide = (0..=255).flat_map(|v| [v, v, v, 255]).collect::<Vec<u8>>();
+    let original = wide.clone();
+    let mut thin = wide.clone();
+    Finish::expose(&mut wide, &mut thin, &field);
+    assert_eq!(wide, thin);
+    Finish::Regular.grade(&mut wide, true);
+    for px in wide.chunks_exact(4) {
+        assert!(px[0] == px[1] && px[1] == px[2] && px[3] == 255);
+    }
+    assert!(
+        wide.chunks_exact(4)
+            .zip(wide.chunks_exact(4).skip(1))
+            .all(|(a, b)| a[0] <= b[0])
+    );
+    assert!(wide[4 * 205] - wide[4 * 165] >= 10);
+    let mut wide = original.clone();
+    Finish::expose(&mut wide, &mut thin, &[30, 30, 30, 255].repeat(256));
+    assert_eq!(wide, original);
 }
