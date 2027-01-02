@@ -36,6 +36,20 @@ def exercise(page, args):
         expect(tabs.nth(i)).to_have_attribute("aria-selected", "true")
         page.wait_for_function("i=>changes.at(-1)===i", arg=i)
 
+    def check_tabs(selected_index, focus_index):
+        # Query the whole page. A duplicate Rune focus proxy outside the
+        # semantic mirror used to show an extra tab to assistive technologies.
+        expect(page.get_by_role("tablist")).to_have_count(1)
+        expect(page.get_by_role("tab")).to_have_count(4)
+        expect(page.get_by_role("tab", selected=True)).to_have_count(1)
+        expect(tabs.nth(selected_index)).to_have_attribute("aria-selected", "true")
+        page.wait_for_function("""index => {
+          const target=document.getElementById(surface.getAttribute('aria-activedescendant'))
+          const mirror=target?.closest('[data-rune-a11y]')
+          return mirror && (surface.getAttribute('aria-owns')||'').split(' ').includes(mirror.id)
+            && mirror.querySelectorAll('[role=tab]')[index]===target
+        }""", arg=focus_index, timeout=4500)
+
     def point(i):
         rect = tabs.nth(i).bounding_box()
         assert rect and min(rect["height"], rect["width"]) >= 44, rect
@@ -97,16 +111,31 @@ def exercise(page, args):
     for key, index in [("ArrowLeft", 2), ("Home", 0), ("ArrowLeft", 3), ("ArrowRight", 0), ("End", 3)]:
         page.keyboard.press(key)
         selected(index)
+        check_tabs(index, index)
     page.evaluate("ctrl.configure({reducedMotion:true,opaque:true})")
     page.mouse.click(first, y)
     selected(0)
     settle()
+    check_tabs(0, 0)
+    page.keyboard.press("Tab")
+    check_tabs(0, 1)
     assert page.evaluate("surface.style.filter===''")
     before = page.evaluate("ctrl.metrics().draws")
     page.wait_for_timeout(800)
     assert page.evaluate("ctrl.metrics().draws") == before
+    # Reusing a focused canvas must release its previous tablist.
+    page.evaluate("ctrl.show('switch')")
+    expect(page.locator('[data-rune-a11y] [role=switch]')).to_have_count(1)
+    expect(page.get_by_role('tablist')).to_have_count(0)
+    expect(page.get_by_role('tab')).to_have_count(0)
+    page.wait_for_function("""() => {
+      const target = surface.getAttribute('aria-activedescendant')
+      return !target || document.getElementById(target)?.getAttribute('role')==='switch'
+    }""", timeout=4500)
     page.evaluate("ctrl.close()")
     assert page.locator('[id^=ld-project-]').count() == 0
+    assert not page.evaluate("surface.hasAttribute('aria-activedescendant') || surface.hasAttribute('aria-owns')")
+    expect(page.get_by_role('tab')).to_have_count(0)
     assert not errors, errors
     print(args.browser, "CPU" if fallback else "WebGPU", args.width, args.dpr,
           "press / drag / overtravel changed pixels", deltas, "cancel, keyboard and idle OK")
