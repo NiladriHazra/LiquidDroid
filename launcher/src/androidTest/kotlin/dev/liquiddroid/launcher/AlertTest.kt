@@ -78,6 +78,13 @@ class AlertTest {
                 }
                 session.postedActivities(desktop)
                 val reply = checkNotNull(fixture("HomeDismiss"))
+                await("probe in the installed apps") { host -> host.apps.orEmpty().any { it.packageName == reply.source } }
+                scenario.onActivity { host ->
+                    val installation = host.apps.orEmpty().first { it.packageName == reply.source }.installation
+                    host.store.configureAlerts(AlertPolicy(activities = true, selectedOnly = true, selected = setOf(installation)))
+                    check(listener.read(host.alertFilter())?.filter { it.reply } == listOf(reply))
+                }
+                session.cancelPostedDraft(desktop, reply.source)
                 scenario.onActivity { host ->
                     check(host.hasWindowFocus())
                     assertFalse(listener.reply(host, item, "Received"))

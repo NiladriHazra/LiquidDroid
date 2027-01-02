@@ -1,9 +1,11 @@
 package dev.liquiddroid.launcher
 
+import android.os.Build
 import android.text.InputFilter
 import android.text.InputType
 import android.view.View
 import android.view.inputmethod.EditorInfo
+import android.view.inputmethod.InputMethodManager
 import android.widget.EditText
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.*
@@ -38,7 +40,9 @@ internal fun AlertActions(
             isSaveEnabled = false
             isSaveFromParentEnabled = false
             importantForAutofill = View.IMPORTANT_FOR_AUTOFILL_NO_EXCLUDE_DESCENDANTS
-            importantForContentCapture = View.IMPORTANT_FOR_CONTENT_CAPTURE_NO_EXCLUDE_DESCENDANTS
+            if (Build.VERSION.SDK_INT >= 30) {
+                importantForContentCapture = View.IMPORTANT_FOR_CONTENT_CAPTURE_NO_EXCLUDE_DESCENDANTS
+            }
             imeOptions = EditorInfo.IME_FLAG_NO_PERSONALIZED_LEARNING or EditorInfo.IME_FLAG_NO_EXTRACT_UI
             inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_MULTI_LINE or
                 InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS
@@ -48,7 +52,26 @@ internal fun AlertActions(
             setHintTextColor(Mist.toArgb())
         }
     }
-    DisposableEffect(input) { onDispose { input.text.clear() } }
+    // Only the explicit Reply action creates this editor. Cancel a pending
+    // keyboard request if the notification is replaced or access is lost.
+    DisposableEffect(input) {
+        val ime = host.getSystemService(InputMethodManager::class.java)
+        val focus = Runnable {
+            if (input.isAttachedToWindow && host.hasWindowFocus() && host.interactive &&
+                host.unlocked() && host.alertsGranted() && input.requestFocus()) {
+                ime.showSoftInput(input, 0)
+            }
+        }
+        input.post(focus)
+        onDispose {
+            input.removeCallbacks(focus)
+            if (input.hasFocus() && host.hasWindowFocus()) {
+                ime.hideSoftInputFromWindow(input.windowToken, 0)
+                input.clearFocus()
+            }
+            input.text.clear()
+        }
+    }
     AndroidView(factory = { input }, modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp))
     FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         Pill("Cancel") { writing = false }

@@ -863,6 +863,58 @@ class SessionTest {
         report("two posted activities, cancelled and reversed swipes, progress, switching and Back passed")
     }
 
+    // A single, selected fixture app exposes one reply. Enter a synthetic
+    // draft, then cancel it. Never click a generic Send or Dismiss target.
+    internal fun cancelPostedDraft(host: HomeActivity, source: String) {
+        check(host.alertFilter().accepts(source) && host.store.alertPolicy.selectedOnly)
+        click("Control Center")
+        visible("Home brightness")
+        if (node("Notifications") { it.isVisibleToUser } == null) {
+            val page = actionOwner("Home brightness") { it.isScrollable && it.rangeInfo == null }
+            check(page.performAction(AccessibilityNodeInfo.ACTION_SCROLL_FORWARD))
+        }
+        click("Notifications")
+        visible("Manage alert access")
+        searchLibrary("HomeDismiss")
+        visible("HomeDismiss")
+        visible("LiquidHomeFixture")
+        click("Reply")
+        var editor: android.widget.EditText? = null
+        await("focused private reply field", ui = true) {
+            device.runOnMainSync {
+                val field = host.currentFocus as? android.widget.EditText
+                if (host.hasWindowFocus() && field != null && field.hint?.startsWith("Reply to ") == true) {
+                    check(host.window.attributes.flags and android.view.WindowManager.LayoutParams.FLAG_SECURE != 0)
+                    check(!field.isSaveEnabled && !field.isSaveFromParentEnabled)
+                    check(field.imeOptions and android.view.inputmethod.EditorInfo.IME_FLAG_NO_PERSONALIZED_LEARNING != 0)
+                    check(field.importantForAutofill == android.view.View.IMPORTANT_FOR_AUTOFILL_NO_EXCLUDE_DESCENDANTS)
+                    if (Build.VERSION.SDK_INT >= 30) {
+                        check(field.importantForContentCapture ==
+                            android.view.View.IMPORTANT_FOR_CONTENT_CAPTURE_NO_EXCLUDE_DESCENDANTS)
+                    }
+                    editor = field
+                }
+            }
+            editor != null
+        }
+        val input = requireNotNull(editor)
+        device.runOnMainSync {
+            check(input.isFocused && input.text.isEmpty())
+            input.setText("Cancel this fixture draft")
+            host.onBackPressedDispatcher.onBackPressed()
+        }
+        visible("Reply")
+        await("discarded reply draft") {
+            var cleared = false
+            device.runOnMainSync { cleared = !input.isAttachedToWindow && input.text.isEmpty() }
+            cleared
+        }
+        click("Done")
+        click("Close Control Center")
+        visible("Search App Library")
+        report("isolated reply field received focus and cleared its unsent draft on Back")
+    }
+
     internal fun postedActivitiesGone() {
         await("cleared activity after access revocation", ui = true) {
             node("Search App Library") != null && node("Live activity, HomeOpened") == null &&
