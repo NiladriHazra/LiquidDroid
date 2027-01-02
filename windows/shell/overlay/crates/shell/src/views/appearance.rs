@@ -30,7 +30,10 @@ impl List<'_, '_, '_> {
             return;
         }
 
-        let row = self.a.cut_top(104.);
+        // The body painter can be just one virtual strip. Derive the
+        // viewport from the same display context in both layout passes.
+        let panel = frame(self.ui.st, self.ui.ctx);
+        let row = self.a.cut_top(sizes::theme_height(panel.h));
         if self.dry {
             return;
         }

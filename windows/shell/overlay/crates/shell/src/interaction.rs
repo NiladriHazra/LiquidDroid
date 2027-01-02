@@ -613,6 +613,23 @@ fn verify_appearance(
         })
         .collect();
     assert_eq!(choices.len(), 3);
+    if scale == 1. {
+        let (viewport, _) = surface.page.out.body.expect("Settings viewport");
+        let field = surface
+            .page
+            .order()
+            .into_iter()
+            .find(|&p| matches!(surface.page.spot(p).unwrap().act, Act::Field(Field::Font)))
+            .expect("Typeface action");
+        let entry = surface.page.place(field).unwrap();
+        // Both lines and the control must fit on first open at 984 x 501,
+        // before focus reveal or scrolling can mask an incomplete row.
+        assert!(
+            entry.cy() + 28. <= viewport.bottom() + 0.01,
+            "{entry:?} vs {viewport:?}"
+        );
+        assert_eq!(surface.page.hit(entry.cx(), entry.cy()), Some(field));
+    }
     let mut input = Vec::new();
     let mut render = Vec::new();
     let mut glass = Vec::new();
