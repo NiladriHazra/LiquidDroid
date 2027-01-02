@@ -4,16 +4,12 @@ import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.Text
 import androidx.compose.runtime.*
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.geometry.Offset
@@ -24,32 +20,30 @@ import androidx.compose.ui.graphics.vector.PathParser
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import dev.liquiddroid.portable.RuneBackdrop
 import dev.liquiddroid.portable.runeGlass
 
 internal val Mist = Color(0xCFFFFFFF)
 internal val Accent = Color(0xFFA3E9FF)
-internal val Slate = Color(0xFF192A42)
+internal val Slate = Color(0xFF131417)
 internal val Frost = Color.White.copy(alpha = .12f)
 internal val LocalStyle = compositionLocalOf { Preferences() }
+internal val LocalSurface = compositionLocalOf<HomeSurface?> { null }
 internal val LocalGlass = staticCompositionLocalOf<RuneBackdrop?> { null }
 
 @Composable
-internal fun Modifier.landscape(sky: Sky): Modifier {
+internal fun Modifier.landscape(sky: Sky, photo: android.graphics.Bitmap?): Modifier {
     var size by remember { mutableStateOf(IntSize.Zero) }
-    return onSizeChanged { size = it }.wallpaper(rememberWallpaper(sky, size))
+    return onSizeChanged { size = it }.wallpaper(rememberWallpaper(sky, size, photo))
 }
 
 @Composable
 internal fun Modifier.glass(shape: Shape, dark: Boolean = false): Modifier {
     val style = LocalStyle.current
-    if (!style.styling.full) return background(Color(0xFF344763), shape)
+    if (!(LocalSurface.current?.let(style::glassFor) ?: style.styling.full)) return background(Color(0xFF344763), shape)
+    if (LocalOptics.current != null && shape == CircleShape) return crystal(.5f, if (dark) .92f else .26f)
     val tint = if (dark) Color.Black.copy(.17f + .12f * style.strength)
         else Color.White.copy(.095f + style.strength * .19f)
     return runeGlass(
@@ -71,27 +65,9 @@ internal fun Modifier.press(action: () -> Unit): Modifier {
     }.clickable(interactionSource = source, indication = null, role = Role.Button, onClick = action)
 }
 
-@Composable
-internal fun GlassButton(label: String, icon: Glyph, action: () -> Unit) {
-    Box(Modifier.size(48.dp).semantics { contentDescription = label }.press(action), Alignment.Center) {
-        Box(Modifier.size(40.dp).glass(CircleShape, true), Alignment.Center) { Symbol(icon, 21.dp) }
-    }
-}
-
-@Composable
-internal fun Pill(title: String, primary: Boolean = false, action: () -> Unit) {
-    Box(Modifier.heightIn(min = 48.dp).press(action), Alignment.Center) {
-        Box(
-            Modifier.background(if (primary) Color.White else Frost, CircleShape)
-                .border(.8.dp, Frost, CircleShape).padding(horizontal = 17.dp, vertical = 9.dp)
-        ) {
-            Text(title, color = if (primary) Slate else Color.White, fontWeight = FontWeight.Medium, fontSize = 15.sp)
-        }
-    }
-}
-
 internal enum class Glyph(val path: String) {
     Music("M9 17V6L20 3V14M9 10L20 7M9 17Q9 21 5 21Q1 21 3 18Q4 16 9 16M20 14Q20 18 16 18Q12 18 14 15Q15 13 20 13"),
+    Undo("M10 5L4 10L10 15M5 10H15A5 5 0 1 1 15 20H12"),
     Expand("M14 4H20V10M4 14V20H10M20 4L14 10M4 20L10 14"),
     Collapse("M20 10H14V4M10 20V14H4M14 10L20 4M10 14L4 20"),
     Plus("M5 12H19M12 5V19"),
@@ -119,11 +95,15 @@ internal enum class Glyph(val path: String) {
     Accessibility("M14 4A2 2 0 1 1 10 4A2 2 0 1 1 14 4M3 8L12 10L21 8M12 10V14L8 22M12 14L16 22"),
     Location("M19 10Q19 15 12 22Q5 15 5 10A7 7 0 1 1 19 10M14 10A2 2 0 1 1 10 10A2 2 0 1 1 14 10"),
     Notifications("M4 17L6 14V9A6 6 0 1 1 18 9V14L20 17ZM10 20Q12 23 14 20"),
+    Files("M3 6Q3 4 5 4H10L12 7H19Q21 7 21 9V18Q21 20 19 20H5Q3 20 3 18ZM3 10H21"),
+    Looks("M2 7L12 2L22 7L12 12ZM2 12L12 17L22 12M2 17L12 22L22 17"),
+    Photos("M4 3H20Q21 3 21 5V19Q21 21 19 21H5Q3 21 3 19V5Q3 3 4 3M3 17L9 11L14 16L17 13L21 17M17 8A2 2 0 1 1 13 8A2 2 0 1 1 17 8"),
+    Wallpaper("M6 2H18Q20 2 20 4V20Q20 22 18 22H6Q4 22 4 20V4Q4 2 6 2M4 15L10 9L16 15L20 11M10 19H14"),
     Calculator("M5 2H19V22H5ZM8 6H16M9 11H10M14 11H15M9 15H10M14 15H15M9 19H10M14 19H15")
 }
 
 @Composable
-internal fun Symbol(icon: Glyph, size: Dp = 24.dp, color: Color = Color.White) {
+internal fun VectorGlyph(icon: Glyph, size: Dp, color: Color) {
     val path = remember(icon) { PathParser().parsePathString(icon.path).toPath() }
     val stroke = remember { Stroke(1.85f, cap = StrokeCap.Round, join = StrokeJoin.Round) }
     Canvas(Modifier.size(size)) {

@@ -1,0 +1,84 @@
+#!/usr/bin/env bash
+# One fresh emulator per check, exclusively in the hosted workflow.
+set -euo pipefail
+[[ ${GITHUB_ACTIONS:-} == true && ${RUNNER_ENVIRONMENT:-} == github-hosted && -n ${RUNNER_TEMP:-} && -n ${ANDROID_AVD_HOME:-} ]] || exit 2
+name=$1
+port=$2
+serial="emulator-$port"
+case "$name:$port" in
+  LiquidHomeCi:5584) [[ $ANDROID_AVD_HOME == "$RUNNER_TEMP/launcher-avd" ]] || exit 2 ;;
+  HomePerf35:5592) [[ $ANDROID_AVD_HOME == "$RUNNER_TEMP/home-perf-avd" ]] || exit 2 ;;
+  *) exit 2 ;;
+esac
+df -h "$RUNNER_TEMP" | tail -1
+echo no | avdmanager create avd -n "$name" -k 'system-images;android-35;google_apis;x86_64' -d pixel_4
+config="$ANDROID_AVD_HOME/$name.avd/config.ini"
+sed -i -E '/^(hw.lcd.(width|height|density)|skin.(dynamic|name|path)) *=/d' "$config"
+cat >>"$config" <<'PHONE'
+hw.lcd.width=630
+hw.lcd.height=1365
+hw.lcd.density=264
+skin.dynamic=yes
+skin.name=630x1365
+skin.path=630x1365
+PHONE
+# KVM permissions can reset when the previous virtual machine exits.
+# Refuse to wait for a guest that cannot possibly start.
+emulator -accel-check
+# The second AVD is outside adb's default emulator discovery range.
+# The server inherits this limit only on startup. Use a fresh server for
+# this runner-local suite and never address another device.
+export ADB_LOCAL_TRANSPORT_MAX_PORT=5593
+adb start-server
+# Use Android's Mesa driver for the UI suite. Extended SwiftShader UI
+# runs have lost the emulator process (host SIGSEGV). Keep the separate
+# stress run on its original driver so timing comparisons stay meaningful.
+# https://developer.android.com/studio/run/emulator-acceleration
+graphics=(-gpu swiftshader)
+if [[ $name == LiquidHomeCi ]]; then graphics=(-gpu lavapipe); fi
+echo "Android 15 renderer: ${graphics[1]}"
+emulator -avd "$name" -port "$port" -accel on -cores 2 -memory 2560 "${graphics[@]}" \
+    -no-boot-anim -no-window -no-snapshot -no-audio -no-metrics -camera-front none -camera-back none \
+    >"$RUNNER_TEMP/$name-emulator.log" 2>&1 &
+emulator_pid=$!
+finish_avd() {
+    local status=$?
+    trap - EXIT
+    grep -m1 -Eo 'Android emulator version [0-9.]+' "$RUNNER_TEMP/$name-emulator.log" || true
+    if [[ "$status" != 0 ]]; then
+        # Hosted phone only. Keep raw guest logs, IDs and app details private.
+        grep -Ei '(^| )((ERROR|FATAL) +[|:]|panic:)|grpc server|boot completed|failed to connect to adb' \
+            "$RUNNER_TEMP/$name-emulator.log" | cut -c 1-160 | tail -10 || true
+    fi
+    if ! kill -0 "$emulator_pid" 2>/dev/null; then
+        grep -Eio 'insufficient (disk )?space|no space left on device|KVM is required|could not open|port [0-9]+ already in use|out of memory|missing system path|unknown AVD name|not enough space' \
+            "$RUNNER_TEMP/$name-emulator.log" | sort -u || true
+        status=1
+    fi
+    PYTHONPATH=launcher python3 -B - "$serial" "$name" <<'CHECK' || status=1
+import sys
+from verify_device import Device, launcher_failures
+avd = Device(*sys.argv[1:])
+avd.identify()
+events = avd.run("logcat", "-b", "events", "-d", "-v", "brief", "am_anr:I", "am_crash:I", "*:S")
+trace = avd.run("logcat", "-b", "crash", "-d", "-v", "raw")
+failed, report = launcher_failures(events, trace)
+print(*report, sep="\n")
+sys.exit(int(failed))
+CHECK
+    kill "$emulator_pid" 2>/dev/null || true
+    wait "$emulator_pid" || true
+    # Remove only this hosted job's named temporary AVD. Leaving its data
+    # image allocated can prevent the second clean phone from booting.
+    avdmanager delete avd -n "$name" >/dev/null || status=1
+    exit "$status"
+}
+trap finish_avd EXIT
+if [[ $name == HomePerf35 ]]; then
+    python3 -B -u tools/home-performance/probe.py
+else
+    python3 -B launcher/verify_device.py --serial "$serial" --avd "$name" --install --gallery
+    python3 -B -u launcher/smoke.py --serial "$serial" --avd "$name"
+    python3 -B launcher/verify_appearance.py --serial "$serial" --avd "$name"
+    PYTHONPATH=launcher python3 -B launcher/tools/check_alerts.py
+fi

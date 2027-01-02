@@ -1,0 +1,5 @@
+<resources>
+    <item component="ComponentInfo{dev.liquiddroid.probe.first/android.app.Activity}" drawable="pack_sample" />
+    <item component="dev.liquiddroid.probe.second/android.app.Activity" drawable="unsupported" />
+    <item component="dev.liquiddroid.probe.plain/android.app.Activity" drawable="android:drawable/sym_def_app_icon" />
+</resources>

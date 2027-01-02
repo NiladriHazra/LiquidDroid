@@ -17,7 +17,8 @@ internal fun SharedPreferences.readStyling(): Styling {
     val values = all
     return Styling(
         named(values["scope"] as? String, StyleScope.Full),
-        (values["glassApps"] as? Set<*>)?.filterIsInstance<String>()?.toSet().orEmpty()
+        (values["glassApps"] as? Set<*>)?.filterIsInstance<String>()?.toSet().orEmpty(),
+        IconLook.decode(values["iconLooks"] as? Set<*>)
     )
 }
 
@@ -28,14 +29,57 @@ internal class Store(context: Context) {
     var layout by mutableStateOf(data.getString("positions", null)?.let(Layout::restore))
         private set
 
+    var alertPolicy by mutableStateOf(AlertPolicy(
+        selectedOnly = data.getBoolean("filterAlerts", false),
+        selected = data.getStringSet("alertApps", null).orEmpty().toSet(),
+        compact = data.getBoolean("compactAlerts", false),
+        activities = data.getBoolean("activeAlerts", false),
+        playback = data.getBoolean("activePlayback", false)
+    ))
+        private set
+
+    fun configureAlerts(policy: AlertPolicy) {
+        if (policy == alertPolicy) return
+        alertPolicy = policy
+        data.edit {
+            putBoolean("filterAlerts", policy.selectedOnly)
+            putStringSet("alertApps", policy.selected)
+            putBoolean("compactAlerts", policy.compact)
+            putBoolean("activeAlerts", policy.activities)
+            putBoolean("activePlayback", policy.playback)
+        }
+    }
+
+    var lockStyle by mutableStateOf(LockStyle.restore(data.getString("lockDesign", null)))
+        private set
+
+    fun saveLock(design: LockStyle) {
+        if (lockStyle == design) return
+        lockStyle = design
+        data.edit { putString("lockDesign", design.encode()) }
+    }
+
     var systemQuiet by mutableStateOf(false)
     var systemSolid by mutableStateOf(false)
-    val style get() = saved.copy(quiet = saved.quiet || systemQuiet, solid = saved.solid || systemSolid)
-    private var saved by mutableStateOf(with(data) {
+    val style get() = effective(snapshot.preferences)
+    fun effective(value: Preferences) = value.effective(systemQuiet, systemSolid)
+    var snapshot by mutableStateOf(SavedStyle(with(data) {
         Preferences(
             styling = readStyling(),
-            finish = named(getString("finish", null), Finish.Clear),
-            sky = named(getString("sky", null), Sky.Lagoon),
+            finish = named(getString("finish", null), Finish.ColorGlass),
+            theme = named(getString("glassTheme", null), GlassTheme.Crystal),
+            symbolTint = if (contains("symbolTint")) getInt("symbolTint", 0) else null,
+            dock = named(getString("dockShape", null), DockShape.Tray),
+            controls = named(getString("controlLayout", null), ControlLayout.Tiles),
+            showPlayer = getBoolean("showPlayer", true),
+            minimal = getBoolean("minimal", false),
+            pageDots = getBoolean("pageDots", false),
+            face = named(getString("clockFace", null), ClockFace.Classic),
+            surfaces = getStringSet("surfaces", null).orEmpty().mapNotNull { key ->
+                HomeSurface.entries.find { it.name == key }
+            }.toSet(),
+            sky = named(getString("sky", null), Sky.Pearl),
+            iconPack = getString("iconPack", null),
             strength = getFloat("strength", .55f).coerceIn(0f, 1f),
             large = getBoolean("large", false),
             labels = getBoolean("labels", true),
@@ -46,7 +90,7 @@ internal class Store(context: Context) {
                 Tool.entries.find { it.name == name }
             }?.distinct() ?: defaultTools
         )
-    })
+    }))
         private set
 
     fun arrange(next: Layout) {
@@ -55,23 +99,39 @@ internal class Store(context: Context) {
     }
 
     fun styleApps(styling: Styling) {
-        if (saved.styling != styling) customize(saved.copy(styling = styling))
+        if (snapshot.preferences.styling != styling) customize(snapshot.preferences.copy(styling = styling))
     }
 
     fun customize(input: Preferences) {
-        val next = input.copy(
-            solid = if (systemSolid) saved.solid else input.solid,
-            quiet = if (systemQuiet) saved.quiet else input.quiet
-        )
-        val stylingChanged = next.styling != saved.styling
-        saved = next
+        commit(snapshot.edit(input, systemQuiet, systemSolid))
+    }
+
+    fun applyPlan(expected: SavedStyle, plan: Preferences) = commit(snapshot.plan(expected, plan))
+    fun undoPlan(expected: SavedStyle) = commit(snapshot.restore(expected))
+
+    private fun commit(change: SavedStyle?): Boolean {
+        if (change == null || change === snapshot) return false
+        val next = change.preferences
+        val stylingChanged = next.styling != snapshot.preferences.styling
+        snapshot = change
         data.edit {
             if (stylingChanged) {
                 putString("scope", next.styling.scope.name)
                 putStringSet("glassApps", next.styling.selected)
+                putStringSet("iconLooks", next.styling.looks.map { (id, look) -> "$id:${look.name}" }.toSet())
             }
             putString("finish", next.finish.name)
+            putString("iconPack", next.iconPack)
             putString("sky", next.sky.name)
+            putString("glassTheme", next.theme.name)
+            if (next.symbolTint == null) remove("symbolTint") else putInt("symbolTint", next.symbolTint)
+            putString("dockShape", next.dock.name)
+            putString("controlLayout", next.controls.name)
+            putBoolean("showPlayer", next.showPlayer)
+            putBoolean("minimal", next.minimal)
+            putBoolean("pageDots", next.pageDots)
+            putString("clockFace", next.face.name)
+            putStringSet("surfaces", next.surfaces.map { it.name }.toSet())
             remove("tint")
             putFloat("strength", next.strength)
             putBoolean("large", next.large)
@@ -81,5 +141,6 @@ internal class Store(context: Context) {
             putBoolean("widgets", next.widgets)
             putString("tools", next.tools.joinToString(",") { it.name })
         }
+        return true
     }
 }

@@ -54,6 +54,8 @@ def main():
     try:
         for kind in KINDS:
             install(kind)
+        device.start()
+        device.test("installedPack")
         configure("full")
         try:
             probe("first", "true")

@@ -5,6 +5,25 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class PlaybackTest {
+    @Test fun cancelledAndReversedScrubsRequireAFreshRelease() {
+        val scrub = SeekGesture()
+        scrub.begin()
+        scrub.preview(.4f)
+        scrub.preview(.9f)
+        assertNull(scrub.finish())
+        scrub.pointerUp()
+        scrub.begin()
+        scrub.preview(.6f)
+        assertNull(scrub.finish())
+        scrub.begin()
+        scrub.preview(.8f)
+        scrub.preview(.33f)
+        scrub.pointerUp()
+        assertEquals(.33f, requireNotNull(scrub.finish()), 0f)
+        assertNull(scrub.finish())
+        assertFalse(scrub.dragging)
+    }
+
     private val active = Transport(PlaybackState.STATE_PLAYING,
         PlaybackState.ACTION_PAUSE or PlaybackState.ACTION_SEEK_TO, 22000, 45000, 1000, 1.5f)
 
@@ -24,6 +43,20 @@ class PlaybackTest {
         assertEquals("–:––", timelineLabel(null))
         assertEquals("0:00", timelineLabel(0))
         assertEquals("1:01:01", timelineLabel(3661000))
+    }
+
+    @Test fun clockSleepsAtBoundariesAndOnUnusablePositions() {
+        assertTrue(active.movingAt(1500))
+        assertFalse(active.movingAt(60000))
+        assertTrue(active.copy(duration = -1).movingAt(60000))
+        assertFalse(active.copy(updated = 0).movingAt(60000))
+        assertFalse(active.copy(speed = Float.NaN).movingAt(1500))
+        assertFalse(active.copy(speed = -2f).movingAt(60000))
+        assertFalse(active.copy(position = -1).movingAt(60000))
+        assertFalse(active.copy(status = PlaybackState.STATE_PAUSED).movingAt(1500))
+        assertEquals(45000L, active.copy(speed = Float.MAX_VALUE).at(60000))
+        assertEquals(45000L, active.copy(position = Long.MAX_VALUE).at(60000))
+        assertEquals(0L, active.copy(speed = -Float.MAX_VALUE).at(60000))
     }
 
     @Test fun playbackCapabilitiesFollowSessionFlags() {

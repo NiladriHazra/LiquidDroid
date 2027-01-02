@@ -7,6 +7,55 @@ class LayoutTest {
     private val ids = (1..55).map { "org.app$it/org.app$it.Main" }
     private val initial = Layout.initial(ids, listOf(ids[2], ids[5], ids[3], ids[1]))
 
+    @Test fun foldersRoundTripAndFollowAnchorAcrossPagesAndDock() {
+        val root = initial.cells.getValue(2)
+        val child = initial.cells.getValue(4)
+        val paired = initial.group(child, 2)
+        assertNull(paired.slotOf(child))
+        assertEquals(listOf(child), paired.folders[root])
+        val moved = paired.move(root, -4).move(root, 17)
+        assertEquals(moved, Layout.restore(moved.encode()))
+        assertEquals(17, moved.slotOf(root))
+        assertEquals(child, moved.unpin(root).cells[17])
+        assertEquals(initial, paired.split(root))
+        assertEquals(initial, paired.move(child, 4))
+    }
+
+    @Test fun foldersNeverDuplicatePinsOrNestAndRejectInvalidDestinations() {
+        val group = Layout.initial(listOf("a", "b", "c", "d", "e"), emptyList())
+            .group("b", 0).group("c", 0).group("d", 0)
+        assertSame(group, group.group("a", 4))
+        assertSame(group, group.group("e", 0))
+        assertSame(group, group.group("e", 17))
+        val promoted = group.unpin("a")
+        assertEquals(listOf("c", "d"), promoted.folders["b"])
+        val restored = Layout.restore("0:a\tb\tc\tc\n1:b\n2:x\ta\tc")
+        assertEquals(mapOf("a" to listOf("c")), restored.folders)
+        assertEquals(mapOf(0 to "a", 1 to "b", 2 to "x"), restored.cells)
+    }
+
+    @Test fun iconPreloadIsBoundedToNeighborPagesAndSkipsHolesAndDock() {
+        val all = (0..140).map { "pkg/$it" }
+        val layout = Layout.initial(all, all.take(4)).unpin(all[25])
+        assertEquals((20..43).filter { it != 25 }.map(all::get), layout.neighborIcons(0))
+        assertEquals(((44..67) + (4..19)).map(all::get), layout.neighborIcons(1))
+        assertEquals(48, layout.neighborIcons(3).size)
+        assertEquals(24, layout.neighborIcons(layout.pageCount - 1).size)
+        assertTrue(layout.neighborIcons(layout.pageCount).isEmpty())
+        assertTrue(layout.neighborIcons(-1).isEmpty())
+        assertTrue(Layout(emptyMap()).neighborIcons(0).isEmpty())
+    }
+
+    @Test fun returningFromSettingsWarmsJustTheRelevantPageAndDock() {
+        val cells = Layout(mapOf(-4 to "dock", -1 to "last", 0 to "first", 15 to "end",
+            16 to "next", 38 to "hole", 40 to "third"))
+        assertEquals(listOf("dock", "last", "first", "end"), cells.pageIcons(0, true).toList())
+        assertEquals(listOf("dock", "last", "next", "hole"), cells.pageIcons(1, true).toList())
+        assertEquals(setOf("dock", "last"), cells.pageIcons(1, false))
+        assertEquals(setOf("dock", "last"), cells.pageIcons(cells.pageCount, true))
+        assertTrue(Layout(emptyMap()).pageIcons(0, true).isEmpty())
+    }
+
     @Test fun favoritesHaveStableOrderAndAreNotDuplicated() {
         val layout = Layout.initial(ids, listOf(ids[4], ids[4], "missing", ids[0]))
         assertEquals(ids[4], layout.cells[-4])

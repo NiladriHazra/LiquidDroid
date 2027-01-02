@@ -1,0 +1,23 @@
+#!/bin/bash
+# Both compilers run on the host. No extra ABI, JNI or runtime downloads in the APK.
+set -euo pipefail
+cd "$(dirname "$0")"
+tmp="$(mktemp -d)"
+trap 'rm -rf "$tmp"' EXIT
+: "${BLOOD:?Set the absolute path to Blood 0.0.25}"
+: "${RUNE:?Set the absolute path to the pinned Rune checkout}"
+(
+  cd blood
+  "$BLOOD" --db "$tmp/db" build home_plans --release --emit cdylib \
+    --emit-header "$tmp/plans.h" -o "$tmp/plans.so"
+)
+grep 'int32_t home_profile(int32_t' "$tmp/plans.h"
+rustc --edition=2024 --crate-name rune_alloc --crate-type rlib "$RUNE/crates/rune-alloc/src/lib.rs" --out-dir "$tmp"
+rustc --edition=2024 --crate-name rune_motion --crate-type rlib "$RUNE/crates/rune-motion/src/lib.rs" \
+  --extern rune_alloc="$tmp/librune_alloc.rlib" -L "$tmp" --out-dir "$tmp"
+rustc --edition=2024 morph.rs --extern rune_motion="$tmp/librune_motion.rlib" -L "$tmp" -o "$tmp/morph"
+"$tmp/morph" > "$tmp/ease"
+python3 export.py "$tmp" > "$tmp/HomeProfiles.kt"
+source=../../src/main/kotlin/dev/liquiddroid/launcher/HomeProfiles.kt
+if [[ ${1:-} == --write ]]; then cp "$tmp/HomeProfiles.kt" "$source"; fi
+diff -u "$source" "$tmp/HomeProfiles.kt"

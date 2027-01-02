@@ -23,11 +23,19 @@ class AppearanceSetup {
         val original = store.style
         val next = when (args.getString("scope")) {
             "full" -> {
-                check(original.styling == Styling() && original.finish == Finish.Clear)
+                val defaults = Preferences()
+                assertEquals("Unexpected initial scope", defaults.styling, original.styling)
+                assertEquals("Unexpected initial icon finish", defaults.finish, original.finish)
+                val info = installedPacks(context.packageManager).single { it.name == first.packageName }
+                assertEquals("Pack choice persisted after restart", info.key, original.iconPack)
                 original.copy(finish = Finish.Original)
             }
             "selected" -> original.copy(styling = Styling(StyleScope.Selected, setOf(first.installation)))
-            "restore" -> original.copy(styling = Styling(), finish = Finish.Clear)
+            "restore" -> {
+                val fresh = installedPacks(context.packageManager).single { it.name == first.packageName }
+                assertNotEquals("A reinstall needs a new pack choice", original.iconPack, fresh.key)
+                original.copy(styling = Styling(), finish = Preferences().finish, iconPack = null)
+            }
             else -> error("Run with the disposable appearance probes")
         }
         store.customize(next)

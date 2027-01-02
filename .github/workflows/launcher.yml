@@ -9,9 +9,15 @@ on:
       - 'library/portable/src/main/kotlin/**'
       - 'library/glass/src/dynamics.rs'
       - 'library/glass/assets/**'
+      - 'gallery/art/**'
       - 'rust-toolchain.toml'
       - '.github/workflows/launcher.yml'
   workflow_dispatch:
+    inputs:
+      stress:
+        description: Also run the Home performance suite on a second clean Android 15 AVD
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -21,10 +27,43 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  planner:
+    name: Verify Blood profiles and Rune motion
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          sparse-checkout: |
+            launcher/tools/plans
+            launcher/src/main/kotlin/dev/liquiddroid/launcher
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: anomalyco/rune
+          ref: 0d3b016b85bc78ebecd6634d0bed019a9b364b83
+          path: rune
+          persist-credentials: false
+          sparse-checkout: |
+            crates/rune-alloc
+            crates/rune-motion
+      - name: Check generated data using pinned host tools
+        shell: bash
+        run: |
+          set -euo pipefail
+          archive="$RUNNER_TEMP/blood.tar.gz"
+          curl -fsSL --retry 3 https://github.com/anomalyco/blood/releases/download/v0.0.25/blood-0.0.25-linux-x86_64.tar.gz -o "$archive"
+          echo "0c5e90877eda2a174500dbe02f37b35b0c5e771a7e60919b3eb42cb517fd7e84  $archive" | sha256sum -c -
+          mkdir "$RUNNER_TEMP/blood"
+          tar -xzf "$archive" -C "$RUNNER_TEMP/blood"
+          export BLOOD="$(find "$RUNNER_TEMP/blood" -type f -name blood -print -quit)" RUNE="$PWD/rune"
+          test -x "$BLOOD"
+          ./launcher/tools/plans/check
   check:
+    needs: planner
     name: Build, lint and test Liquid Home
     runs-on: ubuntu-24.04
-    timeout-minutes: 25
+    timeout-minutes: 48
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -39,12 +78,42 @@ jobs:
         run: |
           echo "JAVA_HOME=$JAVA_HOME_21_X64" >> "$GITHUB_ENV"
           echo "$JAVA_HOME_21_X64/bin" >> "$GITHUB_PATH"
-          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-37.0" "build-tools;37.0.0"
-      - name: Build both debug APKs, run unit tests and lint
-        run: ./launcher/gradlew --no-daemon -PappearanceProbes :assembleDebug :assembleDebugAndroidTest :testDebugUnitTest :lintDebug :probe:assembleDebug
+          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-37.0" "platforms;android-37.1" "build-tools;37.0.0"
+      - name: Compile the Android 10 compatibility path
+        run: ./launcher/gradlew --no-daemon :compileDebugKotlin
+      - name: Verify and extract the release used by the gallery controls
+        run: ./launcher/prepare.sh
+      # This PR predates the shared harness. Use its reviewed revision only when
+      # the checkout does not already contain the main branch's instrumentation.
+      - name: Read the verified Home stress harness
+        if: inputs.stress && hashFiles('tools/home-performance/probe.py') == ''
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          ref: c4ad219cdb6cd0f9a8a0ed5b6f49ccf46a37bd42
+          path: stress-reference
+          sparse-checkout: tools/home-performance
+      - name: Build LiquidDroid Compose APKs, run unit tests and lint
+        shell: bash
+        env:
+          MEASURE: ${{ inputs.stress }}
+        run: |
+          set -euo pipefail
+          init=()
+          if [[ "$MEASURE" == true ]]; then
+            if [[ ! -f tools/home-performance/probe.py ]]; then
+              mkdir -p tools
+              cp -R stress-reference/tools/home-performance tools/
+            fi
+            python3 -B -m unittest discover -s tools/home-performance
+            init=(-I "$PWD/tools/home-performance/test-source.gradle")
+          fi
+          ./launcher/gradlew --no-daemon -PappearanceProbes "${init[@]}" \
+            :assembleDebug :assembleDebugAndroidTest :testDebugUnitTest :lintDebug :probe:assembleDebug
       - name: Exercise launcher gestures and playback on a disposable Android 15 phone
+        id: device_suite
         if: github.event_name == 'workflow_dispatch'
-        timeout-minutes: 12
+        timeout-minutes: 22
         shell: bash
         run: |
           set -euo pipefail
@@ -56,24 +125,47 @@ jobs:
           if [[ ! -w /dev/kvm ]]; then
             sudo setfacl -m "u:$(id -un):rw" /dev/kvm
           fi
-          name=LiquidHomeCi
-          serial=emulator-5584
-          echo no | avdmanager create avd -n "$name" -k "$image" -d pixel_4
-          config="$ANDROID_AVD_HOME/$name.avd/config.ini"
-          sed -i -E '/^(hw.lcd.(width|height|density)|skin.(dynamic|name|path)) *=/d' "$config"
-          cat >> "$config" <<'PHONE'
-          hw.lcd.width=630
-          hw.lcd.height=1365
-          hw.lcd.density=264
-          skin.dynamic=yes
-          skin.name=630x1365
-          skin.path=630x1365
-          PHONE
-          emulator -avd "$name" -port 5584 -accel on -cores 2 -memory 2560 -gpu swiftshader \
-            -no-boot-anim -no-window -no-snapshot -no-audio -no-metrics -camera-front none -camera-back none \
-            >"$RUNNER_TEMP/launcher-emulator.log" 2>&1 &
-          emulator_pid=$!
-          trap 'kill "$emulator_pid" 2>/dev/null || true' EXIT
-          python3 -B launcher/verify_device.py --serial "$serial" --avd "$name" --install
-          python3 -B launcher/smoke.py --serial "$serial" --avd "$name"
-          python3 -B launcher/verify_appearance.py --serial "$serial" --avd "$name"
+          ./launcher/tools/cloud-check LiquidHomeCi 5584
+      - name: Measure the same APK on a fresh Android 15 AVD
+        # Retain independent measurements even if a UI assertion fails.
+        # APK verification and upload still require both device runs to pass.
+        if: >-
+          !cancelled() && github.event_name == 'workflow_dispatch' && inputs.stress &&
+          (steps.device_suite.outcome == 'success' || steps.device_suite.outcome == 'failure')
+        timeout-minutes: 12
+        shell: bash
+        run: |
+          set -euo pipefail
+          export PATH="$ANDROID_HOME/cmdline-tools/latest/bin:$ANDROID_HOME/platform-tools:$ANDROID_HOME/emulator:$PATH"
+          export ANDROID_AVD_HOME="$RUNNER_TEMP/home-perf-avd"
+          mkdir "$ANDROID_AVD_HOME"
+          if [[ ! -w /dev/kvm ]]; then
+            sudo setfacl -m "u:$(id -un):rw" /dev/kvm
+          fi
+          ./launcher/tools/cloud-check HomePerf35 5592
+      - name: Verify the tested debug APK
+        if: github.event_name == 'workflow_dispatch'
+        shell: bash
+        run: |
+          set -euo pipefail
+          apk=launcher/build/outputs/apk/debug/LiquidHome-debug.apk
+          tools="$ANDROID_HOME/build-tools/37.0.0"
+          "$tools/apksigner" verify "$apk"
+          "$tools/aapt2" dump badging "$apk" > "$RUNNER_TEMP/launcher-package.txt"
+          grep -F "package: name='dev.liquiddroid.launcher'" "$RUNNER_TEMP/launcher-package.txt"
+          grep -F "versionName='1.1'" "$RUNNER_TEMP/launcher-package.txt"
+          grep -Fx 'application-debuggable' "$RUNNER_TEMP/launcher-package.txt"
+          unzip -Z1 "$apk" > "$RUNNER_TEMP/launcher-files.txt"
+          for file in rune_pearl_dark.png rune_pearl_light.png lagoon.jpg; do
+            grep -Fx "assets/$file" "$RUNNER_TEMP/launcher-files.txt"
+          done
+          grep -Fx "lib/arm64-v8a/libliquiddroid_optics.so" "$RUNNER_TEMP/launcher-files.txt"
+          sha256sum "$apk"
+      - name: Retain only the disposable runner's debug APK for one day
+        if: github.event_name == 'workflow_dispatch'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: liquid-home-debug
+          path: launcher/build/outputs/apk/debug/LiquidHome-debug.apk
+          if-no-files-found: error
+          retention-days: 1

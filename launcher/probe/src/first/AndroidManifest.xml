@@ -1,0 +1,10 @@
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <application>
+        <activity android:name="android.app.Activity">
+            <intent-filter>
+                <action android:name="org.adw.launcher.THEMES" />
+                <action android:name="ch.deletescape.lawnchair.ICONPACK" />
+            </intent-filter>
+        </activity>
+    </application>
+</manifest>

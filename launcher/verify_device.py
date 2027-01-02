@@ -19,10 +19,33 @@ class Blocked(RuntimeError):
 
 def focused_component(dump):
     line = next((row for row in dump.splitlines() if "mCurrentFocus=" in row), "")
-    if "Application Not Responding:" in line or "Application Error:" in line:
-        raise Blocked("Android has a crash or ANR dialog in front. No input sent.")
+    for phrase, issue in (("Application Not Responding:", "ANR"), ("Application Error:", "crash")):
+        if phrase in line:
+            owner = line.partition(phrase)[2].strip().rstrip("}")
+            source = "Liquid Home" if owner == PACKAGE else "another process"
+            raise Blocked(f"Android reports {issue} in {source}. No input sent.")
     match = re.search(r"mCurrentFocus=Window\{\S+\s+u0\s+([.\w]+/[.$\w]+)[ }]", line)
     return match.group(1) if match else ""
+
+
+def launcher_failures(events, trace):
+    # Only emit aggregate counts, exception type and locations in the launcher.
+    # Keep raw logcat, other processes and message text off the CI log.
+    owned = re.compile(r"am_(anr|crash)\b[^\n]*?\[\d+,\d+," + re.escape(PACKAGE) + r"(?:,|:)")
+    matches = owned.findall(events)
+    counts = f"Liquid Home ANRs={matches.count('anr')} crashes={matches.count('crash')}"
+    frames = []
+    inside = False
+    for line in trace.splitlines():
+        if line.startswith("Process: "):
+            inside = line.startswith(f"Process: {PACKAGE},")
+        if not inside:
+            continue
+        location = re.match(r"\s*at dev\.liquiddroid\.launcher\.[\w.$]+\(\w+\.kt:\d+\)", line)
+        cause = re.match(r"(?:Caused by: )?(?:\w+\.)*\w+(?:Error|Exception)\b", line)
+        if location or cause:
+            frames.append((location or cause).group().strip())
+    return bool(matches or frames), [counts] + list(dict.fromkeys(frames))[:12]
 
 
 def check_result(output):
@@ -157,14 +180,40 @@ class Device:
             if "Success" not in result:
                 print("Package verification unavailable for", package)
 
-    def test(self, method, capture=False):
+    def test(self, method, capture=False, suite="SessionTest"):
         self.identify()
         if method != "controllerCallbacks":
             self.focus()
         result = self.shell("am", "instrument", "-w", "-e", "capture", str(capture).lower(),
-                            "-e", "class", PACKAGE + ".SessionTest#" + method, RUNNER, timeout=240)
+                            "-e", "class", PACKAGE + "." + suite + "#" + method, RUNNER,
+                            # This method covers several drags and the whole reorder flow.
+                            # Preserve the per-action deadlines on slower software GPUs.
+                            timeout=320 if method == "gestures" else 240)
         print(method, result, sep="\n", flush=True)
         check_result(result)
+
+
+def exercise_windows(device, capture, gallery=False):
+    failures = []
+    if gallery:
+        device.start()
+        try:
+            device.test("controls", suite="GalleryTest")
+        except AssertionError:
+            failures.append("gallery")
+    methods = ["silentSession", "gestures", "styleChoices", "alertChoices", "planHome", "pageNavigation", "lockPreview"]
+    if gallery:
+        methods.append("symbolTint")
+    for method in methods:
+        # The instrumentation process is fresh each time. Start still refuses
+        # crash dialogs and checks the AVD and foreground before each test.
+        device.start()
+        try:
+            device.test(method, capture)
+        except AssertionError:
+            failures.append(method)
+    if failures:
+        raise AssertionError("Failed instrumentation: " + ", ".join(failures))
 
 
 def main():
@@ -173,6 +222,7 @@ def main():
     parser.add_argument("--avd", required=True)
     parser.add_argument("--install", action="store_true", help="Install or update both launcher debug APKs.")
     parser.add_argument("--capture", action="store_true", help="Save test-only launcher screens to its private emulator cache.")
+    parser.add_argument("--gallery", action="store_true", help="Measure the LiquidDroid Compose build against direct controls.")
     parser.add_argument("--controller-only", action="store_true", help="Run only the window-independent test.")
     args = parser.parse_args()
     device = Device(args.serial, args.avd)
@@ -184,12 +234,7 @@ def main():
             device.install()
         device.test("controllerCallbacks")
         if not args.controller_only:
-            device.start()
-            device.test("silentSession", args.capture)
-            device.start()
-            device.test("gestures", args.capture)
-            device.start()
-            device.test("styleChoices", args.capture)
+            exercise_windows(device, args.capture, args.gallery)
     finally:
         device.identify()
         current = device.home_identity()

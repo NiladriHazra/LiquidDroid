@@ -1,0 +1,4 @@
+<paths>
+    <cache-path name="pearl" path="pearl/" />
+    <cache-path name="lock" path="lock-preview/" />
+</paths>

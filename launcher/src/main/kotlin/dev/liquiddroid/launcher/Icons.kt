@@ -1,8 +1,12 @@
 package dev.liquiddroid.launcher
 
 import androidx.compose.foundation.Canvas
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.repeatOnLifecycle
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.collectLatest
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -19,6 +23,47 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlin.math.roundToInt
 
+internal data class AppLaunch(val id: String, val x: Float, val y: Float, val returning: Boolean = false)
+internal data class LaunchLift(val id: String, val progress: State<Float>)
+internal val LocalLaunch = compositionLocalOf<LaunchLift?> { null }
+
+@Composable
+internal fun WarmIcons(home: Home, apps: Map<String, App>, hidden: Boolean) {
+    val owner = LocalLifecycleOwner.current
+    val pack = LocalIconPack.current.artwork
+    val style = home.style
+    val layout = home.layout
+    LaunchedEffect(owner, apps, layout, style.styling, style.finish, style.minimal, pack, hidden) {
+        owner.lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
+            snapshotFlow {
+                val page = home.pager.settledPage
+                when {
+                    home.pager.isScrollInProgress || home.controlsVisible || home.menu != null -> null
+                    hidden -> page.takeIf { it != home.library }
+                    home.settings || home.editing || style.minimal -> null
+                    else -> page
+                }
+            }.collectLatest { page ->
+                if (page == null) return@collectLatest
+                delay(100)
+                // While the desktop is detached, warm only the icons it will
+                // reveal. Rapid changes cancel stale work before decoding.
+                val ids = if (hidden) layout.pageIcons(page, !style.minimal || !style.styling.full || home.editing)
+                    else layout.neighborIcons(page)
+                for (id in ids) {
+                    val app = apps[id] ?: continue
+                    val treatment = style.styling.icon(app.installation, style.finish)
+                    val native = treatment == IconTreatment.Android
+                    val color = treatment == IconTreatment.ColorGlass
+                    val source = pack?.takeIf { !native && it.maps(id) }
+                    val cache = home.host.icons
+                    if (cache[app, native, color, source] == null) cache.load(app, native, color, source)
+                }
+            }
+        }
+    }
+}
+
 @Composable
 internal fun AppIcon(
     app: App, size: Dp, cache: IconCache, style: Preferences = LocalStyle.current,
@@ -26,42 +71,78 @@ internal fun AppIcon(
 ) {
     val treatment = style.styling.icon(app.installation, style.finish)
     val native = treatment == IconTreatment.Android
-    val art = key(app.installation, app.id, native) {
-        produceState(cache[app, native], app.info, cache) { value = cache.load(app, native) }
-    }.value
-    val clear = treatment == IconTreatment.Clear
-    val shape = RoundedCornerShape(25)
-    val surface = when (treatment) {
-        IconTreatment.Android -> Modifier
-        IconTreatment.Clear -> Modifier.crystal(.25f, if (inDock) .36f else .04f, preview, icon = true)
-        IconTreatment.Original -> Modifier.shadow(2.dp, shape).clip(shape)
+    val color = treatment == IconTreatment.ColorGlass
+    // A package change can replace art without changing the activity id.
+    // Recheck the cache when Android refreshes LauncherActivityInfo.
+    val pack = LocalIconPack.current.artwork?.takeIf { !native && it.maps(app.id) }
+    // Pin the result while this cell is composed, even if paging evicts its
+    // cache entry. An initial is a last resort for a broken Android drawable.
+    val result = key(app.info, app.installation, native, color, cache, pack) {
+        val loaded = remember { cache[app, native, color, pack] }
+        produceState<Pair<Artwork?, Boolean>>(loaded to (loaded != null)) {
+            if (loaded == null) value = cache.load(app, native, color, pack) to true
+        }.value
     }
-    Box(Modifier.size(size).then(surface), Alignment.Center) {
-        if (art == null) {
-            Text(app.name.take(1), color = Color.White, fontSize = 22.sp, fontWeight = FontWeight.Medium)
-        } else if (clear) {
-            Box(Modifier.fillMaxSize().clip(shape)) { GlyphLayer(art) }
-        } else {
-            Canvas(Modifier.fillMaxSize()) {
+    val art = result.first
+    val glass = !native && treatment != IconTreatment.Original
+    val ink = style.styling.looks[app.installation]?.tint?.accent ?: style.symbolInk
+    val shape = remember(size) { iconShape(size) }
+    val opening = LocalLaunch.current
+    val lift = if (opening?.id == app.id && !preview && !native && !style.quiet) Modifier.graphicsLayer {
+        scaleX = 1f + opening.progress.value * .19f
+        scaleY = scaleX
+    } else Modifier
+    val frame = Modifier.size(size).then(lift)
+    val content: @Composable BoxScope.() -> Unit = {
+        when {
+            art == null && result.second -> Text(app.name.take(1), color = Color.White,
+                fontSize = 22.sp, fontWeight = FontWeight.Medium)
+            art == null -> Unit
+            glass -> {
+                // In a mixed grid the animated lens shares a render pass with
+                // stock drawables. Isolate only its foreground so changing
+                // motion policy cannot change their rounding or clip its rim.
+                val glyph = if (!PortableLenses && !style.styling.full) Modifier.graphicsLayer {
+                    compositingStrategy = CompositingStrategy.Offscreen
+                } else Modifier
+                Box(Modifier.fillMaxSize().then(glyph).clip(shape)) {
+                    GlyphLayer(art, treatment, Color(ink))
+                }
+            }
+            else -> Canvas(Modifier.fillMaxSize()) {
                 val side = this.size.width.roundToInt()
                 drawImage(art.full, dstSize = IntSize(side, side), filterQuality = FilterQuality.Medium)
             }
         }
     }
+    when {
+        glass -> IconPane(frame, shape, inDock, preview, content)
+        native -> Box(frame, Alignment.Center, content = content)
+        else -> Box(frame.shadow(2.dp, shape).clip(shape), Alignment.Center, content = content)
+    }
 }
 
 @Composable
-private fun GlyphLayer(art: Artwork) {
+private fun GlyphLayer(art: Artwork, treatment: IconTreatment, accent: Color) {
     val light = LocalLight.current
+    val color = treatment == IconTreatment.ColorGlass
+    val tinted = treatment == IconTreatment.Tinted
     val symbol = art.symbol ?: art.full
     // Preserve interior detail in adaptive foregrounds without a dedicated monochrome resource.
-    val shade = remember(art) {
-        if (art.monochrome) ColorFilter.tint(Color.White)
+    val shade = remember(art, treatment, accent) {
+        if (color) null
+        else if (art.monochrome) ColorFilter.tint(if (tinted) accent else Color.White)
         else ColorFilter.colorMatrix(ColorMatrix().apply {
             setToSaturation(0f)
             for (row in 0..2) {
                 for (col in 0..2) this[row, col] = this[row, col] * .59f
-                this[row, 4] = 104f
+                val hue = if (!tinted) 1f else when (row) {
+                    0 -> accent.red
+                    1 -> accent.green
+                    else -> accent.blue
+                }
+                this[row, 4] = 104f * hue
+                if (tinted) for (col in 0..2) this[row, col] = this[row, col] * hue
             }
         })
     }
@@ -71,21 +152,31 @@ private fun GlyphLayer(art: Artwork) {
         0f to Color.White.copy(.98f), .25f to Color.White.copy(.98f),
         .66f to Color.White.copy(.62f), 1f to Color.White.copy(.86f)
     ) }
-    Canvas(Modifier.fillMaxSize().graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }) {
-        val side = size.width.roundToInt()
+    Canvas(Modifier.fillMaxSize().then(if (color) Modifier else Modifier.graphicsLayer {
+        compositingStrategy = CompositingStrategy.Offscreen
+    })) {
+        // Non-adaptive icons may already be opaque squares. Leave clear
+        // material around their edges instead of obscuring the whole lens.
+        val opaqueTile = art.symbol == null
+        val side = (size.width * if (opaqueTile) .86f else 1f).roundToInt()
         val target = IntSize(side, side)
         val tilt = light.tilt
         val step = .82.dp.toPx()
-        translate(tilt.x * step, step * (1.6f + tilt.y)) {
-            drawImage(symbol, dstSize = target, colorFilter = shadow, alpha = .22f)
-        }
-        if (art.symbol != null) {
-            translate(-step * (.32f - tilt.x), -step) {
-                drawImage(symbol, dstSize = target, colorFilter = highlight, alpha = .75f)
+        val inset = ((size.width - side) / 2f).roundToInt().toFloat()
+        translate(inset, inset) {
+            // Preserve the color layer's edges and any shadows drawn by the
+            // app. Only monochrome symbols need our raised, double edge.
+            if (!color) translate(tilt.x * step, step * (1.6f + tilt.y)) {
+                drawImage(symbol, dstSize = target, colorFilter = shadow, alpha = .28f)
             }
+            if (!opaqueTile && !color) {
+                translate(-step * (.32f - tilt.x), -step) {
+                    drawImage(symbol, dstSize = target, colorFilter = highlight, alpha = .75f)
+                }
+            }
+            drawImage(symbol, dstSize = target, colorFilter = shade, filterQuality = FilterQuality.Medium)
         }
-        drawImage(symbol, dstSize = target, colorFilter = shade, filterQuality = FilterQuality.Medium)
         // The mask also modulates the composited shadow, never the wallpaper under the icon.
-        drawRect(shine, blendMode = BlendMode.DstIn)
+        if (!color) drawRect(shine, blendMode = BlendMode.DstIn)
     }
 }

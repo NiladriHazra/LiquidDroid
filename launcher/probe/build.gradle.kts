@@ -12,7 +12,7 @@ android {
     }
     flavorDimensions += "identity"
     productFlavors {
-        listOf("first", "second", "plain", "hidden").forEach { name ->
+        listOf("first", "second", "plain", "hidden", "alerts").forEach { name ->
             create(name) {
                 dimension = "identity"
                 applicationIdSuffix = ".$name"
