@@ -10,6 +10,29 @@ case "$name:$port" in
   HomePerf35:5592) [[ $ANDROID_AVD_HOME == "$RUNNER_TEMP/home-perf-avd" ]] || exit 2 ;;
   *) exit 2 ;;
 esac
+if [[ "$name" == LiquidHomeCi ]]; then
+    # Verification branch only. Build in a second tree so the normal Android
+    # 15 suite, performance harness and artifact all keep their original APK.
+    export ADB_LOCAL_TRANSPORT_MAX_PORT=5593
+    adb start-server
+    compat=$(mktemp -d "$RUNNER_TEMP/home-compat.XXXXXXXX")
+    git archive HEAD launcher gradlew gradle library/portable/src/main/kotlin gallery/art library/glass/assets |
+        tar -xf - -C "$compat"
+    (
+        cd "$compat"
+        ./launcher/gradlew --no-daemon -PliquidHome=false -PappearanceProbes \
+            :assembleDebug :assembleDebugAndroidTest :probe:assembleAlertsDebug
+        apk=launcher/build/outputs/apk/debug/LiquidHome-debug.apk
+        "$ANDROID_HOME/build-tools/37.0.0/aapt2" dump badging "$apk" >"$compat/compat.txt"
+        grep -Fx "minSdkVersion:'29'" "$compat/compat.txt"
+        sha256sum "$apk"
+        failed=0
+        for api in 29 30; do
+            bash launcher/tools/compat-avd "$api" || failed=1
+        done
+        exit "$failed"
+    )
+fi
 df -h "$RUNNER_TEMP" | tail -1
 echo no | avdmanager create avd -n "$name" -k 'system-images;android-35;google_apis;x86_64' -d pixel_4
 config="$ANDROID_AVD_HOME/$name.avd/config.ini"
@@ -24,6 +47,11 @@ skin.path=630x1365
 PHONE
 # KVM permissions can reset when the previous virtual machine exits.
 # Refuse to wait for a guest that cannot possibly start.
+# The hosted runner can reset /dev/kvm when the previous guest exits.
+# Repeat launcher.yml's per-runner, per-user permission check for each VM.
+if [[ ! -w /dev/kvm ]]; then
+    sudo setfacl -m "u:$(id -un):rw" /dev/kvm
+fi
 emulator -accel-check
 # The second AVD is outside adb's default emulator discovery range.
 # The server inherits this limit only on startup. Use a fresh server for
