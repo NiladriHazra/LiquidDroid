@@ -1,6 +1,8 @@
 #![cfg_attr(all(windows, not(debug_assertions)), windows_subsystem = "windows")]
 mod dynamics;
 #[cfg(any(windows, test))]
+mod lens;
+#[cfg(any(windows, test))]
 mod material;
 #[cfg(windows)]
 mod native;
@@ -8,6 +10,8 @@ mod native;
 mod session;
 #[cfg(windows)]
 mod smoke;
+#[cfg(any(windows, test))]
+mod work_area;
 
 fn main() -> Result<(), String> {
     let mut args = std::env::args().skip(1).peekable();
@@ -28,3 +32,7 @@ fn main() -> Result<(), String> {
         _ => Err("Use the Windows 11 x64 MSVC build of liquiddroid-glass.exe".into()),
     }
 }
+
+#[cfg(test)]
+#[path = "../tools/lens-bench.rs"]
+mod lens_bench;

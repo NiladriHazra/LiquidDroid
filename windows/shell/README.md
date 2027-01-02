@@ -1,0 +1,83 @@
+# LiquidDroid Shell
+
+Optional, separate GPL-3.0-only Windows shell based on [Smooth 0.6](https://github.com/fursonek/smooth/tree/f8599a83c7216d11eca02cb884f4af203839281f), copyright Smooth contributors. Changes dated 2026-12-29, 2026-12-30 and 2027-01-02 by the LiquidDroid project. The patch identifies modifications and the overlay adds the material and portable integration. Original MIT and Apache notices in the individual crates remain applicable. The existing window picker remains independent.
+
+## Run and recover
+
+Use the three shell buttons in the picker. You can also run `Shell/liquiddroid-shell.exe` directly. No arguments or `--try` starts preview. The bar sits above the normal Windows taskbar using each display's work area. Preview does not register replacement shortcuts or claim an appbar. Selecting preview during replacement releases the shortcuts and reserved work area. The shell enters preview once the taskbar worker has finished and its recovery receipt has cleared. An unconfirmed handover displays an error. Dismiss it to let the shell close and retry.
+
+Choose **Replace taskbar** or run with `--replace`. Read and accept the confirmation first. The launcher supervises the visible shell process and the shell registers **Ctrl+Alt+Q** before hiding anything. If registration or recovery is unavailable, replacement cannot proceed. Explorer remains the desktop and notification-area owner. The Windows key opens Start. Win+A opens Quick Settings. Alt+Tab opens the window switcher. Adjust these shortcuts in Settings. To reach native tray icons, press Win+B with Windows key handling enabled, or right-click the bar and choose **Show Windows taskbar**. Use the same shortcut or menu to hide it again. These commands only apply to the replacement session.
+
+The status group's network and sound area opens Quick Settings. The clock or central pill opens Home. Select the grid for Start, type to search and use Escape to dismiss a panel. Right-click the bar for Settings, Task Manager or Quit. Settings cover appearance, motion, tint, size, position, screens, the app list, shortcuts and optional feeds. Preview keeps replacement preferences for the next confirmed session. Some protected windows, system shortcuts and exclusive full-screen apps stay under Windows control.
+
+Choose **Restore Windows**, **Quit** or use `--restore`. Ctrl+Alt+Q is also available during replacement. If the bar hangs, end the unresponsive shell process in Task Manager and allow the guard to run. The recovery parent waits on the shell process handle and retries up to 30 times on exit. If the same receipt remains or cannot be read, it reports failure and exits with status 4. It never restores a newer owner’s taskbar. Ending the entire launcher tree can terminate both processes. The next preview also checks for an outstanding receipt before it starts. To retry, run `liquiddroid-shell.exe --restore`. An unconfirmed restore reports an error and exits with status 4. The silent `--quit` command uses the same exit status without a dialog. Do not delete the data directory or end the guard before restoring. If both processes are killed and Explorer is unresponsive, save work and sign out and back in. No startup or system shell setting is written.
+
+The data directory is `%LOCALAPPDATA%\LiquidDroid Shell`. It holds local configuration, optional content and the temporary taskbar receipt. A session marks only Explorer taskbars it found visible. A new window cannot inherit the old window's property. A session mutex serializes receipt changes so a delayed guard cannot remove a new session's recovery record. The helper checks the receipt and session marker before returning visibility. It never rewrites the auto-hide preference. Windows owns appbar work area and can keep its own reservation even while the taskbar is hidden.
+
+The shell uses the window list, app index, wallpaper, device and playback information to display the desktop. Audio visualization, clipboard history, message codes, notification display, screenshot tracking and usage providers are off by default. If enabled, the audio visualizer samples playback locally only while the waveform is visible and motion is allowed. Enable only the features you want. System actions such as opening apps, changing volume or adjusting Windows settings take effect normally and persist on exit. A network service you choose for search, calendar or weather can receive the corresponding request. No sign-in or telemetry service is required to run the shell.
+
+## Choose a material
+
+Right-click the bar and open **Settings → Appearance**. Choose **Dark**, **Light** or **Like Windows**. The miniatures show the status area and app strip over the current wallpaper. The split miniature follows the Windows app theme. Long translations and reduced transparency use a compact text selector. When the current and requested themes resolve to the same palette, the shell updates the selection and keeps the wallpaper layers.
+
+The four glass choices are independent of the theme. A new profile starts with Regular and 48% tint. A saved preference such as Live or a different tint takes precedence. The tint slider is hidden with Solid or when Windows disables transparency.
+
+| Setting | What the shell can show |
+| --- | --- |
+| Regular | A diffused copy of the Windows wallpaper with a stronger bend near the rim. Buttons sample a second, thinner layer. |
+| Clear | More wallpaper detail at the same edge. Use Regular for busy pictures. |
+| Live | Windows supplies the changing blur from windows behind the surface on supported desktops. The shell can bend wallpaper at the edge, but it never reads another app's pixels through this material. |
+| Solid | Opaque controls for lower cost and contrast. Windows contrast themes, reduced transparency and energy saver take precedence over a glass choice. |
+
+The shell and its glass are separate from the window picker. Applying a DWM attribute with the picker cannot replace another application's widgets, change an opaque client area or assign this shader to Windows itself.
+
+## Engine and tradeoffs
+
+| Layer | Implementation and rationale |
+| --- | --- |
+| Windows behavior | [Smooth 0.6](https://github.com/fursonek/smooth/tree/f8599a83c7216d11eca02cb884f4af203839281f) provides the island layout, search, window switcher, per-display overlays, media and settings. This build removes the private tray host, private DWM thumbnail entry point, updater, installer, elevated launches and automatic restart. [DWM thumbnails](https://learn.microsoft.com/en-us/windows/win32/api/dwmapi/nf-dwmapi-dwmregisterthumbnail) may have square corners. The native notification area remains with Explorer. |
+| Motion | [Rune motion](https://github.com/anomalyco/rune/tree/0d3b016b85bc78ebecd6634d0bed019a9b364b83/crates/rune-motion) evaluates the shell spring positions and velocities when targets move. The Windows compositor interpolates visuals at display cadence. Panel opening uses a spring, collapse returns without overshoot and input can interrupt a transition. Glyphs and text use separate Direct2D and DirectWrite layers. |
+| Optics | [Blood 0.0.25](https://github.com/anomalyco/blood/tree/v0.0.25) builds a 257-point table with four optical channels across the glass edge. The shell calls the DLL once, checks every value against Rust and uses the Rust path if the DLL is unavailable or mismatched. The pre-alpha compiler stays outside the input loop. This is a native Rust shell using Rune and Blood in motion and optics. |
+| Material | [Windows Composition](https://learn.microsoft.com/en-us/windows/uwp/composition/composition-effects) supplies host backdrop blur, saturation, clipping, shadow, an edge highlight and light that follows the pointer. The wallpaper layer bends a cached copy of the display's wallpaper close to the rim, with a distance field and bilinear sampling derived from LiquidDroid’s Android optics. The live blur is system-composited. Arbitrary foreground app pixels are never read back for refraction. Custom optics apply to the shell's own surfaces. |
+| Rendering cost | Direct2D paints native content to reusable layers using D3D11 WARP first, with hardware fallback. Composition owns movement. Live blur costs more compositor work. Regular and Clear use two cached samples per display and Solid removes refraction. Windows contrast themes, disabled transparency and energy saver suppress the glass path. Disabled animations skip spring motion. No browser, WebGL runtime, per-frame DLL call or desktop capture is required. [Win2D](https://github.com/microsoft/Win2D) and [Windows App SDK](https://github.com/microsoft/WindowsAppSDK) offer alternative drawing and application layers. Smooth already uses the underlying Windows interfaces directly. |
+
+## Build from source
+
+From the LiquidDroid checkout, use Python 3.12+, Git and a developer PowerShell with x64 MSVC, Windows SDK and Rust 1.99.1. From `windows`, run `python shell/prepare.py` into a fresh target. Preparation fetches the exact upstream revision, validates the GPL license and applies the LiquidDroid patch and overlay. To reuse a local clone pass `--source PATH`. From `target/shell` run `cargo build --locked --release -p smooth-shell`. Find `liquiddroid-shell.exe` under `target/release`.
+
+The separately distributed `Source.zip` contains the prepared modified files, pinned Cargo lockfile, vendored crate sources, license notices, Blood source and build scripts. Extract into a fresh directory. From its root use the following commands. The Rust build works offline with a provisioned toolchain. To build the optional native library put Blood 0.0.25 on PATH.
+
+```powershell
+cargo build --locked --offline --release -p smooth-shell
+$env:BLOOD_CPU = "x86-64"
+Push-Location blood/motion
+blood build liquid_motion --release --emit cdylib --target windows-x64 -o ../../target/release/liquid_motion.dll
+Pop-Location
+```
+
+The GPL in `COPYING` covers the modified shell. Retain all upstream notices and provide the full matching source when redistributing it. The source package includes the applied overlay under `crates`. It is ready for Cargo without running preparation again.
+
+## What verification covers
+
+The Windows job tests the visibility routines on disposable windows, including 120 repeated cycles, a foreign marker, a previously hidden window and handle destruction. It never hides the runner's actual taskbar. It starts a preview with an isolated data folder, checks the guard handshake and orderly quit, and records a short process CPU sample after warmup. Process CPU excludes DWM, GPU and other processes.
+
+The output uses only app-owned test scenes and original LiquidDroid gallery artwork. The large review layouts combine several pages for inspection. They do not imply that all three panels open together on the desktop.
+
+- `shell-proof-*.png` uses a single shell state in a 984 × 501 or 1440 × 900 work area. The 125 and 150 suffixes select 125% and 150% scale. The opaque example turns off transparency and animations. These tests use the product layout and offscreen renderer. They cannot verify a physical monitor transition. To reproduce from the packaged shell, use `liquiddroid-shell.exe --render settings-look look.png light scale=1 desktop regular viewport=984x501 wall=lagoon.jpg accent=#146de6` with a local copy of the gallery photo. PowerShell checks each PNG size.
+- `shell-proof-clear-984.png` and `shell-proof-regular-984.png` use the dark palette over Lagoon at minimum tint. Their 1440 counterparts use the light palette over Night. For example, run `liquiddroid-shell.exe --render settings-look check.png dark scale=1 desktop clear min-tint viewport=984x501 wall=lagoon.jpg accent=#146de6`. Check the subtitle, selected theme and navigation, then repeat with a top bar using `top`. The material tests check flat surfaces against a grid of colors and verify that moving the Tint slider changes the dye across its range.
+- `shell-optics.png` compares the native renderer against the Android Lagoon example at 720 × 1560. `shell-monitor.png` applies the smaller sample grid and filter used by the desktop. The original JPEG supplies the artwork. The Android reference opens only after the Windows pixels are rendered. The CSV files report absolute RGB differences on a scale of 0 to 255 for the face, rim and entire shape, including the text. These are registered test scenes, before optional contrast protection on the two large panes.
+- `render-stages.csv` records elapsed milliseconds for each shell probe, including process launch, setup and PNG output. The Composition readback, control timings at 100–125% and 150–200%, and navigation grid run in their own processes with individual 60-second limits. The two timing runs contribute the same 14 operations at each of the four scales.
+- `navigation.csv` exercises hit testing across screen sizes, scale and placement. `bar-hit.csv` checks app and status buttons at their center and four edges at the top and bottom of the work area. The theme probe tests radio actions, hit targets, focus and preference round trips in fresh temporary directories.
+- `interaction.csv` separates the input operation from submission to Windows Composition. For each scale the theme probe measures 30 changes after six warmups. The in-place update includes glass and content. The other two series measure a full page rebuild and a matching-palette change on a retained surface. These tests use a cached background and exclude file I/O, other panels and final presentation. `diffusion.csv` times the background filter separately.
+- `core-tests.txt` includes parsing, malformed settings, saved choices and appearance decisions. After preparing the shell, run `cargo test --locked -p smooth-core -p smooth-motion -p smooth-shapes` from the prepared directory to repeat these portable tests.
+- `shell-motion.png` samples Rune opening and closing geometry at 60 samples per second. For observed frames see `visual-proof.txt`. Where available, [CreateFromVisual](https://learn.microsoft.com/en-us/uwp/api/windows.graphics.capture.graphicscaptureitem.createfromvisual) records a detached Composition tree with synthetic content and the actual shell renderer. The timestamp logs and lossless animations describe frames received by the test. They cannot establish the final desktop output, physical input latency or the display's refresh rate.
+
+On a disposable interactive Windows 11 session, test preview and confirmed replacement at mixed DPI, taskbar auto-hide, Win+B, Explorer recreation, fullscreen, secure desktop return, the recovery helper after killing the main process and battery saver. Check each display's hit regions and the real backdrop against light, dark and moving windows. For power and frame pacing, compare equal-duration native desktop, Solid, Wallpaper and Live workloads at fixed refresh, brightness and power mode. Collect Windows Performance Recorder CPU, graphics and power traces across idle, panel opening, dragging and fullscreen. Report frame intervals, CPU and energy separately.
+
+### Window commands and desktop boundaries
+
+Right-click an app on the dock and open **Arrange window**. For an app with several windows, choose **All windows** and right-click a thumbnail. The menu offers activation and supported minimize, maximize and restore commands. For a normal resizable frame, **Left half** and **Right half** request a physical work-area rectangle on that display, allowing for invisible DWM borders. An app may enforce a larger minimum size. This manual placement does not create a Windows Snap Group. Use Windows' own title-bar drag and Snap Layouts for that.
+
+The shell checks the current window owner before dispatch. Windows can deny a request, including for elevated apps. Colors and Background open Windows Settings. The upstream desktop eyedropper and its capture hooks are excluded. Switch desktops with Windows Task View or Win+Ctrl+Left/Right in preview. The public desktop manager does not offer an arbitrary desktop switch command. Lock delegates to Windows. The secure desktop, sign-in UI and notification area stay with Windows.
+
+The hosted job exercises placement, minimize, maximize, restore and stale-owner rejection on its own disposable frame. It never targets an existing desktop app for that test. The interaction report separates value mapping from page and retained meter submission. A zero duration is below the timer resolution. Neither metric includes the audio driver, scanout or end-to-end input latency.

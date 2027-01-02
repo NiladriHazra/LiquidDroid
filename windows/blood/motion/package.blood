@@ -1,5 +1,5 @@
 Package {
     name: "liquid_motion"
     version: "0.1.0"
-    ffi: Ffi { symbols: ["liquid_sheen_v1"] }
+    ffi: Ffi { symbols: ["liquid_sheen_v1", "liquid_optics_v1"] }
 }

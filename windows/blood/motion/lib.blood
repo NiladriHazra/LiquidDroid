@@ -27,3 +27,59 @@ test "center and edges" {
     assert lens(2.0) == 0.0
     assert lens(20.0) == 0.0
 }
+
+// Cross-section of a LiquidDroid lens in four interleaved channels.
+// The host interpolates these values at native DPI when constructing the
+// compositor brush. No foreign call runs on the animation frame path.
+fn unit(x: f32) -> f32 {
+    if x < 0.0 { return 0.0 }
+    if x > 1.0 { return 1.0 }
+    x
+}
+
+fn bell(x: f32) -> f32 {
+    let t = unit(1.0 - x*x)
+    t*t
+}
+
+// LiquidDroid lens.wgsl rolloff(). The optical table is constructed once.
+// Avoid assuming libm is present in the Windows dynamic library.
+fn sag(u: f32) -> f32 {
+    let t = unit(u*u)
+    if t == 1.0 { return 1.0 }
+    let area = 1.0 - t
+    let h0 = 1.0
+    let h1 = (h0 + area / h0) * 0.5
+    let h2 = (h1 + area / h1) * 0.5
+    let h3 = (h2 + area / h2) * 0.5
+    let h4 = (h3 + area / h3) * 0.5
+    let h5 = (h4 + area / h4) * 0.5
+    let h6 = (h5 + area / h5) * 0.5
+    let h7 = (h6 + area / h6) * 0.5
+    let h8 = (h7 + area / h7) * 0.5
+    t / (1.0 + h8)
+}
+
+@export("liquid_optics_v1")
+pub fn optics(mut out: [f32]) -> i32 {
+    if out.len != 1028 { return 0 }
+    for i in 0..257 {
+        let z = i.to_f32() / 256.0
+        let u = 1.0 - z
+        out[i*4] = sag(u)
+        out[i*4+1] = bell((z - 0.058) * 8.5)
+        out[i*4+2] = bell((z - 0.24) * 4.2)
+        out[i*4+3] = bell((z - 0.52) * 2.1)
+    }
+    1
+}
+
+test "optical lobes are bounded" {
+    assert sag(1.0) == 1.0
+    assert sag(0.0) == 0.0
+    assert sag(0.8) > 0.3999
+    assert sag(0.8) < 0.4001
+    assert bell(0.0) == 1.0
+    assert bell(-1.0) == 0.0
+    assert bell(1.5) == 0.0
+}
