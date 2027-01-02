@@ -40,7 +40,7 @@ internal fun ControlCenter(home: Home) {
         NotificationSettings(home) { notifications = false }
         return
     }
-    if (home.style.showPlayer && !home.editingTools) ObserveMusic(host.sessions)
+    if (home.style.showPlayer && !home.editingTools && host.interactive && !home.inspecting) ObserveMusic(host.sessions)
     LaunchedEffect(host, lifecycle, home.editingTools) {
         if (home.editingTools) return@LaunchedEffect
         lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {

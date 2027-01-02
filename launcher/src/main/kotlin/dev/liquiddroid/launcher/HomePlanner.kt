@@ -20,7 +20,8 @@ internal data class PlanInspection(val style: Preferences, val panel: Boolean)
 
 @Composable
 internal fun HomePlanner(home: Home, close: () -> Unit) {
-    val style = home.style
+    val snapshot = home.store.snapshot
+    val style = snapshot.preferences
     var guide by rememberSaveable { mutableStateOf(false) }
     var request by rememberSaveable { mutableStateOf("") }
     var error by remember { mutableStateOf<String?>(null) }
@@ -28,12 +29,11 @@ internal fun HomePlanner(home: Home, close: () -> Unit) {
         home.host.apps.orEmpty().map { Target(it.name, it.installation, it.followsHome) }
     }
     // An installation or settings change invalidates a pending confirmation.
-    var proposal by remember(style, apps) { mutableStateOf<Proposal?>(null) }
+    var proposal by remember(snapshot, apps) { mutableStateOf<Proposal?>(null) }
     val focus = LocalFocusManager.current
     val scroll = rememberScrollState()
     val pending = proposal
     LaunchedEffect(pending, error) { if (pending != null || error != null) scroll.scrollTo(0) }
-    val previous = home.undoPlan?.takeIf { it.second == style }
     fun preview(value: String) {
         focus.clearFocus()
         error = null
@@ -66,7 +66,7 @@ internal fun HomePlanner(home: Home, close: () -> Unit) {
             InspectPlan(home, inspection)
             return
         }
-        // An app disappeared or the system changed a preference while inspecting.
+        // An app disappeared or a saved choice changed while inspecting.
         SideEffect { home.inspection = null }
     }
     SettingsColumn(Modifier.fillMaxSize().blockBackground().safeDrawingPadding()
@@ -85,10 +85,8 @@ internal fun HomePlanner(home: Home, close: () -> Unit) {
                     color = Mist, fontSize = 15.sp, lineHeight = 21.sp)
                 PlanField(request, { request = it.take(300); proposal = null; error = null }) { preview(request) }
                 if (request.isNotBlank()) Pill("Preview plan", true) { preview(request) }
-                if (previous != null) Pill("Undo plan") {
-                    home.store.customize(previous.first)
-                    home.undoPlan = null
-                    showHome()
+                if (snapshot.undo != null) Pill("Undo plan") {
+                    if (home.store.undoPlan(snapshot)) showHome()
                 }
                 Text("Try a look", color = Color.White, fontSize = 19.sp, fontWeight = FontWeight.SemiBold,
                     modifier = Modifier.semantics { heading() })
@@ -110,7 +108,7 @@ internal fun HomePlanner(home: Home, close: () -> Unit) {
             } else {
                 Text("Review changes", color = Color.White, fontWeight = FontWeight.SemiBold, fontSize = 19.sp,
                     modifier = Modifier.semantics { heading() })
-                PlanPreview(home, pending.style)
+                PlanPreview(home, home.store.effective(pending.style))
                 HomeGroup {
                     MenuItem("View Home", Glyph.Home) { home.inspection = PlanInspection(pending.style, false) }
                     MenuItem("View Control Center", Glyph.Controls) { home.inspection = PlanInspection(pending.style, true) }
@@ -129,11 +127,9 @@ internal fun HomePlanner(home: Home, close: () -> Unit) {
                 horizontalArrangement = Arrangement.SpaceBetween) {
                 Pill("Edit plan") { proposal = null }
                 if (pending.changes.isNotEmpty()) Pill("Apply plan", true) {
-                    if (home.style == style && home.host.apps.orEmpty().map {
+                    if (home.host.apps.orEmpty().map {
                             Target(it.name, it.installation, it.followsHome)
-                        } == apps) {
-                        home.store.customize(pending.style)
-                        home.undoPlan = style to home.style
+                        } == apps && home.store.applyPlan(snapshot, pending.style)) {
                         showHome()
                     } else error = "Your apps or preferences changed. Preview again."
                 }

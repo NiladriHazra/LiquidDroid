@@ -80,4 +80,5 @@ else
     python3 -B launcher/verify_device.py --serial "$serial" --avd "$name" --install --gallery
     python3 -B -u launcher/smoke.py --serial "$serial" --avd "$name"
     python3 -B launcher/verify_appearance.py --serial "$serial" --avd "$name"
+    PYTHONPATH=launcher python3 -B launcher/tools/check_alerts.py
 fi

@@ -3,6 +3,9 @@ package dev.liquiddroid.launcher
 import android.app.ActivityOptions
 import android.app.role.RoleManager
 import androidx.compose.ui.geometry.Rect
+import android.content.BroadcastReceiver
+import android.content.Context
+import android.content.IntentFilter
 import android.content.ActivityNotFoundException
 import android.content.Intent
 import android.content.pm.LauncherApps
@@ -96,6 +99,11 @@ class HomeActivity : ComponentActivity() {
         override fun onPackageRemoved(name: String, user: UserHandle) {
             if (user != Process.myUserHandle()) return
             store.styleApps(store.style.styling.withoutPackage(name))
+            store.layout?.let { layout ->
+                val removed = (layout.folders.keys + layout.folders.values.flatten())
+                    .filter { it.substringBefore('/') == name }
+                if (removed.isNotEmpty()) store.arrange(removed.fold(layout, Layout::unpin))
+            }
             changed(user)
         }
         override fun onPackageChanged(name: String, user: UserHandle) = changed(user)
@@ -108,8 +116,48 @@ class HomeActivity : ComponentActivity() {
         }
     }
 
+    internal var interactive by mutableStateOf(false)
+        private set
+    internal var wake by mutableIntStateOf(0)
+        private set
+    private var sleeping = false
+    private val display = object : BroadcastReceiver() {
+        override fun onReceive(context: Context, intent: Intent) {
+            if (intent.action == Intent.ACTION_SCREEN_OFF) {
+                sleeping = true
+                interactive = false
+            } else if (lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) {
+                checkDisplay()
+            }
+        }
+    }
+
+    private fun checkDisplay() {
+        interactive = unlocked()
+        if (!interactive) sleeping = true
+        if (interactive && sleeping) {
+            sleeping = false
+            wake++
+        }
+    }
+
+    override fun onPause() {
+        interactive = false
+        super.onPause()
+    }
+
+    override fun onDestroy() {
+        unregisterReceiver(display)
+        super.onDestroy()
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        androidx.core.content.ContextCompat.registerReceiver(this, display, IntentFilter().apply {
+            addAction(Intent.ACTION_SCREEN_OFF)
+            addAction(Intent.ACTION_SCREEN_ON)
+            addAction(Intent.ACTION_USER_PRESENT)
+        }, androidx.core.content.ContextCompat.RECEIVER_NOT_EXPORTED)
         enableEdgeToEdge(SystemBarStyle.dark(0), SystemBarStyle.dark(0))
         // Show the window before waiting for disk or system-server work.
         // Package callbacks are delivered on main only after Store is ready.
@@ -142,6 +190,7 @@ class HomeActivity : ComponentActivity() {
 
     override fun onResume() {
         super.onResume()
+        checkDisplay()
         launch = launch?.copy(returning = true)
         refreshRole()
         if (ready) refresh()

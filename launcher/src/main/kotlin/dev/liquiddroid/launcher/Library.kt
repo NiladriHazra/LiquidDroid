@@ -173,7 +173,8 @@ internal fun AppMenu(home: Home, app: App, visible: Boolean) {
         home.place(app.id, at)
         if (at >= 0 || fromLibrary) home.go(pageOf(at))
     }
-    AppOptions(visible, app.name, { home.menu = null }) {
+    val members = home.layout.folders[app.id]
+    AppOptions(visible, if (members == null) app.name else "Folder", { home.menu = null }) {
         Column(Modifier.fillMaxWidth()) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 AppIcon(app, 52.dp, home.host.icons, preview = true)
@@ -194,7 +195,25 @@ internal fun AppMenu(home: Home, app: App, visible: Boolean) {
                     color = Accent, fontSize = 14.sp, modifier = Modifier.padding(bottom = 6.dp))
             }
             HomeGroup {
-                MenuItem("Open", Glyph.Right) { home.menu = null; home.host.launchApp(app) }
+                if (members != null) {
+                    for (id in listOf(app.id) + members) {
+                        val entry = home.host.apps?.firstOrNull { it.id == id } ?: continue
+                        Row(Modifier.fillMaxWidth().heightIn(min = 58.dp).press {
+                            home.menu = null
+                            home.host.launchApp(entry, slot?.let(home.origins::get))
+                        }.padding(horizontal = 16.dp), verticalAlignment = Alignment.CenterVertically) {
+                            AppIcon(entry, 38.dp, home.host.icons)
+                            Text(entry.name, color = Color.White, modifier = Modifier.padding(start = 12.dp))
+                        }
+                    }
+                    MenuItem("Remove folder", Glyph.Minus) {
+                        home.store.arrange(home.layout.split(app.id))
+                        home.menu = null
+                    }
+                } else {
+                    MenuItem("Open", Glyph.Right) { home.menu = null; home.host.launchApp(app) }
+                    MenuItem("Create folder", Glyph.Plus) { home.edit(app.id, folder = true) }
+                }
                 MenuItem("Move to a position", Glyph.Edit) { home.edit(app.id) }
                 if (slot == null || slot < 0) {
                     MenuItem(if (slot == null) "Add to Home" else "Move to Home", Glyph.Home) {

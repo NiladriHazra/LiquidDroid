@@ -1,4 +1,5 @@
 <resources>
+    <string name="alert_access">Liquid Home · Alerts</string>
     <string name="music_access">Liquid Home · Now Playing</string>
     <string name="app_name">Liquid Home</string>
     <style name="LauncherTheme" parent="android:style/Theme.Material.NoActionBar">
