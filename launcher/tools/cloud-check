@@ -5,13 +5,23 @@ set -euo pipefail
 name=$1
 port=$2
 serial="emulator-$port"
+image='system-images;android-35;google_apis;x86_64'
 case "$name:$port" in
   LiquidHomeCi:5584) [[ $ANDROID_AVD_HOME == "$RUNNER_TEMP/launcher-avd" ]] || exit 2 ;;
+  LiquidHomeUpdates37:5586)
+    [[ $ANDROID_AVD_HOME == "$RUNNER_TEMP/launcher-avd" ]] || exit 2
+    image='system-images;android-37.0;default;x86_64'
+    sdkmanager "$image" >"$RUNNER_TEMP/$name-sdk.log"
+    # The hosted runner can reset the same KVM permission after guest one.
+    if [[ ! -w /dev/kvm ]]; then
+        sudo setfacl -m "u:$(id -un):rw" /dev/kvm
+    fi
+    ;;
   HomePerf35:5592) [[ $ANDROID_AVD_HOME == "$RUNNER_TEMP/home-perf-avd" ]] || exit 2 ;;
   *) exit 2 ;;
 esac
 df -h "$RUNNER_TEMP" | tail -1
-echo no | avdmanager create avd -n "$name" -k 'system-images;android-35;google_apis;x86_64' -d pixel_4
+echo no | avdmanager create avd -n "$name" -k "$image" -d pixel_4
 config="$ANDROID_AVD_HOME/$name.avd/config.ini"
 sed -i -E '/^(hw.lcd.(width|height|density)|skin.(dynamic|name|path)) *=/d' "$config"
 cat >>"$config" <<'PHONE'
@@ -35,8 +45,8 @@ adb start-server
 # stress run on its original driver so timing comparisons stay meaningful.
 # https://developer.android.com/studio/run/emulator-acceleration
 graphics=(-gpu swiftshader)
-if [[ $name == LiquidHomeCi ]]; then graphics=(-gpu lavapipe); fi
-echo "Android 15 renderer: ${graphics[1]}"
+if [[ $name != HomePerf35 ]]; then graphics=(-gpu lavapipe); fi
+echo "$name $image renderer: ${graphics[1]}"
 emulator -avd "$name" -port "$port" -accel on -cores 2 -memory 2560 "${graphics[@]}" \
     -no-boot-anim -no-window -no-snapshot -no-audio -no-metrics -camera-front none -camera-back none \
     >"$RUNNER_TEMP/$name-emulator.log" 2>&1 &
@@ -71,11 +81,41 @@ CHECK
     # Remove only this hosted job's named temporary AVD. Leaving its data
     # image allocated can prevent the second clean phone from booting.
     avdmanager delete avd -n "$name" >/dev/null || status=1
+    # Run the newer framework only after a complete Android 15 suite,
+    # its crash check, shutdown and removal. Never replace a failing gate.
+    if [[ $name == LiquidHomeCi && $status == 0 ]]; then
+        bash "$0" LiquidHomeUpdates37 5586 || status=1
+    fi
     exit "$status"
 }
 trap finish_avd EXIT
 if [[ $name == HomePerf35 ]]; then
     python3 -B -u tools/home-performance/probe.py
+elif [[ $name == LiquidHomeUpdates37 ]]; then
+    PYTHONPATH=launcher:launcher/tools python3 -Bu - <<'VERIFY'
+from verify_device import Device, PACKAGE, Blocked
+from check_alerts import listeners, check_countdown, check_restored
+
+guest = Device("emulator-5586", "LiquidHomeUpdates37")
+guest.ready()
+guest.identify()
+if (guest.shell("getprop", "ro.build.version.sdk") != "37"
+        or guest.shell("settings", "get", "global", "device_provisioned") != "1"):
+    raise Blocked("Expected a provisioned Android 17 guest")
+original = guest.stable_home()
+before = listeners(guest)
+if (any(row.partition("/")[0] == PACKAGE for row in before)
+        or guest.shell("pm", "list", "packages", PACKAGE)):
+    raise Blocked("Expected a new guest")
+print("Android 17 stock Home has stable focus. Installing the tested APK pair.")
+try:
+    guest.install()
+    guest.start()
+    guest.test("homeCountdown")
+    check_countdown(guest, before, original)
+finally:
+    check_restored(guest, before, original)
+VERIFY
 else
     python3 -B launcher/verify_device.py --serial "$serial" --avd "$name" --install --gallery
     python3 -B -u launcher/smoke.py --serial "$serial" --avd "$name"
