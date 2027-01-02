@@ -299,6 +299,9 @@ internal fun LiquidHome(host: HomeActivity) {
     var window by remember { mutableStateOf(IntSize.Zero) }
     val photo = rememberPhoto(style.sky.file)
     val wall = rememberWallpaper(style.sky, window, photo)
+    val field = if (paintProbe == "fit" && wall != null) remember(wall) {
+        WallpaperFrame(android.graphics.Bitmap.createScaledBitmap(wall.bitmap, wall.size.width, wall.size.height, true), wall.window)
+    } else wall
     val pack = rememberIconPack(host, style.iconPack)
     val hasGlass = style.needsGlass && !style.solid
     val lens = rememberOptics(if (hasGlass) wall?.bitmap else null, window)
@@ -401,7 +404,12 @@ internal fun LiquidHome(host: HomeActivity) {
                     .illuminate(light, motionVisible).editDrag(home, window.width),
                 wallpaper = {
                     Box(Modifier.fillMaxSize()
-                        .then(if (source != null) Modifier.runeSource(source) else Modifier).wallpaper(wall))
+                        .then(if (source != null) Modifier.runeSource(source) else Modifier)
+                        .then(when (paintProbe) {
+                            "layer" -> Modifier.graphicsLayer()
+                            "target" -> Modifier.graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }
+                            else -> Modifier
+                        }).wallpaper(field))
                 }
             ) {
                 Box(Modifier.matchParentSize().systemBarShade(style.sky))

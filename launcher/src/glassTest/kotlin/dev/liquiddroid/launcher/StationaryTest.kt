@@ -92,36 +92,36 @@ class StationaryTest {
             val plain = original.copy(styling = Styling(StyleScope.Selected))
             val mixed = original.copy(styling = plain.styling.select(target.installation, true))
             val first = mixed.copy(quiet = true)
-            val other = setOf(HomeSurface.Library)
             val paths = listOf(
-                "plain" to plain, "first" to mixed, "firstStill" to mixed,
-                "motionOff" to first, "motionOn" to mixed, "motionOff2" to first,
-                "reduced" to original.copy(solid = true, quiet = true),
-                "fromReduced" to first, "fromReducedOn" to mixed,
-                "plain2" to plain, "first2" to mixed,
-                "sameMotion" to mixed.copy(showPlayer = !mixed.showPlayer), "sameMotionBack" to mixed,
-                "full" to original, "fromFull" to mixed, "fromFullOff" to first,
-                "plainWithHost" to plain.copy(surfaces = other), "withHost" to mixed.copy(surfaces = other),
-                "withHostOff" to first.copy(surfaces = other), "withoutOther" to first,
-                "solidMixed" to mixed.copy(solid = true), "restored" to mixed, "restoredOff" to first
+                "plain" to plain, "on" to mixed, "setting" to mixed.copy(showPlayer = !mixed.showPlayer),
+                "off" to first, "again" to mixed, "off2" to first
             )
             try {
                 SystemClock.sleep(4800)
                 val reference = read(scenario)
-                var sample = reference
-                var initial: IntArray? = null
-                for ((name, value) in paths) {
-                    scenario.onActivity { store.customize(value) }
-                    SystemClock.sleep(1700)
-                    check(store.style == value)
-                    val frame = read(scenario)
-                    if (name == "first") initial = frame
-                    val base = initial ?: reference
-                    report("stationary $name fromPrevious=${compare(sample, frame)} fromFirst=${compare(base, frame)}")
-                    sample = frame
+                var stock: IntArray? = null
+                for (test in listOf("stock", "flat", "icon", "layer", "target", "fit", "nearest", "mip")) {
+                    scenario.onActivity { paintProbe = test }
+                    var sample = reference
+                    var initial: IntArray? = null
+                    for ((name, value) in paths) {
+                        scenario.onActivity { store.customize(value) }
+                        SystemClock.sleep(1500)
+                        check(store.style == value)
+                        val frame = read(scenario)
+                        if (name == "on") {
+                            initial = frame
+                            if (stock == null) stock = frame
+                            report("stationary $test stock=${compare(requireNotNull(stock), frame)}")
+                        }
+                        if (initial != null) {
+                            report("stationary $test $name diff=${compare(sample, frame)} fromFirst=${compare(initial, frame)}")
+                        }
+                        sample = frame
+                    }
                 }
             } finally {
-                scenario.onActivity { store.customize(original) }
+                scenario.onActivity { paintProbe = "stock"; store.customize(original) }
                 check(store.style == original)
             }
         }

@@ -131,13 +131,22 @@ internal fun wallpaperFrame(sky: Sky, window: IntSize, photo: Bitmap): Wallpaper
     return frame
 }
 
+// Diagnostic only. Never selected outside the hosted fixture.
+internal var paintProbe by mutableStateOf("stock")
+
 internal fun Modifier.wallpaper(frame: WallpaperFrame?) = drawWithCache {
     onDrawBehind { if (frame != null) drawWallpaper(frame, IntOffset.Zero) }
 }
 
 private fun DrawScope.drawWallpaper(frame: WallpaperFrame, position: IntOffset) {
     clipRect {
-        drawImage(frame.image, dstOffset = frame.offset - position, dstSize = frame.size)
+        val q = when (paintProbe) {
+            "nearest" -> androidx.compose.ui.graphics.FilterQuality.None
+            "mip" -> androidx.compose.ui.graphics.FilterQuality.Medium
+            else -> androidx.compose.ui.graphics.FilterQuality.Low
+        }
+        if (paintProbe == "flat") drawRect(Color(0xff9ba8bd))
+        else drawImage(frame.image, dstOffset = frame.offset - position, dstSize = frame.size, filterQuality = q)
     }
 }
 
