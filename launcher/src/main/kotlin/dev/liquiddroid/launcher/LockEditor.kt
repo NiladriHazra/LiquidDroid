@@ -15,6 +15,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.semantics.*
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -38,12 +40,9 @@ internal fun LockEditor(home: Home, close: () -> Unit) {
         SettingsColumn(Modifier.fillMaxSize().safeDrawingPadding().semantics { paneTitle = "Lock preview" }
             .then(if (expanded) Modifier.clearAndSetSemantics {} else Modifier),
             horizontalAlignment = Alignment.CenterHorizontally) {
-            HomeHeader("Lock preview", Modifier.widthIn(max = 860.dp).fillMaxWidth().padding(vertical = 6.dp),
-                navigation = { Pill("Cancel", action = close) }) {
-                Pill("Done", true) {
-                    store.saveLock(draft)
-                    close()
-                }
+            LockActions(close) {
+                store.saveLock(draft)
+                close()
             }
             BoxWithConstraints(Modifier.widthIn(max = 860.dp).fillMaxWidth().weight(1f)
                 .padding(horizontal = 18.dp)) {
@@ -140,6 +139,27 @@ internal fun LockEditor(home: Home, close: () -> Unit) {
             }
         }
         if (expanded) FullGlance(home, draft, preview = true, source = source) { expanded = false }
+    }
+}
+
+// The gallery toolbar centers its title across the navigation slot. A text
+// button's virtual label can then be entirely covered on Android. Keep both
+// Liquid buttons and the heading in disjoint bounds, as in the icon editor.
+@Composable
+private fun LockActions(cancel: () -> Unit, save: () -> Unit) {
+    BoxWithConstraints(Modifier.widthIn(max = 860.dp).fillMaxWidth().padding(vertical = 6.dp)) {
+        val stacked = maxWidth < 332.dp || LocalDensity.current.fontScale > 1.15f
+        if (stacked) {
+            PlainHeader("Lock preview", { Pill("Cancel", action = cancel) },
+                { Pill("Done", true, save) }, stacked = true)
+        } else Row(Modifier.fillMaxWidth().heightIn(min = 54.dp).padding(horizontal = 16.dp),
+            verticalAlignment = Alignment.CenterVertically) {
+            Pill("Cancel", action = cancel)
+            Text("Lock preview", Modifier.weight(1f).padding(horizontal = 6.dp).semantics { heading() },
+                textAlign = TextAlign.Center, fontWeight = FontWeight.SemiBold, fontSize = 17.sp,
+                color = Color.White)
+            Pill("Done", true, save)
+        }
     }
 }
 

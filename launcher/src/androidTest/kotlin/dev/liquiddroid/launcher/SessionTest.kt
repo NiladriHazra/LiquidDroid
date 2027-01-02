@@ -612,6 +612,12 @@ class SessionTest {
                 click("Edit")
                 click("Undo")
                 click("Mono")
+                fun actionBounds(name: String) = android.graphics.Rect().also { area ->
+                    actionOwner(name) { it.isVisibleToUser && it.isClickable && it.isEnabled }.getBoundsInScreen(area)
+                }
+                val cancel = actionBounds("Cancel")
+                val done = actionBounds("Done")
+                assertFalse("Lock actions overlap", android.graphics.Rect.intersects(cancel, done))
                 click("Cancel")
                 visible("Lock preview")
                 assertEquals(initial, Store(host).lockStyle)
