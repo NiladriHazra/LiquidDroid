@@ -1936,8 +1936,8 @@
 -                dim: Color::WHITE.alpha(0.66),
 -                faint: Color::WHITE.alpha(0.48),
 -                card: Color::WHITE.alpha(0.065),
-+                dim: Color::WHITE.alpha(0.86),
-+                faint: Color::WHITE.alpha(0.68),
++                dim: Color::WHITE.alpha(0.90),
++                faint: Color::WHITE.alpha(0.71),
 +                card: Color::WHITE.alpha(0.085),
 @@ -187,2 +188,2 @@
 -                well: Color::WHITE.alpha(0.065),
@@ -1951,8 +1951,8 @@
 -                dim: Color::BLACK.alpha(0.68),
 -                faint: Color::BLACK.alpha(0.56),
 -                card: Color::WHITE.alpha(0.46),
-+                dim: Color::BLACK.alpha(0.80),
-+                faint: Color::BLACK.alpha(0.66),
++                dim: Color::BLACK.alpha(0.85),
++                faint: Color::BLACK.alpha(0.71),
 +                card: Color::WHITE.alpha(0.38),
 --- a/crates/shell/Cargo.toml
 +++ b/crates/shell/Cargo.toml
