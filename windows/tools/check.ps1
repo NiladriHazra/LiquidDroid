@@ -10,6 +10,10 @@ if (Test-Path $dist) { throw "Use a fresh staging folder to avoid shipping stale
 $proof = Join-Path $dist 'evidence'
 New-Item -ItemType Directory -Path $proof -Force | Out-Null
 
+& "$PSScriptRoot/test-check-exits.ps1"
+python -B tools/test_smooth_reference.py
+if ($LASTEXITCODE -ne 0) { throw "Menu comparison tests failed with exit $LASTEXITCODE." }
+
 & $env:BLOOD --version
 if ($LASTEXITCODE -ne 0) { throw "Blood failed with exit $LASTEXITCODE." }
 Push-Location blood/motion

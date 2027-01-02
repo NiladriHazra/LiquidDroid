@@ -4,6 +4,7 @@ The only command run on any shell binary is --render. Clean executables, icon
 layers and build directories stay in the runner's temporary directory. Evidence
 contains app-rendered demo panels and their layout, never a desktop capture.
 """
+from copy import deepcopy
 from pathlib import Path
 import csv
 import hashlib
@@ -98,6 +99,32 @@ EXCEPTIONS = {
 }
 
 
+def layout_matches(key, source, actual):
+    """Predict the permitted reflow using only the clean renderer's geometry."""
+    if key not in EXCEPTIONS:
+        return source == actual
+    remove, add = EXCEPTIONS[key]
+    expected = deepcopy(source)
+    spots = expected["spots"]
+    rows = [i for i, spot in enumerate(spots) if spot["name"] == remove]
+    if len(rows) != 1:
+        return False
+    index = rows[0]
+    if add:
+        # Lock keeps the original rectangle and every other field.
+        spots[index]["name"] = add
+    else:
+        # Menu rows are contiguous. The Search command column uses a
+        # two-pixel gap. Only the rows below this action and the bottom
+        # edge move. Positions, widths, radii and all other hits stay fixed.
+        removed = spots.pop(index)
+        step = removed["at"][3] + (2 if key == "search" else 0)
+        expected["at"][3] -= step
+        for spot in spots[index:]:
+            spot["at"][1] -= step
+    return expected == actual
+
+
 def compare(out):
     def surfaces(which):
         path = out / which / "layout.json"
@@ -115,20 +142,14 @@ def compare(out):
         for key, source in original.items():
             actual = port[key]
             left, right = source["spots"], actual["spots"]
-            old = [item["name"] for item in left]
-            new = [item["name"] for item in right]
             equal = sum(item in right for item in left)
             frame = source["at"] == actual["at"]
             radius = source["radius"] == actual["radius"]
             change = ""
-            ok = left == right and frame and radius
+            ok = layout_matches(key, source, actual)
             if key in EXCEPTIONS:
                 remove, add = EXCEPTIONS[key]
                 change = f"{remove} -> {add or 'removed'}"
-                expected = [add if label == remove else label for label in old]
-                expected = [label for label in expected if label is not None]
-                ok = (old.count(remove) == 1 and expected == new and radius
-                      and all(s["at"][2] > 0 and s["at"][3] > 0 for s in right))
             rows.writerow([key, len(left), len(right), equal, frame, radius, change, "pass" if ok else "fail"])
             if not ok:
                 failures.append(key)
