@@ -86,12 +86,7 @@ impl Plan {
                 if stale() {
                     return None;
                 }
-                let mut field = pixels.clone();
-                field.diffuse(47. * self.density);
-                if stale() {
-                    return None;
-                }
-                Finish::expose(&mut pixels.bgra, &mut thin.bgra, &field.bgra);
+                Finish::expose(&mut pixels.bgra, &mut thin.bgra);
             }
         }
         let controls = thin.map(|thin| Bands {

@@ -60,33 +60,38 @@ impl Finish {
         (p.tint.0.alpha(a), p.tint.1.alpha((a + depth).min(0.97)))
     }
 
-    /// Meter both frosted images against the same, much wider area of
-    /// the wallpaper. Preserve the incident light on a dark screen. On
-    /// bright ones, expose *before* the contrast shoulder so nearby sand
-    /// and its shadows do not all hit the same ceiling. Never touch alpha.
-    pub fn expose(wide: &mut [u8], thin: &mut [u8], field: &[u8]) {
-        debug_assert_eq!(wide.len(), field.len());
-        debug_assert_eq!(thin.len(), field.len());
+    /// Meter the blurred wallpaper once for the display. A moving panel,
+    /// an open menu and the buttons inside it must all see the same light.
+    /// A local estimate erased long shadows in bright photographs.
+    pub fn expose(wide: &mut [u8], thin: &mut [u8]) {
+        debug_assert_eq!(wide.len(), thin.len());
         let luma = |p: &[u8]| p[0] as f32 * 0.0722 + p[1] as f32 * 0.7152 + p[2] as f32 * 0.2126;
-        for ((wide, thin), area) in wide
-            .chunks_exact_mut(4)
-            .zip(thin.chunks_exact_mut(4))
-            .zip(field.chunks_exact(4))
-        {
-            let m = luma(area);
-            let high = m - 41.;
-            if high <= 0. {
-                continue;
-            }
-            let local = m - high * high / (high + 15.);
-            let gain = 1. - 0.23 * (high / 164.).min(1.);
-            for point in [wide, thin] {
-                let light = luma(point);
-                let level = (local + gain * (light - m)).clamp(0.1 * light, light);
-                let sat = (level / light.max(1.)).max(0.62);
-                for c in &mut point[..3] {
-                    *c = (level + (*c as f32 - light) * sat + 0.5) as u8;
-                }
+        let total: f64 = wide.chunks_exact(4).map(|p| luma(p) as f64).sum();
+        let mean = (total / (wide.len() / 4).max(1) as f64) as f32;
+        if mean <= 41. {
+            return;
+        }
+
+        // Keep some slope even on a uniformly bright desktop. The shoulder
+        // in grade() then has room for detail both above and below the mean.
+        let high = mean - 41.;
+        let amount = high / (high + 6.);
+        let target = mean - 0.98 * high * amount;
+        let toe = 0.14 + 0.22 * ((170. - mean) / 68.).clamp(0., 1.);
+        let width2 = 20. * 20. * amount;
+        // Smooth positive part f(x) = (x + sqrt(x*x + width2)) / 2.
+        // Its inverse at the desired midpoint keeps uniform greys in order
+        // as the shadow slope changes. The toe also bounds the dark end.
+        let center = (target - toe * mean) / (1. - toe);
+        let offset = mean - center + 0.25 * width2 / center;
+        for point in wide.chunks_exact_mut(4).chain(thin.chunks_exact_mut(4)) {
+            let light = luma(point);
+            let d = light - offset;
+            let shoulder = 0.5 * (d + (d * d + width2).sqrt());
+            let level = (toe * light + (1. - toe) * shoulder).min(light);
+            let sat = (level / light.max(1.)).max(0.51);
+            for c in &mut point[..3] {
+                *c = (level + (*c as f32 - light) * sat + 0.5) as u8;
             }
         }
     }
@@ -236,25 +241,67 @@ fn liquid_regular_keeps_dark_wallpaper_detail_at_default_tint() {
 
 #[test]
 fn liquid_sunlit_wallpaper_retains_local_detail_under_dark_glass() {
-    let field = [185, 185, 185, 255].repeat(256);
-    let mut wide = (0..=255).flat_map(|v| [v, v, v, 255]).collect::<Vec<u8>>();
-    let original = wide.clone();
-    let mut thin = wide.clone();
-    Finish::expose(&mut wide, &mut thin, &field);
-    assert_eq!(wide, thin);
+    let ramp = |start, end| {
+        (start..=end)
+            .flat_map(|v| [v, v, v, 255])
+            .collect::<Vec<u8>>()
+    };
+    // Mean 185 with large, *constant* width bands. Local metering used to
+    // render the two sides nearly identically, even on a wide display.
+    let mut wide = [
+        [165, 165, 165, 255].repeat(512),
+        [205, 205, 205, 255].repeat(512),
+    ]
+    .concat();
+    let mut thin = ramp(0, 255).repeat(4);
+    Finish::expose(&mut wide, &mut thin);
+    assert_eq!(&wide[..4], &thin[4 * 165..4 * 166]);
+    assert_eq!(&wide[512 * 4..513 * 4], &thin[4 * 205..4 * 206]);
     Finish::Regular.grade(&mut wide, true);
-    for px in wide.chunks_exact(4) {
+    Finish::Regular.grade(&mut thin, true);
+    assert!(wide[512 * 4] - wide[0] >= 10);
+    let mut last = 0;
+    for px in thin[..256 * 4].chunks_exact(4) {
         assert!(px[0] == px[1] && px[1] == px[2] && px[3] == 255);
+        assert!(px[0] >= last);
+        last = px[0];
     }
-    assert!(
-        wide.chunks_exact(4)
-            .zip(wide.chunks_exact(4).skip(1))
-            .all(|(a, b)| a[0] <= b[0])
-    );
-    assert!(wide[4 * 205] - wide[4 * 165] >= 10);
-    let mut wide = original.clone();
-    Finish::expose(&mut wide, &mut thin, &[30, 30, 30, 255].repeat(256));
-    assert_eq!(wide, original);
+    let mut dark = [30, 30, 30, 255].repeat(256);
+    let mut thin = ramp(0, 255);
+    Finish::expose(&mut dark, &mut thin);
+    assert_eq!(thin, ramp(0, 255));
+}
+
+#[test]
+fn liquid_uniform_wallpaper_keeps_its_tone_order() {
+    let mut last = 0;
+    let mut levels = [0; 256];
+    for gray in 0..=255u8 {
+        let mut wide = [gray, gray, gray, 255];
+        let mut thin = wide;
+        Finish::expose(&mut wide, &mut thin);
+        assert_eq!(wide, thin);
+        assert!(wide[0] >= last && wide[0] <= gray && wide[3] == 255);
+        last = wide[0];
+        levels[gray as usize] = last;
+    }
+    assert_eq!(levels[41], 41);
+    assert!(levels[255] > levels[128]);
+}
+
+#[test]
+fn liquid_low_contrast_bands_survive_default_dark_glass() {
+    use smooth_shapes::color::rgb;
+    let p = Palette::new(true, rgb(0x146de6), 0.48);
+    let dye = Finish::Regular.tint(&p).1;
+    for (lo, hi, min) in [(32, 52, 10.), (150, 200, 14.), (185, 225, 10.)] {
+        let mut wide = [lo, lo, lo, 255, hi, hi, hi, 255];
+        let mut thin = wide;
+        Finish::expose(&mut wide, &mut thin);
+        Finish::Regular.grade(&mut wide, true);
+        let span = (wide[4] - wide[0]) as f32 * (1. - dye.a);
+        assert!(span >= min, "{lo}..{hi} span {span}");
+    }
 }
 
 #[test]
