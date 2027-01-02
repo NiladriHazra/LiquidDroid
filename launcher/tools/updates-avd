@@ -1,0 +1,116 @@
+#!/usr/bin/env bash
+# Additional Android 16 verification on the single-use hosted runner.
+# The original Android 15 suite still runs on its own named AVD.
+set -euo pipefail
+[[ ${GITHUB_ACTIONS:-} == true && ${RUNNER_ENVIRONMENT:-} == github-hosted && -n ${RUNNER_TEMP:-} &&
+    ${ANDROID_AVD_HOME:-} == "$RUNNER_TEMP/launcher-avd" ]] || exit 2
+api=$1
+case $api in
+    36)   name=LiquidHomeUpdates36;  port=5586 ;;
+    36.1) name=LiquidHomeUpdates361; port=5588 ;;
+    *) exit 2 ;;
+esac
+image="system-images;android-$api;google_apis;x86_64"
+sdkmanager "$image" >"$RUNNER_TEMP/$name-sdk.log"
+echo no | avdmanager create avd -n "$name" -k "$image" -d pixel_4
+# Keep the image's stock Pixel 4 screen for the boot measurement.
+# This check exercises no layout assumptions or pixel coordinate taps.
+# The hosted runner can reset /dev/kvm when the previous guest exits.
+# Repeat launcher.yml's per-runner, per-user permission check for each VM.
+if [[ ! -w /dev/kvm ]]; then
+    sudo setfacl -m "u:$(id -un):rw" /dev/kvm
+fi
+emulator -accel-check
+echo "Testing Android API $api on $name, factory Pixel 4 profile"
+emulator -avd "$name" -port "$port" -accel on -cores 2 -memory 3584 -gpu swiftshader \
+    -no-boot-anim -no-window -no-snapshot -no-audio -no-metrics -camera-front none -camera-back none \
+    >"$RUNNER_TEMP/$name-emulator.log" 2>&1 &
+pid=$!
+cleanup() {
+    status=$?
+    trap - EXIT
+    grep -Eio 'boot completed in [0-9]+ ms|insufficient (disk )?space|KVM is required|out of memory|no space left on device|unknown AVD name' \
+        "$RUNNER_TEMP/$name-emulator.log" | sort -u || true
+    kill "$pid" 2>/dev/null || true
+    wait "$pid" || true
+    avdmanager delete avd -n "$name" >/dev/null || status=1
+    exit "$status"
+}
+trap cleanup EXIT
+PYTHONPATH=launcher:launcher/tools python3 -Bu - "$api" <<'CHECK'
+import sys, time, re, subprocess
+from verify_device import Device, PACKAGE, Blocked, launcher_failures
+from check_alerts import check_countdown, check_restored, listeners
+
+avd = Device(*{
+    "36": ("emulator-5586", "LiquidHomeUpdates36"),
+    "36.1": ("emulator-5588", "LiquidHomeUpdates361"),
+}[sys.argv[1]])
+avd.run("wait-for-device", timeout=120)
+avd.identify()
+if avd.shell("getprop", "ro.build.version.sdk") != "36":
+    raise Blocked("Expected Android 16")
+# This is read-only preflight. Android can restart system_server
+# just after sys.boot_completed. A dead Binder returns -EPIPE (224).
+# Require a stable server and repeat the complete stock Home check.
+# Do not retry an installation, permission operation or gesture.
+def stock_home(device):
+    deadline = time.monotonic() + 260
+    previous = None
+    while time.monotonic() < deadline:
+        device.identify()
+        try:
+            if device.shell("getprop", "sys.boot_completed") == "1":
+                if device.shell("am", "get-current-user") != "0":
+                    raise Blocked("Requires primary user")
+                users = device.shell("dumpsys", "user")
+                owner = re.search(r"UserInfo\{0:.*?(?=UserInfo\{\d+:|\Z)", users, re.S)
+                ready = bool(owner and "RUNNING_UNLOCKED" in owner.group())
+                setup = device.shell("settings", "get", "secure", "user_setup_complete") == "1"
+                provisioned = device.shell("settings", "get", "global", "device_provisioned") == "1"
+                flags = (ready, setup, provisioned)
+                if flags != previous:
+                    print("Android unlocked, setup, provisioned", flags)
+                    previous = flags
+                if all(flags):
+                    service = device.shell("pidof", "system_server")
+                    if service.isdigit():
+                        identity = device.stable_home()
+                        if service == device.shell("pidof", "system_server"):
+                            device.identify()
+                            return identity
+                        print("Android services restarted before installation")
+        except subprocess.CalledProcessError as error:
+            if error.returncode != 224:
+                raise
+            print("Android service disconnected before installation. Waiting for stock Home.")
+        time.sleep(4)
+    raise Blocked("Stock Home not stable. No input or installation attempted.")
+
+
+try:
+    original = stock_home(avd)
+except Exception:
+    # A disposable, pre-install guest only. Emit counts, never raw logs.
+    trace = avd.run("logcat", "-b", "crash", "-d", "-v", "raw")
+    print("Pre-install Android fatal errors", trace.count("FATAL EXCEPTION"),
+          "system failures", trace.count("IN SYSTEM PROCESS"), "native faults", trace.count("Fatal signal"))
+    raise
+before = listeners(avd)
+if any(row.partition("/")[0] == PACKAGE for row in before) or avd.shell("pm", "list", "packages", PACKAGE):
+    raise Blocked("Requires a fresh AVD")
+try:
+    avd.install()
+    avd.start()
+    avd.test("homeCountdown")
+    check_countdown(avd, before, original)
+finally:
+    check_restored(avd, before, original)
+    avd.identify()
+    events = avd.run("logcat", "-b", "events", "-d", "-v", "brief", "am_anr:I", "am_crash:I", "*:S")
+    trace = avd.run("logcat", "-b", "crash", "-d", "-v", "raw")
+    failed, report = launcher_failures(events, trace)
+    print(*report, sep="\n")
+    if failed:
+        raise AssertionError("Failure in Home")
+CHECK

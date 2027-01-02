@@ -10,6 +10,17 @@ case "$name:$port" in
   HomePerf35:5592) [[ $ANDROID_AVD_HOME == "$RUNNER_TEMP/home-perf-avd" ]] || exit 2 ;;
   *) exit 2 ;;
 esac
+if [[ $name == LiquidHomeCi ]]; then
+    export ADB_LOCAL_TRANSPORT_MAX_PORT=5593
+    adb start-server
+    result=0
+    # 16.0 and 15 have passed separately. Keep time for a complete
+    # 16.1 boot and the unmodified 15 suite on distinct new guests.
+    bash launcher/tools/updates-avd 36.1 || result=1
+    if [[ ! -w /dev/kvm ]]; then
+        sudo setfacl -m "u:$(id -un):rw" /dev/kvm
+    fi
+fi
 df -h "$RUNNER_TEMP" | tail -1
 echo no | avdmanager create avd -n "$name" -k 'system-images;android-35;google_apis;x86_64' -d pixel_4
 config="$ANDROID_AVD_HOME/$name.avd/config.ini"
@@ -82,3 +93,4 @@ else
     python3 -B launcher/verify_appearance.py --serial "$serial" --avd "$name"
     PYTHONPATH=launcher python3 -B launcher/tools/check_alerts.py
 fi
+exit "${result:-0}"
