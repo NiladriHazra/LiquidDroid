@@ -1,5 +1,6 @@
 package dev.liquiddroid.launcher
 
+import android.content.Intent
 import android.content.pm.ActivityInfo
 import android.content.res.Configuration
 import android.graphics.Bitmap
@@ -683,7 +684,14 @@ class SessionTest {
     }
 
     private fun verifyClock() {
-        ActivityScenario.launch(HomeActivity::class.java).use { scenario ->
+        // ActivityScenario observes lifecycle events only for the launch intent's
+        // action and categories. HomeActivity retains each new intent. Start the
+        // explicit component as HOME so a second HOME stays in this scenario.
+        val launch = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME)
+            .setClass(device.targetContext, HomeActivity::class.java)
+            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        val clock = ActivityScenario.launch<HomeActivity>(launch)
+        clock.use { scenario ->
             visible("Search App Library")
             val widths = ClockWidths()
             scenario.onActivity { widths.install(it) }
@@ -757,9 +765,14 @@ class SessionTest {
                 visible("Test Home")
                 scenario.onActivity { charge.summary(it) }
             } finally {
-                scenario.onActivity { it.store.saveLock(previous) }
+                scenario.onActivity {
+                    it.store.saveLock(previous)
+                    assertEquals(previous, Store(it).lockStyle)
+                }
             }
         }
+        assertEquals(androidx.lifecycle.Lifecycle.State.DESTROYED, clock.state)
+        report("Landscape Home closed and previous scene restored")
     }
 
     @Test fun planHome() {

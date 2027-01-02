@@ -99,9 +99,13 @@ internal class ChargeCheck {
 
     fun pressHome(host: HomeActivity) {
         assertTrue(charging && home.glance)
-        val intent = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME)
-            .setClass(host, HomeActivity::class.java)
-        InstrumentationRegistry.getInstrumentation().callActivityOnNewIntent(host, intent)
+        val launch = host.intent
+        assertEquals(Intent.ACTION_MAIN, launch.action)
+        assertTrue(launch.hasCategory(Intent.CATEGORY_HOME))
+        val presses = host.homePress
+        InstrumentationRegistry.getInstrumentation().callActivityOnNewIntent(host, Intent(launch))
+        assertEquals(presses + 1, host.homePress)
+        assertTrue(launch.filterEquals(host.intent))
     }
 
     fun verifyHome(host: HomeActivity) {
