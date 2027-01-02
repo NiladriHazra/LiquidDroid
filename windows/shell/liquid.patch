@@ -3297,22 +3297,26 @@
 @@ -199 +199 @@
 -                        views::day(&mut ui);
 +                        views::secondary(&mut ui, w);
-@@ -461,0 +462,3 @@
+@@ -210 +210,2 @@
+-                    soft_edges(cx.gfx, l, &self.scroller.cast()?, top, self.area.h * k, self.total * k, 26.0 * k)?;
++                    let fade = if matches!(w, What::Settings(_)) && cx.ctx.h < 510. { 8. } else { 26. };
++                    soft_edges(cx.gfx, l, &self.scroller.cast()?, top, self.area.h * k, self.total * k, fade * k)?;
+@@ -461,0 +463,3 @@
 +    meters: crate::controls::Meters,
 +    viewport: Option<crate::viewport::Scroll>,
 +    visible: Rect,
-@@ -498,0 +502,3 @@
+@@ -498,0 +503,3 @@
 +            meters: Default::default(),
 +            viewport: None,
 +            visible: Rect::default(),
-@@ -579,2 +585,4 @@
+@@ -579,2 +586,4 @@
 -        let p = px(at, k);
 -        if (p.w, p.h) != (self.size.w, self.size.h) {
 +        let visible = px(at, k);
 +        let height = crate::viewport::height(cx.st, cx.ctx, w, at.h);
 +        let p = px(Rect { h: height, ..at }, k);
 +        if (p.w, p.h, visible.h) != (self.size.w, self.size.h, self.visible.h) {
-@@ -582,2 +590,10 @@
+@@ -582,2 +591,10 @@
 -            glass.pin(&self.root, p.w, p.h)?;
 -            glass.pin(&self.above, p.w, p.h)?;
 +            self.visible = visible;
@@ -3325,16 +3329,16 @@
 +                glass.pin(&self.root, p.w, p.h)?;
 +                glass.pin(&self.above, p.w, p.h)?;
 +            }
-@@ -599 +615,3 @@
+@@ -599 +616,3 @@
 -        self.chrome.paint(at.w, at.h, k, |p| {
 +        let light = glass.source(p);
 +        self.chrome.paint(at.w, height, k, |p| {
 +            p.light = light;
-@@ -600,0 +619 @@
+@@ -600,0 +620 @@
 +            ui.retain_levels = matches!(w, What::Quick(crate::state::Quick::Main));
-@@ -604,0 +624 @@
+@@ -604,0 +625 @@
 +        self.meters.layout(cx, &self.root, &self.chrome, glass, at, w, &mut self.out)?;
-@@ -929,2 +949,15 @@
+@@ -929,2 +950,15 @@
 -            let (by, on) = if at.is_some() { (2.0 * k, cx.motion.feedback()) } else { (0.0, cx.motion.bounce()) };
 -            f.squeeze(by, on)?;
 +            if cx.motion.reduced {
@@ -3352,9 +3356,9 @@
 +                let (by, on) = if at.is_some() { (2.0 * k, cx.motion.feedback()) } else { (0.0, cx.motion.bounce()) };
 +                f.squeeze(by, on)?;
 +            }
-@@ -932,0 +966 @@
+@@ -932,0 +967 @@
 +        let at = self.in_page(at);
-@@ -963,0 +998,9 @@
+@@ -963,0 +999,9 @@
 +    fn offset(&self) -> f32 {
 +        self.viewport.as_ref().map_or(0., |v| v.y())
 +    }
@@ -3364,17 +3368,17 @@
 +    pub fn on_calendar(&self, at: Option<(f32,f32)>) -> bool {
 +        self.out.leaves.zip(self.in_page(at)).is_some_and(|(r, (x, y))| r.contains(x, y))
 +    }
-@@ -965,0 +1009 @@
+@@ -965,0 +1010 @@
 +        let y = y + self.offset();
-@@ -975,0 +1020 @@
+@@ -975,0 +1021 @@
 +        let y = y + self.offset();
-@@ -991 +1036 @@
+@@ -991 +1037 @@
 -        Some(self.part(p).map_or(r, |b| r.offset(b.area.x, b.area.y - b.scroll)))
 +        Some(self.part(p).map_or(r, |b| r.offset(b.area.x, b.area.y - b.scroll)).offset(0., -self.offset()))
-@@ -994,0 +1040,2 @@
+@@ -994,0 +1041,2 @@
 +        if self.viewport.as_ref().is_some_and(|v| !v.shown(r)) { return false; }
 +        let r = r.offset(0., self.offset());
-@@ -1001 +1048,6 @@
+@@ -1001 +1049,6 @@
 -        for (b, place) in [(&self.body, Place::Body as fn(usize) -> Place), (&self.day, Place::Day)] {
 +        let mut lists = [(&self.body, Place::Body as fn(usize) -> Place), (&self.day, Place::Day)];
 +        // On short settings sheets the navigation has its own scroll area.
@@ -3382,13 +3386,13 @@
 +            lists.reverse();
 +        }
 +        for (b, place) in lists {
-@@ -1016 +1068 @@
+@@ -1016 +1069 @@
 -        })
 +        }).map(|(r,q)| (r.offset(0., -self.offset()),q))
-@@ -1023 +1075 @@
+@@ -1023 +1076 @@
 -        })
 +        }).map(|r| r.offset(0., -self.offset()))
-@@ -1096 +1148,6 @@
+@@ -1096 +1149,6 @@
 -        }
 +        }?;
 +        let local = self.part(p).map_or(r, |b| r.offset(b.area.x, b.area.y - b.scroll));
@@ -3396,7 +3400,7 @@
 +            v.show(local)?;
 +        }
 +        Ok(())
-@@ -1123,0 +1181,8 @@
+@@ -1123,0 +1182,8 @@
 +        let at = self.in_page(at);
 +        if self.viewport.as_ref().is_some_and(|v| v.active()) {
 +            if let Some(b) = self.list(at).filter(|b| at.is_some_and(|(x,y)| b.area.contains(x,y))) {
@@ -3405,7 +3409,7 @@
 +            }
 +            return self.viewport.as_mut().unwrap().wheel(turn, spring);
 +        }
-@@ -1134,0 +1200,12 @@
+@@ -1134,0 +1201,12 @@
 +        let at = self.in_page(at);
 +        if self.viewport.as_ref().is_some_and(|v| v.active()) {
 +            if let Some(b) = self.list(at).filter(|b| at.is_some_and(|(x,y)| b.area.contains(x,y))) {
@@ -3418,16 +3422,16 @@
 +            }
 +            return self.viewport.as_mut().unwrap().finger(cx, does);
 +        }
-@@ -1143,0 +1221 @@
+@@ -1143,0 +1222 @@
 +        let y = y + self.offset();
-@@ -1157,0 +1236 @@
+@@ -1157,0 +1237 @@
 +        let top = top + self.offset();
-@@ -1179,0 +1259,4 @@
+@@ -1179,0 +1260,4 @@
 +        if let Some(v) = &self.viewport {
 +            let _ = glass.content.Children().and_then(|c| c.Remove(&v.anchor));
 +            return;
 +        }
-@@ -1254,0 +1338,8 @@
+@@ -1254,0 +1339,8 @@
 +    /// Do not re-rasterize the destination lens on every captured move.
 +    /// The next ordinary update resolves it at the actual stopping point.
 +    pub fn drag_to(&mut self, cx: &Cx, r: Rect) -> Result<()> {
@@ -3436,18 +3440,18 @@
 +        Ok(())
 +    }
 +
-@@ -1266 +1357 @@
+@@ -1266 +1358 @@
 -        let sized = (px(r, cx.scale).w, px(r, cx.scale).h) != (self.page.size.w, self.page.size.h);
 +        let sized = (px(r, cx.scale).w, px(r, cx.scale).h) != (self.page.visible.w, self.page.visible.h);
-@@ -1282,0 +1374 @@
+@@ -1282,0 +1375 @@
 +                    next.visible = next.size;
-@@ -1299 +1391,4 @@
+@@ -1299 +1392,4 @@
 -            self.page.paint(cx, &self.glass, what, r, false)?;
 +            let partial = !sized && !other && r == self.rect && dirty & views::topics(what) == views::topic::LEVEL;
 +            if !partial || !self.page.meters.refresh(cx, &self.glass, r, &mut self.page.out, false)? {
 +                self.page.paint(cx, &self.glass, what, r, false)?;
 +            }
-@@ -1316,0 +1412,3 @@
+@@ -1316,0 +1413,3 @@
 +        }
 +        if let Some(v) = &mut next.viewport {
 +            v.go(self.page.offset(), None)?;
@@ -3731,7 +3735,19 @@
 +        ui.out.day = Some((nav, pitch * Page::ALL.len() as f32));
 +    } else {
 +        destinations(ui, p, nav, step, false);
-@@ -175 +194,9 @@
+@@ -74 +93,4 @@
+-    let mut a = a.inset(26.0, 16.0);
++    // At 150% on a short work area, keep both the theme and source
++    // rows readable above the fold without shrinking the buttons.
++    let short = a.h < 290.;
++    let mut a = a.inset(if short { 16. } else { 26. }, 16.);
+@@ -78 +100 @@
+-    a.cut_top(8.0);
++    if !short { a.cut_top(8.); }
+@@ -135 +157 @@
+-        self.a.cut_top(8.0);
++        self.a.cut_top(if self.ui.ctx.h < 380. { 2. } else { 8. });
+@@ -175 +197,9 @@
 -        let r = self.a.cut_top(if sub.is_empty() { 50.0 } else { 62.0 }).inset(0.0, 3.0);
 +        let full = self.a.w - 2. * ROW_PAD;
 +        let beside = full - ctl - 14.;
@@ -3742,11 +3758,11 @@
 +        let lines = if wrap { self.ui.p.height(sub, 12., 400, width).ceil().max(18.) } else { 18. };
 +        let words = if sub.is_empty() { 50. } else { 44. + lines };
 +        let r = self.a.cut_top(words + if below { 40. } else { 0. }).inset(0., 3.);
-@@ -182 +209,2 @@
+@@ -182 +212,2 @@
 -        let w = q.w - ctl - 14.0;
 +        let q = rect(q.x, q.y, q.w, words - 6.);
 +        let w = width;
-@@ -187,3 +215,6 @@
+@@ -187,3 +218,6 @@
 -            self.ui.text(sub, rect(q.x, q.y + 29.0, w, 18.0), 12.0, 400, if warn { c.warn } else { c.faint });
 -        }
 -        Some(r)
@@ -3756,9 +3772,9 @@
 +            else { self.ui.text(sub, label, 12., 400, ink); }
 +        }
 +        Some(if below { rect(r.x, r.bottom() - 48., r.w, 40.) } else { r })
-@@ -352,0 +384 @@
+@@ -352,0 +387 @@
 +            "look.audio_levels",
-@@ -547,5 +579,6 @@
+@@ -547,5 +582,6 @@
 -    if !st.installed {
 -        l.button(tr("Install Smooth"), tr("Copies it to your programs and adds it to Start and to Installed apps"), tr("Install"), Act::Install);
 -    }
@@ -3770,20 +3786,20 @@
 +    } else {
 +        l.button(tr("Windows taskbar"), tr("Preview keeps Explorer running"), tr("Settings"), Act::Url("ms-settings:taskbar".into()));
 +    }
-@@ -577,0 +611 @@
+@@ -577,0 +614 @@
 +            let source = if cfg.look.glass == Glass::Clear { Glass::Wallpaper } else { cfg.look.glass };
-@@ -581 +615 @@
+@@ -581 +618 @@
 -                picks!(cfg.look.glass, look.glass; tr("Live") => Glass::Live, tr("Wallpaper") => Glass::Wallpaper, tr("Solid") => Glass::Solid),
 +                picks!(source, look.glass; tr("Live") => Glass::Live, tr("Wallpaper") => Glass::Wallpaper, tr("Solid") => Glass::Solid),
-@@ -610,0 +645,5 @@
+@@ -610,0 +648,5 @@
 +    if own && st.look.transparency && matches!(cfg.look.glass,Glass::Wallpaper | Glass::Clear) {
 +        l.toggle(tr("Clear"), tr("Keep more detail in the wallpaper"), cfg.look.glass == Glass::Clear, |c| {
 +            c.look.glass = if c.look.glass == Glass::Clear { Glass::Wallpaper } else { Glass::Clear };
 +        });
 +    }
-@@ -621,0 +661 @@
+@@ -621,0 +664 @@
 +    l.toggle("Audio visualizer", "Sample playback levels when the waveform is visible", cfg.look.audio_levels, |c| c.look.audio_levels ^= true);
-@@ -823,5 +863,2 @@
+@@ -823,5 +866,2 @@
 -    l.button(tr("Tray icons"), "", tr("Choose"), Act::Open(What::Quick(Quick::Tray)));
 -    l.toggle(tr("An arrow for the other tray icons"), tr("Opens them next to the bar instead of in quick settings"), cfg.bar.tray_arrow, |c| {
 -        c.bar.tray_arrow ^= true;
@@ -3791,12 +3807,12 @@
 -    });
 +    // Explorer is the only owner of the notification area in this build.
 +    l.button(tr("Tray icons"), tr("Windows taskbar"), tr("Choose"), Act::Url("ms-settings:taskbar".into()));
-@@ -1161 +1198 @@
+@@ -1161 +1201 @@
 -        l.toggle(tr("When a window or a tray icon flashes"), tr("Some messengers do nothing else when somebody writes"), cfg.alerts.flashing, |c| c.alerts.flashing ^= true);
 +        l.toggle(tr("When a window flashes"), tr("Some messengers do nothing else when somebody writes"), cfg.alerts.flashing, |c| c.alerts.flashing ^= true);
-@@ -1193 +1229,0 @@
+@@ -1193 +1232,0 @@
 -        ("Ctrl + ↵", tr("Open a result as administrator")),
-@@ -1239,11 +1275,3 @@
+@@ -1239,11 +1278,3 @@
 -    let (now, sub) = match (cfg.ai.claude, st.claude_ready, st.found.claude) {
 -        (true, true, _) => (Claude::Code, tr("Connected: limits update while you use it")),
 -        (true, _, true) => (Claude::App, tr("Claude Code also tells when limits start over")),
@@ -3811,10 +3827,10 @@
 +    let now = if cfg.ai.ask_claude { Claude::Code } else if cfg.ai.claude { Claude::App } else { Claude::Off };
 +    let ways = [(tr("Off"), Claude::Off), (tr("App"), Claude::App), ("Claude Code", Claude::Code)];
 +    l.choose("Claude", tr("Usage limits"), &ways.into_iter().map(|(n, c)| (n.to_string(), now == c, Act::Claude(c))).collect::<Vec<_>>());
-@@ -1375,2 +1402,0 @@
+@@ -1375,2 +1405,0 @@
 -    let st = l.ui.st;
 -    let cfg = &st.cfg;
-@@ -1378,14 +1404,4 @@
+@@ -1378,14 +1407,4 @@
 -    let u = &st.update;
 -    let title = format!("{} {}", tr("Version"), Version::own());
 -    let last = || u.looked.map_or(String::new(), |t| tr("looked at {}").replace("{}", &st.clock(minutes(t))));
@@ -3833,7 +3849,7 @@
 +    l.button(&title, tr("Smooth contributors · GPL-3.0-only"), tr("Source"), Act::Url("https://github.com/fursonek/smooth/tree/ab01cff09f4b0603bb0640538bc5282001fb2d7b".into()));
 +    l.button(smooth_core::APP, tr("LiquidDroid · GPL-3.0-only"), tr("Source"), Act::Url("https://github.com/NiladriHazra/LiquidDroid/tree/main/windows/shell".into()));
 +    l.button(tr("Quit"), tr("Return control to Windows"), tr("Quit"), Act::Quit);
-@@ -1445,0 +1462,11 @@
+@@ -1445,0 +1465,11 @@
 +    #[test]
 +    fn appearance_reset_turns_off_the_visualizer_without_touching_privacy() {
 +        let mut cfg = Config::default();
