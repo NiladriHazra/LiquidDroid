@@ -1334,14 +1334,18 @@
 +    #[test]
 --- a/crates/platform/src/keys.rs
 +++ b/crates/platform/src/keys.rs
-@@ -494,4 +493,0 @@
+@@ -68,0 +69,5 @@
++// Only the shell thread arms the hook, after a successful rendezvous.
++static ARMED: AtomicBool = AtomicBool::new(false);
++pub fn active() -> bool {
++    ARMED.load(Relaxed) && THREAD.load(Relaxed) != 0
++}
+@@ -494,4 +498,0 @@
 -/// Press Ctrl+Esc for the user. False if Windows did not take it.
 -pub(crate) fn ctrl_esc() -> bool {
 -    unsafe { SendInput(&[press(VK_CONTROL, false), press(VK_ESCAPE, false), press(VK_ESCAPE, true), press(VK_CONTROL, true)], size_of::<INPUT>() as i32) == 4 }
 -}
-@@ -502,23 +497,0 @@
--    }
--}
+@@ -504,23 +504,0 @@
 -/// The right to come to the front a moment later, when a program that runs as administrator may be there: Windows takes no
 -/// input from us then. It lets whoever's hotkey is pressed come forward, so one is pressed that is on no keyboard.
 -pub struct Right;
@@ -1363,6 +1367,38 @@
 -        for id in [1, 2] {
 -            let _ = unsafe { UnregisterHotKey(None, id) };
 -        }
+-    }
+-}
+@@ -540 +518 @@
+-        if code == HC_ACTION as i32 {
++        if code == HC_ACTION as i32 && active() {
+@@ -648 +626,3 @@
+-    let (tx, rx) = std::sync::mpsc::channel();
++    // A worker starting after the timeout must unhook without handling input.
++    ARMED.store(false, Relaxed);
++    let (tx, rx) = std::sync::mpsc::sync_channel(0);
+@@ -652,3 +631,0 @@
+-        let Ok(h) = SetWindowsHookExW(WH_KEYBOARD_LL, Some(hook), None, 0) else { return };
+-        THREAD.store(GetCurrentThreadId(), Relaxed);
+-        let _ = tx.send(());
+@@ -656,2 +633,8 @@
+-        while GetMessageW(&mut m, None, 0, 0).as_bool() {}
+-        let _ = UnhookWindowsHookEx(h);
++        let _ = PeekMessageW(&mut m, None, 0, 0, PM_NOREMOVE);
++        if THREAD.compare_exchange(0, GetCurrentThreadId(), Relaxed, Relaxed).is_err() { return; }
++        if let Ok(h) = SetWindowsHookExW(WH_KEYBOARD_LL, Some(hook), None, 0) {
++            if tx.send(()).is_ok() {
++                while GetMessageW(&mut m, None, 0, 0).0 > 0 {}
++            }
++            let _ = UnhookWindowsHookEx(h);
++        }
+@@ -660 +643,3 @@
+-    let _ = rx.recv_timeout(std::time::Duration::from_secs(2));
++    if rx.recv_timeout(std::time::Duration::from_secs(2)).is_ok() {
++        ARMED.store(true, Relaxed);
++    }
+@@ -663,0 +649 @@
++    ARMED.store(false, Relaxed);
 --- a/crates/platform/src/lib.rs
 +++ b/crates/platform/src/lib.rs
 @@ -8,0 +9,3 @@
@@ -2204,31 +2240,38 @@
 @@ -18 +22 @@
 -    Agents, AppsAs, AppsOn, Backing, Config, Corner, DiskShows, Edge, Glass, GpuShows, Hide, Island, MotionSpeed, MotionStyle, Scrolling, Showing, Shows, StartButton, Symbol, TellOn, Theme, Tile,
 +    Agents, AppsAs, AppsOn, Backing, Config, Corner, DiskShows, Edge, Glass, GpuShows, Hide, Island, MotionSpeed, MotionStyle, Scrolling, Showing, Shows, StartButton, Symbol, TellOn, Tile,
-@@ -328 +332 @@
+@@ -302,0 +307,6 @@
++impl Run {
++    fn permits_keys(self, replacing: bool, failures: u32) -> bool {
++        replacing && !self.trial && !self.hands_off && failures < GIVE_BACK
++    }
++}
++
+@@ -328 +338 @@
 -    walls: HashMap<isize, Rc<Bitmap>>,
 +    walls: HashMap<isize, crate::plates::Ready>,
-@@ -503,0 +508,5 @@
-+        if !run.trial {
+@@ -503,0 +514,5 @@
++        if !run.trial && !run.hands_off {
 +            use windows::Win32::UI::Input::KeyboardAndMouse::*;
 +            // A session-only escape route even if the bar stops drawing.
 +            unsafe { RegisterHotKey(Some(util::hwnd(host)),421,MOD_CONTROL | MOD_ALT | MOD_NOREPEAT,VK_Q.0 as u32)?; }
 +        }
-@@ -519 +528 @@
+@@ -519 +534 @@
 -        st.installed = crate::install::installed();
 +        st.installed = false;
-@@ -965 +974 @@
+@@ -965 +980 @@
 -        let dance = self.visible && playing && !self.motion.reduced && !self.st.saving() && wave;
 +        let dance = self.st.cfg.look.audio_levels && self.visible && playing && !self.motion.reduced && !self.st.saving() && wave;
-@@ -1258 +1267,2 @@
+@@ -1258 +1273,2 @@
 -            Tick::Rooms => self.rooms.follow(),
 +            Tick::Rooms if self.st.replacing && !self.st.reveal_tray => self.rooms.follow(),
 +            Tick::Rooms => self.rebuild(),
-@@ -1262,0 +1273 @@
+@@ -1262,0 +1279 @@
 +                    for s in &self.screens { s.trim_lenses(); }
-@@ -1343 +1354 @@
+@@ -1343 +1360 @@
 -                if what == 0x2F && !self.run.trial {
 +                if what == 0x2F {
-@@ -1456,0 +1468,7 @@
+@@ -1456,0 +1474,7 @@
 +            }
 +            Ev::Call(Call::Preview) => {
 +                if self.run.trial {
@@ -2236,15 +2279,21 @@
 +                } else {
 +                    self.enter_preview();
 +                }
-@@ -1778,2 +1796 @@
+@@ -1735 +1759,4 @@
+-            Msg::Key(k) => self.key(k),
++            // A hotkey may be queued while Explorer is being handed back.
++            Msg::Key(k) => {
++                if self.owns_keys() && keys::active() { self.key(k); }
++            }
+@@ -1778,2 +1805 @@
 -                    st.sound = s;
 -                    self.dirty |= topic::SOUND;
 +                    self.dirty |= crate::controls::accept_sound(&mut st.sound, s);
-@@ -2104 +2121,2 @@
+@@ -2104 +2130,2 @@
 -            Msg::Wallpaper(small, accent, blurred) => {
 +            Msg::Wallpaper(turn, small, accent, blurred) => {
 +                if !jobs::current_wall(turn) { return; }
-@@ -2106 +2124,9 @@
+@@ -2106 +2133,9 @@
 -                let glass = replace_pictures(&mut self.walls, blurred);
 +                let glass = blurred.len() != self.walls.len() || blurred.iter().any(|(id,key,p,_)|
 +                    self.walls.get(id).is_none_or(|prev| prev.key != *key || prev.wall.bgra != p.bgra));
@@ -2255,19 +2304,19 @@
 +                        (id, crate::plates::Ready {key,wall,controls})
 +                    }).collect();
 +                }
-@@ -2108 +2134 @@
+@@ -2108 +2143 @@
 -                if accent != st.accent || glass {
 +                if accent != st.accent || glass || other {
-@@ -2146,0 +2173 @@
+@@ -2146,0 +2182 @@
 +            Msg::ShellFailed(command) => self.say(tr(command), tr("That did not work")),
-@@ -2180,5 +2207 @@
+@@ -2180,5 +2216 @@
 -        let dark = match cfg.look.theme {
 -            Theme::Dark => true,
 -            Theme::Light => false,
 -            Theme::Auto => sys.dark,
 -        };
 +        let dark = smooth_core::appearance::dark(cfg.look.theme, sys.dark);
-@@ -2215 +2238,6 @@
+@@ -2215 +2247,6 @@
 -        self.st.cfg.look.glass == Glass::Wallpaper || (self.st.cfg.look.glass == Glass::Live && (!util::live_glass() || self.st.saving()))
 +        matches!(self.st.cfg.look.glass,Glass::Wallpaper | Glass::Clear) || (self.st.cfg.look.glass == Glass::Live && (!util::live_glass() || self.st.saving()))
 +    }
@@ -2275,19 +2324,19 @@
 +        use smooth_compose::material::Finish;
 +        if self.st.cfg.look.glass == Glass::Clear { Finish::Clear }
 +        else if self.wallpaper_glass() { Finish::Regular } else { Finish::Live }
-@@ -2217,0 +2246 @@
+@@ -2217,0 +2255 @@
 +        self.cancel(Tick::Restyle);
-@@ -2219 +2248 @@
+@@ -2219 +2257 @@
 -        let use_wall = self.wallpaper_glass();
 +        let finish = self.finish();
-@@ -2221,2 +2250,4 @@
+@@ -2221,2 +2259,4 @@
 -            let wall = self.walls.get(&s.m.id).filter(|_| use_wall);
 -            let _ = s.restyle(&self.st, self.motion, solid, wall);
 +            // A reused HMONITOR need not have the same size, origin or DPI.
 +            let key = s.plate_key(finish,self.st.pal.dark);
 +            let plate = self.walls.get(&s.m.id).filter(|p|p.key == key);
 +            let _ = s.restyle(&self.st, self.motion, solid, finish, plate);
-@@ -2227,5 +2258,5 @@
+@@ -2227,5 +2267,5 @@
 -        let glass = self.wallpaper_glass();
 -        // The accent colour needs the main screen only.
 -        let n = if glass || self.st.cfg.bar.zone(Island::Wallpaper).is_some() { self.screens.len() } else { 1 };
@@ -2298,31 +2347,49 @@
 +        let n = if !solid || self.st.cfg.bar.zone(Island::Wallpaper).is_some() { self.screens.len() } else { 1 };
 +        let screens = self.screens.iter().take(n).map(|s| (s.display.id, s.display.x, s.display.y, s.plate_key(finish,self.st.pal.dark))).collect();
 +        jobs::wallpaper(&self.link, screens, solid);
-@@ -2250,0 +2282,6 @@
+@@ -2250,0 +2291,6 @@
 +        let beside = self.beside();
 +        let screens: Vec<_> = self.monitors().into_iter().map(|display| {
 +            let old = self.screens.iter().find(|s|s.display == display);
 +            let view = Overlay::viewport(&display,beside,old);
 +            (display, view)
 +        }).collect();
-@@ -2254 +2291 @@
+@@ -2254 +2300 @@
 -        for m in self.monitors() {
 +        for (display,m) in screens {
-@@ -2256 +2293 @@
+@@ -2256 +2302 @@
 -            self.screens.push(Overlay::new(&self.gfx, &self.st, &m, full == Some(m.id), game)?);
 +            self.screens.push(Overlay::new(&self.gfx, &self.st, &display, &m, full == Some(m.id), game)?);
-@@ -2282 +2319 @@
+@@ -2282 +2328 @@
 -            now.len() == self.screens.len() && now.iter().zip(&self.screens).all(|(a, b)| *a == b.m)
 +            now.len() == self.screens.len() && now.iter().zip(&self.screens).all(|(a, b)| *a == b.display && Overlay::viewport(a,self.beside(),Some(b)) == b.m)
-@@ -2439,2 +2476,2 @@
+@@ -2317 +2363 @@
+-            if self.failed >= GIVE_BACK {
++            if std::mem::take(&mut self.failed) >= GIVE_BACK {
+@@ -2322 +2367,0 @@
+-            self.failed = 0;
+@@ -2328 +2373 @@
+-                keys::stop();
++                self.take_keys();
+@@ -2436,0 +2482,3 @@
++    fn owns_keys(&self) -> bool {
++        self.run.permits_keys(self.st.replacing, self.failed)
++    }
+@@ -2439,2 +2487,3 @@
 -        let on = !self.run.trial && !self.game;
 -        let win_only = !self.run.trial && self.game && g.win_key;
-+        let on = !self.run.trial && !self.run.hands_off && !self.game;
-+        let win_only = !self.run.trial && !self.run.hands_off && self.game && g.win_key;
-@@ -2444 +2481 @@
++        let owned = self.owns_keys();
++        let on = owned && !self.game;
++        let win_only = owned && self.game && g.win_key;
+@@ -2443,2 +2492,2 @@
+-        keys::THEIR_START.store(self.st.cfg.search.windows_start, Relaxed);
 -        let alt_tab = !self.run.trial && g.alt_tab;
-+        let alt_tab = !self.run.trial && !self.run.hands_off && g.alt_tab;
-@@ -2460,0 +2498,35 @@
++        keys::THEIR_START.store(owned && self.st.cfg.search.windows_start, Relaxed);
++        let alt_tab = owned && g.alt_tab;
+@@ -2451 +2500 @@
+-        keys::SEARCH.store(g.search_key, Relaxed);
++        keys::SEARCH.store(on && g.search_key, Relaxed);
+@@ -2460,0 +2510,36 @@
 +    // Explorer owns the real notification area. Reveal it without capturing
 +    // other programs' icon messages, and without persisting any preference.
 +    pub fn toggle_taskbar(&mut self) {
@@ -2353,12 +2420,13 @@
 +        self.run.trial = true;
 +        self.st.replacing = false;
 +        self.st.reveal_tray = false;
++        self.take_keys();
 +        unsafe { let _ = windows::Win32::UI::Input::KeyboardAndMouse::UnregisterHotKey(Some(util::hwnd(self.host)),421); }
 +        self.reserve();
 +        self.after(Tick::Display, 500);
 +        true
 +    }
-@@ -2463,5 +2535,15 @@
+@@ -2463,5 +2548,15 @@
 -        self.take_keys();
 -        let g = &self.st.cfg.general;
 -        let on = !self.run.trial;
@@ -2379,39 +2447,39 @@
 +                return;
 +            }
 +            self.st.replacing = true;
-@@ -2469,3 +2550,0 @@
+@@ -2469,3 +2563,0 @@
 -            // Better before there is a tray host of ours in between, but not at any price.
 -            taskbar::finish(Duration::from_millis(300));
 -            tray::start(self.link.post(Msg::Tray));
-@@ -2475 +2553,0 @@
+@@ -2475 +2566,0 @@
 -            taskbar::give_back(Duration::ZERO);
-@@ -2477,3 +2555,2 @@
+@@ -2477,3 +2568,2 @@
 -            self.st.badges.clear();
 -            self.st.progress.clear();
 -        }
 +        }
 +        self.take_keys();
-@@ -2480,0 +2558,5 @@
+@@ -2480,0 +2571,5 @@
 +        if was != self.st.replacing { self.after(Tick::Display, 250); }
 +    }
 +
 +    fn beside(&self) -> bool {
 +        self.run.trial || self.run.hands_off || !self.st.cfg.general.replace_taskbar || self.st.reveal_tray
-@@ -2489 +2571 @@
+@@ -2489 +2584 @@
 -        let on = c.bar.reserve_space && c.general.replace_taskbar && !self.run.trial && !self.xbox;
 +        let on = c.bar.reserve_space && self.st.replacing && !self.st.reveal_tray && !self.xbox;
-@@ -2822 +2904 @@
+@@ -2822 +2917 @@
 -        (util::monitor_at(x, y) == s.m.id).then(|| s.off_edge((x, y)))
 +        s.off_edge((x, y))
-@@ -2996,3 +3077,0 @@
+@@ -2996,3 +3090,0 @@
 -        if matches!(w, What::Quick(Quick::Main | Quick::Tray) | What::Widget(Island::Tray)) {
 -            tray::ask_again();
 -        }
-@@ -3126,0 +3206,3 @@
+@@ -3126,0 +3219,3 @@
 +    pub fn current_window(&self,h:isize)->bool{
 +        self.st.wins.iter().find(|w|w.hwnd==h).is_some_and(|w|wins::current(h,w.pid))
 +    }
-@@ -3742,5 +3824,11 @@
+@@ -3742,5 +3837,11 @@
 -            self.look();
 -            if (was.look.glass, was.look.saving) != (now.look.glass, now.look.saving) {
 -                self.wallpaper();
@@ -2428,7 +2496,7 @@
 +                }
 +                self.after(Tick::Restyle, 25);
 +            }
-@@ -3963 +4051 @@
+@@ -3963 +4064 @@
 -            self.rooms.clone().follow_soon();
 +            if self.st.replacing && !self.st.reveal_tray { self.rooms.clone().follow_soon(); }
 --- a/crates/shell/src/guard.rs

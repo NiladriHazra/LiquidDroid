@@ -15,13 +15,14 @@ cargo test --locked --release -p smooth-motion -p smooth-shapes -p smooth-core |
 if ($LASTEXITCODE -ne 0) { throw "cargo test failed with exit $LASTEXITCODE." }
 $env:LIQUID_FILTER_REPORT = Join-Path (Resolve-Path $proof) 'diffusion.csv'
 try {
-    cargo test --locked --release -p smooth-compose -p smooth-platform liquid_ | Tee-Object "$proof/shell-tests.txt"
+    # Upstream keyboard tests feed the state machine in memory, without installing a hook.
+    cargo test --locked --release -p smooth-compose -p smooth-platform --lib -- liquid_ keys::tests:: | Tee-Object "$proof/shell-tests.txt"
     if ($LASTEXITCODE -ne 0) { throw "Shell platform tests failed with exit $LASTEXITCODE." }
     Get-Content $env:LIQUID_FILTER_REPORT
 } finally { Remove-Item Env:LIQUID_FILTER_REPORT }
 # Exercise the pinned views against their real layout engine without a
 # desktop target, launch request, media session, live clipboard or radio.
-cargo test --locked --release -p smooth-shell -- controls:: views::quick:: views::settings:: views::switcher:: input::tests:: surface::tests:: overlay::tests:: --test-threads 1 | Tee-Object "$proof/view-tests.txt"
+cargo test --locked --release -p smooth-shell -- controls:: views::quick:: views::settings:: views::switcher:: input::tests:: surface::tests:: overlay::tests:: app::preview_flow::keyboard_ --test-threads 1 | Tee-Object "$proof/view-tests.txt"
 if ($LASTEXITCODE -ne 0) { throw "Shell view tests failed with exit $LASTEXITCODE." }
 # Share Windows bindings between the shell and the upstream build check.
 # The example is never run or included in the executable distribution.

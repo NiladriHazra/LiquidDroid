@@ -116,6 +116,17 @@ fn hosted_preview() -> Result<()> {
     })?;
     a.settle();
     assert!(!a.st.replacing);
+    a.take_keys();
+    assert!(!a.owns_keys() && !keys::active());
+    for flag in [
+        &keys::WIN_ONLY, &keys::WIN, &keys::THEIR_START, &keys::ALT_TAB, &keys::SAME_APP,
+        &keys::VOLUME, &keys::CLIPS, &keys::SEARCH, &keys::NOTES, &keys::LOCKS,
+    ] {
+        assert!(!flag.load(Relaxed));
+    }
+    a.message(Msg::Key(keys::Key::Quick));
+    assert!(a.panel().is_none(), "queued replacement key leaked into preview");
+    println!("Verified preview flags and rejection of stale replacement keys.");
     // Pass a test callback. Never invoke a real command, even on failure.
     assert!(!a.explorer_command("Run", || false));
     eprintln!("Verified hands-off Explorer dispatch refusal.");
@@ -160,4 +171,17 @@ fn hosted_preview() -> Result<()> {
     assert_eq!(Config::load(&file(CONFIG)).look, a.st.cfg.look);
     assert!(!home.join("taskbar.txt").exists());
     Ok(())
+}
+
+#[test]
+fn keyboard_requires_a_confirmed_usable_replacement_session() {
+    let preview = Run { trial: true, ..Run::default() };
+    let check = Run { hands_off: true, ..Run::default() };
+    for replacing in [true, false] {
+        for failures in [0, GIVE_BACK - 1, GIVE_BACK, GIVE_BACK + 1] {
+            assert!(!preview.permits_keys(replacing, failures));
+            assert!(!check.permits_keys(replacing, failures));
+            assert_eq!(Run::default().permits_keys(replacing, failures), replacing && failures < GIVE_BACK);
+        }
+    }
 }
