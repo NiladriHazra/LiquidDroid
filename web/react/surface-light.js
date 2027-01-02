@@ -18,22 +18,29 @@ function outline(image, width, height, doc) {
   const dist = new Float32Array(width * height)
   for (let i = 0; i < dist.length; i++) {
     const x = i % width, y = Math.floor(i / width)
-    dist[i] = alpha[4*i+3] < 128 ? 0 : Math.min(x+1, y+1, width-x, height-y)
+    const j = 4*i+3, a = alpha[j]
+    if (a < 6) { dist[i] = -.5; continue }
+    // A translucent SVG stroke may cross 50% opacity halfway along the
+    // path. Measure the outside edge against its local paint coverage so
+    // such gradients don't cut steps into an otherwise smooth contour.
+    if (a < 255) {
+      const l = x ? alpha[j-4] : 0, r = x+1<width ? alpha[j+4] : 0
+      const t = y ? alpha[j-4*width] : 0, b = y+1<height ? alpha[j+4*width] : 0
+      if (Math.min(l,r,t,b) < 6) {
+        dist[i] = a/Math.max(16,a,l,r,t,b) - .5
+        continue
+      }
+    }
+    dist[i] = Math.min(x+1, y+1, width-x, height-y)-.5
   }
   for (const step of [1, -1]) {
     const row = width * step
     for (let n = 0; n < dist.length; n++) {
       const i = step === 1 ? n : dist.length - 1 - n
-      if (dist[i] <= 1) continue
+      if (dist[i] <= .5) continue
       dist[i] = Math.min(dist[i], dist[i-step] + 1, dist[i-row] + 1,
         dist[i-row-step] + Math.SQRT2, dist[i-row+step] + Math.SQRT2)
     }
-  }
-  for (let i = 0; i < dist.length; i++) {
-    // A partially transparent stroke gives the silhouette its cutoff,
-    // not a second transparent lip outside the filled shape.
-    const coverage = unit((alpha[4*i+3]-72)/111)
-    dist[i] = dist[i] ? dist[i] + coverage - 1.5 : coverage - .5
   }
   return dist
 }
@@ -149,6 +156,43 @@ function sample(data, width, x, y, channel) {
     (data[b] * (1-f) + data[b+4] * f) * g
 }
 
+// Wide-angle incident light comes from a neighborhood of the ray. Keep
+// this field much coarser than the transmitted image. One patch is shared
+// by a whole group, including subsequent changes in light and pressure.
+const surroundings = new WeakMap()
+function incident(source, pitch) {
+  const previous = surroundings.get(source)
+  if (previous?.pitch === pitch) return previous
+  const w = Math.max(2,Math.ceil(source.width/pitch))
+  const h = Math.max(2,Math.ceil(source.height/pitch))
+  const dx = source.width/w, dy = source.height/h
+  const data = new Float32Array(w*h*4), scratch = new Float32Array(data.length)
+  for (let row=0; row<h; row++) for (let col=0; col<w; col++) {
+    const i = (row*w+col)*4
+    for (let y=0; y<4; y++) for (let x=0; x<4; x++) {
+      const u = Math.floor((col+(x+.5)/4)*dx), v = Math.floor((row+(y+.5)/4)*dy)
+      const j = (v*source.width+u)*4
+      for (let c=0;c<3;c++) data[i+c] += source.data[j+c]/16
+    }
+  }
+  // Two separable box passes approximate a broad soft footprint.
+  for (let pass=0;pass<2;pass++) {
+    scratch.fill(0)
+    for (let i=0;i<h;i++) for (let j=0;j<w;j++) for (let k=-2;k<=2;k++) {
+      const a = (i*w+clamp(j+k,0,w-1))*4, b = (i*w+j)*4
+      for (let c=0;c<3;c++) scratch[b+c] += data[a+c]*.2
+    }
+    data.fill(0)
+    for (let i=0;i<h;i++) for (let j=0;j<w;j++) for (let k=-2;k<=2;k++) {
+      const a = (clamp(i+k,0,h-1)*w+j)*4, b = (i*w+j)*4
+      for (let c=0;c<3;c++) data[b+c] += scratch[a+c]*.2
+    }
+  }
+  const field = {data,w,h,dx,dy,pitch}
+  surroundings.set(source,field)
+  return field
+}
+
 // Opaque photo and transparent CSS-backdrop paths share the exact same rim,
 // shape coverage and pointer response. The native fallback samples no DOM.
 export function illuminate(field, source, frame, settings, x, y, pressure, opaque, left = 0, top = 0, plate = null, region, sourceScale = 1) {
@@ -163,13 +207,15 @@ export function illuminate(field, source, frame, settings, x, y, pressure, opaqu
   const originY = top - ((height-1)*sourceScale+1)/2
   const ox = w/2 + originX + (source?.offsetX || 0)
   const oy = h/2 + originY + (source?.offsetY || 0)
+  const light = src && !opaque && pieces.some(p=>p.scatter || p.diffusion)
+    ? incident(source,Math.max(5,Math.round(Math.min(16,settings.frost ?? 10)*scale))) : null
   const focus = Math.min(1, settings.shine)
   const base = plate?.data, bw = plate?.width, bh = plate?.height
   const bx = bw/2 + originX, by = bh/2 + originY
   // A raised selection lens also looks through the glass beneath it. Bend
   // that boundary outwards to reveal a thin, inverted sliver of its rim.
   const lift = base ? unit(pressure) * unit(settings.refraction) : 0
-  const flare = lift * Math.min(28*scale,height*.47) * settings.refraction
+  const flare = lift * Math.min(25*scale,height*.43) * settings.refraction
   // Light follows the pressed member. Unrelated buttons must not pulse
   // or move their wallpaper when their neighbor is tapped.
   const lights = pieces.map(p => {
@@ -202,9 +248,9 @@ export function illuminate(field, source, frame, settings, x, y, pressure, opaqu
         const key = unit(.63 - .76*along*incidence + .1*incidence)
         const fleck = gleam*key
         const bounce = Math.max(0, -incidence)*curve
-        const rim = lip*(.025 + .35*fleck + glow*.46)*focus*(1-.72*lift)
+        const rim = lip*(.025 + .6*fleck + glow*.46)*focus*(1-.75*lift)
         highlight = unit(rim + (inner*(.032 + .08*fleck + .04*force + glow*.21) + .082*bounce)*settings.shine)
-        shade = ((.032 + .13*(1-gleam))*inner + lip*(.065+.55*(1-gleam)) + lift*(curve*.19+lip*.35))*settings.shadow
+        shade = ((.018 + .084*(1-gleam))*inner + lip*(.076+.76*(1-gleam)) + lift*(curve*.14+lip*1.1))*settings.shadow
       }
       const color = piece.color, tint = opaque ? 1 : piece.alpha
       let r = color[0], g = color[1], b = color[2], a = 1
@@ -226,18 +272,19 @@ export function illuminate(field, source, frame, settings, x, y, pressure, opaqu
         }
         a = src[(Math.round(sy)*w+Math.round(sx))*4+3]/255
         if (base) {
+          highlight *= 1-lift*(.36+.63*nx*nx)
           // At grazing incidence the lower pane leaves the ray's field of
           // view. The resulting crescent is widest around the rounded ends.
           const slope = Math.sqrt(curve)
           // The ends of a capsule return the rail obliquely. Keep the
           // trough shallow on the long edge and widen it around each bend.
-          const fold = flare*slope*(.32+.68*ny*ny)
+          const fold = flare*slope*(.92+.08*ny*ny)
           // The lift reveals a reflected line at the critical angle.
           // Each color meets it at a slightly different distance.
           const horizon = slope-.46+.11*nx*nx
-          const spread = lift * (.006+.033*settings.dispersion)
-          const weight = lift*unit(1-(slope-.71)*3.8)*(.26+.74*ny*ny)
-          const returned = .63*weight*settings.shadow
+          const spread = lift * (.002+.033*settings.dispersion)
+          const weight = lift*unit(1-(slope-.71)*3.8)*(.46+.54*ny*ny)
+          const returned = (.08+.44*unit(settings.dispersion))*weight*settings.shadow
           const red = unit((horizon-spread)*32)
           const green = unit(horizon*32)
           const blue = unit((horizon+spread)*32)
@@ -248,7 +295,7 @@ export function illuminate(field, source, frame, settings, x, y, pressure, opaqu
             const coverage = sample(base,bw,u,v,3)/255
             if (coverage > 0) {
               const amount = coverage*(.94 + .06*lift)
-              const fringe = (split + lift*2.9*scale*sourceScale)*curve
+              const fringe = (split + lift*1.05*scale*sourceScale)*curve
               r += (sample(base,bw,clamp(u+nx*fringe,0,bw-1.001),clamp(v+ny*fringe,0,bh-1.001),0)-r)*amount
               g += (sample(base,bw,u,v,1)-g)*amount
               b += (sample(base,bw,clamp(u-nx*fringe,0,bw-1.001),clamp(v-ny*fringe,0,bh-1.001),2)-b)*amount
@@ -258,9 +305,20 @@ export function illuminate(field, source, frame, settings, x, y, pressure, opaqu
           g *= 1-.92*returned*green
           b *= 1-.92*returned*blue
         }
-        // The reflected component and transmission are uniform over each
-        // face. Compute both once per sample, including for single buttons.
+        // Preserve the hue of the ray and compress its luminance against
+        // the local light field so adjacent bands keep their own color.
         if (piece.reflection) {
+          const mix = piece.scatter, spread = piece.diffusion
+          if (light && (mix || spread)) {
+            const u = clamp((sx+.5)/light.dx-.5,0,light.w-1.001)
+            const v = clamp((sy+.5)/light.dy-.5,0,light.h-1.001)
+            const luma = .213*r+.715*g+.072*b
+            const white = (141-.38*luma)*mix
+            const transmitted = 1-.9*mix-spread
+            r = r*transmitted + white + (mix+spread)*sample(light.data,light.w,u,v,0)
+            g = g*transmitted + white + (mix+spread)*sample(light.data,light.w,u,v,1)
+            b = b*transmitted + white + (mix+spread)*sample(light.data,light.w,u,v,2)
+          }
           const through = 1-tint
           r = r*through + piece.reflection[0]
           g = g*through + piece.reflection[1]
@@ -275,7 +333,7 @@ export function illuminate(field, source, frame, settings, x, y, pressure, opaqu
       // remains visible even when the transmitted scene is nearly black.
       if (piece.sky && src && !opaque) {
         const v = unit((row-piece.y)/piece.h)
-        const veil = piece.sky * (.9+.1*sq(1-v))
+        const veil = piece.sky * (.83+.34*v)
         r += (158-r)*veil
         g += (162-g)*veil
         b += (216-b)*veil
@@ -346,7 +404,7 @@ export function finishSurface(source, piece, w, h, options, previous, filters = 
   const amount = options.tintOpacity
   piece.color = [rgb>>16, rgb>>8&255, rgb&255]
   piece.alpha = amount * (explicit ? .47 : dark ? .40 : .33)
-  piece.sky = 0
+  piece.sky = piece.scatter = piece.diffusion = 0
   piece.reflection = null
   if (!explicit && piece.level != null && amount) {
     const variation = piece.variation
@@ -355,15 +413,28 @@ export function finishSurface(source, piece, w, h, options, previous, filters = 
     // Dark glass catches the cooler light above the scene. Bright glass
     // scatters incident light without desaturating it to plain white.
     const wide = Math.max(unit((piece.w/piece.h - 1)/2),unit(piece.thickness/220 || 0))
-    piece.sky = dark ? unit(1-piece.level/150)*amount*(.57+.21*wide)/Math.max(1,brightness) : 0
+    piece.sky = dark ? unit(1-piece.level/150)*amount*(.60-.026*wide)/Math.max(1,brightness) : 0
     // Scatter some of the surrounding scene into the face. Bright
     // stripes otherwise clip to pure white while the adjacent shadow
     // turns muddy. Uniform lighting and untinted glass need no scatter.
-    const haze = dark ? 0 : amount*variation*.55
-    const diffuse = dark ? 0 : amount*.48*Math.min(125,255-piece.level)*(1-.48*variation)
+    const haze = dark ? 0 : amount*variation*.37
+    const diffuse = dark ? 0 : amount*.63*Math.min(125,255-piece.level)*(1-.14*variation)
+    const neutral = piece.ambient.reduce((sum,c) => sum+c,0)/3
+    const frost = unit(((filters.frost ?? 10)-1)/6)
+    const mixed = dark ? 0 : unit((variation-.18)*1.8)*frost
+    piece.diffusion = amount*(1-mixed)*frost*unit(variation*40)
+    piece.scatter = amount*mixed
     piece.reflection = piece.color.map((channel,i) =>
-      channel*piece.alpha + piece.ambient[i]*haze + diffuse)
+      channel*piece.alpha + piece.ambient[i]*haze + diffuse +
+      (piece.ambient[i]-neutral)*amount*(.064+.37*variation))
     piece.alpha += haze
+    if (mixed) {
+      piece.alpha *= 1-mixed
+      // Partially adapt to the ambient white point when the frosted
+      // field itself supplies most of the color.
+      piece.reflection = piece.reflection.map((c,i) =>
+        c*(1-mixed) + piece.scatter*((neutral-piece.ambient[i])*.25-4))
+    }
   }
   return dark
 }
