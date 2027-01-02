@@ -3326,9 +3326,27 @@
 +            ui.retain_levels = matches!(w, What::Quick(crate::state::Quick::Main));
 @@ -604,0 +624 @@
 +        self.meters.layout(cx, &self.root, &self.chrome, glass, at, w, &mut self.out)?;
-@@ -932,0 +953 @@
+@@ -929,2 +949,15 @@
+-            let (by, on) = if at.is_some() { (2.0 * k, cx.motion.feedback()) } else { (0.0, cx.motion.bounce()) };
+-            f.squeeze(by, on)?;
++            if cx.motion.reduced {
++                // The spring and bloom are both disabled. Keep a distinct
++                // held state with no displacement, including capture loss.
++                let c = &cx.st.pal;
++                let ink = match (c.edge.is_some(), at.is_some()) {
++                    (true, true) => c.text,
++                    (true, false) => c.accent,
++                    (false, true) => c.glow.alpha(if c.dark { 0.19 } else { 0.13 }),
++                    (false, false) => c.glow,
++                };
++                f.color(cx.gfx, ink)?;
++            } else {
++                let (by, on) = if at.is_some() { (2.0 * k, cx.motion.feedback()) } else { (0.0, cx.motion.bounce()) };
++                f.squeeze(by, on)?;
++            }
+@@ -932,0 +966 @@
 +        let at = self.in_page(at);
-@@ -963,0 +985,9 @@
+@@ -963,0 +998,9 @@
 +    fn offset(&self) -> f32 {
 +        self.viewport.as_ref().map_or(0., |v| v.y())
 +    }
@@ -3338,17 +3356,17 @@
 +    pub fn on_calendar(&self, at: Option<(f32,f32)>) -> bool {
 +        self.out.leaves.zip(self.in_page(at)).is_some_and(|(r, (x, y))| r.contains(x, y))
 +    }
-@@ -965,0 +996 @@
+@@ -965,0 +1009 @@
 +        let y = y + self.offset();
-@@ -975,0 +1007 @@
+@@ -975,0 +1020 @@
 +        let y = y + self.offset();
-@@ -991 +1023 @@
+@@ -991 +1036 @@
 -        Some(self.part(p).map_or(r, |b| r.offset(b.area.x, b.area.y - b.scroll)))
 +        Some(self.part(p).map_or(r, |b| r.offset(b.area.x, b.area.y - b.scroll)).offset(0., -self.offset()))
-@@ -994,0 +1027,2 @@
+@@ -994,0 +1040,2 @@
 +        if self.viewport.as_ref().is_some_and(|v| !v.shown(r)) { return false; }
 +        let r = r.offset(0., self.offset());
-@@ -1001 +1035,6 @@
+@@ -1001 +1048,6 @@
 -        for (b, place) in [(&self.body, Place::Body as fn(usize) -> Place), (&self.day, Place::Day)] {
 +        let mut lists = [(&self.body, Place::Body as fn(usize) -> Place), (&self.day, Place::Day)];
 +        // On short settings sheets the navigation has its own scroll area.
@@ -3356,13 +3374,13 @@
 +            lists.reverse();
 +        }
 +        for (b, place) in lists {
-@@ -1016 +1055 @@
+@@ -1016 +1068 @@
 -        })
 +        }).map(|(r,q)| (r.offset(0., -self.offset()),q))
-@@ -1023 +1062 @@
+@@ -1023 +1075 @@
 -        })
 +        }).map(|r| r.offset(0., -self.offset()))
-@@ -1096 +1135,6 @@
+@@ -1096 +1148,6 @@
 -        }
 +        }?;
 +        let local = self.part(p).map_or(r, |b| r.offset(b.area.x, b.area.y - b.scroll));
@@ -3370,7 +3388,7 @@
 +            v.show(local)?;
 +        }
 +        Ok(())
-@@ -1123,0 +1168,8 @@
+@@ -1123,0 +1181,8 @@
 +        let at = self.in_page(at);
 +        if self.viewport.as_ref().is_some_and(|v| v.active()) {
 +            if let Some(b) = self.list(at).filter(|b| at.is_some_and(|(x,y)| b.area.contains(x,y))) {
@@ -3379,7 +3397,7 @@
 +            }
 +            return self.viewport.as_mut().unwrap().wheel(turn, spring);
 +        }
-@@ -1134,0 +1187,12 @@
+@@ -1134,0 +1200,12 @@
 +        let at = self.in_page(at);
 +        if self.viewport.as_ref().is_some_and(|v| v.active()) {
 +            if let Some(b) = self.list(at).filter(|b| at.is_some_and(|(x,y)| b.area.contains(x,y))) {
@@ -3392,16 +3410,16 @@
 +            }
 +            return self.viewport.as_mut().unwrap().finger(cx, does);
 +        }
-@@ -1143,0 +1208 @@
+@@ -1143,0 +1221 @@
 +        let y = y + self.offset();
-@@ -1157,0 +1223 @@
+@@ -1157,0 +1236 @@
 +        let top = top + self.offset();
-@@ -1179,0 +1246,4 @@
+@@ -1179,0 +1259,4 @@
 +        if let Some(v) = &self.viewport {
 +            let _ = glass.content.Children().and_then(|c| c.Remove(&v.anchor));
 +            return;
 +        }
-@@ -1254,0 +1325,8 @@
+@@ -1254,0 +1338,8 @@
 +    /// Do not re-rasterize the destination lens on every captured move.
 +    /// The next ordinary update resolves it at the actual stopping point.
 +    pub fn drag_to(&mut self, cx: &Cx, r: Rect) -> Result<()> {
@@ -3410,18 +3428,18 @@
 +        Ok(())
 +    }
 +
-@@ -1266 +1344 @@
+@@ -1266 +1357 @@
 -        let sized = (px(r, cx.scale).w, px(r, cx.scale).h) != (self.page.size.w, self.page.size.h);
 +        let sized = (px(r, cx.scale).w, px(r, cx.scale).h) != (self.page.visible.w, self.page.visible.h);
-@@ -1282,0 +1361 @@
+@@ -1282,0 +1374 @@
 +                    next.visible = next.size;
-@@ -1299 +1378,4 @@
+@@ -1299 +1391,4 @@
 -            self.page.paint(cx, &self.glass, what, r, false)?;
 +            let partial = !sized && !other && r == self.rect && dirty & views::topics(what) == views::topic::LEVEL;
 +            if !partial || !self.page.meters.refresh(cx, &self.glass, r, &mut self.page.out, false)? {
 +                self.page.paint(cx, &self.glass, what, r, false)?;
 +            }
-@@ -1316,0 +1399,3 @@
+@@ -1316,0 +1412,3 @@
 +        }
 +        if let Some(v) = &mut next.viewport {
 +            v.go(self.page.offset(), None)?;
