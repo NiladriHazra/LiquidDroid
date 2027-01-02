@@ -1,8 +1,9 @@
 //! One sampling plan for the interactive desktop and the verification views.
 //! Distances belong to the display. Recompute them at the actual sample rate
 //! so large and compact surfaces can share a decoded picture on each monitor.
-use smooth_compose::{lens::Bands, material::Finish};
+use smooth_compose::{Bitmap, lens::Bands, material::Finish};
 use smooth_platform::image::Pixels;
+use std::rc::Rc;
 
 #[derive(Clone, Copy)]
 pub struct Plan {
@@ -120,6 +121,79 @@ pub struct Key {
 
 pub struct Ready {
     pub key: Key,
-    pub wall: std::rc::Rc<smooth_compose::Bitmap>,
-    pub controls: Option<Bands<std::rc::Rc<smooth_compose::Bitmap>>>,
+    pub wall: Rc<Bitmap>,
+    pub controls: Option<Bands<Rc<Bitmap>>>,
+}
+
+impl Ready {
+    pub fn new(key: Key, wall: Pixels, controls: Option<Bands<Pixels>>) -> Self {
+        let bitmap = |p: Pixels| Bitmap::new(p.w, p.h, p.bgra);
+        Self {
+            key,
+            wall: bitmap(wall),
+            controls: controls.map(|b| b.map(bitmap)),
+        }
+    }
+
+    /// The thumbnail and the graded wallpaper both discard detail that
+    /// can still be visible through the thin or broad control lens.
+    pub fn matches(&self, key: Key, wall: &Pixels, controls: Option<&Bands<Pixels>>) -> bool {
+        let same = |a: &Bitmap, b: &Pixels| a.w == b.w && a.h == b.h && a.bgra == b.bgra;
+        self.key == key
+            && same(&self.wall, wall)
+            && match (&self.controls, controls) {
+                (None, None) => true,
+                (Some(a), Some(b)) => same(&a.thin, &b.thin) && same(&a.broad, &b.broad),
+                _ => false,
+            }
+    }
+}
+
+#[test]
+fn liquid_control_only_changes_replace_the_cached_plate() {
+    let key = Key {
+        w: 2000,
+        h: 1000,
+        dpi: 1.,
+        dark: false,
+        finish: Finish::Regular,
+    };
+    let plan = Plan::screen(2000, 1000, key.dpi, key.finish);
+    let gray = Pixels {
+        w: 720,
+        h: 360,
+        bgra: [96, 96, 96, 255].repeat(720 * 360),
+    };
+    let mut detail = gray.clone();
+    for (x, value) in [(300, 144), (301, 0), (302, 144)] {
+        let i = (180 * 720 + x) * 4;
+        detail.bgra[i..i + 3].fill(value);
+    }
+    let thumb = |p: &Pixels| smooth_platform::wallpaper::crop(p, 480, 240);
+    assert_eq!(thumb(&gray), thumb(&detail));
+    let filter = |p| plan.filter(p, key.dark, || false).unwrap();
+    let (wall, controls) = filter(gray);
+    let cached = Ready::new(key, wall.clone(), controls.clone());
+    assert!(cached.matches(key, &wall, controls.as_ref()));
+    let (next, bands) = filter(detail);
+    assert_eq!(wall, next);
+    assert_ne!(
+        controls.as_ref().unwrap().thin,
+        bands.as_ref().unwrap().thin
+    );
+    assert!(!cached.matches(key, &next, bands.as_ref()));
+
+    let mut changed = controls.unwrap();
+    changed.broad.bgra[0] ^= 1;
+    assert!(!cached.matches(key, &wall, Some(&changed)));
+    assert!(!cached.matches(key, &wall, None));
+    let live = Ready::new(key, wall.clone(), None);
+    assert!(live.matches(key, &wall, None));
+    assert!(!live.matches(key, &wall, Some(&changed)));
+    let swapped = Pixels {
+        w: wall.h,
+        h: wall.w,
+        bgra: wall.bgra.clone(),
+    };
+    assert!(!live.matches(key, &swapped, None));
 }

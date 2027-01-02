@@ -2293,30 +2293,27 @@
 -            Msg::Wallpaper(small, accent, blurred) => {
 +            Msg::Wallpaper(turn, small, accent, blurred) => {
 +                if !jobs::current_wall(turn) { return; }
-@@ -2106 +2133,9 @@
+@@ -2106 +2133,6 @@
 -                let glass = replace_pictures(&mut self.walls, blurred);
-+                let glass = blurred.len() != self.walls.len() || blurred.iter().any(|(id,key,p,_)|
-+                    self.walls.get(id).is_none_or(|prev| prev.key != *key || prev.wall.bgra != p.bgra));
++                let glass = blurred.len() != self.walls.len() || blurred.iter().any(|(id,key,p,bands)|
++                    self.walls.get(id).is_none_or(|prev| !prev.matches(*key, p, bands.as_ref())));
 +                if glass || other {
-+                    self.walls = blurred.into_iter().map(|(id,key,p,bands)| {
-+                        let wall = Bitmap::new(p.w,p.h,p.bgra);
-+                        let controls = bands.map(|b|b.map(|t| Bitmap::new(t.w,t.h,t.bgra)));
-+                        (id, crate::plates::Ready {key,wall,controls})
-+                    }).collect();
++                    self.walls = blurred.into_iter().map(|(id,key,p,bands)|
++                        (id, crate::plates::Ready::new(key, p, bands))).collect();
 +                }
-@@ -2108 +2143 @@
+@@ -2108 +2140 @@
 -                if accent != st.accent || glass {
 +                if accent != st.accent || glass || other {
-@@ -2146,0 +2182 @@
+@@ -2146,0 +2179 @@
 +            Msg::ShellFailed(command) => self.say(tr(command), tr("That did not work")),
-@@ -2180,5 +2216 @@
+@@ -2180,5 +2213 @@
 -        let dark = match cfg.look.theme {
 -            Theme::Dark => true,
 -            Theme::Light => false,
 -            Theme::Auto => sys.dark,
 -        };
 +        let dark = smooth_core::appearance::dark(cfg.look.theme, sys.dark);
-@@ -2215 +2247,6 @@
+@@ -2215 +2244,6 @@
 -        self.st.cfg.look.glass == Glass::Wallpaper || (self.st.cfg.look.glass == Glass::Live && (!util::live_glass() || self.st.saving()))
 +        matches!(self.st.cfg.look.glass,Glass::Wallpaper | Glass::Clear) || (self.st.cfg.look.glass == Glass::Live && (!util::live_glass() || self.st.saving()))
 +    }
@@ -2324,19 +2321,19 @@
 +        use smooth_compose::material::Finish;
 +        if self.st.cfg.look.glass == Glass::Clear { Finish::Clear }
 +        else if self.wallpaper_glass() { Finish::Regular } else { Finish::Live }
-@@ -2217,0 +2255 @@
+@@ -2217,0 +2252 @@
 +        self.cancel(Tick::Restyle);
-@@ -2219 +2257 @@
+@@ -2219 +2254 @@
 -        let use_wall = self.wallpaper_glass();
 +        let finish = self.finish();
-@@ -2221,2 +2259,4 @@
+@@ -2221,2 +2256,4 @@
 -            let wall = self.walls.get(&s.m.id).filter(|_| use_wall);
 -            let _ = s.restyle(&self.st, self.motion, solid, wall);
 +            // A reused HMONITOR need not have the same size, origin or DPI.
 +            let key = s.plate_key(finish,self.st.pal.dark);
 +            let plate = self.walls.get(&s.m.id).filter(|p|p.key == key);
 +            let _ = s.restyle(&self.st, self.motion, solid, finish, plate);
-@@ -2227,5 +2267,5 @@
+@@ -2227,5 +2264,5 @@
 -        let glass = self.wallpaper_glass();
 -        // The accent colour needs the main screen only.
 -        let n = if glass || self.st.cfg.bar.zone(Island::Wallpaper).is_some() { self.screens.len() } else { 1 };
@@ -2347,49 +2344,49 @@
 +        let n = if !solid || self.st.cfg.bar.zone(Island::Wallpaper).is_some() { self.screens.len() } else { 1 };
 +        let screens = self.screens.iter().take(n).map(|s| (s.display.id, s.display.x, s.display.y, s.plate_key(finish,self.st.pal.dark))).collect();
 +        jobs::wallpaper(&self.link, screens, solid);
-@@ -2250,0 +2291,6 @@
+@@ -2250,0 +2288,6 @@
 +        let beside = self.beside();
 +        let screens: Vec<_> = self.monitors().into_iter().map(|display| {
 +            let old = self.screens.iter().find(|s|s.display == display);
 +            let view = Overlay::viewport(&display,beside,old);
 +            (display, view)
 +        }).collect();
-@@ -2254 +2300 @@
+@@ -2254 +2297 @@
 -        for m in self.monitors() {
 +        for (display,m) in screens {
-@@ -2256 +2302 @@
+@@ -2256 +2299 @@
 -            self.screens.push(Overlay::new(&self.gfx, &self.st, &m, full == Some(m.id), game)?);
 +            self.screens.push(Overlay::new(&self.gfx, &self.st, &display, &m, full == Some(m.id), game)?);
-@@ -2282 +2328 @@
+@@ -2282 +2325 @@
 -            now.len() == self.screens.len() && now.iter().zip(&self.screens).all(|(a, b)| *a == b.m)
 +            now.len() == self.screens.len() && now.iter().zip(&self.screens).all(|(a, b)| *a == b.display && Overlay::viewport(a,self.beside(),Some(b)) == b.m)
-@@ -2317 +2363 @@
+@@ -2317 +2360 @@
 -            if self.failed >= GIVE_BACK {
 +            if std::mem::take(&mut self.failed) >= GIVE_BACK {
-@@ -2322 +2367,0 @@
+@@ -2322 +2364,0 @@
 -            self.failed = 0;
-@@ -2328 +2373 @@
+@@ -2328 +2370 @@
 -                keys::stop();
 +                self.take_keys();
-@@ -2436,0 +2482,3 @@
+@@ -2436,0 +2479,3 @@
 +    fn owns_keys(&self) -> bool {
 +        self.run.permits_keys(self.st.replacing, self.failed)
 +    }
-@@ -2439,2 +2487,3 @@
+@@ -2439,2 +2484,3 @@
 -        let on = !self.run.trial && !self.game;
 -        let win_only = !self.run.trial && self.game && g.win_key;
 +        let owned = self.owns_keys();
 +        let on = owned && !self.game;
 +        let win_only = owned && self.game && g.win_key;
-@@ -2443,2 +2492,2 @@
+@@ -2443,2 +2489,2 @@
 -        keys::THEIR_START.store(self.st.cfg.search.windows_start, Relaxed);
 -        let alt_tab = !self.run.trial && g.alt_tab;
 +        keys::THEIR_START.store(owned && self.st.cfg.search.windows_start, Relaxed);
 +        let alt_tab = owned && g.alt_tab;
-@@ -2451 +2500 @@
+@@ -2451 +2497 @@
 -        keys::SEARCH.store(g.search_key, Relaxed);
 +        keys::SEARCH.store(on && g.search_key, Relaxed);
-@@ -2460,0 +2510,36 @@
+@@ -2460,0 +2507,36 @@
 +    // Explorer owns the real notification area. Reveal it without capturing
 +    // other programs' icon messages, and without persisting any preference.
 +    pub fn toggle_taskbar(&mut self) {
@@ -2426,7 +2423,7 @@
 +        self.after(Tick::Display, 500);
 +        true
 +    }
-@@ -2463,5 +2548,15 @@
+@@ -2463,5 +2545,15 @@
 -        self.take_keys();
 -        let g = &self.st.cfg.general;
 -        let on = !self.run.trial;
@@ -2447,39 +2444,39 @@
 +                return;
 +            }
 +            self.st.replacing = true;
-@@ -2469,3 +2563,0 @@
+@@ -2469,3 +2560,0 @@
 -            // Better before there is a tray host of ours in between, but not at any price.
 -            taskbar::finish(Duration::from_millis(300));
 -            tray::start(self.link.post(Msg::Tray));
-@@ -2475 +2566,0 @@
+@@ -2475 +2563,0 @@
 -            taskbar::give_back(Duration::ZERO);
-@@ -2477,3 +2568,2 @@
+@@ -2477,3 +2565,2 @@
 -            self.st.badges.clear();
 -            self.st.progress.clear();
 -        }
 +        }
 +        self.take_keys();
-@@ -2480,0 +2571,5 @@
+@@ -2480,0 +2568,5 @@
 +        if was != self.st.replacing { self.after(Tick::Display, 250); }
 +    }
 +
 +    fn beside(&self) -> bool {
 +        self.run.trial || self.run.hands_off || !self.st.cfg.general.replace_taskbar || self.st.reveal_tray
-@@ -2489 +2584 @@
+@@ -2489 +2581 @@
 -        let on = c.bar.reserve_space && c.general.replace_taskbar && !self.run.trial && !self.xbox;
 +        let on = c.bar.reserve_space && self.st.replacing && !self.st.reveal_tray && !self.xbox;
-@@ -2822 +2917 @@
+@@ -2822 +2914 @@
 -        (util::monitor_at(x, y) == s.m.id).then(|| s.off_edge((x, y)))
 +        s.off_edge((x, y))
-@@ -2996,3 +3090,0 @@
+@@ -2996,3 +3087,0 @@
 -        if matches!(w, What::Quick(Quick::Main | Quick::Tray) | What::Widget(Island::Tray)) {
 -            tray::ask_again();
 -        }
-@@ -3126,0 +3219,3 @@
+@@ -3126,0 +3216,3 @@
 +    pub fn current_window(&self,h:isize)->bool{
 +        self.st.wins.iter().find(|w|w.hwnd==h).is_some_and(|w|wins::current(h,w.pid))
 +    }
-@@ -3742,5 +3837,11 @@
+@@ -3742,5 +3834,11 @@
 -            self.look();
 -            if (was.look.glass, was.look.saving) != (now.look.glass, now.look.saving) {
 -                self.wallpaper();
@@ -2496,7 +2493,7 @@
 +                }
 +                self.after(Tick::Restyle, 25);
 +            }
-@@ -3963 +4064 @@
+@@ -3963 +4061 @@
 -            self.rooms.clone().follow_soon();
 +            if self.st.replacing && !self.st.reveal_tray { self.rooms.clone().follow_soon(); }
 --- a/crates/shell/src/guard.rs

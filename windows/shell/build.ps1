@@ -22,7 +22,7 @@ try {
 } finally { Remove-Item Env:LIQUID_FILTER_REPORT }
 # Exercise the pinned views against their real layout engine without a
 # desktop target, launch request, media session, live clipboard or radio.
-cargo test --locked --release -p smooth-shell -- controls:: views::quick:: views::settings:: views::switcher:: input::tests:: surface::tests:: overlay::tests:: app::preview_flow::keyboard_ --test-threads 1 | Tee-Object "$proof/view-tests.txt"
+cargo test --locked --release -p smooth-shell -- controls:: views::quick:: views::settings:: views::switcher:: input::tests:: plates::liquid_ surface::tests:: overlay::tests:: app::preview_flow::keyboard_ --test-threads 1 | Tee-Object "$proof/view-tests.txt"
 if ($LASTEXITCODE -ne 0) { throw "Shell view tests failed with exit $LASTEXITCODE." }
 # Share Windows bindings between the shell and the upstream build check.
 # The example is never run or included in the executable distribution.
