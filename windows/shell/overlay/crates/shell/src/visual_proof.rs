@@ -100,6 +100,8 @@ struct Probe<'a> {
 
 #[path = "sheet_proof.rs"]
 mod sheet;
+#[path = "bar_proof.rs"]
+mod bar;
 
 impl Probe<'_> {
     fn start(
@@ -730,6 +732,7 @@ fn save_film(name: &str, film: &[(i64, Vec<u8>)]) {
 pub(super) enum Target {
     Settings,
     Quick,
+    Bar,
 }
 
 pub(super) fn run(
@@ -753,6 +756,7 @@ pub(super) fn run(
         let name = match target {
             Target::Settings => "sheet-proof.txt",
             Target::Quick => "quick-proof.txt",
+            Target::Bar => "bar-proof.txt",
         };
         (name, probe.desktop(gfx, st, target, size, scale))
     } else {

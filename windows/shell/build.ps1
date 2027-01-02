@@ -125,6 +125,37 @@ if ($Night -and $Lagoon -and $Reference) {
             }
         }
     }
+    # Start with a clear work area and the complete, unexpanded bar.
+    # Each trace opens Quick from its measured target and returns to rest.
+    if ($env:GITHUB_ACTIONS -eq 'true' -and $env:RUNNER_ENVIRONMENT -eq 'github-hosted') {
+        foreach ($case in @(
+            @{ Id='984'; Scale='1'; View='984x501' }
+            @{ Id='984-125'; Scale='1.25'; View='787.2x400.8' }
+            @{ Id='984-150'; Scale='1.5'; View='656x334' }
+            @{ Id='1440'; Scale='1'; View='1440x900' }
+        )) {
+            foreach ($mode in @('default','compact')) {
+                $name = "bar-$mode-$($case.Id)"
+                $folder = Join-Path $proof $name
+                New-Item -ItemType Directory -Path $folder -Force | Out-Null
+                $options = @('regular','desktop',"viewport=$($case.View)","`"bar-proof=$folder`"")
+                $theme = 'dark'
+                $paper = $Night
+                if ($mode -eq 'compact') {
+                    $theme = 'light'
+                    $paper = $Lagoon
+                    $options += @('compact','top')
+                    if ($case.Id -eq '984-150') { $options += 'still' }
+                }
+                try {
+                    Invoke-ShellFrame bar $name $theme $paper $case.Scale $options
+                    if (!(Test-Path "$folder/bar-proof.txt")) { throw "Missing $name bar capture report" }
+                } finally {
+                    if (Test-Path "$folder/bar-proof.txt") { Get-Content "$folder/bar-proof.txt" }
+                }
+            }
+        }
+    }
     # Keep each DPI run independent, including the repeated full redraw
     # baseline. No other monitor consumes its 60-second deadline.
     $grids = @('100','125','150','200')

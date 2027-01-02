@@ -3,7 +3,7 @@
 //! are Surface operations, independent of the hosted App input regression.
 use super::*;
 
-fn changed(a: &Pixels, b: &Pixels, area: Rect) -> (usize, f32) {
+pub(super) fn changed(a: &Pixels, b: &Pixels, area: Rect) -> (usize, f32) {
     let mut changed = 0;
     let mut sum = 0_u64;
     let mut n = 0;
@@ -167,6 +167,7 @@ impl Probe<'_> {
         let what = match target {
             Target::Settings => What::Settings(Page::Look),
             Target::Quick => What::Quick(Quick::Main),
+            Target::Bar => return self.bar(gfx, st, &style, &root, size, scale, ctx),
         };
         let (row, at) = super::super::desktop_layout(gfx, st, &mut ctx, Some(&what), true);
         let at = at.expect("fixture panel geometry").0;
@@ -351,7 +352,7 @@ impl Probe<'_> {
     }
 }
 
-fn pump() {
+pub(super) fn pump() {
     unsafe {
         let mut msg = MSG::default();
         while PeekMessageW(&mut msg, None, 0, 0, PM_REMOVE).as_bool() {

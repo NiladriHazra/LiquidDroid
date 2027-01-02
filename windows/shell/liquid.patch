@@ -3012,7 +3012,7 @@
 +        if !(0.5..=3.).contains(&scale) || !(300.0..=4096.0).contains(&screen.0) || !(240.0..=4096.0).contains(&screen.1) {
 +            std::process::exit(2);
 +        }
-@@ -51,0 +62,54 @@
+@@ -51,0 +62,55 @@
 +        if has("regular") {st.cfg.look.glass=smooth_core::config::Glass::Wallpaper;}
 +        if has("clear") {st.cfg.look.glass=smooth_core::config::Glass::Clear;}
 +        if let Some(path)=val("cover") {
@@ -3028,6 +3028,7 @@
 +        }
 +        if desktop {
 +            if has("still") { st.look.animations=false; }
++            if has("compact") { st.cfg.bar.meters=smooth_core::config::Meters::Compact; }
 +            if has("top") { st.cfg.bar.edge=smooth_core::config::Edge::Top; }
 +            if has("min-tint") {
 +                st.cfg.look.tint=0.30;
@@ -3067,18 +3068,9 @@
 +                glass.light(None,None)?;
 +            }
 +        }
-@@ -98 +162,24 @@
+@@ -98 +163,15 @@
 -        let Some(list) = pick(&mut st, name) else {
 +        if let Some(path)=val("visual") {visual_proof::run(&gfx,&mut st,path,None);}
-+        if desktop {
-+            use visual_proof::Target;
-+            let proof = match name {
-+                "settings-look" => val("sheet").map(|path| (path, Target::Settings)),
-+                "quick" => val("quick-proof").map(|path| (path, Target::Quick)),
-+                _ => None,
-+            };
-+            if let Some((path, target)) = proof { visual_proof::run(&gfx, &mut st, path, Some((target, screen, scale))); }
-+        }
 +        if let Some(path)=val("exercise") {
 +            let scales:&[f32]=match val("grid") {
 +                Some("100") => &[1.],
@@ -3093,13 +3085,13 @@
 +        if let Some(path)=val("navigation") { interaction::navigation(&gfx,&mut st,path.into())?; }
 +        if let Some(path)=val("motion") { motion_frames(&gfx,&st,path)?; }
 +        let Some(list) = pick(&mut st, if name == "scene" {"settings-look"} else {name}) else {
-@@ -102,0 +190,2 @@
+@@ -102,0 +182,2 @@
 +        let open = if desktop { list.first().cloned().or(open) } else { open };
 +        let list = if desktop { vec![] } else { list };
-@@ -112 +201 @@
+@@ -112 +193 @@
 -            let (w, h, px) = paint(&gfx, &st, &list, open.as_ref(), screen, scale, scroll)?;
 +            let (w, h, px) = paint(&gfx, &st, &list, open.as_ref(), screen, scale, scroll, desktop)?;
-@@ -120,0 +210,7 @@
+@@ -120,0 +202,7 @@
 +            if desktop && name == "settings-look" && [
 +                "Appearance", "Find a setting", "Theme", "Background", "Like Windows",
 +                "Live blurs what is behind; wallpaper costs less", "How strongly the glass is coloured",
@@ -3107,10 +3099,23 @@
 +            ].iter().any(|word| s == tr(word)) {
 +                panic!("Clipped Appearance label at {screen:?}: {s}");
 +            }
-@@ -729 +825 @@
+@@ -121,0 +210,12 @@
++        }
++        // Load the same permitted system icons before collecting the
++        // independent Composition frames as before the final PNG pass.
++        if desktop {
++            use visual_proof::Target;
++            let proof = match name {
++                "settings-look" => val("sheet").map(|path| (path, Target::Settings)),
++                "bar" => val("bar-proof").map(|path| (path, Target::Bar)),
++                "quick" => val("quick-proof").map(|path| (path, Target::Quick)),
++                _ => None,
++            };
++            if let Some((path, target)) = proof { visual_proof::run(&gfx, &mut st, path, Some((target, screen, scale))); }
+@@ -729 +829 @@
 -                        p.inner(rect(a.x, a.y, a.w, h), |p| views::day(&mut Ui::new(p, &st, ctx)));
 +                        p.inner(rect(a.x, a.y, a.w, h), |p| views::secondary(&mut Ui::new(p, &st, ctx), &what));
-@@ -783,8 +879,2 @@
+@@ -783,8 +883,2 @@
 -fn glass(p: &mut Painter, st: &State, r: Rect, radius: f32) {
 -    let shadow = if st.pal.edge.is_some() { 0.0 } else { st.cfg.look.shadows / 100.0 } * if st.pal.dark { 0.018 } else { 0.007 };
 -    for i in (1..=14).rev().filter(|_| shadow > 0.0) {
@@ -3121,21 +3126,21 @@
 -    p.stroke(r, radius, if st.pal.edge.is_some() { 2.0 } else { 1.0 }, st.pal.rim.0);
 +fn glass(p:&mut Painter,st:&State,r:Rect,radius:f32,frost:Option<&specimen::Films>) {
 +    specimen::surface(p,st,r,radius,frost,specimen::finish(st),false);
-@@ -796 +886,5 @@
+@@ -796 +890,5 @@
 -    p.inner(r, |p| {
 +    let height = crate::viewport::height(st, ctx, w, r.h);
 +    let shifted = scroll.clamp(0., height - r.h);
 +    let scroll = (scroll - shifted).max(0.);
 +    if height > r.h { p.clip(r); }
 +    p.inner(rect(r.x, r.y - shifted, r.w, height), |p| {
-@@ -826,0 +921 @@
+@@ -826,0 +925 @@
 +        p.light = None; // Independent scrolling layers, as in Surface.
-@@ -853 +948 @@
+@@ -853 +952 @@
 -            p.inner(rect(r.x, r.y, r.w, h), |p| views::day(&mut Ui::new(p, st, ctx)));
 +            p.inner(rect(r.x, r.y, r.w, h), |p| views::secondary(&mut Ui::new(p, st, ctx), w));
-@@ -856,0 +952 @@
+@@ -856,0 +956 @@
 +    if height > r.h { p.unclip(); }
-@@ -871 +967,21 @@
+@@ -871 +971,21 @@
 -fn paint(gfx: &Rc<Gfx>, st: &State, list: &[What], open: Option<&What>, screen: (f32, f32), scale: f32, scroll: f32) -> Result<(u32, u32, Vec<u8>)> {
 +fn desktop_layout(gfx:&Rc<Gfx>, st:&State, ctx:&mut Ctx, open:Option<&What>, desktop:bool) -> (Vec<(Island, Rect)>, Option<(Rect, What)>) {
 +    let sh = &gfx.shared;
@@ -3158,33 +3163,33 @@
 +    (all, beside)
 +}
 +fn paint(gfx: &Rc<Gfx>, st: &State, list: &[What], open: Option<&What>, screen: (f32, f32), scale: f32, scroll: f32, desktop: bool) -> Result<(u32, u32, Vec<u8>)> {
-@@ -878,3 +994 @@
+@@ -878,3 +998 @@
 -            let panel = open.map(|w| Panel { what: w.clone(), monitor: ctx.monitor, from: source(st, sh, ctx, w) });
 -            all = overlay::arrange(st, sh, &mut ctx, panel.as_ref(), None);
 -            beside = panel.map(|p| (overlay::place_of(st, sh, ctx, &p, None), p.what));
 +            (all, beside) = desktop_layout(gfx, st, &mut ctx, open, desktop);
-@@ -882 +996 @@
+@@ -882 +1000 @@
 -            edge.turn((edge.turn(screen).0, far + 40.0))
 +            if desktop {screen} else {edge.turn((edge.turn(screen).0, far + 40.0))}
-@@ -889 +1003,4 @@
+@@ -889 +1007,4 @@
 -    let (pw, ph) = ((w * scale) as u32, (h * scale) as u32);
 +    let (pw, ph) = if desktop { ((w*scale).round() as u32,(h*scale).round() as u32) } else { ((w * scale) as u32,(h * scale) as u32) };
 +    let frost = st.desktops.get(&ctx.monitor)
 +        .filter(|_|st.look.transparency && st.contrast.is_none() && st.cfg.look.glass != smooth_core::config::Glass::Solid)
 +        .map(|wall| specimen::frost(wall,specimen::finish(st),st.pal.dark,w,h,scale));
-@@ -913 +1030 @@
+@@ -913 +1034 @@
 -                        glass(p, st, r, views::radius(st, &what, (r.w, r.h)));
 +                        glass(p, st, r, views::radius(st, &what, (r.w, r.h)),frost.as_ref());
-@@ -919 +1036 @@
+@@ -919 +1040 @@
 -                    glass(p, st, r, views::radius(st, what, (r.w, r.h)));
 +                    glass(p, st, r, views::radius(st, what, (r.w, r.h)),frost.as_ref());
-@@ -925 +1042 @@
+@@ -925 +1046 @@
 -                glass(p, st, r, views::radius(st, x, (r.w, r.h)));
 +                glass(p, st, r, views::radius(st, x, (r.w, r.h)),frost.as_ref());
-@@ -933 +1050 @@
+@@ -933 +1054 @@
 -                    glass(p, st, folder, radius);
 +                    glass(p, st, folder, radius,frost.as_ref());
-@@ -945,0 +1063,9 @@
+@@ -945,0 +1067,9 @@
 +    // The same fixture as upstream, with explicit demo data only. These
 +    // choices never apply to a running desktop or the user's preferences.
 +    cfg.home.notifications = true;
@@ -3194,18 +3199,18 @@
 +    cfg.ai.claude = true;
 +    cfg.ai.codex = true;
 +    cfg.ai.t3 = true;
-@@ -958 +1084 @@
+@@ -958 +1088 @@
 -        Some(f) => os::image::load(f, if accent.is_some() { 4096 } else { 480 }).ok(),
 +        Some(f) => os::image::load(f, 4096).ok(),
-@@ -965 +1091 @@
+@@ -965 +1095 @@
 -    if let Some(mut p) = picture {
 +    if let Some(p) = picture {
-@@ -973 +1098,0 @@
+@@ -973 +1102,0 @@
 -                p.blur(9);
-@@ -1199 +1324 @@
+@@ -1199 +1328 @@
 -    st.wallpapers = os::wallpaper::choices(12);
 +    st.wallpapers.clear();
-@@ -1202,0 +1328,80 @@
+@@ -1202,0 +1332,80 @@
 +
 +// Deterministic illustration of Surface::update. For observed composition
 +// timings use visual_proof instead. No other window contributes pixels.
