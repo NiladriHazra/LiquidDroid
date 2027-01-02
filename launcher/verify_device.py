@@ -199,6 +199,8 @@ def exercise_windows(device, capture, gallery=False):
         device.start()
         try:
             device.test("controls", suite="GalleryTest")
+            device.start()
+            device.test("changes", suite="StationaryTest")
         except AssertionError:
             failures.append("gallery")
     methods = ["silentSession", "gestures", "styleChoices", "alertChoices", "planHome", "pageNavigation", "lockPreview"]
