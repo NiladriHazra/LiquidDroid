@@ -24,16 +24,18 @@ const W: u32 = 464;
 const H: u32 = 552;
 
 struct Readback {
+    width: u32,
+    height: u32,
     ctx: ID3D11DeviceContext,
     staging: ID3D11Texture2D,
 }
 
 impl Readback {
-    fn new(device: &ID3D11Device) -> Result<Self> {
+    fn new(device: &ID3D11Device, width: u32, height: u32) -> Result<Self> {
         let mut tex = None;
         let desc = D3D11_TEXTURE2D_DESC {
-            Width: W,
-            Height: H,
+            Width: width,
+            Height: height,
             MipLevels: 1,
             ArraySize: 1,
             Format: DXGI_FORMAT_B8G8R8A8_UNORM,
@@ -48,23 +50,26 @@ impl Readback {
         unsafe {
             device.CreateTexture2D(&desc, None, Some(&mut tex))?;
             Ok(Self {
+                width,
+                height,
                 ctx: device.GetImmediateContext()?,
                 staging: tex.ok_or_else(Error::empty)?,
             })
         }
     }
     fn read(&self, frame: &Direct3D11CaptureFrame) -> Result<Pixels> {
+        let (w, h) = (self.width, self.height);
         let size = frame.ContentSize()?;
-        if size.Width != W as i32 || size.Height != H as i32 {
+        if size.Width != w as i32 || size.Height != h as i32 {
             return Err(E_INVALIDARG.into());
         }
         let api = frame.Surface()?.cast::<IDirect3DDxgiInterfaceAccess>()?;
-        let mut bgra = Vec::with_capacity((W * H * 4) as usize);
+        let mut bgra = Vec::with_capacity((w * h * 4) as usize);
         unsafe {
             let tex: ID3D11Texture2D = api.GetInterface()?;
             let mut desc = D3D11_TEXTURE2D_DESC::default();
             tex.GetDesc(&mut desc);
-            if desc.Width != W || desc.Height != H || desc.Format != DXGI_FORMAT_B8G8R8A8_UNORM {
+            if desc.Width != w || desc.Height != h || desc.Format != DXGI_FORMAT_B8G8R8A8_UNORM {
                 return Err(E_INVALIDARG.into());
             }
             self.ctx.CopyResource(&self.staging, &tex);
@@ -73,17 +78,17 @@ impl Readback {
                 .Map(&self.staging, 0, D3D11_MAP_READ, 0, Some(&mut map))?;
             // Staging is the exact width, height and pixel format checked
             // above. Row padding belongs to the driver and is never saved.
-            if map.pData.is_null() || map.RowPitch < W * 4 {
+            if map.pData.is_null() || map.RowPitch < w * 4 {
                 self.ctx.Unmap(&self.staging, 0);
                 return Err(E_FAIL.into());
             }
-            for y in 0..H as usize {
+            for y in 0..h as usize {
                 let row = map.pData.cast::<u8>().add(y * map.RowPitch as usize);
-                bgra.extend_from_slice(std::slice::from_raw_parts(row, (W * 4) as usize));
+                bgra.extend_from_slice(std::slice::from_raw_parts(row, (w * 4) as usize));
             }
             self.ctx.Unmap(&self.staging, 0);
         }
-        Ok(Pixels { w: W, h: H, bgra })
+        Ok(Pixels { w, h, bgra })
     }
 }
 
@@ -93,12 +98,48 @@ struct Probe<'a> {
     log: String,
 }
 
+#[path = "sheet_proof.rs"]
+mod sheet;
+
 impl Probe<'_> {
-    fn record(&mut self, gfx: &Rc<Gfx>, st: &mut State) -> Result<()> {
+    fn start(
+        &mut self,
+        gfx: &Rc<Gfx>,
+        root: &windows::UI::Composition::ContainerVisual,
+        w: u32,
+        h: u32,
+    ) -> Result<(GraphicsCaptureSession, Direct3D11CaptureFramePool, Readback)> {
         self.stage = "GraphicsCaptureSession.IsSupported";
         if !GraphicsCaptureSession::IsSupported()? {
             return Err(E_FAIL.into());
         }
+        self.stage = "CreateFromVisual";
+        let item = GraphicsCaptureItem::CreateFromVisual(root)?;
+        let size = item.Size()?;
+        if size.Width != w as i32 || size.Height != h as i32 {
+            return Err(E_INVALIDARG.into());
+        }
+        self.stage = "D3D11 readback";
+        let device = gfx.test_device();
+        let copy = Readback::new(&device, w, h)?;
+        let dxgi = device.cast::<windows::Win32::Graphics::Dxgi::IDXGIDevice>()?;
+        let d: IDirect3DDevice = unsafe { CreateDirect3D11DeviceFromDXGIDevice(&dxgi)? }.cast()?;
+        self.stage = "CreateFreeThreaded";
+        let pool = Direct3D11CaptureFramePool::CreateFreeThreaded(
+            &d,
+            DirectXPixelFormat::B8G8R8A8UIntNormalized,
+            3,
+            size,
+        )?;
+        let session = pool.CreateCaptureSession(&item)?;
+        self.stage = "exclude cursor";
+        session.SetIsCursorCaptureEnabled(false)?;
+        self.stage = "start isolated visual";
+        session.StartCapture()?;
+        Ok((session, pool, copy))
+    }
+
+    fn record(&mut self, gfx: &Rc<Gfx>, st: &mut State) -> Result<()> {
         self.stage = "build private visual";
         let c = &gfx.compositor;
         let root = c.CreateContainerVisual()?;
@@ -175,29 +216,7 @@ impl Probe<'_> {
         )?;
         root.Children()?.InsertAtTop(&s.glass.root)?;
         s.glass.show()?;
-        self.stage = "CreateFromVisual";
-        let item = GraphicsCaptureItem::CreateFromVisual(&root)?;
-        let size = item.Size()?;
-        if size.Width != W as i32 || size.Height != H as i32 {
-            return Err(E_INVALIDARG.into());
-        }
-        self.stage = "D3D11 readback";
-        let device = gfx.test_device();
-        let copy = Readback::new(&device)?;
-        let dxgi = device.cast::<windows::Win32::Graphics::Dxgi::IDXGIDevice>()?;
-        let d: IDirect3DDevice = unsafe { CreateDirect3D11DeviceFromDXGIDevice(&dxgi)? }.cast()?;
-        self.stage = "CreateFreeThreaded";
-        let pool = Direct3D11CaptureFramePool::CreateFreeThreaded(
-            &d,
-            DirectXPixelFormat::B8G8R8A8UIntNormalized,
-            3,
-            size,
-        )?;
-        let session = pool.CreateCaptureSession(&item)?;
-        self.stage = "exclude cursor";
-        session.SetIsCursorCaptureEnabled(false)?;
-        self.stage = "start isolated visual";
-        session.StartCapture()?;
+        let (session, pool, copy) = self.start(gfx, &root, W, H)?;
         let _submit = c.RequestCommitAsync()?;
         let start = Instant::now();
         let mut prev: Vec<u8> = Vec::new();
@@ -682,7 +701,7 @@ fn save_film(name: &str, film: &[(i64, Vec<u8>)]) {
     }
 }
 
-pub(super) fn run(gfx: &Rc<Gfx>, st: &mut State, output: &str) {
+pub(super) fn run(gfx: &Rc<Gfx>, st: &mut State, output: &str, sheet: Option<((f32, f32), f32)>) {
     // This diagnostic is never part of preview, replacement or the picker.
     if std::env::var("RUNNER_ENVIRONMENT").as_deref() != Ok("github-hosted")
         || std::env::var("GITHUB_ACTIONS").as_deref() != Ok("true")
@@ -694,7 +713,11 @@ pub(super) fn run(gfx: &Rc<Gfx>, st: &mut State, output: &str) {
         folder: Path::new(output),
         log: String::new(),
     };
-    let outcome = probe.record(gfx, st);
+    let (report, outcome) = if let Some((size, scale)) = sheet {
+        ("sheet-proof.txt", probe.sheet(gfx, st, size, scale))
+    } else {
+        ("visual-proof.txt", probe.record(gfx, st))
+    };
     // A validation failure after capture started must never be recorded
     // as a host without capture support.
     let failed = outcome.is_err()
@@ -718,6 +741,6 @@ pub(super) fn run(gfx: &Rc<Gfx>, st: &mut State, output: &str) {
         )
         .unwrap(),
     }
-    std::fs::write(probe.folder.join("visual-proof.txt"), &probe.log).expect("probe status");
+    std::fs::write(probe.folder.join(report), &probe.log).expect("probe status");
     assert!(!failed, "{}", probe.log);
 }

@@ -74,16 +74,40 @@ if ($Night -and $Lagoon -and $Reference) {
     # Isolate the readback, timed input and navigation suites. Each has
     # its own compositor, 60-second deadline and failure diagnostics.
     Invoke-ShellFrame quick composition dark $Night 2 @('regular',"`"visual=$proof`"")
-    # Keep the high-DPI run independent. A delay in the 100% and 125%
-    # samples must not consume the time budget for 150% and 200%.
-    foreach ($grid in @('base','large')) {
-        $folder = Join-Path $proof $grid
+    # Isolated Composition surfaces with the actual settings scroll layers,
+    # close target and islands. The ordinary offscreen proofs below remain
+    # independent and available even on runners without Visual capture.
+    if ($env:GITHUB_ACTIONS -eq 'true' -and $env:RUNNER_ENVIRONMENT -eq 'github-hosted') {
+        foreach ($case in @(
+            @{ Id='984'; Scale=1; Theme='light'; Wall=$Lagoon; View='984x501'; Extra=@() }
+            @{ Id='1440'; Scale=1; Theme='dark'; Wall=$Night; View='1440x900'; Extra=@() }
+            @{ Id='984-150'; Scale=1.5; Theme='light'; Wall=$Lagoon; View='656x334'; Extra=@('still','top') }
+        )) {
+            $name = "sheet-$($case.Id)"
+            $folder = Join-Path $proof $name
+            New-Item -ItemType Directory -Path $folder -Force | Out-Null
+            $options = @('regular','desktop',"viewport=$($case.View)","`"sheet=$folder`"") + $case.Extra
+            try {
+                Invoke-ShellFrame settings-look $name $case.Theme $case.Wall $case.Scale $options
+                if (!(Test-Path "$folder/sheet-proof.txt")) { throw "Missing $name compositor result" }
+            } finally {
+                if (Test-Path "$folder/sheet-proof.txt") { Get-Content "$folder/sheet-proof.txt" }
+            }
+        }
+    }
+    # Keep each DPI run independent, including the repeated full redraw
+    # baseline. No other monitor consumes its 60-second deadline.
+    $grids = @('100','125','150','200')
+    foreach ($grid in $grids) {
+        $folder = Join-Path $proof "dpi-$grid"
         New-Item -ItemType Directory -Path $folder -Force | Out-Null
         Invoke-ShellFrame quick "control-$grid" dark $Night 2 @('regular',"grid=$grid","`"exercise=$folder/interaction.csv`"")
     }
     foreach ($table in @('interaction.csv','bar-hit.csv')) {
-        Get-Content "$proof/base/$table" | Set-Content "$proof/$table"
-        Get-Content "$proof/large/$table" | Select-Object -Skip 1 | Add-Content "$proof/$table"
+        Get-Content "$proof/dpi-100/$table" | Set-Content "$proof/$table"
+        foreach ($grid in $grids[1..3]) {
+            Get-Content "$proof/dpi-$grid/$table" | Select-Object -Skip 1 | Add-Content "$proof/$table"
+        }
     }
     $inputRows = @(Import-Csv "$proof/interaction.csv")
     foreach ($dpi in @('1.00','1.25','1.50','2.00')) {
