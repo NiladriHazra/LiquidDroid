@@ -281,6 +281,7 @@ private fun Cell(home: Home, page: Int, slot: Int, app: App?, icon: Dp, modifier
         } else {
             Column(horizontalAlignment = Alignment.CenterHorizontally,
                 modifier = Modifier.graphicsLayer {
+                    if (paintProbe == "slot") compositingStrategy = CompositingStrategy.Offscreen
                     alpha = if (home.dragging?.id == app.id) .25f else 1f
                     translationX = shift.value.x
                     translationY = shift.value.y
@@ -303,7 +304,7 @@ private fun Cell(home: Home, page: Int, slot: Int, app: App?, icon: Dp, modifier
                             Alignment.Center) { Symbol(Glyph.Edit, 12.dp, Slate) }
                     }
                 }
-                if (!dock && home.style.labels) {
+                if (!dock && home.style.labels && paintProbe != "labels") {
                     WallpaperText(if (members == null) app.name else "Folder", fontSize = 12.sp, lineHeight = 16.sp,
                         modifier = Modifier.padding(top = 4.dp, start = 2.dp, end = 2.dp).clearAndSetSemantics {})
                 }

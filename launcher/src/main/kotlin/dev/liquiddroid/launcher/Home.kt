@@ -433,6 +433,7 @@ internal fun LiquidHome(host: HomeActivity) {
                         .graphicsLayer {
                             // Keep the actual Home scene faintly visible while the controls
                             // move in. Reuse a small quantized set of effects during the drag.
+                            if (paintProbe == "page") compositingStrategy = CompositingStrategy.Offscreen
                             renderEffect = blur?.get((scene.controls * 8f).toInt().coerceIn(0, 8))
                             alpha = (1f - scene.controls * (if (blur == null) 1f else .66f)) * (.55f + .45f * reveal.value)
                             if (!style.quiet) {

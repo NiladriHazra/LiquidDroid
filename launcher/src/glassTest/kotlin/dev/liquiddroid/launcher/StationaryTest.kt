@@ -100,7 +100,8 @@ class StationaryTest {
                 SystemClock.sleep(4800)
                 val reference = read(scenario)
                 var stock: IntArray? = null
-                for (test in listOf("stock", "flat", "icon", "layer", "target", "fit", "nearest", "mip")) {
+                for (test in listOf("stock", "allEmpty", "nativeEmpty", "glassEmpty", "labels",
+                    "nearestNative", "lowNative", "page", "slot")) {
                     scenario.onActivity { paintProbe = test }
                     var sample = reference
                     var initial: IntArray? = null
@@ -115,6 +116,14 @@ class StationaryTest {
                             report("stationary $test stock=${compare(requireNotNull(stock), frame)}")
                         }
                         if (initial != null) {
+                            if (name == "again" && test == "stock") {
+                                val height = frame.size / width
+                                val delta = IntArray(12 * 4)
+                                for (i in frame.indices) if (frame[i] != sample[i]) {
+                                    delta[i / width * 12 / height * 4 + i % width * 4 / width]++
+                                }
+                                report("stationary bands " + delta.toList().chunked(4).joinToString("|") { it.joinToString(",") })
+                            }
                             report("stationary $test $name diff=${compare(sample, frame)} fromFirst=${compare(initial, frame)}")
                         }
                         sample = frame

@@ -54,7 +54,11 @@ internal fun WarmIcons(home: Home, apps: Map<String, App>, hidden: Boolean) {
                     val app = apps[id] ?: continue
                     val treatment = style.styling.icon(app.installation, style.finish)
                     val native = treatment == IconTreatment.Android
-                    val color = treatment == IconTreatment.ColorGlass
+                    if (paintProbe == "allEmpty" || native && paintProbe == "nativeEmpty" || !native && paintProbe == "glassEmpty") {
+        Box(Modifier.size(size))
+        return
+    }
+    val color = treatment == IconTreatment.ColorGlass
                     val source = pack?.takeIf { !native && it.maps(id) }
                     val cache = home.host.icons
                     if (cache[app, native, color, source] == null) cache.load(app, native, color, source)
@@ -101,7 +105,11 @@ internal fun AppIcon(
             glass -> Box(Modifier.fillMaxSize().clip(shape)) { GlyphLayer(art, treatment, Color(ink)) }
             else -> Canvas(Modifier.fillMaxSize()) {
                 val side = this.size.width.roundToInt()
-                drawImage(art.full, dstSize = IntSize(side, side), filterQuality = FilterQuality.Medium)
+                drawImage(art.full, dstSize = IntSize(side, side), filterQuality = when (paintProbe) {
+                    "nearestNative" -> FilterQuality.None
+                    "lowNative" -> FilterQuality.Low
+                    else -> FilterQuality.Medium
+                })
             }
         }
     }
