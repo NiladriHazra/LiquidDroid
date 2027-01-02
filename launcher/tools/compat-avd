@@ -1,0 +1,38 @@
+#!/usr/bin/env bash
+# Supplemental, single-use GitHub Actions images. The standard Android 15
+# check runs separately with the original Compose APK in the source checkout.
+set -euo pipefail
+[[ ${GITHUB_ACTIONS:-} == true && ${RUNNER_ENVIRONMENT:-} == github-hosted && -n ${RUNNER_TEMP:-} &&
+    ${ANDROID_AVD_HOME:-} == "$RUNNER_TEMP/launcher-avd" && $PWD == "$RUNNER_TEMP"/home-compat.* ]] || exit 2
+api=$1
+[[ "$api" == 29 || "$api" == 30 ]] || exit 2
+name="LiquidHomeCompat$api"
+image="system-images;android-$api;google_apis;x86_64"
+sdkmanager "$image" >"$RUNNER_TEMP/$name-sdk.log"
+echo no | avdmanager create avd -n "$name" -k "$image" -d pixel_4
+config="$ANDROID_AVD_HOME/$name.avd/config.ini"
+sed -i -E '/^(hw.lcd.(width|height|density)|skin.(dynamic|name|path)) *=/d' "$config"
+cat >>"$config" <<'PHONE'
+hw.lcd.width=630
+hw.lcd.height=1365
+hw.lcd.density=264
+skin.dynamic=yes
+skin.name=630x1365
+skin.path=630x1365
+PHONE
+emulator -accel-check
+echo "Testing Android API $api on $name, 630x1365 at 264 dpi"
+emulator -avd "$name" -port 5586 -accel on -cores 2 -memory 2560 -gpu swiftshader \
+    -no-boot-anim -no-window -no-snapshot -no-audio -no-metrics -camera-front none -camera-back none \
+    >"$RUNNER_TEMP/$name-emulator.log" 2>&1 &
+pid=$!
+cleanup() {
+    status=$?
+    trap - EXIT
+    kill "$pid" 2>/dev/null || true
+    wait "$pid" || true
+    avdmanager delete avd -n "$name" >/dev/null || status=1
+    exit "$status"
+}
+trap cleanup EXIT
+PYTHONPATH=launcher HOME_TEST_COMPAT_API="$api" python3 -Bu launcher/tools/check_alerts.py

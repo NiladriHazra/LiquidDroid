@@ -77,9 +77,23 @@ def main():
             or not os.getenv("RUNNER_TEMP") or os.getenv("ANDROID_AVD_HOME") !=
             str(Path(os.environ["RUNNER_TEMP"]) / "launcher-avd")):
         raise Blocked("Alert fixture requires the fresh hosted launcher AVD.")
-    device = Device("emulator-5584", "LiquidHomeCi")
+    sdk = os.getenv("HOME_TEST_COMPAT_API")
+    if sdk is None:
+        device = Device("emulator-5584", "LiquidHomeCi")
+    elif sdk in ("29", "30"):
+        device = Device("emulator-5586", "LiquidHomeCompat" + sdk)
+    else:
+        raise Blocked("Only Android 10 or 11 can use the compatibility fixture.")
     device.ready()
-    original = device.home_identity()
+    if sdk is not None:
+        if device.shell("getprop", "ro.build.version.sdk") != sdk:
+            raise Blocked("Unexpected Android version")
+        original = device.stable_home()
+        device.install()
+        if device.home_identity() != original:
+            raise Blocked("The existing Home resolver changed during installation.")
+    else:
+        original = device.home_identity()
     before = listeners(device)
     if any(row.partition("/")[0] == PACKAGE for row in before) or device.shell("pm", "list", "packages", POSTER):
         raise Blocked("Expected a new emulator with no Liquid Home listener or alert fixture.")
@@ -91,7 +105,8 @@ def main():
         if "Success" not in device.run("install", "--no-streaming", apk, timeout=120):
             raise AssertionError("Fixture installation failed")
         device.identify()
-        device.shell("pm", "grant", POSTER, "android.permission.POST_NOTIFICATIONS")
+        if sdk is None:
+            device.shell("pm", "grant", POSTER, "android.permission.POST_NOTIFICATIONS")
         result = device.shell("am", "instrument", "-w", POSTER + "/dev.liquiddroid.probe.AlertProbe")
         if "INSTRUMENTATION_RESULT: fixtureCount=4" not in result.splitlines():
             raise AssertionError("The posting app did not confirm four active notifications.")
