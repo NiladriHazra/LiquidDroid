@@ -2737,9 +2737,9 @@
 @@ -2019,2 +2029,4 @@
 -                if i < self.st.switch.len() {
 -                    self.st.selected = i;
-+                let Some((n, _)) = self.front() else { return };
-+                let pages = crate::views::switcher::pages(&self.st, self.screens[n].ctx);
-+                if let Some(index) = pages.number(i) {
++                let page = self.front().filter(|_| self.panel() == Some(&What::Switcher))
++                    .map(|(n, _)| crate::views::switcher::pages(&self.st, self.screens[n].ctx));
++                if let Some(index) = crate::views::switch_layout::shortcut(i, self.st.switch.len(), page) {
 +                    self.st.selected = index;
 --- a/crates/shell/src/jobs.rs
 +++ b/crates/shell/src/jobs.rs
