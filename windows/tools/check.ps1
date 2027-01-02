@@ -17,12 +17,13 @@ try {
 cargo test --locked
 # The test-only dialog renders its own client area into a memory DC.
 Add-Type -AssemblyName System.Drawing
-foreach ($state in @('system','regular','clear','effects-off')) {
+foreach ($state in @('system','regular','clear','expanded','effects-off')) {
     $image = [System.Drawing.Image]::FromFile((Resolve-Path "target/dialog/$state.bmp").Path)
     try {
         $image.Save("$proof/dialog-$state.png", [System.Drawing.Imaging.ImageFormat]::Png)
     } finally { $image.Dispose() }
 }
+cargo test --locked --release trace_lens -- --ignored --nocapture | Tee-Object "$proof/lens-timing.txt"
 cargo test --locked --features blood
 cargo build --locked --release --features blood
 & mt.exe -nologo "-inputresource:$build/liquiddroid-glass.exe;#1" "-out:$proof/application.manifest"

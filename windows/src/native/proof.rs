@@ -64,7 +64,9 @@ fn print_client(h: HWND, name: &str) -> Result<(), String> {
     // Compare the print with the same system brush used to initialize it.
     let [r, g, b, _] = unsafe { GetSysColor(COLOR_BTNFACE) }.to_le_bytes();
     let painted = bytes
-        .chunks_exact(4)
+        .as_chunks::<4>()
+        .0
+        .iter()
         .filter(|p| p[0].abs_diff(b).max(p[1].abs_diff(g)).max(p[2].abs_diff(r)) > 48)
         .count();
     if painted < (size as usize / 800).max(150) {
@@ -138,6 +140,7 @@ fn render(h: HWND) -> Result<(), String> {
             message(h, LAST, BM_CLICK, 0);
             message(h, SAMPLE, BM_CLICK, 0);
             print_client(h, "clear")?;
+            resize_probe(h)?;
         } else {
             print_client(h, "effects-off")?;
         }
@@ -162,4 +165,45 @@ fn print_only_the_native_dialog_and_its_controls() {
         std::fs::read("target/dialog/regular.bmp").unwrap(),
         std::fs::read("target/dialog/clear.bmp").unwrap()
     );
+}
+
+// Drive only the test dialog. Verify both the expanded layout and exact
+// round trip, even on a fractional-scale runner.
+fn resize_probe(h: HWND) -> Result<(), String> {
+    let bounds = |window| {
+        let mut rect = RECT::default();
+        unsafe { GetWindowRect(window, &mut rect) }.map_err(|e| e.to_string())?;
+        Ok::<_, String>(rect)
+    };
+    let outer = bounds(h)?;
+    let lens = unsafe { GetDlgItem(Some(h), SAMPLE) }.map_err(|e| e.to_string())?;
+    let start = bounds(lens)?;
+    for delta in [80, 0] {
+        unsafe {
+            SetWindowPos(
+                h,
+                None,
+                0,
+                0,
+                outer.right - outer.left + delta,
+                outer.bottom - outer.top + delta,
+                SWP_NOZORDER | SWP_NOMOVE | SWP_NOACTIVATE,
+            )
+        }
+        .map_err(|e| e.to_string())?;
+        let end = bounds(lens)?;
+        if delta == 0 {
+            if end != start {
+                return Err("Layout drift after restore".into());
+            }
+        } else {
+            if end.right - end.left <= start.right - start.left
+                || end.bottom - end.top <= start.bottom - start.top
+            {
+                return Err("Sample did not follow native resize".into());
+            }
+            print_client(h, "expanded")?;
+        }
+    }
+    Ok(())
 }

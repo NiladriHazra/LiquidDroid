@@ -1,6 +1,7 @@
 //! One ordinary dialog. No replacement desktop, global hotkeys or shell hooks.
 pub(super) mod backdrop;
 mod button;
+mod layout;
 mod pointer;
 #[cfg(all(test, not(feature = "blood")))]
 mod proof;
@@ -108,6 +109,7 @@ fn accessibility() -> Access {
     Access { effects, animate }
 }
 struct Dialog {
+    layout: Option<layout::Layout>,
     hwnd: HWND,
     start: Instant,
     animating: bool,
@@ -401,23 +403,27 @@ impl Dialog {
             }
         }
     }
+    fn name_sample(&self, clear: bool) {
+        unsafe {
+            let _ = SetDlgItemTextW(
+                self.hwnd,
+                SAMPLE,
+                if clear {
+                    w!("Clear glass sample")
+                } else {
+                    w!("Regular glass sample")
+                },
+            );
+        }
+    }
     fn toggle_sample(&mut self) {
         if self.access.effects
             && let Some(sample) = &mut self.sample
         {
             let now = self.start.elapsed().as_secs_f64();
             sample.select(now, !sample.clear, self.access.animate);
-            unsafe {
-                let _ = SetDlgItemTextW(
-                    self.hwnd,
-                    SAMPLE,
-                    if sample.clear {
-                        w!("Clear glass sample")
-                    } else {
-                        w!("Regular glass sample")
-                    },
-                );
-            }
+            let clear = sample.clear;
+            self.name_sample(clear);
             self.animate(now);
         }
     }
@@ -707,6 +713,7 @@ impl Dialog {
                 }
                 116 => open_settings(h, w!("ms-settings:personalization-colors")),
                 117 => open_settings(h, w!("ms-settings:taskbar")),
+                136 => open_settings(h, w!("ms-settings:personalization-background")),
                 118 => open_settings(h, w!("ms-settings:personalization-start")),
                 _ => return 0,
             },
@@ -893,6 +900,34 @@ unsafe extern "system" fn proc(h: HWND, msg: u32, w: WPARAM, l: LPARAM) -> isize
         });
         return 1;
     }
+    if msg == WM_GETMINMAXINFO && l.0 != 0 {
+        return DIALOG.with(|cell| {
+            let Ok(state) = cell.try_borrow() else {
+                return 0;
+            };
+            if let Some(layout) = state.as_ref().and_then(|d| d.layout.as_ref()) {
+                // WM_GETMINMAXINFO lends this pointer for the duration of the callback.
+                unsafe { (*(l.0 as *mut MINMAXINFO)).ptMinTrackSize = layout.minimum(h) };
+                return 1;
+            }
+            0
+        });
+    }
+    if msg == WM_DPICHANGED {
+        // Run after DefDlgProc has applied the suggested rect and updated fonts.
+        unsafe {
+            let _ = PostMessageW(Some(h), layout::REFLOW, WPARAM(0), LPARAM(0));
+        }
+    }
+    if (msg == WM_SIZE && w.0 != SIZE_MINIMIZED as usize) || msg == layout::REFLOW {
+        DIALOG.with(|cell| {
+            if let Ok(state) = cell.try_borrow()
+                && let Some(layout) = state.as_ref().and_then(|d| d.layout.as_ref())
+            {
+                layout.arrange(h);
+            }
+        });
+    }
     DIALOG.with(|cell| {
         // Child controls may synchronously re-enter the dialog procedure.
         let Ok(mut state) = cell.try_borrow_mut() else {
@@ -900,6 +935,7 @@ unsafe extern "system" fn proc(h: HWND, msg: u32, w: WPARAM, l: LPARAM) -> isize
         };
         if msg == WM_INITDIALOG {
             state.replace(Dialog {
+                layout: layout::Layout::measure(h),
                 hwnd: h,
                 start: Instant::now(),
                 animating: false,

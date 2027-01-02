@@ -30,3 +30,7 @@ fn main() -> Result<(), String> {
         _ => Err("Use the Windows 11 x64 MSVC build of liquiddroid-glass.exe".into()),
     }
 }
+
+#[cfg(test)]
+#[path = "../tools/lens-bench.rs"]
+mod lens_bench;

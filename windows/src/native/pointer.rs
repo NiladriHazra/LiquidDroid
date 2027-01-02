@@ -22,12 +22,13 @@ unsafe extern "system" fn input(
     id: usize,
     _: usize,
 ) -> LRESULT {
+    let mut dragged = false;
     match msg {
         WM_NCDESTROY => unsafe {
             let _ = RemoveWindowSubclass(h, Some(input), id);
         },
         WM_MOUSEMOVE | WM_LBUTTONDOWN | WM_LBUTTONUP | WM_MOUSELEAVE | WM_CANCELMODE
-        | WM_CAPTURECHANGED | WM_KEYDOWN | WM_KEYUP => {
+        | WM_CAPTURECHANGED | WM_KILLFOCUS | WM_KEYDOWN | WM_KEYUP => {
             let point = if matches!(msg, WM_MOUSEMOVE | WM_LBUTTONDOWN | WM_LBUTTONUP) {
                 let mut rect = RECT::default();
                 let mut track = TRACKMOUSEEVENT {
@@ -54,7 +55,7 @@ unsafe extern "system" fn input(
                     return;
                 };
                 let Some(d) = state.as_mut() else { return };
-                if !d.access.animate {
+                if !d.access.effects {
                     return;
                 }
                 let Some(sample) = d.sample.as_mut() else {
@@ -64,8 +65,32 @@ unsafe extern "system" fn input(
                     || (msg == WM_MOUSEMOVE && w.0 & 1 == 1)
                     || (msg == WM_KEYDOWN && w.0 == 32);
                 let now = d.start.elapsed().as_secs_f64();
-                sample.interact(now, point, down && point.is_some(), true);
-                if sample.moving(now) {
+                let animate = d.access.animate;
+                if msg == WM_LBUTTONDOWN
+                    && let Some((x, _)) = point
+                {
+                    sample.begin(x);
+                }
+                if msg == WM_MOUSEMOVE
+                    && down
+                    && let Some((x, _)) = point
+                {
+                    sample.drag(now, x);
+                }
+                let result = match msg {
+                    WM_LBUTTONUP => sample.release(now, point.map(|p| p.0), animate),
+                    WM_CAPTURECHANGED | WM_CANCELMODE | WM_KILLFOCUS => {
+                        sample.release(now, None, animate)
+                    }
+                    _ => None,
+                };
+                sample.interact(now, point, down && point.is_some(), animate);
+                let moving = sample.moving(now);
+                if let Some(clear) = result {
+                    dragged = msg == WM_LBUTTONUP;
+                    d.name_sample(clear);
+                }
+                if moving {
                     d.animate(now);
                 } else {
                     unsafe {
@@ -75,6 +100,17 @@ unsafe extern "system" fn input(
             });
         }
         _ => {}
+    }
+    if dragged {
+        // Do not turn a committed drag into a second native click. Release
+        // outside the RefCell borrow because capture changes re-enter here.
+        unsafe {
+            let _ = SendMessageW(h, BM_SETSTATE, Some(WPARAM(0)), None);
+            if windows::Win32::UI::Input::KeyboardAndMouse::GetCapture() == h {
+                let _ = windows::Win32::UI::Input::KeyboardAndMouse::ReleaseCapture();
+            }
+        }
+        return LRESULT(0);
     }
     unsafe { DefSubclassProc(h, msg, w, l) }
 }

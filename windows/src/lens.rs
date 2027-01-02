@@ -16,6 +16,8 @@ pub struct Sample {
     frost: Vec<u8>,
     thin: Vec<u8>,
     pub clear: bool,
+    origin: Option<f32>,
+    dragging: bool,
 }
 
 pub struct Frame {
@@ -35,6 +37,8 @@ impl Sample {
             point: (0.5, 0.5),
             position: SpringTrack::at_rest(0.),
             clear: false,
+            origin: None,
+            dragging: false,
         }
     }
     pub fn select(&mut self, now: f64, clear: bool, animate: bool) {
@@ -45,6 +49,33 @@ impl Sample {
             animate.then(|| Spring::new(0.48, 0.18)),
             0.001,
         );
+    }
+    // Keep native Button click semantics until a horizontal drag is clear.
+    // During capture position tracks the finger even with animations disabled.
+    pub fn begin(&mut self, x: f32) {
+        self.origin = Some(x);
+        self.dragging = false;
+    }
+    pub fn drag(&mut self, now: f64, x: f32) -> bool {
+        let Some(origin) = self.origin else {
+            return false;
+        };
+        if !self.dragging && (x - origin).abs() < 0.012 {
+            return false;
+        }
+        self.dragging = true;
+        self.position
+            .retarget(now, ((x - 0.27) / 0.46).clamp(0., 1.), None, 0.001);
+        true
+    }
+    pub fn release(&mut self, now: f64, x: Option<f32>, animate: bool) -> Option<bool> {
+        self.origin = None;
+        if !std::mem::take(&mut self.dragging) {
+            return None;
+        }
+        let clear = x.map_or(self.clear, |u| u >= 0.5);
+        self.select(now, clear, animate);
+        Some(clear)
     }
     pub fn interact(&mut self, now: f64, point: Option<(f32, f32)>, down: bool, animated: bool) {
         if let Some(p) = point {
@@ -84,76 +115,98 @@ impl Sample {
         let mut row = [0.; 10];
         crate::dynamics::envelope(1. + t * 7., &mut row);
         let mut colors = vec![0u32; width * height];
-        for (i, pixel) in colors.iter_mut().enumerate() {
-            let x = (i % width) as f32 + 0.5;
-            let y = (i / width) as f32 + 0.5;
-            let u = x / w;
-            let v = y / h;
-            let original = self.at(u, v);
-            let px = x - center;
+        // Most of the artwork is outside the lens. Reject whole runs
+        // before evaluating the droplet SDF or computing a square root.
+        let reach_x = if stretch.abs() < 0.001 {
+            stem + 1.5 * radius
+        } else {
+            stem + 3.2 * radius
+        };
+        for (j, line) in colors.chunks_exact_mut(width).enumerate() {
+            let y = j as f32 + 0.5;
             let py = y - h * 0.5;
-            let (depth, nx, ny) = profile(px, py, radius, stem, stretch);
-            if depth <= -1. {
-                let shadow = 1. - 0.13 * (1. + depth / (radius * 0.48)).max(0.).powi(2);
-                for (k, &c) in original.iter().enumerate() {
-                    *pixel |= ((c as f32 * shadow) as u32) << (8 * k);
+            for (i, pixel) in line.iter_mut().enumerate() {
+                let x = i as f32 + 0.5;
+                let u = x / w;
+                let v = y / h;
+                let original = self.at(u, v);
+                let px = x - center;
+                if px.abs() > reach_x || py.abs() > radius * 1.5 {
+                    *pixel = u32::from_le_bytes([original[0], original[1], original[2], 0]);
+                    continue;
                 }
-                continue;
-            }
-            // Display-space port of library/glass/src/lens.wgsl. A ray
-            // inside the bevel moves *towards* the centre of the source.
-            // Dividing by 1 + sqrt avoids cancellation on the flat face.
-            let dip = h / 87.;
-            let d = depth.max(0.) / dip;
-            let span = (0.5 * radius / dip).min(20.);
-            let bevel = 1. - (d / span).clamp(0., 1.);
-            let b2 = bevel * bevel;
-            let sag = b2 / (1. + (1. - b2).sqrt());
-            let (dx, dy) = ((self.point.0 - u) * w, (self.point.1 - v) * h);
-            let reach = (1.5 * radius).min(80. * dip) * (1. + 1.5 * push);
-            let distance = (dx * dx + dy * dy) / reach.powi(2);
-            let contact = if hot > 0. && distance < 5. {
-                let t = ((5. - distance) / 1.5).clamp(0., 1.);
-                hot * (-0.564 * distance).exp2() * (t * t * (3. - 2. * t))
-            } else {
-                0.
-            };
-            let front = contact * (0.5 - (nx * dx + ny * dy) / reach).clamp(0., 1.);
-            let offset = sag * radius * (1. + front * 0.17);
-            let sx = u - nx * offset / w;
-            let sy = v - ny * offset / h;
-            let clear = t.clamp(0., 1.);
-            let a = sample(&self.frost, sx, sy);
-            let b = if clear == 0. {
-                a
-            } else {
-                sample(&self.thin, sx, sy)
-            };
-            let bg: [f32; 3] = std::array::from_fn(|k| a[k] + (b[k] - a[k]) * clear);
-            let luma = bg[0] * 0.0722 + bg[1] * 0.7152 + bg[2] * 0.2126;
-            let level = (0.52 - 0.395 * clear) * 255. + (0.504 + 0.451 * clear) * luma;
-            let sat = 0.96 + 0.10 * clear;
-            // Protect the small native black label over a dark rock. The
-            // lift falls to zero before the lip and on brighter photos.
-            let inner = ((stem + 0.3 * radius - px.abs()) / radius).clamp(0., 1.)
-                * ((radius - py.abs()) / (radius * 0.5)).clamp(0., 1.);
-            let level = level + (157. - level).max(0.) * inner;
-            let pitch = (nx.abs() + ny.abs()).max(0.001) / dip;
-            let reflection = gloss(d, ny.abs(), pitch);
-            let z = (u * 9.).min(8.999);
-            let k = z as usize;
-            let wave = row[k] + z.fract() * (row[k + 1] - row[k]);
-            let sheen = reflection * (0.90 + 0.10 * wave);
-            let light = contact * 0.14 + front * (0.29 * b2 * b2 + 0.23 * sheen);
-            let coverage = (0.5 + depth / (dip * pitch)).clamp(0., 1.);
-            for k in 0..3 {
-                let c = level + (bg[k] - luma) * sat;
-                let exposed =
-                    c + sheen * (c * (-0.088 + 0.355 * clear) + 255. * (0.147 + 0.053 * clear));
-                let glint = (exposed / (0.60 - 0.30 * clear)).clamp(0., 306.);
-                let lit = (exposed + light * (glint - exposed)).clamp(0., 255.);
-                let color = original[k] as f32 + (lit - original[k] as f32) * coverage;
-                *pixel |= ((color + 0.5) as u32) << (8 * k);
+                let (depth, nx, ny) = profile(px, py, radius, stem, stretch);
+                if depth <= -1. {
+                    let shadow = 1. - 0.13 * (1. + depth / (radius * 0.48)).max(0.).powi(2);
+                    for (k, &c) in original.iter().enumerate() {
+                        *pixel |= ((c as f32 * shadow) as u32) << (8 * k);
+                    }
+                    continue;
+                }
+                // Display-space port of library/glass/src/lens.wgsl. A ray
+                // inside the bevel moves *towards* the centre of the source.
+                // Dividing by 1 + sqrt avoids cancellation on the flat face.
+                let dip = h / 87.;
+                let d = depth.max(0.) / dip;
+                let span = (0.5 * radius / dip).min(20.);
+                let bevel = 1. - (d / span).clamp(0., 1.);
+                let b2 = bevel * bevel;
+                let sag = b2 / (1. + (1. - b2).sqrt());
+                let (dx, dy) = ((self.point.0 - u) * w, (self.point.1 - v) * h);
+                let reach = (1.5 * radius).min(80. * dip) * (1. + 1.5 * push);
+                let distance = (dx * dx + dy * dy) / reach.powi(2);
+                let contact = if hot > 0. && distance < 5. {
+                    let t = ((5. - distance) / 1.5).clamp(0., 1.);
+                    hot * (-0.564 * distance).exp2() * (t * t * (3. - 2. * t))
+                } else {
+                    0.
+                };
+                let front = contact * (0.5 - (nx * dx + ny * dy) / reach).clamp(0., 1.);
+                let offset = sag * radius * (1. + front * 0.17);
+                let sx = u - nx * offset / w;
+                let sy = v - ny * offset / h;
+                let clear = t.clamp(0., 1.);
+                let split = b2 * dip * 0.60;
+                let delta = (
+                    nx * split * WIDTH as f32 / w,
+                    ny * split * HEIGHT as f32 / h,
+                );
+                let a = if clear == 1. {
+                    [0.; 3]
+                } else {
+                    sample(&self.frost, sx, sy, delta)
+                };
+                let b = if clear == 0. {
+                    a
+                } else {
+                    sample(&self.thin, sx, sy, delta)
+                };
+                let bg: [f32; 3] = std::array::from_fn(|k| a[k] + (b[k] - a[k]) * clear);
+                let luma = bg[0] * 0.0722 + bg[1] * 0.7152 + bg[2] * 0.2126;
+                let level = (0.52 - 0.395 * clear) * 255. + (0.504 + 0.451 * clear) * luma;
+                let sat = 0.96 + 0.10 * clear;
+                // Protect the small native black label over a dark rock. The
+                // lift falls to zero before the lip and on brighter photos.
+                let inner = ((stem + 0.3 * radius - px.abs()) / radius).clamp(0., 1.)
+                    * ((radius - py.abs()) / (radius * 0.5)).clamp(0., 1.);
+                let level = level + (157. - level).max(0.) * inner;
+                let pitch = (nx.abs() + ny.abs()).max(0.001) / dip;
+                let reflection = gloss(d, ny.abs(), pitch);
+                let z = (u * 9.).min(8.999);
+                let k = z as usize;
+                let wave = row[k] + z.fract() * (row[k + 1] - row[k]);
+                let sheen = reflection * (0.90 + 0.10 * wave);
+                let light = contact * 0.14 + front * (0.29 * b2 * b2 + 0.23 * sheen);
+                let coverage = (0.5 + depth / (dip * pitch)).clamp(0., 1.);
+                for k in 0..3 {
+                    let c = level + (bg[k] - luma) * sat;
+                    let exposed =
+                        c + sheen * (c * (-0.088 + 0.355 * clear) + 255. * (0.147 + 0.053 * clear));
+                    let glint = (exposed / (0.60 - 0.30 * clear)).clamp(0., 306.);
+                    let lit = (exposed + light * (glint - exposed)).clamp(0., 255.);
+                    let color = original[k] as f32 + (lit - original[k] as f32) * coverage;
+                    *pixel |= ((color + 0.5) as u32) << (8 * k);
+                }
             }
         }
         Frame {
@@ -180,7 +233,7 @@ fn gloss(depth: f32, vertical: f32, pixel: f32) -> f32 {
 
 // Texel centres and interpolation match the Android sampler. Avoid a
 // one-texel jitter when the pointer moves the highlight slowly.
-fn sample(src: &[u8], u: f32, v: f32) -> [f32; 3] {
+fn sample(src: &[u8], u: f32, v: f32, delta: (f32, f32)) -> [f32; 3] {
     let x = (u * WIDTH as f32 - 0.5).clamp(0., WIDTH as f32 - 1.);
     let y = (v * HEIGHT as f32 - 0.5).clamp(0., HEIGHT as f32 - 1.);
     let i = (x as usize).min(WIDTH - 2);
@@ -188,10 +241,16 @@ fn sample(src: &[u8], u: f32, v: f32) -> [f32; 3] {
     let dx = x - i as f32;
     let dy = y - j as f32;
     let at = (j * WIDTH + i) * 4;
-    let row = |n: usize| src[n] as f32 + dx * (src[n + 4] as f32 - src[n] as f32);
     std::array::from_fn(|c| {
-        let a = row(at + c);
-        a + dy * (row(at + c + WIDTH * 4) - a)
+        let top = src[at + c] as f32;
+        let lower = at + c + WIDTH * 4;
+        let bottom = src[lower] as f32;
+        let da = src[at + c + 4] as f32 - top;
+        let db = src[lower + 4] as f32 - bottom;
+        let a = top + dx * da;
+        let b = bottom + dx * db;
+        let slope = (da + dy * (db - da)) * delta.0 + (b - a) * delta.1;
+        a + dy * (b - a) + (c as f32 - 1.) * slope.clamp(-9., 9.)
     })
 }
 
@@ -258,11 +317,28 @@ mod tests {
     use super::*;
     fn fixture() -> Sample {
         let mut bits = vec![0u8; WIDTH * HEIGHT * 4];
-        for (i, p) in bits.chunks_exact_mut(4).enumerate() {
+        for (i, p) in bits.as_chunks_mut::<4>().0.iter_mut().enumerate() {
             p[2] = if i % WIDTH > WIDTH / 4 { 240 } else { 0 };
             p[0] = if i / WIDTH < HEIGHT / 3 { 240 } else { 0 };
         }
         Sample::new(bits)
+    }
+    #[test]
+    fn drag_is_direct_and_cancel_restores_the_committed_side() {
+        let mut lens = fixture();
+        lens.begin(0.27);
+        assert!(!lens.drag(0., 0.275));
+        assert!(lens.drag(0.1, 0.5));
+        assert_eq!(lens.paint(0.1, 600, 100, true).label_x, 300);
+        assert_eq!(lens.release(0.2, None, false), Some(false));
+        assert_eq!(lens.paint(0.2, 600, 100, false).label_x, 162);
+        assert!(!lens.moving(0.2));
+        lens.begin(0.22);
+        assert!(lens.drag(1., 0.68));
+        assert_eq!(lens.release(1.1, Some(0.68), true), Some(true));
+        assert!(lens.clear);
+        assert!(!lens.moving(3.));
+        assert_eq!(lens.release(3., None, false), None);
     }
     #[test]
     fn lens_bends_a_line_without_altering_the_uncovered_background() {
