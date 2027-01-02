@@ -263,11 +263,7 @@
 +        if index!=0 { return Err(E_INVALIDARG.into()); }
 --- a/crates/compose/src/gfx.rs
 +++ b/crates/compose/src/gfx.rs
-@@ -29,0 +30 @@
-+    pub(crate) detail: std::cell::OnceCell<Option<CompositionEffectFactory>>,
-@@ -66,0 +68 @@
-+                detail: std::cell::OnceCell::new(),
-@@ -103,0 +106,2 @@
+@@ -103,0 +104,2 @@
 +    #[doc(hidden)]
 +    pub fn test_device(&self)->ID3D11Device {self.d3d.borrow().clone()}
 --- a/crates/compose/src/glass.rs
@@ -540,8 +536,6 @@
 +pub mod liquid;
 +pub mod material;
 +pub mod lens;
-@@ -11,0 +15 @@
-+pub mod transition;
 --- a/crates/compose/src/painter.rs
 +++ b/crates/compose/src/painter.rs
 @@ -64,0 +65 @@
@@ -1089,36 +1083,6 @@
 -        (target + c1 * e1 + c2 * e2, c1 * r1 * e1 + c2 * r2 * e2)
 +        // Rune evaluates interrupted springs at the original position and velocity.
 +        rune_motion::Spring::from_omega_zeta(self.omega, self.zeta).sample(x0, v0, target, t)
-@@ -181,0 +163,6 @@
-+    /// Glasmio control response, frequency = sqrt(stiffness) for unit mass.
-+    pub fn level(&self) -> Option<Spring> { self.spring(15.707963,1.) }
-+    pub fn release(&self) -> Option<Spring> { self.spring(12.566371,0.70) }
-+    /// LiquidDroid springs use seconds. Rune takes angular frequency.
-+    pub fn lift(&self) -> Option<Spring> { self.spring(std::f32::consts::TAU/0.27,0.625) }
-+    pub fn travel(&self) -> Option<Spring> { self.spring(std::f32::consts::TAU/0.30,0.75) }
-@@ -188,0 +176,7 @@
-+    }
-+    /// Keep the source readable as the glass starts moving, then hand
-+    /// off both opacities on a single curve. The midpoint is the first
-+    /// time the incoming page may handle pointer input.
-+    pub fn panel_content(&self,growing:bool)->(Duration,Duration) {
-+        if growing {(self.time(48.),self.time(148.))}
-+        else {(self.time(12.),self.time(104.))}
-@@ -258,0 +253,14 @@
-+
-+    #[test]
-+    fn panel_handoff_has_one_owner_and_reduced_motion_has_no_delay() {
-+        for speed in [Speed::Relaxed,Speed::Normal,Speed::Snappy] {
-+            for opening in [true,false] {
-+                let motion=Motion{speed,..Default::default()};
-+                let (hold,blend)=motion.panel_content(opening);
-+                assert!(!blend.is_zero() && hold<blend);
-+                let switch=hold+blend/2;
-+                assert!(switch>hold && switch<hold+blend);
-+                assert_eq!(Motion{reduced:true,..motion}.panel_content(opening),(Duration::ZERO,Duration::ZERO));
-+            }
-+        }
-+    }
 --- a/crates/platform/Cargo.toml
 +++ b/crates/platform/Cargo.toml
 @@ -15,0 +16,2 @@
@@ -2077,34 +2041,39 @@
 +            if !self.copy(&hex) { self.say(tr("Colour picker"), &hex); return; }
 --- a/crates/shell/src/app.rs
 +++ b/crates/shell/src/app.rs
-@@ -18 +18 @@
+@@ -2,0 +3,4 @@
++#[cfg(test)]
++#[path = "preview_flow.rs"]
++mod preview_flow;
++
+@@ -18 +22 @@
 -    Agents, AppsAs, AppsOn, Backing, Config, Corner, DiskShows, Edge, Glass, GpuShows, Hide, Island, MotionSpeed, MotionStyle, Scrolling, Showing, Shows, StartButton, Symbol, TellOn, Theme, Tile,
 +    Agents, AppsAs, AppsOn, Backing, Config, Corner, DiskShows, Edge, Glass, GpuShows, Hide, Island, MotionSpeed, MotionStyle, Scrolling, Showing, Shows, StartButton, Symbol, TellOn, Tile,
-@@ -328 +328 @@
+@@ -328 +332 @@
 -    walls: HashMap<isize, Rc<Bitmap>>,
 +    walls: HashMap<isize, crate::plates::Ready>,
-@@ -503,0 +504,5 @@
+@@ -503,0 +508,5 @@
 +        if !run.trial {
 +            use windows::Win32::UI::Input::KeyboardAndMouse::*;
 +            // A session-only escape route even if the bar stops drawing.
 +            unsafe { RegisterHotKey(Some(util::hwnd(host)),421,MOD_CONTROL | MOD_ALT | MOD_NOREPEAT,VK_Q.0 as u32)?; }
 +        }
-@@ -519 +524 @@
+@@ -519 +528 @@
 -        st.installed = crate::install::installed();
 +        st.installed = false;
-@@ -965 +970 @@
+@@ -965 +974 @@
 -        let dance = self.visible && playing && !self.motion.reduced && !self.st.saving() && wave;
 +        let dance = self.st.cfg.look.audio_levels && self.visible && playing && !self.motion.reduced && !self.st.saving() && wave;
-@@ -1258 +1263,2 @@
+@@ -1258 +1267,2 @@
 -            Tick::Rooms => self.rooms.follow(),
 +            Tick::Rooms if self.st.replacing && !self.st.reveal_tray => self.rooms.follow(),
 +            Tick::Rooms => self.rebuild(),
-@@ -1262,0 +1269 @@
+@@ -1262,0 +1273 @@
 +                    for s in &self.screens { s.trim_lenses(); }
-@@ -1343 +1350 @@
+@@ -1343 +1354 @@
 -                if what == 0x2F && !self.run.trial {
 +                if what == 0x2F {
-@@ -1456,0 +1464,7 @@
+@@ -1456,0 +1468,7 @@
 +            }
 +            Ev::Call(Call::Preview) => {
 +                if self.run.trial {
@@ -2112,11 +2081,11 @@
 +                } else {
 +                    self.enter_preview();
 +                }
-@@ -2104 +2118,2 @@
+@@ -2104 +2122,2 @@
 -            Msg::Wallpaper(small, accent, blurred) => {
 +            Msg::Wallpaper(turn, small, accent, blurred) => {
 +                if !jobs::current_wall(turn) { return; }
-@@ -2106 +2121,9 @@
+@@ -2106 +2125,9 @@
 -                let glass = replace_pictures(&mut self.walls, blurred);
 +                let glass = blurred.len() != self.walls.len() || blurred.iter().any(|(id,key,p,_)|
 +                    self.walls.get(id).is_none_or(|prev| prev.key != *key || prev.wall.bgra != p.bgra));
@@ -2127,17 +2096,17 @@
 +                        (id, crate::plates::Ready {key,wall,controls})
 +                    }).collect();
 +                }
-@@ -2108 +2131 @@
+@@ -2108 +2135 @@
 -                if accent != st.accent || glass {
 +                if accent != st.accent || glass || other {
-@@ -2180,5 +2203 @@
+@@ -2180,5 +2207 @@
 -        let dark = match cfg.look.theme {
 -            Theme::Dark => true,
 -            Theme::Light => false,
 -            Theme::Auto => sys.dark,
 -        };
 +        let dark = smooth_core::appearance::dark(cfg.look.theme, sys.dark);
-@@ -2215 +2234,6 @@
+@@ -2215 +2238,6 @@
 -        self.st.cfg.look.glass == Glass::Wallpaper || (self.st.cfg.look.glass == Glass::Live && (!util::live_glass() || self.st.saving()))
 +        matches!(self.st.cfg.look.glass,Glass::Wallpaper | Glass::Clear) || (self.st.cfg.look.glass == Glass::Live && (!util::live_glass() || self.st.saving()))
 +    }
@@ -2145,19 +2114,19 @@
 +        use smooth_compose::material::Finish;
 +        if self.st.cfg.look.glass == Glass::Clear { Finish::Clear }
 +        else if self.wallpaper_glass() { Finish::Regular } else { Finish::Live }
-@@ -2217,0 +2242 @@
+@@ -2217,0 +2246 @@
 +        self.cancel(Tick::Restyle);
-@@ -2219 +2244 @@
+@@ -2219 +2248 @@
 -        let use_wall = self.wallpaper_glass();
 +        let finish = self.finish();
-@@ -2221,2 +2246,4 @@
+@@ -2221,2 +2250,4 @@
 -            let wall = self.walls.get(&s.m.id).filter(|_| use_wall);
 -            let _ = s.restyle(&self.st, self.motion, solid, wall);
 +            // A reused HMONITOR need not have the same size, origin or DPI.
 +            let key = s.plate_key(finish,self.st.pal.dark);
 +            let plate = self.walls.get(&s.m.id).filter(|p|p.key == key);
 +            let _ = s.restyle(&self.st, self.motion, solid, finish, plate);
-@@ -2227,5 +2254,5 @@
+@@ -2227,5 +2258,5 @@
 -        let glass = self.wallpaper_glass();
 -        // The accent colour needs the main screen only.
 -        let n = if glass || self.st.cfg.bar.zone(Island::Wallpaper).is_some() { self.screens.len() } else { 1 };
@@ -2168,31 +2137,31 @@
 +        let n = if !solid || self.st.cfg.bar.zone(Island::Wallpaper).is_some() { self.screens.len() } else { 1 };
 +        let screens = self.screens.iter().take(n).map(|s| (s.display.id, s.display.x, s.display.y, s.plate_key(finish,self.st.pal.dark))).collect();
 +        jobs::wallpaper(&self.link, screens, solid);
-@@ -2250,0 +2278,6 @@
+@@ -2250,0 +2282,6 @@
 +        let beside = self.beside();
 +        let screens: Vec<_> = self.monitors().into_iter().map(|display| {
 +            let old = self.screens.iter().find(|s|s.display == display);
 +            let view = Overlay::viewport(&display,beside,old);
 +            (display, view)
 +        }).collect();
-@@ -2254 +2287 @@
+@@ -2254 +2291 @@
 -        for m in self.monitors() {
 +        for (display,m) in screens {
-@@ -2256 +2289 @@
+@@ -2256 +2293 @@
 -            self.screens.push(Overlay::new(&self.gfx, &self.st, &m, full == Some(m.id), game)?);
 +            self.screens.push(Overlay::new(&self.gfx, &self.st, &display, &m, full == Some(m.id), game)?);
-@@ -2282 +2315 @@
+@@ -2282 +2319 @@
 -            now.len() == self.screens.len() && now.iter().zip(&self.screens).all(|(a, b)| *a == b.m)
 +            now.len() == self.screens.len() && now.iter().zip(&self.screens).all(|(a, b)| *a == b.display && Overlay::viewport(a,self.beside(),Some(b)) == b.m)
-@@ -2439,2 +2472,2 @@
+@@ -2439,2 +2476,2 @@
 -        let on = !self.run.trial && !self.game;
 -        let win_only = !self.run.trial && self.game && g.win_key;
 +        let on = !self.run.trial && !self.run.hands_off && !self.game;
 +        let win_only = !self.run.trial && !self.run.hands_off && self.game && g.win_key;
-@@ -2444 +2477 @@
+@@ -2444 +2481 @@
 -        let alt_tab = !self.run.trial && g.alt_tab;
 +        let alt_tab = !self.run.trial && !self.run.hands_off && g.alt_tab;
-@@ -2460,0 +2494,35 @@
+@@ -2460,0 +2498,35 @@
 +    // Explorer owns the real notification area. Reveal it without capturing
 +    // other programs' icon messages, and without persisting any preference.
 +    pub fn toggle_taskbar(&mut self) {
@@ -2228,7 +2197,7 @@
 +        self.after(Tick::Display, 500);
 +        true
 +    }
-@@ -2463,5 +2531,15 @@
+@@ -2463,5 +2535,15 @@
 -        self.take_keys();
 -        let g = &self.st.cfg.general;
 -        let on = !self.run.trial;
@@ -2249,39 +2218,39 @@
 +                return;
 +            }
 +            self.st.replacing = true;
-@@ -2469,3 +2546,0 @@
+@@ -2469,3 +2550,0 @@
 -            // Better before there is a tray host of ours in between, but not at any price.
 -            taskbar::finish(Duration::from_millis(300));
 -            tray::start(self.link.post(Msg::Tray));
-@@ -2475 +2549,0 @@
+@@ -2475 +2553,0 @@
 -            taskbar::give_back(Duration::ZERO);
-@@ -2477,3 +2551,2 @@
+@@ -2477,3 +2555,2 @@
 -            self.st.badges.clear();
 -            self.st.progress.clear();
 -        }
 +        }
 +        self.take_keys();
-@@ -2480,0 +2554,5 @@
+@@ -2480,0 +2558,5 @@
 +        if was != self.st.replacing { self.after(Tick::Display, 250); }
 +    }
 +
 +    fn beside(&self) -> bool {
 +        self.run.trial || self.run.hands_off || !self.st.cfg.general.replace_taskbar || self.st.reveal_tray
-@@ -2489 +2567 @@
+@@ -2489 +2571 @@
 -        let on = c.bar.reserve_space && c.general.replace_taskbar && !self.run.trial && !self.xbox;
 +        let on = c.bar.reserve_space && self.st.replacing && !self.st.reveal_tray && !self.xbox;
-@@ -2822 +2900 @@
+@@ -2822 +2904 @@
 -        (util::monitor_at(x, y) == s.m.id).then(|| s.off_edge((x, y)))
 +        s.off_edge((x, y))
-@@ -2996,3 +3073,0 @@
+@@ -2996,3 +3077,0 @@
 -        if matches!(w, What::Quick(Quick::Main | Quick::Tray) | What::Widget(Island::Tray)) {
 -            tray::ask_again();
 -        }
-@@ -3126,0 +3202,3 @@
+@@ -3126,0 +3206,3 @@
 +    pub fn current_window(&self,h:isize)->bool{
 +        self.st.wins.iter().find(|w|w.hwnd==h).is_some_and(|w|wins::current(h,w.pid))
 +    }
-@@ -3742,5 +3820,11 @@
+@@ -3742,5 +3824,11 @@
 -            self.look();
 -            if (was.look.glass, was.look.saving) != (now.look.glass, now.look.saving) {
 -                self.wallpaper();
@@ -2298,7 +2267,7 @@
 +                }
 +                self.after(Tick::Restyle, 25);
 +            }
-@@ -3963 +4047 @@
+@@ -3963 +4051 @@
 -            self.rooms.clone().follow_soon();
 +            if self.st.replacing && !self.st.reveal_tray { self.rooms.clone().follow_soon(); }
 --- a/crates/shell/src/guard.rs
@@ -3092,10 +3061,23 @@
 @@ -1199 +1288 @@
 -    st.wallpapers = os::wallpaper::choices(12);
 +    st.wallpapers.clear();
-@@ -1202,0 +1292,75 @@
+@@ -1202,0 +1292,80 @@
 +
-+// App-only motion evidence. Sample the actual compositor geometry track, then
-+// paint the panel's own Direct2D content at those coordinates. No screen DC.
++// Deterministic illustration of Surface::update. For observed composition
++// timings use visual_proof instead. No other window contributes pixels.
++fn ease(t: Duration, span: Duration) -> f32 {
++    // Same cubic as smooth_compose::glass::ease.
++    if t >= span { return 1.; }
++    if t.is_zero() { return 0.; }
++    let fraction = t.as_secs_f32() / span.as_secs_f32();
++    let (mut lo, mut hi) = (0_f32, 1_f32);
++    for _ in 0..18 {
++        let x = (lo + hi) * 0.5;
++        let u = 1. - x;
++        if 3. * u*u*x * 0.16 + 3. * u*x*x * 0.30 + x*x*x < fraction { lo = x; } else { hi = x; }
++    }
++    1. - (1. - lo).powi(3)
++}
 +fn motion_frames(gfx: &Rc<Gfx>, st: &State, output: &str) -> Result<()> {
 +    use smooth_compose::{Glass, Shape};
 +    use smooth_motion::Motion;
@@ -3131,33 +3113,25 @@
 +            let s=panel_glass.shape(start+Duration::from_secs_f64(i as f64/60.));
 +            let opening = to == large;
 +            let elapsed = Duration::from_secs_f64(i as f64/60.);
-+            let (delay,into)=motion.panel_content(opening);
-+            // Match the composition crossfade. This deterministic geometry
-+            // study omits the optional transient LayerVisual blur.
-+            let t=(elapsed.saturating_sub(delay).as_secs_f32()/into.as_secs_f32()).min(1.);
-+            let (mut lo,mut hi)=(0_f32,1_f32);
-+            for _ in 0..16 {
-+                let x=(lo+hi)*0.5;
-+                let u=1.-x;
-+                if 3.*u*u*x*0.36+3.*u*x*x*0.28+x*x*x<t {lo=x;}else{hi=x;}
-+            }
-+            let entering=lo*lo*(3.-2.*lo);
-+            let leaving=1.-entering;
-+            assert!((entering+leaving-1.).abs()<0.0001);
-+            let (pill,controls)=if opening {(leaving,entering)} else {(entering,leaving)};
++            let (into, away) = (motion.content_in(), motion.content_out());
++            let leaving = 1. - ease(elapsed, away);
++            let entering = ease(elapsed.saturating_sub(away / 2), into);
++            let scale = 0.95 + 0.05 * ease(elapsed, into * 3);
 +            assert!((s.rect.bottom()-large.rect.bottom()).abs()<0.05);
 +            if i==47 {assert!((s.rect.h-to.rect.h).abs()<1.0);}
++            // Fully sized pages share the glass anchor. Only the incoming
++            // page zooms. Clip the two pages together with the moving radius.
++            let (cw, ch) = (s.rect.w.ceil() as u32, s.rect.h.ceil() as u32);
++            let layer = Bitmap::new(cw, ch, gfx.offscreen(cw, ch, 1., |p| {
++                let (old,new) = if opening {(&compact,&full)} else {(&full,&compact)};
++                let pin = |r:Rect,k:f32| rect((cw as f32-r.w*k)/2., ch as f32-r.h*k, r.w*k, r.h*k);
++                if leaving > 0. { p.blit(old, pin(from.rect, 1.), leaving); }
++                if entering > 0. { p.blit(new, pin(to.rect, scale), entering); }
++            })?);
 +            let frame=gfx.offscreen(w,h,1.,|p|{
 +                p.image(wall,p.area(),0.,1.);
 +                glass(p,st,s.rect,s.radius,Some(&frost));
-+                let project=|page:Rect| {
-+                    let r=rect(0.,0.,page.w,page.h);
-+                    smooth_compose::transition::Projection::new(s.rect,r,(0.5,1.)).screen(r)
-+                };
-+                p.clip(s.rect.inset(2.,2.));
-+                if pill>0. {p.blit(&compact,project(small.rect),pill);}
-+                if controls>0. {p.blit(&full,project(large.rect),controls);}
-+                p.unclip();
++                p.image(&layer,s.rect,s.radius,1.);
 +            })?;
 +            out.write_all(&frame).unwrap();
 +        }

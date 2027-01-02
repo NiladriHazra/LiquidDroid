@@ -165,6 +165,13 @@ python film.py panel.bgra "$proof/shell-motion.png"
 if ($LASTEXITCODE -ne 0) { throw "python film.py failed with exit $LASTEXITCODE." }
 Remove-Item panel.bgra
 if ($env:RUNNER_ENVIRONMENT -eq 'github-hosted') {
+    # This test runs in its own process with a fresh disposable profile.
+    $env:LIQUIDDROID_SHELL_HOME = Join-Path $env:RUNNER_TEMP ([guid]::NewGuid().ToString())
+    try {
+        cargo test --locked --release -p smooth-shell -- --ignored --exact app::preview_flow::hosted_preview --nocapture --test-threads 1 | Tee-Object "$proof/preview-flow.txt"
+        if ($LASTEXITCODE -ne 0) { throw "Preview input tests failed with exit $LASTEXITCODE." }
+        if (!(Select-String -Path "$proof/preview-flow.txt" -SimpleMatch '1 passed')) { throw 'Hosted preview flow was skipped.' }
+    } finally { Remove-Item Env:LIQUIDDROID_SHELL_HOME }
     ./preview-test.ps1 -Executable $exe -Proof $proof
 }
 # Include all matching source, licenses and Cargo dependencies beside the independent executable.
