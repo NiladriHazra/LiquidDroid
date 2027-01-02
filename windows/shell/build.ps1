@@ -91,6 +91,8 @@ if ($Night -and $Lagoon -and $Reference) {
     Invoke-ShellFrame settings-look proof-look-984 light $Lagoon 1 @('regular','desktop','viewport=984x501')
     Invoke-ShellFrame settings-look proof-look-984-125 dark $Night 1.25 @('regular','desktop','viewport=787.2x400.8')
     Invoke-ShellFrame settings-look proof-opaque-984 light $Lagoon 1.25 @('opaque','still','desktop','viewport=787.2x400.8')
+    Invoke-ShellFrame settings-look proof-top-984 light $Lagoon 1.5 @('regular','desktop','top','fixed-theme','viewport=656x334')
+    Invoke-ShellFrame settings-look proof-top-1440 dark $Night 1.5 @('clear','desktop','top','fixed-theme','viewport=960x600')
     Invoke-ShellFrame settings-look proof-look-1440 dark $Night 1 @('regular','desktop','viewport=1440x900')
     Invoke-ShellFrame settings-look proof-look-1440-150 light $Lagoon 1.5 @('regular','desktop','viewport=960x600')
     Invoke-ShellFrame start proof-start-1440 light $Lagoon 1 @('regular','desktop','viewport=1440x900')

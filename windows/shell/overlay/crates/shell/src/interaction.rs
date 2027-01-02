@@ -289,6 +289,7 @@ pub(super) fn exercise(gfx: &Rc<Gfx>, st: &mut State, file: &str) -> Result<()> 
             assert!(surface.page.meter(&context!(), place, &kind, 1., None)?);
         }
         assert_eq!(surface.glass.left(Instant::now()), Duration::ZERO);
+        verify_appearance(gfx, st, &style, &lens, scale, &mut report)?;
     }
     let seek = crate::rail::Contact::begin(st, &Slide::Seek, 0.);
     assert!(seek.current(st, &Slide::Seek));
@@ -552,4 +553,148 @@ fn verify_sheet(gfx: &Rc<Gfx>, st: &mut State, mut ctx: Ctx) {
         }
     }
     st.cfg.bar.edge = old;
+}
+
+/// Drive only the theme actions from the accessible tree. This uses an
+/// isolated Config, never the normal user settings file.
+fn verify_appearance(
+    gfx: &Rc<Gfx>,
+    st: &mut State,
+    style: &GlassStyle,
+    lens: &Lens,
+    scale: f32,
+    report: &mut String,
+) -> Result<()> {
+    use smooth_core::config::Theme;
+    let (w, h) = if scale <= 1.25 {
+        (984., 501.)
+    } else {
+        (1440., 900.)
+    };
+    let ctx = Ctx {
+        apps: 8,
+        monitor: 1,
+        w: w / scale,
+        h: h / scale,
+    };
+    let old = (st.cfg.clone(), st.pal);
+    let panel = What::Settings(Page::Look);
+    let r = views::settings::frame(st, ctx);
+    let motion = Motion {
+        reduced: true,
+        ..Default::default()
+    };
+    macro_rules! cx {
+        () => {
+            Cx {
+                gfx,
+                st: &*st,
+                motion,
+                ctx,
+                scale,
+                lens,
+            }
+        };
+    }
+    let mut surface = Surface::new(&cx!(), style, (w, h), &panel, r, (0.5, 0.5))?;
+    let choices: Vec<_> = surface
+        .page
+        .order()
+        .into_iter()
+        .filter_map(|p| {
+            let spot = surface.page.spot(p)?;
+            (spot.detail == tr("Theme")).then(|| (p, spot.clone()))
+        })
+        .collect();
+    assert_eq!(choices.len(), 3);
+    let mut input = Vec::new();
+    let mut render = Vec::new();
+    let values = [Theme::Dark, Theme::Light, Theme::Auto];
+    // Six warmups followed by ten full reversals through the three themes.
+    for i in 0..36 {
+        let index = i % values.len();
+        let (place, spot) = &choices[index];
+        let Act::Set(change) = &spot.act else {
+            panic!("missing theme action")
+        };
+        assert!(spot.r.h >= 80. && !spot.label.is_empty());
+        let t = Instant::now();
+        change(&mut st.cfg);
+        let mapped = t.elapsed().as_nanos();
+        assert_eq!(st.cfg.look.theme, values[index]);
+        let t = Instant::now();
+        let dark = match st.cfg.look.theme {
+            Theme::Dark => true,
+            Theme::Light => false,
+            Theme::Auto => st.look.dark,
+        };
+        st.pal = Palette::new(dark, st.accent, st.cfg.look.tint);
+        surface.glass.style(style, &st.pal)?;
+        surface.update(&cx!(), &panel, r, views::topic::ALL, None)?;
+        let submitted = t.elapsed().as_nanos();
+        if i >= 6 {
+            input.push(mapped);
+            render.push(submitted);
+        }
+        for (j, (pos, _)) in choices.iter().enumerate() {
+            assert_eq!(
+                surface.page.spot(*pos).unwrap().role,
+                Role::Radio(j == index)
+            );
+        }
+        surface.page.focus(&cx!(), &panel, Some(*place))?;
+        let hit = surface.page.place(*place).unwrap();
+        assert_eq!(surface.page.hit(hit.cx(), hit.cy()), Some(*place));
+        if i < 3 {
+            let mut expected = old.0.clone();
+            expected.look.theme = values[index];
+            assert_eq!(st.cfg, expected);
+            let dir = std::env::temp_dir().join(format!(
+                "LiquidDroid-theme-{}-{}-{index}",
+                std::process::id(),
+                scale
+            ));
+            std::fs::create_dir(&dir).expect("fresh temporary directory");
+            let path = dir.join("preferences.toml");
+            st.cfg.save(&path).expect("write fixture preferences");
+            let loaded = Config::load(&path);
+            assert_eq!(loaded.look, expected.look);
+            assert_eq!(
+                loaded.general.replace_taskbar,
+                old.0.general.replace_taskbar
+            );
+            std::fs::remove_file(path).unwrap();
+            std::fs::remove_dir(dir).unwrap();
+        }
+    }
+    sample(report, "theme_input", scale, &mut input);
+    sample(report, "theme_submit", scale, &mut render);
+
+    // Changing material keeps the same theme targets. No dead Tint
+    // control should remain with Solid or reduced transparency.
+    let transparency = st.look.transparency;
+    for (allowed, glass) in [
+        (true, smooth_core::config::Glass::Solid),
+        (false, smooth_core::config::Glass::Wallpaper),
+        (true, smooth_core::config::Glass::Wallpaper),
+    ] {
+        st.look.transparency = allowed;
+        st.cfg.look.glass = glass;
+        surface.update(&cx!(), &panel, r, views::topic::ALL, None)?;
+        let mut count = 0;
+        let mut tint = false;
+        for p in surface.page.order() {
+            let spot = surface.page.spot(p).unwrap();
+            tint |= matches!(spot.act, Act::Slide(Slide::Tint));
+            if spot.detail == tr("Theme") {
+                assert_eq!(spot.r.h >= 80., allowed);
+                count += 1;
+            }
+        }
+        assert_eq!(count, 3);
+        assert_eq!(tint, allowed && glass != smooth_core::config::Glass::Solid);
+    }
+    st.look.transparency = transparency;
+    (st.cfg, st.pal) = old;
+    Ok(())
 }
