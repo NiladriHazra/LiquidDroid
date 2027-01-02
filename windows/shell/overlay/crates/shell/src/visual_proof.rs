@@ -702,11 +702,16 @@ impl Probe<'_> {
         let travel = checked_at - off_at;
         let marker = change(cell.offset(p.x, p.y).inset(5., 5.), 0, 2);
         let held = change(area, 3, 4);
+        // Compare just the 42 x 24 switch, not the network list or panel.
+        // On ten hosted runs the settled press changed 1.19–1.83 levels
+        // per RGB channel, while the return to rest differed by <= 0.001.
         let press = change(area, 4, 5);
+        writeln!(self.log, "switch_roi={area:?} min_press_mae_rgb=0.50").unwrap();
         let cancel = change(area, 3, 6);
         writeln!(self.log,"selector_delta={marker:.2} hover_delta={held:.2} press_delta={press:.2} cancel_mae_rgb={cancel:.3} travel_px={travel:.2} thumb_pixels={n1},{n0}").unwrap();
         if marker < 5.
             || held < 0.25
+            || press < 0.50
             || cancel > 4.
             || n1 < 160
             || n0 < 160
