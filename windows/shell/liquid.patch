@@ -519,14 +519,23 @@
 @@ -283,0 +493,2 @@
 +        self.trim();
 +        self.last_bend.set(None);
-@@ -318,0 +530,3 @@
-+        // Recompute only for a new destination. The visual follows the
-+        // existing expression tree during the transition.
+@@ -317,0 +529,12 @@
 +        self.refract(s)?;
-@@ -386 +600 @@
++        self.position(s, spring)
++    }
++
++    /// The wallpaper stays fixed to the monitor while the clip follows the
++    /// pointer. The same alignment expression as a spring fades the old
++    /// sampled edge into the shared bevel. No CPU texture per pointer move.
++    pub fn drag_to(&self, s: Shape) -> Result<()> {
++        self.position(s, None)
++    }
++
++    fn position(&self, s: Shape, spring: Option<Spring>) -> Result<()> {
+@@ -386 +609 @@
 -        let parts: [Visual; 4] = [self.shadow.cast()?, self.backdrop.cast()?, self.tint.cast()?, self.rim.cast()?];
 +        let parts: [Visual; 3] = [self.shadow.cast()?, self.optics.cast()?, self.rim.cast()?];
-@@ -398,0 +613,3 @@
+@@ -398,0 +622,3 @@
 +        if self.active.get() && self.last_light.get().is_some() {
 +            go(&self.glint,h!("Opacity"),None,if down{1.0}else{0.72},on,Duration::ZERO)?;
 +        }
@@ -2427,12 +2436,21 @@
 @@ -423 +427 @@
 -                let _ = self.screens[k].with(&self.st, self.motion, slot, |cx, s| s.page.hover(cx, None));
 +                let _ = self.screens[k].with(&self.st, self.motion, slot, |cx, s| { s.glass.light(None,cx.motion.follow())?; s.page.hover(cx,None) });
-@@ -918,3 +922 @@
+@@ -793 +797 @@
+-        if matches!(self.grab, Grab::Window | Grab::Tray | Grab::Start { .. } | Grab::Press { pin: Some(_), button: Button::Left, .. }) {
++        if matches!(self.grab, Grab::Sheet(..) | Grab::Window | Grab::Tray | Grab::Start { .. } | Grab::Press { pin: Some(_), button: Button::Left, .. }) {
+@@ -868,0 +873 @@
++            Grab::Sheet(..) => self.dirty |= topic::VIEW,
+@@ -909 +914,2 @@
+-            Grab::Text(..) | Grab::Sheet(..) | Grab::Scroll(..) | Grab::Rim(..) | Grab::Beside => {}
++            Grab::Sheet(..) => self.dirty |= topic::VIEW,
++            Grab::Text(..) | Grab::Scroll(..) | Grab::Rim(..) | Grab::Beside => {}
+@@ -918,3 +924 @@
 -        let x = if self.leftward(s) { r.x + r.right() - x } else { x };
 -        let v = if thick { (x - r.x - r.h / 2.0) / (r.w - r.h) } else { (x - r.x) / r.w };
 -        self.slide_to(s, v.clamp(0.0, 1.0));
 +        self.slide_to(s, crate::controls::value_at(r, thick, self.leftward(s), x));
-@@ -925,4 +927,3 @@
+@@ -925,4 +929,3 @@
 -                if self.st.sound.muted && v > 0.0 {
 -                    let _ = self.to.audio.send(audio::Cmd::ToggleMute);
 -                }
@@ -2440,29 +2458,29 @@
 +                // The worker sets both level and mute. Do not queue a second
 +                // toggle, which would briefly expose the previous volume.
 +                self.dirty |= crate::controls::volume(&mut self.st.sound, v);
-@@ -930 +930,0 @@
+@@ -930 +932,0 @@
 -                self.dirty |= topic::SOUND;
-@@ -945 +945 @@
+@@ -945 +947 @@
 -                self.dirty |= topic::SOUND;
 +                self.dirty |= topic::LEVEL;
-@@ -1164 +1164 @@
+@@ -1164 +1166 @@
 -        let leaves = self.screens[n].surface(slot).filter(|s| s.page.out.leaves.zip(s.local(x, y)).is_some_and(|(r, (x, y))| r.contains(x, y)));
 +        let leaves = self.screens[n].surface(slot).filter(|s| s.page.on_calendar(s.local(x, y)));
-@@ -1242,4 +1242,2 @@
+@@ -1242,4 +1244,2 @@
 -        self.st.sound.volume = (self.st.sound.volume + steps as f32 / 100.0).clamp(0.0, 1.0);
 -        if steps > 0 {
 -            self.st.sound.muted = false;
 -        }
 +        let level = ((self.st.sound.volume * 100.).round() + steps as f32) / 100.;
 +        self.dirty |= crate::controls::volume(&mut self.st.sound, level);
-@@ -1252 +1250 @@
+@@ -1252 +1252 @@
 -        self.dirty |= topic::SOUND | topic::PILL;
 +        self.dirty |= topic::LEVEL | topic::PILL;
-@@ -1511,2 +1509 @@
+@@ -1511,2 +1511 @@
 -                        let admin = h.more.iter().find(|m| ctrl && matches!(m.2, Act::Admin(_))).map(|m| m.2.clone());
 -                        self.act(admin.unwrap_or(h.act), self.keyboard());
 +                        self.act(h.act, self.keyboard());
-@@ -1844,7 +1841 @@
+@@ -1844,7 +1843 @@
 -            Key::Tray => {
 -                let here = self.here();
 -                let arrow = self.screens.iter().any(|s| s.m.id == here && !crate::views::bar::other_tray(&self.st, s.ctx).is_empty());
@@ -2471,16 +2489,16 @@
 -                self.focus_tray = true;
 -            }
 +            Key::Tray => self.toggle_taskbar(),
-@@ -1862,0 +1854 @@
+@@ -1862,0 +1856 @@
 +                self.dirty |= topic::SOUND;
-@@ -1898 +1890 @@
+@@ -1898 +1892 @@
 -            VK_S if shift => "ms-screenclip:".into(),
 +            VK_S if shift => "ms-screensketch:".into(),
-@@ -1956,0 +1949 @@
+@@ -1956,0 +1951 @@
 +        if !self.current_window(h) { self.windows(); return; }
-@@ -1979,0 +1973 @@
+@@ -1979,0 +1975 @@
 +        if !self.current_window(h) { self.windows(); return; }
-@@ -2008 +2002,15 @@
+@@ -2008 +2004,15 @@
 -            VK_UP | VK_DOWN => return self.go_switcher(if k == VK_UP { -1.0 } else { 1.0 }),
 +            VK_UP | VK_DOWN | VK_PRIOR | VK_NEXT => {
 +                let Some((n, _)) = self.front() else { return };
@@ -2497,7 +2515,7 @@
 +                }
 +                return;
 +            }
-@@ -2019,2 +2027,4 @@
+@@ -2019,2 +2029,4 @@
 -                if i < self.st.switch.len() {
 -                    self.st.selected = i;
 +                let Some((n, _)) = self.front() else { return };
@@ -2786,11 +2804,18 @@
 @@ -863 +894 @@
 -        let (r, by) = layout::aside(self.ctx, (s.rect.w, s.rect.h), by);
 +        let (r, by) = layout::settings(st, self.ctx, by);
-@@ -1033 +1064,2 @@
+@@ -865 +895,0 @@
+-            let what = s.what.clone();
+@@ -867 +897,3 @@
+-            let _ = s.update(&cx, &what, r, 0, None);
++            if s.drag_to(&cx, r).is_err() {
++                return layout::settings(st, self.ctx, st.settings_at).1;
++            }
+@@ -1033 +1065,2 @@
 -            let r = strip_rect(&Monitor { x: 0, y: 0, ..self.m.clone() }, self.edge, self.strip());
 +            let (left,top,right,bottom,_) = bounds(&self.m).strip(k,self.edge);
 +            let r = RECT { left, top, right, bottom };
-@@ -1211,0 +1244,4 @@
+@@ -1211,0 +1245,4 @@
 +    }
 +    pub fn trim_lenses(&self) {
 +        for (_,s) in &self.bar { s.glass.trim(); }
@@ -3357,18 +3382,27 @@
 +            let _ = glass.content.Children().and_then(|c| c.Remove(&v.anchor));
 +            return;
 +        }
-@@ -1266 +1336 @@
+@@ -1254,0 +1325,8 @@
++    /// Do not re-rasterize the destination lens on every captured move.
++    /// The next ordinary update resolves it at the actual stopping point.
++    pub fn drag_to(&mut self, cx: &Cx, r: Rect) -> Result<()> {
++        self.glass.drag_to(self.shape(cx, r))?;
++        self.rect = r;
++        Ok(())
++    }
++
+@@ -1266 +1344 @@
 -        let sized = (px(r, cx.scale).w, px(r, cx.scale).h) != (self.page.size.w, self.page.size.h);
 +        let sized = (px(r, cx.scale).w, px(r, cx.scale).h) != (self.page.visible.w, self.page.visible.h);
-@@ -1282,0 +1353 @@
+@@ -1282,0 +1361 @@
 +                    next.visible = next.size;
-@@ -1299 +1370,4 @@
+@@ -1299 +1378,4 @@
 -            self.page.paint(cx, &self.glass, what, r, false)?;
 +            let partial = !sized && !other && r == self.rect && dirty & views::topics(what) == views::topic::LEVEL;
 +            if !partial || !self.page.meters.refresh(cx, &self.glass, r, &mut self.page.out, false)? {
 +                self.page.paint(cx, &self.glass, what, r, false)?;
 +            }
-@@ -1316,0 +1391,3 @@
+@@ -1316,0 +1399,3 @@
 +        }
 +        if let Some(v) = &mut next.viewport {
 +            v.go(self.page.offset(), None)?;

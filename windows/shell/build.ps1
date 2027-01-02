@@ -88,7 +88,7 @@ if ($Night -and $Lagoon -and $Reference) {
     $inputRows = @(Import-Csv "$proof/interaction.csv")
     foreach ($dpi in @('1.00','1.25','1.50','2.00')) {
         $operations = @($inputRows | Where-Object scale -eq $dpi | Group-Object operation)
-        if ($operations.Count -ne 14 -or @($operations | Where-Object Count -ne 1).Count) {
+        if ($operations.Count -ne 18 -or @($operations | Where-Object Count -ne 1).Count) {
             throw "Incomplete interaction samples at ${dpi}x"
         }
     }

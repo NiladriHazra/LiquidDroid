@@ -214,6 +214,7 @@ pub(super) fn exercise(gfx: &Rc<Gfx>, st: &mut State, file: &str, scales: &[f32]
         motion.reduced = true;
         surface.update(&context!(), &panel, rect, views::topic::ALL, motion.panel())?;
         assert_eq!(surface.glass.left(Instant::now()), Duration::ZERO);
+        verify_drag(&context!(), &style, &mut report)?;
         verify_appearance(gfx, st, &style, &lens, scale, &mut report)?;
         verify_bar(gfx, st, &style, &lens, scale, &mut targets)?;
     }
@@ -455,7 +456,12 @@ pub(super) fn navigation(gfx: &Rc<Gfx>, st: &mut State, dest: std::path::PathBuf
                 s.page.focus(&cx, &what, None)?;
                 assert_eq!(s.glass.left(Instant::now()), Duration::ZERO);
                 let layout = if float { "floating" } else { "attached" };
-                writeln!(log,"{width},{height},{scale:.2},{layout},{name},{w:.1},{h:.1},{},{centers},{edited},{overflow:.1}",order.len()).unwrap();
+                writeln!(
+                    log,
+                    "{width},{height},{scale:.2},{layout},{name},{w:.1},{h:.1},{},{centers},{edited},{overflow:.1}",
+                    order.len()
+                )
+                .unwrap();
             }
         }
     }
@@ -517,6 +523,89 @@ fn verify_sheet(gfx: &Rc<Gfx>, st: &mut State, mut ctx: Ctx) {
         }
     }
     st.cfg.bar.edge = old;
+}
+
+/// Run the same pointer coordinates with the previous eager redraw policy
+/// and the retained sheet. Wall time covers CPU and Composition submission,
+/// never GPU presentation. Release includes the final wallpaper sample.
+fn verify_drag(cx: &Cx, style: &GlassStyle, report: &mut String) -> Result<()> {
+    let (ctx, scale) = (cx.ctx, cx.scale);
+    let panel = What::Settings(Page::Look);
+    let size = (ctx.w * scale, ctx.h * scale);
+    let center = layout::settings(cx.st, ctx, (0., 0.)).0;
+    let (mut input, mut release) = (Vec::new(), Vec::new());
+    for eager in [true, false] {
+        let mut sheet = Surface::new(cx, style, size, &panel, center, (0.5, 0.5))?;
+        let close = sheet
+            .page
+            .out
+            .spots
+            .iter()
+            .position(|s| matches!(s.act, Act::Close))
+            .unwrap();
+        let at = sheet
+            .page
+            .spot(Place::Chrome(close))
+            .unwrap()
+            .r
+            .center_point();
+        let mut moves = Vec::new();
+        // Two warmups. Alternate directions and include out-of-bounds input.
+        for pass in 0..10 {
+            let sign = if pass % 2 == 0 { 1. } else { -1. };
+            let mut end = center;
+            for step in 1..=6 {
+                let delta = (sign * step as f32 * 67., (step * 26 - pass * 11) as f32);
+                let begin = Instant::now();
+                let (r, _) = layout::settings(cx.st, ctx, std::hint::black_box(delta));
+                let mapping = begin.elapsed().as_nanos();
+                let begin = Instant::now();
+                if eager {
+                    sheet.update(cx, &panel, r, 0, None)?;
+                } else {
+                    sheet.drag_to(cx, r)?;
+                }
+                let submitted = begin.elapsed().as_nanos();
+                if pass >= 2 {
+                    moves.push(submitted);
+                    if !eager {
+                        input.push(mapping);
+                    }
+                }
+                let bounds = sheet.glass.target().rect;
+                assert_eq!(bounds, crate::surface::px(r, scale));
+                assert!(
+                    bounds.x >= 0.
+                        && bounds.y >= 0.
+                        && bounds.right() <= size.0
+                        && bounds.bottom() <= size.1
+                );
+                let (x, y) = sheet.local(r.x + at.0, r.y + at.1).unwrap();
+                assert_eq!(sheet.page.hit(x, y), Some(Place::Chrome(close)));
+                end = r;
+            }
+            if !eager {
+                let begin = Instant::now();
+                sheet.update(cx, &panel, end, views::topic::VIEW, None)?;
+                if pass >= 2 {
+                    release.push(begin.elapsed().as_nanos());
+                }
+            }
+        }
+        sample(
+            report,
+            if eager {
+                "drag_eager_submit"
+            } else {
+                "drag_submit"
+            },
+            scale,
+            &mut moves,
+        );
+    }
+    sample(report, "drag_bounds_input", scale, &mut input);
+    sample(report, "drag_release_submit", scale, &mut release);
+    Ok(())
 }
 
 /// Drive only the theme actions from the accessible tree. This uses an
