@@ -131,12 +131,17 @@ fn render(h: HWND) -> Result<(), String> {
             d.access = Access {
                 effects,
                 animate: false,
+                dark: false,
             };
             note(h, READY);
             d.update();
         });
         if effects {
             print_client(h, "regular")?;
+            DIALOG.with(|c| c.borrow_mut().as_mut().unwrap().access.dark = true);
+            print_client(h, "dark")?;
+            DIALOG.with(|c| c.borrow_mut().as_mut().unwrap().access.dark = false);
+
             message(h, LAST, BM_CLICK, 0);
             message(h, SAMPLE, BM_CLICK, 0);
             print_client(h, "clear")?;

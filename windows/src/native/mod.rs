@@ -5,6 +5,7 @@ mod layout;
 mod pointer;
 #[cfg(all(test, not(feature = "blood")))]
 mod proof;
+mod theme;
 use crate::{
     lens::Sample,
     material::Light,
@@ -17,7 +18,7 @@ use std::{
     time::{Duration, Instant},
 };
 use windows::{
-    UI::ViewManagement::UISettings,
+    UI::ViewManagement::{UIColorType, UISettings},
     Win32::{
         Foundation::*,
         Graphics::{
@@ -64,6 +65,7 @@ pub(super) const MATERIALS: [(&str, i32); 3] = [
 struct Access {
     effects: bool,
     animate: bool,
+    dark: bool,
 }
 fn accessibility() -> Access {
     fn flag(id: SYSTEM_PARAMETERS_INFO_ACTION) -> Option<bool> {
@@ -103,16 +105,25 @@ fn accessibility() -> Access {
             .as_ref()
             .and_then(|s| s.AdvancedEffectsEnabled().ok())
             .unwrap_or(false);
+    let dark = ui
+        .as_ref()
+        .and_then(|settings| settings.GetColorValue(UIColorType::Background).ok())
+        .is_some_and(|bg| (bg.R as u32 * 2 + bg.G as u32 * 5 + bg.B as u32) < 1024);
     let animate = effects
         && flag(SPI_GETCLIENTAREAANIMATION) == Some(true)
         && ui.and_then(|s| s.AnimationsEnabled().ok()).unwrap_or(false);
-    Access { effects, animate }
+    Access {
+        effects,
+        animate,
+        dark,
+    }
 }
 struct Dialog {
     layout: Option<layout::Layout>,
     hwnd: HWND,
     start: Instant,
     animating: bool,
+    hovered: Option<HWND>,
     light: Light,
     sample: Option<Sample>,
     deadline: Option<Instant>,
@@ -630,6 +641,7 @@ impl Dialog {
                     let _ = CheckRadioButton(h, FIRST, LAST, FIRST);
                     pointer::attach(h);
                 }
+                theme::refresh(h, self.access);
                 self.refresh();
                 if self.probe {
                     unsafe {
@@ -745,6 +757,7 @@ impl Dialog {
             WM_SETTINGCHANGE | WM_THEMECHANGED | WM_POWERBROADCAST | WM_DWMCOMPOSITIONCHANGED => {
                 let was = self.access;
                 self.access = accessibility();
+                theme::refresh(h, self.access);
                 if !self.access.effects {
                     if let Err(e) = self.undo() {
                         note(h, &e);
@@ -780,6 +793,7 @@ fn probe_controls(h: HWND) -> Result<(), String> {
         d.access = Access {
             effects: true,
             animate: false,
+            dark: original.dark,
         };
         d.update();
         Ok(original)
@@ -879,23 +893,58 @@ unsafe extern "system" fn proc(h: HWND, msg: u32, w: WPARAM, l: LPARAM) -> isize
             return 1;
         }
     }
-    if msg == WM_DRAWITEM && matches!(w.0 as i32, APPLY | SAMPLE | PREVIEW | TRIAL) && l.0 != 0 {
+    if matches!(msg, WM_CTLCOLORDLG | WM_CTLCOLORSTATIC | WM_CTLCOLORBTN)
+        && w.0 != 0
+        && (msg == WM_CTLCOLORDLG || unsafe { GetDlgCtrlID(HWND(l.0 as _)) } != WINDOWS)
+    {
+        return DIALOG.with(|c| {
+            c.try_borrow()
+                .ok()
+                .and_then(|d| d.as_ref().map(|d| d.access))
+                .filter(|a| a.effects)
+                .map_or(0, |access| {
+                    theme::brush(windows::Win32::Graphics::Gdi::HDC(w.0 as _), access)
+                })
+        });
+    }
+    if msg == WM_NOTIFY && (FIRST..=LAST).contains(&(w.0 as i32)) && l.0 != 0 {
+        use windows::Win32::UI::Controls::{CDRF_SKIPDEFAULT, NM_CUSTOMDRAW, NMCUSTOMDRAW, NMHDR};
+        // NM_CUSTOMDRAW lends a NMCUSTOMDRAW for this common control call.
+        let hdr = unsafe { &*(l.0 as *const NMHDR) };
+        if hdr.code == NM_CUSTOMDRAW
+            && hdr.idFrom == w.0
+            && DIALOG.with(|cell| {
+                cell.try_borrow().is_ok_and(|d| {
+                    d.as_ref().is_some_and(|dialog| {
+                        button::radio(unsafe { &*(l.0 as *const NMCUSTOMDRAW) }, dialog)
+                    })
+                })
+            })
+        {
+            unsafe {
+                SetWindowLongPtrW(
+                    h,
+                    WINDOW_LONG_PTR_INDEX(DWLP_MSGRESULT as i32),
+                    CDRF_SKIPDEFAULT as isize,
+                );
+            }
+            return 1;
+        }
+    }
+    if msg == WM_DRAWITEM
+        && matches!(w.0 as i32, 2 | REFRESH | APPLY | RESTORE | 116..=120 | 125..=130 | 132 | 134 | 136)
+        && l.0 != 0
+    {
         // WM_DRAWITEM supplies a valid, borrowed DRAWITEMSTRUCT for this callback.
         let item = unsafe { &*(l.0 as *const DRAWITEMSTRUCT) };
         DIALOG.with(|cell| {
-            if let Ok(dialog) = cell.try_borrow()
-                && let Some(d) = dialog.as_ref()
-            {
-                let sample = w.0 == SAMPLE as usize;
-                button::paint(
-                    item,
-                    &d.light,
-                    d.start.elapsed().as_secs_f64(),
-                    d.access.effects && (!sample || d.sample.is_some()),
-                    if sample { d.sample.as_ref() } else { None },
-                );
+            let dialog = cell.try_borrow().ok();
+            let dialog = dialog.as_deref().and_then(Option::as_ref);
+            let access = dialog.map(|d| d.access).unwrap_or_default();
+            if matches!(w.0 as i32, 125..=127 | 132 | 134) {
+                theme::heading(item, theme::Palette::resolve(access));
             } else {
-                button::paint(item, &Light::default(), 0., false, None);
+                button::paint(item, dialog);
             }
         });
         return 1;
@@ -939,6 +988,7 @@ unsafe extern "system" fn proc(h: HWND, msg: u32, w: WPARAM, l: LPARAM) -> isize
                 hwnd: h,
                 start: Instant::now(),
                 animating: false,
+                hovered: None,
                 light: Light::default(),
                 sample: button::lagoon(),
                 deadline: None,

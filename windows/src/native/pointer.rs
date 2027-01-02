@@ -1,4 +1,4 @@
-//! Only the app's own sample button is subclassed. Its native click,
+//! Only the picker's controls are subclassed. Native click,
 //! capture, cancellation, focus and keyboard behavior stay with Windows.
 use super::*;
 use windows::Win32::UI::{
@@ -8,6 +8,15 @@ use windows::Win32::UI::{
 };
 
 pub(super) fn attach(h: HWND) {
+    for id in [
+        2, REFRESH, APPLY, RESTORE, 116, 117, 118, TRIAL, PREVIEW, REPLACE, EXIT_SHELL, 136,
+    ] {
+        if let Ok(child) = unsafe { GetDlgItem(Some(h), id) } {
+            unsafe {
+                let _ = SetWindowSubclass(child, Some(hover), 1, 0);
+            }
+        }
+    }
     if let Ok(button) = unsafe { GetDlgItem(Some(h), SAMPLE) } {
         unsafe {
             let _ = SetWindowSubclass(button, Some(input), 1, 0);
@@ -111,6 +120,50 @@ unsafe extern "system" fn input(
             }
         }
         return LRESULT(0);
+    }
+    unsafe { DefSubclassProc(h, msg, w, l) }
+}
+
+// Redraw only at the two boundaries. Never poll cursor position at idle.
+unsafe extern "system" fn hover(
+    h: HWND,
+    msg: u32,
+    w: WPARAM,
+    l: LPARAM,
+    id: usize,
+    _: usize,
+) -> LRESULT {
+    if msg == WM_NCDESTROY {
+        unsafe {
+            let _ = RemoveWindowSubclass(h, Some(hover), id);
+        }
+    } else if matches!(msg, WM_MOUSEMOVE | WM_MOUSELEAVE) {
+        DIALOG.with(|cell| {
+            let Ok(mut state) = cell.try_borrow_mut() else {
+                return;
+            };
+            let Some(dialog) = state.as_mut() else { return };
+            if msg == WM_MOUSEMOVE {
+                if dialog.hovered == Some(h) {
+                    return;
+                }
+                let mut event = TRACKMOUSEEVENT {
+                    cbSize: size_of::<TRACKMOUSEEVENT>() as u32,
+                    dwFlags: TME_LEAVE,
+                    hwndTrack: h,
+                    dwHoverTime: 0,
+                };
+                if unsafe { TrackMouseEvent(&mut event) }.is_err() {
+                    return;
+                }
+                dialog.hovered = Some(h);
+            } else if dialog.hovered == Some(h) {
+                dialog.hovered = None;
+            }
+            unsafe {
+                let _ = InvalidateRect(Some(h), None, false);
+            }
+        });
     }
     unsafe { DefSubclassProc(h, msg, w, l) }
 }
