@@ -21,7 +21,11 @@ cargo test --locked
 if ($LASTEXITCODE -ne 0) { throw "cargo test failed with exit $LASTEXITCODE." }
 # The test-only dialog renders its own client area into a memory DC.
 Add-Type -AssemblyName System.Drawing
-foreach ($state in @('system','regular','dark','clear','drag','compact','expanded','effects-off')) {
+Copy-Item 'target/dialog/scroll.csv' "$proof/dialog-scroll.csv"
+foreach ($state in @(
+    'system','regular','dark','clear','contact','drag','peak','reverse','cancel',
+    'compact','expanded','short','short-scroll','short-close','narrow-close','effects-off'
+)) {
     $image = [System.Drawing.Image]::FromFile((Resolve-Path "target/dialog/$state.bmp").Path)
     try {
         $image.Save("$proof/dialog-$state.png", [System.Drawing.Imaging.ImageFormat]::Png)

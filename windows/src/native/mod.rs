@@ -971,7 +971,37 @@ unsafe extern "system" fn proc(h: HWND, msg: u32, w: WPARAM, l: LPARAM) -> isize
             0
         });
     }
-    if matches!(msg, WM_INITDIALOG | WM_DPICHANGED | WM_DISPLAYCHANGE) {
+    if matches!(
+        msg,
+        WM_MOUSEWHEEL | WM_MOUSEHWHEEL | layout::REVEAL | WM_ENTERSIZEMOVE | WM_EXITSIZEMOVE
+    ) || (matches!(msg, WM_HSCROLL | WM_VSCROLL) && l.0 == 0)
+    {
+        return DIALOG.with(|cell| {
+            let Ok(state) = cell.try_borrow() else {
+                return 0;
+            };
+            let Some(layout) = state.as_ref().and_then(|d| d.layout.as_ref()) else {
+                return 0;
+            };
+            match msg {
+                layout::REVEAL => {
+                    layout.reveal_focus(h);
+                    1
+                }
+                WM_ENTERSIZEMOVE | WM_EXITSIZEMOVE => {
+                    layout.sizing(h, msg == WM_ENTERSIZEMOVE);
+                    0
+                }
+                _ => layout.scroll(h, msg, w) as isize,
+            }
+        });
+    }
+    if matches!(msg, WM_INITDIALOG | WM_DPICHANGED | WM_DISPLAYCHANGE)
+        || (msg == WM_SETTINGCHANGE && w.0 == SPI_SETWORKAREA.0 as usize)
+    {
+        if msg != WM_INITDIALOG {
+            pointer::cancel_drag(h);
+        }
         // Run after DefDlgProc has applied the suggested rect and updated fonts.
         unsafe {
             let _ = PostMessageW(Some(h), layout::REFLOW, WPARAM(0), LPARAM(0));
@@ -989,6 +1019,9 @@ unsafe extern "system" fn proc(h: HWND, msg: u32, w: WPARAM, l: LPARAM) -> isize
                     layout.fit_work_area(h);
                 }
                 layout.arrange(h);
+                if msg == layout::REFLOW {
+                    layout.reveal_focus(h);
+                }
             }
         });
     }

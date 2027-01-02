@@ -157,6 +157,7 @@ fn render(h: HWND) -> Result<(), String> {
             message(h, SAMPLE, BM_CLICK, 0);
             print_client(h, "clear")?;
             resize_probe(h)?;
+            scroll_probe(h)?;
             drag_probe(h)?;
         } else {
             print_client(h, "effects-off")?;
@@ -215,7 +216,7 @@ fn resize_probe(h: HWND) -> Result<(), String> {
             .layout
             .as_ref()
             .unwrap()
-            .minimum(h)
+            .compact_size(h)
     });
     let short = min.y - (outer.bottom - outer.top);
     for delta in [80, short, 0] {
@@ -275,6 +276,130 @@ fn resize_probe(h: HWND) -> Result<(), String> {
     Ok(())
 }
 
+// Exercise the real scrollbars and focus routing on the test HWND only.
+// All coordinates come from this window, never from desktop imagery.
+fn scroll_probe(h: HWND) -> Result<(), String> {
+    let rect = |window| {
+        let mut r = RECT::default();
+        unsafe { GetWindowRect(window, &mut r) }.map_err(|e| e.to_string())?;
+        Ok::<_, String>(r)
+    };
+    let outer = rect(h)?;
+    let width = outer.right - outer.left;
+    let resize = |w, height| {
+        unsafe {
+            SetWindowPos(
+                h,
+                None,
+                0,
+                0,
+                w,
+                height,
+                SWP_NOZORDER | SWP_NOMOVE | SWP_NOACTIVATE,
+            )
+        }
+        .map_err(|e| e.to_string())
+    };
+    let scroll = |cmd: SCROLLBAR_COMMAND| unsafe {
+        SendMessageW(h, WM_VSCROLL, Some(WPARAM(cmd.0 as usize)), None);
+    };
+    let focus = |id| -> Result<(), String> {
+        let child = unsafe { GetDlgItem(Some(h), id) }.map_err(|e| e.to_string())?;
+        unsafe {
+            SendMessageW(
+                h,
+                WM_NEXTDLGCTL,
+                Some(WPARAM(child.0 as usize)),
+                Some(LPARAM(1)),
+            );
+            let mut msg = MSG::default();
+            while PeekMessageW(&mut msg, Some(h), layout::REVEAL, layout::REVEAL, PM_REMOVE)
+                .as_bool()
+            {
+                DispatchMessageW(&msg);
+            }
+            if GetFocus() != child {
+                return Err(format!("Control {id} did not receive focus"));
+            }
+        }
+        let r = rect(child)?;
+        let mut client = RECT::default();
+        let mut origin = POINT::default();
+        unsafe {
+            GetClientRect(h, &mut client).map_err(|e| e.to_string())?;
+            ClientToScreen(h, &mut origin)
+                .ok()
+                .map_err(|e| e.to_string())?;
+        }
+        if r.left < origin.x
+            || r.top < origin.y
+            || r.right > origin.x + client.right
+            || r.bottom > origin.y + client.bottom
+        {
+            return Err(format!(
+                "Focused control {id} lies outside the scrolled client"
+            ));
+        }
+        Ok(())
+    };
+    let bars = || unsafe { GetWindowLongW(h, GWL_STYLE) as u32 & (WS_HSCROLL.0 | WS_VSCROLL.0) };
+    let lens = unsafe { GetDlgItem(Some(h), SAMPLE) }.map_err(|e| e.to_string())?;
+    let start = rect(lens)?;
+    let dpi = unsafe { windows::Win32::UI::HiDpi::GetDpiForWindow(h) } as i32;
+    resize(width, 501 * dpi / 96)?;
+    if bars() != WS_VSCROLL.0 {
+        return Err("Expected only a vertical scrollbar".into());
+    }
+    scroll(SB_TOP);
+    let top = rect(lens)?;
+    print_client(h, "short")?;
+    scroll(SB_LINEDOWN);
+    let mid = rect(lens)?;
+    print_client(h, "short-scroll")?;
+    scroll(SB_PAGEDOWN);
+    if mid.top >= top.top || rect(lens)?.top >= mid.top {
+        return Err("Line and page did not scroll".into());
+    }
+    // These are synchronous test-build calls on our own HWND. Dispatch
+    // includes any Win32 layout work. Repaint services only invalid regions.
+    let mut report = String::from("step,dispatch_ns,repaint_ns\n");
+    for i in 0..36 {
+        let begin = Instant::now();
+        scroll(if i % 2 == 0 { SB_TOP } else { SB_BOTTOM });
+        let dispatch = begin.elapsed().as_nanos();
+        let begin = Instant::now();
+        unsafe { RedrawWindow(Some(h), None, None, RDW_UPDATENOW | RDW_ALLCHILDREN) }
+            .ok()
+            .map_err(|e| e.to_string())?;
+        let paint = begin.elapsed().as_nanos();
+        if i >= 6 {
+            use std::fmt::Write;
+            writeln!(report, "{},{dispatch},{paint}", i - 5).unwrap();
+        }
+    }
+    std::fs::write("target/dialog/scroll.csv", report).map_err(|e| e.to_string())?;
+    scroll(SB_TOP);
+    if rect(lens)? != top {
+        return Err("Scroll drift".into());
+    }
+    focus(2)?;
+    print_client(h, "short-close")?;
+    resize(440 * dpi / 96, 335 * dpi / 96)?;
+    if bars() != (WS_HSCROLL.0 | WS_VSCROLL.0) {
+        return Err("Expected both scrollbars".into());
+    }
+    for id in [PREVIEW, 2, REFRESH, FIRST, LAST, 2] {
+        focus(id)?;
+    }
+    print_client(h, "narrow-close")?;
+    resize(width, outer.bottom - outer.top)?;
+    if bars() != 0 || rect(lens)? != start {
+        return Err("Restoring left the client scrolled".into());
+    }
+    focus(SAMPLE)?;
+    Ok(())
+}
+
 // Only the fixture's own child receives messages. Never move a real pointer.
 fn drag_probe(h: HWND) -> Result<(), String> {
     unsafe {
@@ -286,6 +411,7 @@ fn drag_probe(h: HWND) -> Result<(), String> {
             SendMessageW(lens, msg, Some(WPARAM(down)), Some(point));
         };
         input(WM_LBUTTONDOWN, 1, 73);
+        print_client(h, "contact")?;
         input(WM_MOUSEMOVE, 1, 50);
         print_client(h, "drag")?;
         input(WM_MOUSEMOVE, 1, 28);
@@ -296,9 +422,20 @@ fn drag_probe(h: HWND) -> Result<(), String> {
         }
         input(WM_LBUTTONDOWN, 1, 28);
         input(WM_MOUSEMOVE, 1, 72);
+        print_client(h, "peak")?;
+        input(WM_MOUSEMOVE, 1, 55);
+        print_client(h, "reverse")?;
         input(WM_CANCELMODE, 0, 0);
+        print_client(h, "cancel")?;
         if clear() {
             return Err("Cancelled drag changed sample".into());
+        }
+        input(WM_LBUTTONDOWN, 1, 28);
+        input(WM_MOUSEMOVE, 1, 72);
+        // The DPI and work-area handlers use this same cancellation path.
+        pointer::cancel_drag(h);
+        if clear() || windows::Win32::UI::Input::KeyboardAndMouse::GetCapture() == lens {
+            return Err("Monitor reflow left the sample dragging".into());
         }
     }
     Ok(())
