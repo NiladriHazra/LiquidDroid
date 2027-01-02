@@ -82,11 +82,7 @@ export function library(s){
       [jump('materials','Materials'),jump('light-shift','Adaptive glass'),jump('morph','Button spacing')],
       [jump('mixer','Audio controls'),jump('colors','Accent color'),jump('timer','Timer')],
     ]
-    action('Mode',i=>{
-      prefs.mode=i===0?'system':i===2
-      s.reload()
-      q('[data-choice="Mode"]').querySelectorAll('button')[i].focus({preventScroll:true})
-    })
+    action('Mode',i=>s.changeTheme(i===0?'system':i===2))
     for(const key of ['opacity','reduce'])action(key,v=>s.changePreference(key,!!v))
     return {title:'Settings',html:`<div class="stack settings">
       ${strip('Mode',['System','Light','Dark'],prefs.mode==='system'?0:dark?2:1)}
@@ -111,6 +107,7 @@ export function library(s){
       return
     }
     host.className='grid'
+    const dark=s.root.dataset.theme==='dark'
     host.innerHTML=cards.map(([key,label,pic,bg])=>{
       const solid=bg.startsWith('#')
       const image=miniature(pic,icon)
@@ -134,6 +131,7 @@ export function library(s){
     toolbar:find?'':round('list','Show list','layout'),
     html:`<label class="field">${icon('search')}<input type="search" aria-label="Search components" placeholder="Search components" autocomplete="off"></label>
       <div id="matches"></div>`,
+    themeChanged(){ if(q('#matches').className==='grid')draw() },
     init(){
       const field=q('[type=search]')
       s.on(field,'input',draw)
@@ -189,6 +187,14 @@ export function pickers(s){
     const labels=combined?['Inline','Wheels','Compact']:['Wheels','Compact']
     const type=combined?'datetime-local':'time'
     const height=combined?510:278
+    // The DOM is interactive while the shared Wasm module downloads.
+    // Apply the latest mode and the latest valid edit in a single update.
+    const pending={}
+    function configure(patch){
+      const engine=s.engine()
+      if(engine)engine.configure(patch)
+      else Object.assign(pending,patch)
+    }
     action('Display',i=>{
       const compact=i===labels.length-1
       const stage=q('.stage')
@@ -197,7 +203,7 @@ export function pickers(s){
       q('#selection').hidden=compact
       if(combined&&!compact){
         stage.style.height=(i===0?height:260)+'px'
-        s.engine()?.configure({dateStyle:i===0?'inline':'wheels'})
+        configure({dateStyle:i===0?'inline':'wheels'})
       }
     })
     return {
@@ -210,14 +216,18 @@ export function pickers(s){
         </label>
         <div class="card">${combined?jump('months','Month & Year')+jump('calendar','Calendar'):jump('duration','Countdown')}</div>`,
       settings:combined?{dateStyle:'inline'}:{value:'17:32'},
+      mounted(engine){
+        if(Object.keys(pending).length)engine.configure(pending)
+      },
       change(value){
+        if(!s.engine()&&pending.value!==undefined)return
         q('#selection').textContent=formatted(value)
         const field=q('.compact-picker input')
         if(field.value!==value)field.value=value
       },
       init(){
         const field=q('.compact-picker input')
-        s.on(field,'change',()=>{if(field.checkValidity())s.engine()?.setValue(field.value)})
+        s.on(field,'change',()=>{if(field.checkValidity())configure({value:field.value})})
       },
     }
   }

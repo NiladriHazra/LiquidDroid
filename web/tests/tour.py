@@ -6,6 +6,51 @@ from playwright.sync_api import expect, sync_playwright
 from render_checks import BROWSERS, launch, watch_renderer
 
 
+def delayed_start(page, args):
+    """Drive real fields with the first Wasm request still in flight."""
+    failures = watch_renderer(page)
+    page.set_default_timeout(20000)
+    for screen, value in [("date-time", "2028-02-29T21:43"), ("hours", "15:27")]:
+        requests = []
+        page.route("**/*.wasm*", lambda route: requests.append(route))
+        page.goto(args.url.rstrip("/") + "/demo.html?renderer=" + args.renderer + "#/" + screen,
+                  wait_until="domcontentloaded")
+        page.get_by_role("button", name="Compact", exact=True).click()
+        field = page.locator(".compact-picker input")
+        field.fill(value)
+        field.dispatch_event("change")
+        if screen == "date-time":
+            page.get_by_role("button", name="Wheels", exact=True).click()
+        header = page.locator('[data-click="theme"]')
+        header.click()
+        assert len(requests) == 1, len(requests)
+        requests[0].continue_()
+        expect(page.locator("#demo")).to_have_attribute("data-ready", screen, timeout=70000)
+        page.unroute("**/*.wasm*")
+        if screen == "hours":
+            expect(field).to_have_value(value)
+            page.get_by_role("button", name="Wheels", exact=True).click()
+        control = page.locator('canvas[data-demo]')
+        expect(control).to_have_attribute("data-value", value)
+        if screen == "date-time":
+            expect(page.locator(".stage [role=spinbutton]")).to_have_count(4)
+            box = control.bounding_box()
+            print("Wheels screen geometry", box, control.evaluate("e=>getComputedStyle(e).height"), flush=True)
+            expect(control).to_have_css("height", "260px")
+            assert abs(box["height"] - 260) < .1, box
+        node = control.element_handle()
+        header.focus()
+        header.press("Enter")
+        expect(header).to_be_focused()
+        assert node.evaluate("n=>n.isConnected")
+        expect(control).to_have_attribute("data-value", value)
+        page.get_by_role("button", name="Compact", exact=True).click()
+        expect(field).to_have_value(value)
+        # Ensure this is a fresh module download on the next iteration.
+        page.goto("about:blank")
+    assert not failures, failures
+
+
 def check(page, args):
     errors = watch_renderer(page)
     page.set_default_timeout(20000)
@@ -149,6 +194,19 @@ def check(page, args):
     page.wait_for_function("width=>document.querySelector('.loupe canvas').width===width", arg=rest)
     capture('lens')
 
+    visit('timer')
+    button('Start').click()
+    expect(button('Pause')).to_be_visible()
+    face = page.locator('.counter span')
+    page.locator('[data-click=theme]').click()
+    expect(button('Pause')).to_be_visible()
+    expect(face).not_to_have_text("07:00")
+    button('Pause').click()
+    remaining = face.inner_text()
+    page.locator('[data-click=theme]').click()
+    expect(button('Resume')).to_be_visible()
+    expect(face).to_have_text(remaining)
+
     visit('appearance')
     button('System').click()
     page.emulate_media(color_scheme="dark")
@@ -193,6 +251,8 @@ if __name__ == "__main__":
     with sync_playwright() as pw:
         browser = launch(pw, options.browser)
         try:
-            check(browser.new_page(viewport={"width":420, "height":910}), options)
+            page = browser.new_page(viewport={"width":420, "height":910})
+            delayed_start(page, options)
+            check(page, options)
         finally:
             browser.close()

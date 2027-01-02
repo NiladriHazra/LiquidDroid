@@ -21,7 +21,8 @@ const home=embedded?'#/web/tour':'./#/tour'
 const address=hash=>embedded
   ?new URL(hash,parent.location.href).href.replaceAll('&','&amp;').replaceAll('"','&quot;')
   :hash
-const prefs={mode:null,opacity:false,reduce:false}
+const prefs={mode:embedded&&['light','dark'].includes(args.get('theme'))?args.get('theme')==='dark':null,
+  opacity:false,reduce:false}
 const systemDark=matchMedia('(prefers-color-scheme: dark)')
 const icon=key=>glyph(key).outerHTML
 const nav=[['index','Browse','grid'],['materials','Materials','layers'],['mix-console','Controls','wave'],['appearance','Settings','gear']]
@@ -72,9 +73,15 @@ function screen(item){
   </div>`
   const go=to=>{if(embedded)parent.location.hash=route(to);else location.hash=route(to)}
   const settings={...glassDefaults,appearance:themeKey,opaque:prefs.opacity,reducedMotion:prefs.reduce,intro:false}
-  const glass=(host,options)=>keep(mountGlassSurface(host,{...settings,...options}))
-  const groupGlass=(host,options)=>keep(mountGlassGroup(host,{...settings,...options}))
-  const lenses=[]
+  const plates=[],lenses=[]
+  function plate(create,host,options){
+    const controller=keep(create(host,{...settings,...options}))
+    plates.push(controller)
+    return controller
+  }
+  const glass=(host,options)=>plate(mountGlassSurface,host,options)
+  const groupGlass=(host,options)=>plate(mountGlassGroup,host,options)
+  let modeLens
   function lens(host,options){
     const controller=keep(mountGlassLens(host,{...options,reducedMotion:prefs.reduce}))
     lenses.push(controller)
@@ -90,7 +97,7 @@ function screen(item){
     root,item,id,name,scene,theme,dark,settings,art,signal,prefs,
     screens,link,button,round,row,jump,icon,toggle,strip,canvas,changePreference,
     q,all,on,action,fire,register,go,glass,groupGlass,lens,
-    engine:()=>engine,reload:show,
+    engine:()=>engine,changeTheme,
   }
   const spec=materials(sample)??motionStudy(sample)??timer(sample)??library(sample)??
     pickers(sample)??controls(sample)??examples(sample)
@@ -105,13 +112,32 @@ function screen(item){
     ${html}
   </section>
   ${spec.rail===false?'':rail()}`
-  function changeTheme(next){
-    prefs.mode=next
-    if(!spec.keepAppearance){show();return}
-    // Preserve the panel sizes, chosen image, sliders and focused button.
-    // Only the surrounding chrome changes. The material samples its photo.
-    root.dataset.theme=next?'dark':'light'
+  function background(){
+    return new Blob([
+      `<svg xmlns="http://www.w3.org/2000/svg" width="32" height="32"><path fill="${settings.appearance==='dark'?'#020203':'#eceff3'}" d="M0 0h32v32H0z"/></svg>`,
+    ],{type:'image/svg+xml'})
+  }
+  function applyAppearance(){
+    engine.configure({appearance:settings.appearance})
+    if(spec.backdrop==null)return engine.setBackdrop(background())
+  }
+  function changeTheme(mode){
+    prefs.mode=mode
+    const next=mode==='system'?systemDark.matches:mode
+    const appearance=next?'dark':'light'
+    if(modeLens){
+      const value=mode==='system'?0:next?2:1
+      q('[data-choice=Mode]').dataset.value=String(value)
+      modeLens.update({value})
+    }
+    if(appearance===root.dataset.theme)return
+    // Keep the timer, edits, scroll position and focused DOM nodes alive.
+    // A material study continues to sample its chosen photo.
+    settings.appearance=root.dataset.theme=appearance
     document.querySelector('[name=theme-color]').content=next?'#020203':'#eceff3'
+    if(engine)applyAppearance()?.catch(error=>{if(!signal.aborted)console.error(error)})
+    if(!spec.keepAppearance)for(const layer of plates)layer.update({appearance})
+    spec.themeChanged?.()
     const button=q('[data-click=theme]')
     button.setAttribute('aria-label',next?'Light appearance':'Dark appearance')
     button.replaceChildren(glyph(next?'sun':'moon'))
@@ -125,12 +151,13 @@ function screen(item){
   for(const el of all('[data-choice]')){
     const control=el.matches('.toggle')?'switch':el.matches('.segmented')?'segments':'tabs'
     const key=el.dataset.choice
-    lens(el,{control,value:Number(el.dataset.value),
+    const controller=lens(el,{control,value:Number(el.dataset.value),
       ...control==='switch'?{width:30,height:29,inset:3}:{},
       onChange:value=>{
         el.dataset.value=String(value)
         fire(key,value,el)
       }})
+    if(key==='Mode')modeLens=controller
     if(key==='Sections'){
       // A destination can be selected already when entering a nested demo.
       // Tapping it should still take the visitor to the section root.
@@ -148,11 +175,10 @@ function screen(item){
     pending.push((async()=>{
       const {mount}=await import('./liquiddroid/index.js')
       if(signal.aborted)return
+      const {appearance}=settings
       const controller=await mount(node,{...settings,...spec.settings,component,
         onDimChange:spec.onDimChange,
-        backdrop:spec.backdrop??new Blob([
-          `<svg xmlns="http://www.w3.org/2000/svg" width="32" height="32"><path fill="${dark?'#020203':'#eceff3'}" d="M0 0h32v32H0z"/></svg>`,
-        ],{type:'image/svg+xml'}),renderer:args.get('renderer')==='cpu'?'cpu':'auto',
+        backdrop:spec.backdrop??background(),renderer:args.get('renderer')==='cpu'?'cpu':'auto',
         onChange:value=>{
           if(signal.aborted)return
           node.dataset.value=String(value)
@@ -162,7 +188,8 @@ function screen(item){
       engine=controller
       register(()=>controller.close())
       spec.mounted?.(engine,node)
-      node.parentElement.classList.add('loaded')
+      if(appearance!==settings.appearance)await applyAppearance()
+      if(!signal.aborted)node.parentElement.classList.add('loaded')
     })())
   }
   spec.init?.()
@@ -187,7 +214,7 @@ function show(){
 }
 window.addEventListener('hashchange',show)
 window.addEventListener('pagehide',event=>{if(!event.persisted)lifetime?.destroy()})
-systemDark.addEventListener('change',()=>{if(prefs.mode==='system')show()})
+systemDark.addEventListener('change',()=>{if(prefs.mode==='system')lifetime.changeTheme('system')})
 window.addEventListener('message',event=>{
   if(!embedded||event.origin!==location.origin||event.source!==parent)return
   if(event.data?.type==='liquiddroid-reset'&&event.data.id===root.dataset.ready)show()
@@ -198,9 +225,8 @@ window.addEventListener('message',event=>{
       show()
     }
   }
-  if(event.data?.type==='liquiddroid-theme'){
-    const dark=event.data.theme==='dark'
-    if(root.dataset.ready&&root.dataset.theme!==event.data.theme)lifetime.changeTheme(dark)
+  if(event.data?.type==='liquiddroid-theme'&&['light','dark'].includes(event.data.theme)){
+    lifetime.changeTheme(event.data.theme==='dark')
   }
 })
 show()
