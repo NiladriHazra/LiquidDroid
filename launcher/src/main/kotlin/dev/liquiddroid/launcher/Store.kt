@@ -29,6 +29,15 @@ internal class Store(context: Context) {
     var layout by mutableStateOf(data.getString("positions", null)?.let(Layout::restore))
         private set
 
+    var lockStyle by mutableStateOf(LockStyle.restore(data.getString("lockDesign", null)))
+        private set
+
+    fun saveLock(design: LockStyle) {
+        if (lockStyle == design) return
+        lockStyle = design
+        data.edit { putString("lockDesign", design.encode()) }
+    }
+
     var systemQuiet by mutableStateOf(false)
     var systemSolid by mutableStateOf(false)
     val style get() = effective(snapshot.preferences)

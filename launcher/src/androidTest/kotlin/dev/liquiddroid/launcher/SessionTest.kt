@@ -587,6 +587,50 @@ class SessionTest {
         }
     }
 
+    @Test fun lockPreview() {
+        ActivityScenario.launch(HomeActivity::class.java).use { scenario ->
+            lateinit var host: HomeActivity
+            scenario.onActivity { host = it }
+            visible("Search App Library")
+            val saved = host.store.lockStyle
+            val initial = LockStyle()
+            try {
+                scenario.onActivity { it.store.saveLock(initial) }
+                click("Home settings")
+                click("Lock preview")
+                click("Serif")
+                visible("Undo")
+                capture("lock-editor")
+                click("Preview")
+                visible("Liquid Home preview")
+                assertNull("Hidden editor was actionable", node("Done"))
+                val dm = host.resources.displayMetrics
+                val x = dm.widthPixels * .45f
+                // Exceed the commit threshold, then interrupt. No close on MOVE.
+                swipe(host, x, dm.heightPixels * .76f, x, dm.heightPixels * .12f, cancel = true)
+                visible("Liquid Home preview")
+                click("Edit")
+                click("Undo")
+                click("Mono")
+                click("Cancel")
+                visible("Lock preview")
+                assertEquals(initial, Store(host).lockStyle)
+                click("Lock preview")
+                click("Serif")
+                click("Done")
+                val changed = initial.copy(font = ClockFont.Serif)
+                await("saved lock design") { host.store.lockStyle == changed }
+                scenario.recreate()
+                scenario.onActivity { host = it }
+                assertEquals(changed, host.store.lockStyle)
+                assertEquals(changed, Store(host).lockStyle)
+                report("Home lock preview, interrupted pull, undo, cancel and save across recreation passed")
+            } finally {
+                scenario.onActivity { it.store.saveLock(saved) }
+            }
+        }
+    }
+
     @Test fun planHome() {
         ActivityScenario.launch(HomeActivity::class.java).use { scenario ->
             lateinit var host: HomeActivity

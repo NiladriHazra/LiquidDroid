@@ -28,6 +28,7 @@ import androidx.compose.ui.unit.sp
 
 private enum class SettingsPage(val title: String, val icon: Glyph) {
     Overview("Home settings", Glyph.Settings),
+    Lock("Lock preview", Glyph.Display),
     Icons("Icons and dock", Glyph.Apps),
     Screen("Wallpaper and clock", Glyph.Display),
     Access("Motion and access", Glyph.Accessibility),
@@ -47,6 +48,10 @@ internal fun PreferencesScreen(home: Home) {
     // A change of scope can swap the list while the action is being
     // dispatched. A modal belongs to the screen, not a recycled list row.
     var reset by rememberSaveable { mutableStateOf(false) }
+    if (page == SettingsPage.Lock) {
+        LockEditor(home) { page = SettingsPage.Overview }
+        return
+    }
     if (home.planning) {
         HomePlanner(home) { home.planning = false }
         return
@@ -95,6 +100,7 @@ internal fun PreferencesScreen(home: Home) {
                         if (snapshot.undo != null) {
                             MenuItem("Undo plan", Glyph.Left) { home.store.undoPlan(snapshot) }
                         }
+                        MenuItem("Lock preview", Glyph.Display) { page = SettingsPage.Lock }
                         Section("LiquidDroid style")
                         StyleChoices(home, requestReset = { reset = true }) { choosing = true }
                         MenuItem(if (host.isHome) "Change default Home app" else "Set Liquid Home as default",
@@ -107,7 +113,7 @@ internal fun PreferencesScreen(home: Home) {
                     item("customize") {
                         Section("Customize")
                         HomeGroup {
-                            SettingsPage.entries.drop(1).forEach { next ->
+                            SettingsPage.entries.drop(1).filter { it != SettingsPage.Lock }.forEach { next ->
                                 MenuItem(next.title, next.icon) { page = next }
                             }
                         }
@@ -236,6 +242,10 @@ internal fun PreferencesScreen(home: Home) {
                     }
                 }
                 if (page == SettingsPage.System) {
+                    item("keyboard") {
+                        Section("Keyboard")
+                        HomeGroup { KeyboardChoices(host) }
+                    }
                     item("android") {
                         Section("System settings")
                         if (!host.isHome) MenuItem("Android Home app settings", Glyph.Settings) { host.open(Tool.Home) }
@@ -259,7 +269,7 @@ internal fun PreferencesScreen(home: Home) {
         }
     }
     HomeConfirmation(reset, "Reset app choices?",
-        "Return to Full launcher and clear your app selections. Your layout and other settings stay the same.",
+        "Return to Full launcher and clear app selections and individual icon edits. Your layout stays the same.",
         "Reset choices", "Cancel", destructive = true, close = { reset = false }) {
         home.store.styleApps(Styling())
         reset = false

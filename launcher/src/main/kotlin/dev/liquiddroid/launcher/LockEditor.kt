@@ -1,0 +1,150 @@
+package dev.liquiddroid.launcher
+
+import android.content.Intent
+import android.provider.Settings
+import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.Text
+import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.semantics.*
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+
+@Composable
+internal fun LockEditor(home: Home, close: () -> Unit) {
+    val store = home.store
+    var raw by rememberSaveable { mutableStateOf(store.lockStyle.encode()) }
+    var previous by rememberSaveable { mutableStateOf<String?>(null) }
+    var expanded by rememberSaveable { mutableStateOf(false) }
+    val draft = remember(raw) { LockStyle.restore(raw) }
+    val source = lockPhoto(home, draft.sky)
+    fun change(value: LockStyle) {
+        if (value == draft) return
+        previous = raw
+        raw = value.encode()
+    }
+    BackHandler { close() }
+    Box(Modifier.fillMaxSize().blockBackground().background(Slate)) {
+        SettingsColumn(Modifier.fillMaxSize().safeDrawingPadding().semantics { paneTitle = "Lock preview" }
+            .then(if (expanded) Modifier.clearAndSetSemantics {} else Modifier),
+            horizontalAlignment = Alignment.CenterHorizontally) {
+            HomeHeader("Lock preview", Modifier.widthIn(max = 860.dp).fillMaxWidth().padding(vertical = 6.dp),
+                navigation = { Pill("Cancel", action = close) }) {
+                Pill("Done", true) {
+                    store.saveLock(draft)
+                    close()
+                }
+            }
+            BoxWithConstraints(Modifier.widthIn(max = 860.dp).fillMaxWidth().weight(1f)
+                .padding(horizontal = 18.dp)) {
+                val wide = maxWidth >= 560.dp || maxHeight < 355.dp && maxWidth > 420.dp
+                val height = if (wide) minOf(maxHeight - 24.dp, 625.dp)
+                    else (maxHeight * .46f).coerceIn(116.dp, 390.dp)
+                val card = Modifier.height(height.coerceAtLeast(80.dp)).aspectRatio(.54f)
+                    .clip(RoundedCornerShape(26.dp))
+                    .semantics { contentDescription = "Enlarge preview, ${draft.sky.name}, ${draft.font.name} clock" }
+                    .press { expanded = true }
+                @Composable fun preview() {
+                    // A single interactive preview target. Children are decorative
+                    // here and become real shortcuts in the expanded view.
+                    Box(card) {
+                        LockPresentation(home, draft, source, Modifier.fillMaxSize().clearAndSetSemantics {},
+                            preview = true, miniature = true)
+                    }
+                }
+                @Composable fun controls(modifier: Modifier) {
+                    Column(modifier.verticalScroll(rememberScrollState()).padding(bottom = 28.dp),
+                        verticalArrangement = Arrangement.spacedBy(13.dp)) {
+                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically) {
+                            Pill("Preview") { expanded = true }
+                            val undo = previous
+                            if (undo != null) Pill("Undo") {
+                                raw = undo
+                                previous = null
+                            }
+                            Pill("Reset") { change(LockStyle()) }
+                        }
+                        Text("Appears in Liquid Home after Android unlocks. Android keeps your lock screen and security settings.",
+                            fontSize = 14.sp, color = Mist, lineHeight = 19.sp)
+                        LockSection("Clock")
+                        Choices("Clock face", ClockFont.entries, draft.font, { it.name }) {
+                            change(draft.copy(font = it))
+                        }
+                        Choices("Clock size", ClockSize.entries, draft.size, { it.name }) {
+                            change(draft.copy(size = it))
+                        }
+                        Choices("Clock weight", ClockWeight.entries, draft.weight, { it.name }) {
+                            change(draft.copy(weight = it))
+                        }
+                        Choices("Clock color", ClockInk.entries, draft.ink, { it.name }) {
+                            change(draft.copy(ink = it))
+                        }
+                        LockSection("Wallpaper")
+                        Choices("Wallpaper", LockStyle.wallpapers, draft.sky, { it.name }) {
+                            change(draft.copy(sky = it))
+                        }
+                        HomeGroup {
+                            Toggle("Increase contrast", draft.contrast) { change(draft.copy(contrast = it)) }
+                            if (draft.hasRidge && !draft.contrast && !home.style.solid) {
+                                Toggle("Depth behind Pearl", draft.depth) { change(draft.copy(depth = it)) }
+                            }
+                        }
+                        LockSection("Widgets")
+                        Choices("Widgets", GlanceWidget.entries, draft.widgets, { it.name }) {
+                            change(draft.copy(widgets = it))
+                        }
+                        LockSection("Left shortcut")
+                        Choices("Left shortcut", LockStyle.leading, draft.left, { it.title }) {
+                            change(draft.copy(left = it))
+                        }
+                        LockSection("Right shortcut")
+                        Choices("Right shortcut", LockStyle.trailing, draft.right, { it.title }) {
+                            change(draft.copy(right = it))
+                        }
+                        LockSection("Privacy")
+                        HomeGroup {
+                            Toggle("Show notification count", draft.counts) { change(draft.copy(counts = it)) }
+                            Toggle("Show after unlock", draft.afterUnlock) { change(draft.copy(afterUnlock = it)) }
+                        }
+                        Text("Only a count appears with Alerts access. Names and messages stay hidden. After unlock applies when Liquid Home is the default Home.",
+                            fontSize = 14.sp, color = Mist, lineHeight = 19.sp)
+                        LockSection("Android")
+                        HomeGroup {
+                            MenuItem("Wallpaper and lock screen", Glyph.Wallpaper) { home.host.open(Tool.Wallpaper) }
+                            MenuItem("Security settings", Glyph.Settings) {
+                                home.host.send(Intent(Settings.ACTION_SECURITY_SETTINGS), Settings.ACTION_SETTINGS)
+                            }
+                        }
+                    }
+                }
+                if (wide) Row(Modifier.fillMaxSize(), verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(24.dp)) {
+                    preview()
+                    controls(Modifier.weight(1f).fillMaxHeight())
+                } else Column(Modifier.fillMaxSize(), horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    preview()
+                    controls(Modifier.fillMaxWidth().weight(1f))
+                }
+            }
+        }
+        if (expanded) FullGlance(home, draft, preview = true, source = source) { expanded = false }
+    }
+}
+
+@Composable
+private fun LockSection(label: String) {
+    Text(label, color = Color.White, fontWeight = FontWeight.SemiBold, fontSize = 17.sp,
+        modifier = Modifier.semantics { heading() })
+}
