@@ -90,14 +90,14 @@ function about(){
 export function createGallery(root,navigate,embedded){
   const preference={}
   let group='All',query='',motion,page,scroll=0,from='components'
-  function link(el){
-    if(embedded){
-      el.href=new URL('#/web/'+el.hash.slice(2),parent.location.href).href
-      el.target='_parent'
-    }
-  }
   function links(node){
-    for(const anchor of node.querySelectorAll('a[href^="#/"]'))link(anchor)
+    if(!embedded)return
+    for(const anchor of node.querySelectorAll('a[href^="#/"],a[href^="./demo.html#/"]')){
+      const id=anchor.hash.slice(2)
+      const route=anchor.getAttribute('href').startsWith('#/')?id:'tour/'+id+'/live'
+      anchor.href=new URL('#/web/'+route,parent.location.href).href
+      anchor.target='_parent'
+    }
   }
   function filters(){
     const field=root.querySelector('.web-filter input')

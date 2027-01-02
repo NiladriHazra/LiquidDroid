@@ -97,8 +97,7 @@ export function inspector(settings,change,displayRate) {
   list.querySelector('.toggles').before(...controls.map(c=>c.root))
   function refresh(id) {
     tint.disabled=settings.opaque
-    tint.value=settings.tint
-    tintLabel.textContent=tint.value
+    showTint(settings.tint)
     follow.disabled=settings.reducedMotion||settings.opaque
     follow.checked=!follow.disabled&&settings.followPointer
     for(const c of controls){

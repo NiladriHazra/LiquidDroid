@@ -70,6 +70,18 @@ def check(page, url):
     assert not page.locator("video, #scenes").count()
     assert page.locator("#settings").is_hidden()
 
+    page.locator("#tune").click()
+    tint = page.locator("#tint")
+    state = """el=>[el.value,document.querySelector('#tint-hex').textContent,
+      document.querySelector('#auto-tint').hidden,el.closest('.dial').classList.contains('automatic')]"""
+    auto = ["#1a1a1b", "Auto", True, True]
+    assert tint.evaluate(state) == auto
+    tint.fill("#e1a607")
+    assert tint.evaluate(state) == ["#e1a607", "#e1a607", False, False]
+    page.locator("#defaults").click()
+    assert tint.evaluate(state) == auto
+    page.locator("#tune").click()
+
     def example(key):
         page.evaluate("key=>location.hash='/glass-'+key", key)
         page.wait_for_function("key=>document.body.dataset.page==='glass-'+key", arg=key)
@@ -155,6 +167,20 @@ def check(page, url):
         assert search.evaluate("field=>field.oninput===null && field.value===''")
         example("tabs")
     assert not [p for p in media if p.endswith(".wasm")]
+    # A standalone visit above keeps demo.html links. Inside the landing
+    # page, follow a real card out to the parent router and retain the embed.
+    address = url.split("#")[0].rstrip("/") + "/host.html"
+    page.route(address, lambda route: route.fulfill(content_type="text/html",
+        body='<iframe src="./?embed=1#/tour" width="380" height="700"></iframe>'))
+    page.goto(address)
+    cards = page.frame_locator("iframe").locator(".chapters .web-card")
+    cards.first.wait_for()
+    links = cards.evaluate_all("nodes=>nodes.map(a=>[a.dataset.id,a.hash,a.target])")
+    assert len(links) == 32
+    assert all(path == f"#/web/tour/{key}/live" and target == "_parent" for key, path, target in links)
+    cards.first.click()
+    page.wait_for_url(address + links[0][1])
+    assert cards.count() == 32
     assert not errors, errors
     print("Gallery structure, filters, preview loading and reduced motion passed. Video playback", playable)
 
