@@ -1,5 +1,5 @@
 # Run in a fresh, prepared source tree from a Windows x64 developer shell.
-param([Parameter(Mandatory=$true)][string]$Distribution, [Parameter(Mandatory=$true)][string]$Pearl, [string]$Night, [string]$Lagoon, [string]$Reference)
+param([Parameter(Mandatory=$true)][string]$Distribution, [Parameter(Mandatory=$true)][string]$Pearl, [string]$Night, [string]$Lagoon, [string]$Reference, [string]$Photo)
 $ErrorActionPreference = 'Stop'
 # PowerShell 7.2 ignores this preference. Also check every native exit explicitly.
 $PSNativeCommandUseErrorActionPreference = $true
@@ -7,14 +7,6 @@ $shell = Join-Path $Distribution 'Shell'
 $proof = Join-Path $Distribution 'evidence'
 New-Item -ItemType Directory -Path $shell -Force | Out-Null
 New-Item -ItemType Directory -Path $proof -Force | Out-Null
-rustc --edition 2024 --test crates/shell/src/views/home_layout.rs -o HomeLayout.exe
-if ($LASTEXITCODE -ne 0) { throw "Home layout compilation failed with exit $LASTEXITCODE." }
-./HomeLayout.exe
-if ($LASTEXITCODE -ne 0) { throw "./HomeLayout.exe failed with exit $LASTEXITCODE." }
-rustc --edition 2024 --test crates/shell/src/views/settings_layout.rs -o SettingsLayout.exe
-if ($LASTEXITCODE -ne 0) { throw "Settings layout compilation failed with exit $LASTEXITCODE." }
-./SettingsLayout.exe
-if ($LASTEXITCODE -ne 0) { throw "./SettingsLayout.exe failed with exit $LASTEXITCODE." }
 rustc --edition 2024 --test crates/shell/src/views/switch_layout.rs -o SwitchLayout.exe
 if ($LASTEXITCODE -ne 0) { throw "Switch layout compilation failed with exit $LASTEXITCODE." }
 ./SwitchLayout.exe
@@ -23,10 +15,15 @@ cargo test --locked --release -p smooth-motion -p smooth-shapes -p smooth-core |
 if ($LASTEXITCODE -ne 0) { throw "cargo test failed with exit $LASTEXITCODE." }
 $env:LIQUID_FILTER_REPORT = Join-Path (Resolve-Path $proof) 'diffusion.csv'
 try {
-    cargo test --locked --release -p smooth-compose -p smooth-platform liquid_ | Tee-Object "$proof/shell-tests.txt"
+    # Upstream keyboard tests feed the state machine in memory, without installing a hook.
+    cargo test --locked --release -p smooth-compose -p smooth-platform --lib -- liquid_ keys::tests:: | Tee-Object "$proof/shell-tests.txt"
     if ($LASTEXITCODE -ne 0) { throw "Shell platform tests failed with exit $LASTEXITCODE." }
     Get-Content $env:LIQUID_FILTER_REPORT
 } finally { Remove-Item Env:LIQUID_FILTER_REPORT }
+# Exercise the pinned views against their real layout engine without a
+# desktop target, launch request, media session, live clipboard or radio.
+cargo test --locked --release -p smooth-shell -- controls:: views::quick:: views::settings:: views::switcher:: input::tests:: plates::liquid_ surface::tests:: overlay::tests:: app::preview_flow::keyboard_ --test-threads 1 | Tee-Object "$proof/view-tests.txt"
+if ($LASTEXITCODE -ne 0) { throw "Shell view tests failed with exit $LASTEXITCODE." }
 # Share Windows bindings between the shell and the upstream build check.
 # The example is never run or included in the executable distribution.
 cargo build --locked --release -p smooth-shell -p smooth-platform --bin liquiddroid-shell --example probe
@@ -59,7 +56,8 @@ function Invoke-ShellFrame {
         "$Name,$($timer.ElapsedMilliseconds)" | Add-Content "$proof/render-stages.csv"
         Write-Host "Verified $Name in $($timer.ElapsedMilliseconds) ms"
     } catch {
-        if (Test-Path $trace) { Get-Content $trace -Tail 12 }
+        if (Test-Path $trace) { Get-Content $trace -Tail 24 }
+        if (Test-Path "$proof/visual-proof.txt") { Get-Content "$proof/visual-proof.txt" }
         throw
     } finally {
         Remove-Item -LiteralPath $trace -ErrorAction SilentlyContinue
@@ -77,27 +75,119 @@ if ($Night -and $Lagoon -and $Reference) {
     # Isolate the readback, timed input and navigation suites. Each has
     # its own compositor, 60-second deadline and failure diagnostics.
     Invoke-ShellFrame quick composition dark $Night 2 @('regular',"`"visual=$proof`"")
-    # Keep the high-DPI run independent. A delay in the 100% and 125%
-    # samples must not consume the time budget for 150% and 200%.
-    foreach ($grid in @('base','large')) {
-        $folder = Join-Path $proof $grid
+    # Isolated Composition surfaces with the actual settings scroll layers,
+    # close target and islands. The ordinary offscreen proofs below remain
+    # independent and available even on runners without Visual capture.
+    if ($env:GITHUB_ACTIONS -eq 'true' -and $env:RUNNER_ENVIRONMENT -eq 'github-hosted') {
+        foreach ($case in @(
+            @{ Id='984'; Scale=1; Theme='light'; Wall=$Lagoon; View='984x501'; Extra=@() }
+            @{ Id='1440'; Scale=1; Theme='dark'; Wall=$Night; View='1440x900'; Extra=@() }
+            @{ Id='984-150'; Scale=1.5; Theme='light'; Wall=$Lagoon; View='656x334'; Extra=@('still','top') }
+        )) {
+            $name = "sheet-$($case.Id)"
+            $folder = Join-Path $proof $name
+            New-Item -ItemType Directory -Path $folder -Force | Out-Null
+            $options = @('regular','desktop',"viewport=$($case.View)","`"sheet=$folder`"") + $case.Extra
+            try {
+                Invoke-ShellFrame settings-look $name $case.Theme $case.Wall $case.Scale $options
+                if (!(Test-Path "$folder/sheet-proof.txt")) { throw "Missing $name compositor result" }
+            } finally {
+                if (Test-Path "$folder/sheet-proof.txt") { Get-Content "$folder/sheet-proof.txt" }
+            }
+        }
+    }
+    # Compare the real island at the same physical size, independent of
+    # the picture. Save a compositor readback alongside each D2D render.
+    if ($env:GITHUB_ACTIONS -eq 'true' -and $env:RUNNER_ENVIRONMENT -eq 'github-hosted') {
+        $papers = [ordered]@{ night=$Night; lagoon=$Lagoon; pearl=$Pearl }
+        if ($Photo) { $papers.coffee = $Photo }
+        foreach ($paper in $papers.Keys) {
+            foreach ($theme in @('dark','light')) {
+                $cases = @(@{ Id='984'; Scale='1'; View='984x501'; Extra=@() })
+                if ($theme -eq 'dark' -and $paper -in @('night','lagoon')) {
+                    $cases += @(
+                        @{ Id='984-125'; Scale='1.25'; View='787.2x400.8'; Extra=@() }
+                        @{ Id='984-150'; Scale='1.5'; View='656x334'; Extra=@() }
+                        @{ Id='1440'; Scale='1'; View='1440x900'; Extra=@() }
+                    )
+                }
+                foreach ($case in $cases) {
+                    $name = "quick-$paper-$theme-$($case.Id)"
+                    $folder = Join-Path $proof $name
+                    New-Item -ItemType Directory -Path $folder -Force | Out-Null
+                    $options = @('regular','desktop',"viewport=$($case.View)","`"quick-proof=$folder`"") + $case.Extra
+                    try {
+                        Invoke-ShellFrame quick $name $theme $papers[$paper] $case.Scale $options
+                        if (!(Test-Path "$folder/quick-proof.txt")) { throw "Missing $name compositor result" }
+                    } finally {
+                        if (Test-Path "$folder/quick-proof.txt") { Get-Content "$folder/quick-proof.txt" }
+                    }
+                }
+            }
+        }
+    }
+    # Start with a clear work area and the complete, unexpanded bar.
+    # Each trace opens Quick from its measured target and returns to rest.
+    if ($env:GITHUB_ACTIONS -eq 'true' -and $env:RUNNER_ENVIRONMENT -eq 'github-hosted') {
+        foreach ($case in @(
+            @{ Id='984'; Scale='1'; View='984x501' }
+            @{ Id='984-125'; Scale='1.25'; View='787.2x400.8' }
+            @{ Id='984-150'; Scale='1.5'; View='656x334' }
+            @{ Id='1440'; Scale='1'; View='1440x900' }
+        )) {
+            foreach ($mode in @('default','compact')) {
+                $name = "bar-$mode-$($case.Id)"
+                $folder = Join-Path $proof $name
+                New-Item -ItemType Directory -Path $folder -Force | Out-Null
+                $options = @('regular','desktop',"viewport=$($case.View)","`"bar-proof=$folder`"")
+                $theme = 'dark'
+                $paper = $Night
+                if ($mode -eq 'compact') {
+                    $theme = 'light'
+                    $paper = $Lagoon
+                    $options += @('compact','top')
+                    if ($case.Id -eq '984-150') { $options += 'still' }
+                }
+                try {
+                    Invoke-ShellFrame bar $name $theme $paper $case.Scale $options
+                    if (!(Test-Path "$folder/bar-proof.txt")) { throw "Missing $name bar capture report" }
+                } finally {
+                    if (Test-Path "$folder/bar-proof.txt") { Get-Content "$folder/bar-proof.txt" }
+                }
+            }
+        }
+    }
+    # Keep each DPI run independent, including the repeated full redraw
+    # baseline. No other monitor consumes its 60-second deadline.
+    $grids = @('100','125','150','200')
+    foreach ($grid in $grids) {
+        $folder = Join-Path $proof "dpi-$grid"
         New-Item -ItemType Directory -Path $folder -Force | Out-Null
         Invoke-ShellFrame quick "control-$grid" dark $Night 2 @('regular',"grid=$grid","`"exercise=$folder/interaction.csv`"")
     }
     foreach ($table in @('interaction.csv','bar-hit.csv')) {
-        Get-Content "$proof/base/$table" | Set-Content "$proof/$table"
-        Get-Content "$proof/large/$table" | Select-Object -Skip 1 | Add-Content "$proof/$table"
+        Get-Content "$proof/dpi-100/$table" | Set-Content "$proof/$table"
+        foreach ($grid in $grids[1..3]) {
+            Get-Content "$proof/dpi-$grid/$table" | Select-Object -Skip 1 | Add-Content "$proof/$table"
+        }
     }
     $inputRows = @(Import-Csv "$proof/interaction.csv")
     foreach ($dpi in @('1.00','1.25','1.50','2.00')) {
         $operations = @($inputRows | Where-Object scale -eq $dpi | Group-Object operation)
-        if ($operations.Count -ne 14 -or @($operations | Where-Object Count -ne 1).Count) {
+        if ($operations.Count -ne 18 -or @($operations | Where-Object Count -ne 1).Count) {
             throw "Incomplete interaction samples at ${dpi}x"
         }
     }
     Invoke-ShellFrame settings-look navigation dark $Night 2 @('regular',"`"navigation=$proof/navigation.csv`"")
-    if (@(Import-Csv "$proof/navigation.csv").Count -ne 540) { throw 'Incomplete navigation grid' }
-    if (@(Import-Csv "$proof/bar-hit.csv").Count -ne 146) { throw 'Incomplete bar targets' }
+    if (@(Import-Csv "$proof/navigation.csv").Count -ne 620) { throw 'Incomplete navigation grid' }
+    $anchors = @(Import-Csv "$proof/anchors.csv")
+    if ($anchors.Count -ne 432 -or @($anchors | Where-Object { [int]$_.focused -gt 0 }).Count -ne 36) {
+        throw 'Incomplete Quick settings and tray placement or focus grid'
+    }
+    # Slot count depends on fit and status content. Require every combination
+    # of size, DPI, edge and island, with at least one verified real target.
+    $bars = @(Import-Csv "$proof/bar-hit.csv" | Group-Object -Property width,height,dpi,edge,island)
+    if ($bars.Count -ne 28) { throw "Incomplete bar grid of $($bars.Count) groups" }
     Get-Content "$proof/interaction.csv"
     if (Test-Path "$proof/visual-proof.txt") { Get-Content "$proof/visual-proof.txt" }
     if (Test-Path visual.bgra) {
@@ -165,6 +255,13 @@ python film.py panel.bgra "$proof/shell-motion.png"
 if ($LASTEXITCODE -ne 0) { throw "python film.py failed with exit $LASTEXITCODE." }
 Remove-Item panel.bgra
 if ($env:RUNNER_ENVIRONMENT -eq 'github-hosted') {
+    # This test runs in its own process with a fresh disposable profile.
+    $env:LIQUIDDROID_SHELL_HOME = Join-Path $env:RUNNER_TEMP ([guid]::NewGuid().ToString())
+    try {
+        cargo test --locked --release -p smooth-shell -- --ignored --exact app::preview_flow::hosted_preview --nocapture --test-threads 1 | Tee-Object "$proof/preview-flow.txt"
+        if ($LASTEXITCODE -ne 0) { throw "Preview input tests failed with exit $LASTEXITCODE." }
+        if (!(Select-String -Path "$proof/preview-flow.txt" -SimpleMatch '1 passed')) { throw 'Hosted preview flow was skipped.' }
+    } finally { Remove-Item Env:LIQUIDDROID_SHELL_HOME }
     ./preview-test.ps1 -Executable $exe -Proof $proof
 }
 # Include all matching source, licenses and Cargo dependencies beside the independent executable.

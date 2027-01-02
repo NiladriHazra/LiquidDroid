@@ -121,6 +121,31 @@ impl Pages {
     }
 }
 
+/// The list exists before the delayed panel. After it appears, numbers
+/// are local to the visible page, including a short final page.
+pub fn shortcut(key: usize, total: usize, visible: Option<Pages>) -> Option<usize> {
+    match visible {
+        None => (key < 9 && key < total).then_some(key),
+        Some(page) => page.number(key),
+    }
+}
+
+#[test]
+fn number_before_show_and_on_a_short_final_page() {
+    assert_eq!(shortcut(0, 2, None), Some(0));
+    assert_eq!(shortcut(1, 2, None), Some(1));
+    assert_eq!(shortcut(2, 2, None), None);
+    assert_eq!(shortcut(0, 0, None), None);
+    assert_eq!(shortcut(9, 40, None), None);
+    let first = Pages::new(100, 0, false, 984., 501.);
+    let n = first.capacity + 1;
+    let last = Pages::new(n, n - 1, false, 984., 501.);
+    assert_eq!(last.count, 1);
+    assert_eq!(shortcut(0, n, None), Some(0));
+    assert_eq!(shortcut(0, n, Some(last)), Some(n - 1));
+    assert_eq!(shortcut(1, n, Some(last)), None);
+}
+
 #[test]
 fn every_window_fits_and_is_reachable() {
     for (w, h) in [

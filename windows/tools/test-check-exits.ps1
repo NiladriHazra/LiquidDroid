@@ -30,3 +30,29 @@ foreach ($code in @(0, 19)) {
     }
 }
 "PowerShell $($PSVersionTable.PSVersion) verified $($checks.Count) native exit checks."
+
+# Mock the request so this check stays offline. Exercise failure before and
+# after the first write, then ensure a completed bad file still fails closed.
+& {
+    $folder = Join-Path ([IO.Path]::GetTempPath()) ([guid]::NewGuid().ToString())
+    New-Item -ItemType Directory -Path $folder | Out-Null
+    function Invoke-WebRequest($Uri, $OutFile, $TimeoutSec) {
+        if ($case -eq 'offline') { throw 'offline' }
+        [IO.File]::WriteAllText($OutFile, 'truncated')
+        if ($case -eq 'interrupted') { throw 'connection lost' }
+    }
+    try {
+        foreach ($case in @('offline', 'interrupted', 'corrupt')) {
+            try {
+                $image = & "$PSScriptRoot/photo-fixture.ps1" -Folder $folder
+                if ($case -eq 'corrupt') { throw 'A completed bad download was accepted' }
+                if ($image -or (Get-ChildItem -LiteralPath $folder)) { throw "Partial fixture left after $case" }
+            } catch {
+                if ($case -ne 'corrupt' -or $_.Exception.Message -ne 'Photographic fixture checksum mismatch') { throw }
+            }
+        }
+    } finally {
+        Remove-Item -LiteralPath $folder -Recurse -Force
+    }
+}
+'Verified offline, interrupted and corrupt photographic fixtures.'

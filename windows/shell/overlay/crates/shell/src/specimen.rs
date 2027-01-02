@@ -3,7 +3,7 @@
 //! files explicitly supplied by the test harness.
 use super::*;
 use smooth_compose::material::{Finish, Image, Optic};
-use smooth_compose::{lens::Light, Align};
+use smooth_compose::{Align, lens::Light};
 
 pub(super) fn finish(st: &State) -> Finish {
     use smooth_core::config::Glass;
@@ -57,17 +57,24 @@ pub(super) fn surface(
 ) {
     let dpi = p.scale;
     p.light = None;
-    for i in (1..=18).rev() {
+    for i in (1..=18)
+        .rev()
+        .filter(|_| st.contrast.is_none() && st.cfg.look.shadows > 0.)
+    {
         let g = i as f32 * 1.5;
         p.fill(
             rect(r.x - g, r.y - g + 5.0, r.w + 2. * g, r.h + 2. * g),
             radius + g,
-            Color::BLACK.alpha(if st.pal.dark { 0.016 } else { 0.007 }),
+            Color::BLACK
+                .alpha((if st.pal.dark { 0.016 } else { 0.007 }) * st.cfg.look.shadows / 100.),
         );
     }
-    if !st.look.transparency {
+    if !st.look.transparency
+        || st.contrast.is_some()
+        || st.cfg.look.glass == smooth_core::config::Glass::Solid
+    {
         p.fill(r, radius, st.pal.solid);
-        p.stroke(r, radius, 1., st.pal.rim);
+        p.stroke(r, radius, 1., st.pal.rim.0);
         return;
     }
     if let Some(Films { wall, controls }) = back {
@@ -113,6 +120,11 @@ pub(super) fn surface(
     if !sample {
         let dye = recipe.tint(&st.pal);
         p.fill_gradient(r, radius, &[(0., dye.0), (1., dye.1)], false);
+        if st.cfg.look.border == smooth_core::config::Border::Clear {
+            p.stroke(r, radius, 1. / dpi, st.pal.rim.0);
+        } else if st.pal.rim.0.a > 0. {
+            p.rim(r, radius, &recipe.rim(&st.pal));
+        }
     }
     // A calibrated wallpaper lens contains its own specular lobe.
     // Only Live needs the independent contour over the system blur.
@@ -125,142 +137,7 @@ pub(super) fn surface(
     );
     let profile = Bitmap::new(w, h, smooth_compose::liquid::edge(w, h, radius * dpi, dpi));
     p.blit(&profile, r, 1.);
-    p.stroke(r, radius, 1. / dpi, st.pal.rim);
-}
-
-/// A single real panel and the bar at the requested work-area size. Use
-/// the shell's own sizes and placement rules. Only the supplied fixture
-/// image and demo state are available to this offscreen render.
-pub(super) fn desktop(
-    gfx: &Rc<Gfx>,
-    st: &State,
-    scale: f32,
-    (w, h): (f32, f32),
-    panel: Option<&What>,
-) -> Result<(u32, u32, Vec<u8>)> {
-    use crate::overlay::{grows_from, in_the_middle, panel_owner};
-    let mut ctx = Ctx {
-        apps: 10,
-        monitor: 1,
-        w,
-        h,
-    };
-    let (pw, ph) = ((w * scale).round() as u32, (h * scale).round() as u32);
-    let size = |what: &What, ctx| views::size(st, &gfx.shared, ctx, what);
-    let grown = panel.and_then(|what| Some((grows_from(st, what)?, size(what, ctx))));
-    let places = layout::islands(st, &gfx.shared, &mut ctx, grown);
-    let invalid = || {
-        windows::core::Error::new(
-            windows::Win32::Foundation::E_INVALIDARG,
-            "The desktop fixture needs an image and a supported panel with a visible opener.",
-        )
-    };
-    let recipe = finish(st);
-    let wall = st.wallpaper.as_ref().ok_or_else(invalid)?;
-    let mut layers = Vec::with_capacity(places.len() + 1);
-    for &(island, r) in &places {
-        let what = match (panel, grown) {
-            (Some(what), Some((owner, _))) if island == owner => what.clone(),
-            _ => What::Island(island),
-        };
-        layers.push((what, r));
-    }
-    if let Some(what) = panel.filter(|_| grown.is_none()) {
-        let sz = size(what, ctx);
-        let r = if in_the_middle(what) {
-            crate::overlay::sheet(st, ctx, what, sz)
-        } else {
-            let owner = panel_owner(what).ok_or_else(invalid)?;
-            let from = places
-                .iter()
-                .find(|(i, _)| *i == owner)
-                .ok_or_else(invalid)?
-                .1;
-            layout::popover(st, ctx, from, sz)
-        };
-        layers.push((what.clone(), r));
-    }
-    if panel.is_some_and(|wanted| !layers.iter().any(|(what, _)| what == wanted)) {
-        return Err(invalid());
-    }
-    let films = st
-        .look
-        .transparency
-        .then(|| frost(wall, recipe, st.pal.dark, w, h, scale));
-    let px = gfx.offscreen(pw, ph, scale, |p| {
-        p.image(wall, p.area(), 0., 1.);
-        for (what, r) in &layers {
-            surface(
-                p,
-                st,
-                *r,
-                views::radius(what, r.h),
-                films.as_ref(),
-                recipe,
-                false,
-            );
-            view(p, st, ctx, what, *r);
-        }
-    })?;
-    Ok((pw, ph, px))
-}
-
-/// A design review layout with three independent shell states sharing
-/// one desktop coordinate system. An interactive desktop opens one at once.
-pub(super) fn scene(gfx: &Rc<Gfx>, st: &State, scale: f32) -> Result<(u32, u32, Vec<u8>)> {
-    let (w, h) = (1680., 980.);
-    let mut ctx = Ctx {
-        apps: 10,
-        monitor: 1,
-        w,
-        h,
-    };
-    let finish = finish(st);
-    let frost = st
-        .wallpaper
-        .as_ref()
-        .map(|b| frost(b, finish, st.pal.dark, w, h, scale));
-    let (pw, ph) = ((w * scale).round() as u32, (h * scale).round() as u32);
-    let pixels = gfx.offscreen(pw, ph, scale, |p| {
-        if let Some(wall) = &st.wallpaper {
-            p.image(wall, p.area(), 0., 1.);
-        }
-        let states = [What::Quick(Quick::Main), What::Home, What::Start];
-        let sizes = states
-            .each_ref()
-            .map(|what| views::size(st, &gfx.shared, ctx, what));
-        let gap = (w - sizes.iter().map(|s| s.0).sum::<f32>()) / 4.;
-        let mut x = gap;
-        for (what, (a, b)) in states.iter().zip(sizes) {
-            let r = rect(x, h - 112. - b, a, b);
-            surface(
-                p,
-                st,
-                r,
-                views::radius(what, r.h),
-                frost.as_ref(),
-                finish,
-                false,
-            );
-            view(p, st, ctx, what, r);
-            x += a + gap;
-        }
-        for (i, r) in layout::islands(st, &gfx.shared, &mut ctx, None) {
-            let what = What::Island(i);
-            let r = r.offset(0., -12.);
-            surface(
-                p,
-                st,
-                r,
-                views::radius(&what, r.h),
-                frost.as_ref(),
-                finish,
-                false,
-            );
-            view(p, st, ctx, &what, r);
-        }
-    })?;
-    Ok((pw, ph, pixels))
+    p.stroke(r, radius, 1. / dpi, st.pal.rim.0);
 }
 
 #[derive(Default)]
@@ -302,7 +179,7 @@ pub(super) fn gallery(
     monitor: bool,
 ) -> Result<()> {
     use std::fmt::Write;
-    let original = st.wallpaper.as_ref().expect("Lagoon JPEG");
+    let original = st.desktops.get(&1).expect("Lagoon JPEG");
     let (w, h) = (720u32, 1560u32);
     let dpi = 1.875;
     let (fw, fh) = (w as f32 / dpi, h as f32 / dpi);
@@ -512,6 +389,15 @@ pub(super) fn gallery(
         {
             let (count, mean, p95) = errors.stats(index);
             assert!(count > 1000);
+            // Typography, corner radii and insets follow Smooth. Compare
+            // the registered face and edge separately from the captions.
+            if index < 2 {
+                let limit = if index == 0 { 8. } else { 12. };
+                assert!(
+                    mean <= limit,
+                    "{name} {region}: mean {mean:.3} exceeds {limit}"
+                );
+            }
             writeln!(component_csv, "{name},{region},{count},{mean:.4},{p95}").unwrap();
         }
     }

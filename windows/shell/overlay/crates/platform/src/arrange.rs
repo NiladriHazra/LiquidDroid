@@ -27,7 +27,7 @@ pub fn available(h: isize, owner: u32, command: Command) -> bool {
     let w = hwnd(h);
     unsafe {
         current(h, owner)
-            && on_taskbar(w)
+            && stays(h)
             && !shell_overlay(h)
             && allowed(
                 WINDOW_STYLE(GetWindowLongW(w, GWL_STYLE) as u32),
@@ -196,14 +196,16 @@ fn liquid_real_window_only_accepts_its_own_current_owner() {
         ] {
             assert!(request(key, owner, action));
             let mut m = MSG::default();
-            assert!(PeekMessageW(
-                &mut m,
-                Some(window),
-                WM_SYSCOMMAND,
-                WM_SYSCOMMAND,
-                PM_REMOVE
-            )
-            .as_bool());
+            assert!(
+                PeekMessageW(
+                    &mut m,
+                    Some(window),
+                    WM_SYSCOMMAND,
+                    WM_SYSCOMMAND,
+                    PM_REMOVE
+                )
+                .as_bool()
+            );
             DispatchMessageW(&m);
             assert_eq!(IsZoomed(window).as_bool(), action == Command::Maximize);
             assert_eq!(IsIconic(window).as_bool(), action == Command::Minimize);
