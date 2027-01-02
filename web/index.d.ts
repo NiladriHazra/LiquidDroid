@@ -38,7 +38,8 @@ export interface Settings {
   value?:Value
 }
 export interface Options extends Settings {
-  renderer?:'auto'|'cpu'
+  /** Auto prefers hardware WebGPU. Use webgpu to include software adapters when available. */
+  renderer?:'auto'|'cpu'|'webgpu'
   component?:Component|'launcher'
   backdrop?:URL|string|Blob|null
   onChange?:(value:Value,component:Component|'launcher')=>void

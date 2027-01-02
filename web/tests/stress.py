@@ -7,9 +7,10 @@ from render_checks import BROWSERS, launch, watch_renderer
 
 parser = argparse.ArgumentParser(description=__doc__)
 parser.add_argument("--url", required=True)
-parser.add_argument("--renderer", choices=["auto", "cpu"], default="auto")
+parser.add_argument("--renderer", choices=["auto", "cpu", "webgpu"], default="auto")
 parser.add_argument("--browser", choices=BROWSERS, default="chrome")
 parser.add_argument("--frames", type=int, default=24)
+parser.add_argument("--component", action="append", help="Limit to this catalog ID. Repeat for a matched subset.")
 args = parser.parse_args()
 
 with sync_playwright() as pw:
@@ -31,6 +32,11 @@ with sync_playwright() as pw:
         window.replay = controlReplay
         return catalog.map(item => item.id)
     }""", args.renderer)
+    if args.component:
+        unknown = sorted(set(args.component) - set(ids))
+        if unknown:
+            parser.error(f"Unknown components {unknown}")
+        ids = list(dict.fromkeys(args.component))
     # Exercise the animated spectrum first, before switching to other controls.
     for key in sorted(ids, key=lambda item: item != "color"):
         page.evaluate("id => {window.readyScene = null; control.show(id)}", key)
@@ -40,6 +46,8 @@ with sync_playwright() as pw:
         })""", [key, max(120, args.frames) if key == "color" else args.frames])
         if errors:
             raise RuntimeError(key, errors)
+        if args.renderer == "webgpu" and result["fallback"]:
+            raise RuntimeError(f"No WebGPU rendering during {key}")
         browser_pan = result["browserBackdrop"] and result["workload"] == "backdrop"
         if browser_pan and not result["backdropUpdates"]:
             raise RuntimeError(f"No backdrop updates during {key}")

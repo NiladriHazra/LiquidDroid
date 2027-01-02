@@ -69,12 +69,17 @@ function installPointer(canvas, surface, enabled, scene) {
 }
 
 
-// An inline Rune canvas starts on the GPU by default. Select the 2D pipeline
-// before claiming the canvas when WebGPU is missing, disabled or unavailable.
+// A fallback WebGPU adapter may run the entire shader pipeline on the CPU.
+// Decide before claiming the canvas so the 2D path can composite its glass.
 async function softwareRenderer(renderer) {
   if (renderer==='cpu' || globalThis.RUNE_CPU_FIRST==='only' || !navigator.gpu) return true
-  try { return !(await navigator.gpu.requestAdapter()) }
-  catch { return true }
+  try {
+    const adapter=await navigator.gpu.requestAdapter()
+    if(!adapter)return true
+    // Older implementations exposed the flag directly on GPUAdapter.
+    const fallback=adapter.info?.isFallbackAdapter ?? adapter.isFallbackAdapter
+    return renderer!=='webgpu' && fallback===true
+  } catch { return true }
 }
 
 async function photoUrl(source) {

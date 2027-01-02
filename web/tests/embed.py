@@ -153,6 +153,31 @@ def exercise(page, url):
     }""")
     wait_value(.5, "volume-slider")
     page.evaluate("""()=>{control.close();expectTrue(el.id==='volume','Lost user id')}""")
+    # Probe both versions of the WebGPU fallback flag. A missing or CPU
+    # adapter must select the 2D optical compositor before the first draw.
+    probes = page.evaluate("""async () => {
+      const descriptor=Object.getOwnPropertyDescriptor(navigator,'gpu')
+      const results=[]
+      try {
+        for (const adapter of [null,{info:{isFallbackAdapter:true}},{isFallbackAdapter:true}]) {
+          let requests=0
+          Object.defineProperty(navigator,'gpu',{configurable:true,
+            value:{async requestAdapter(){requests++;return adapter}}})
+          const node=document.createElement('canvas')
+          node.style.cssText='width:320px;height:240px;display:block'
+          document.body.append(node)
+          const auto=await mount(node,{component:'switch'})
+          results.push([requests,auto.metrics().fallback,node.style.backgroundImage.includes('pearl.png')])
+          auto.close()
+          node.remove()
+        }
+      } finally {
+        if(descriptor)Object.defineProperty(navigator,'gpu',descriptor)
+        else delete navigator.gpu
+      }
+      return results
+    }""")
+    assert probes == [[1, True, True]]*3, probes
     page.wait_for_timeout(150)
     assert not errors, errors
     print("Passed mount, binding, cancellation, validation and remount")

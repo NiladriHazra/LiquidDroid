@@ -116,8 +116,8 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser()
     parser.add_argument("--url", required=True)
     parser.add_argument("--browser", choices=BROWSERS, default="chrome")
-    parser.add_argument("--renderer", choices=["auto", "cpu"], default="cpu",
-                        help="auto requires a working WebGPU adapter")
+    parser.add_argument("--renderer", choices=["auto", "cpu", "webgpu"], default="cpu",
+                        help="auto requires hardware WebGPU, webgpu also accepts software adapters")
     parser.add_argument("--width", type=int, default=420)
     parser.add_argument("--dpr", type=float, default=1.6)
     options = parser.parse_args()
