@@ -198,7 +198,7 @@ impl Meters {
                 m.face.paint(r.w, r.h, k, |p| {
                     p.light = light;
                     let ui = Ui::new(p, cx.st, cx.ctx);
-                    ui.cap(rect(0., 0., r.w, r.h), r.h * 0.5, ui.c.accent);
+                    ui.accent_glass(rect(0., 0., r.w, r.h), r.h * 0.5);
                     ui.done();
                 })?;
                 if edge {

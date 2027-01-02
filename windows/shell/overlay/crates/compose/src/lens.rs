@@ -2,9 +2,9 @@
 //! library/glass/src/lens.wgsl and controls.rs (2026-12-30).
 //! The same photographic source feeds small lenses and broader reading surfaces.
 //! The cached layer never contains labels, window content or user input.
-use crate::liquid::sample;
-use crate::material::{gloss, Finish, Image, Optic};
 use crate::Bitmap;
+use crate::liquid::sample;
+use crate::material::{Finish, Image, Optic, gloss};
 use smooth_shapes::Rect;
 use std::cell::RefCell;
 use std::collections::VecDeque;
@@ -60,8 +60,8 @@ pub enum Kind {
 
 #[path = "control_grade.rs"]
 mod grade;
-use grade::compact;
 pub use grade::Control;
+use grade::compact;
 
 #[derive(PartialEq)]
 struct Key {
@@ -132,9 +132,7 @@ impl Cache {
             kind,
         };
         let map = source.map(|l| match kind {
-            Kind::Control(Control::Segments, _) => {
-                l.broad.as_ref().unwrap_or(&l.map)
-            }
+            Kind::Control(Control::Segments, _) => l.broad.as_ref().unwrap_or(&l.map),
             _ => &l.map,
         });
         let weak = map.map_or_else(Weak::new, Rc::downgrade);
@@ -201,7 +199,8 @@ fn transmit(
     let edge = width.max(8. * geo.dpi).max(geo.radius);
     let clear = match style {
         Control::Segments => 0.,
-        Control::Button | Control::Tinted { .. } => 0.38,
+        Control::Tile => 0.22,
+        Control::Button | Control::Track | Control::Accent { .. } | Control::Tinted { .. } => 0.38,
     };
     let mut out = vec![255; w as usize * h as usize * 4];
     for (j, row) in out.chunks_exact_mut(w as usize * 4).enumerate() {
@@ -224,6 +223,19 @@ fn transmit(
                     ny.abs(),
                     (nx.abs() + ny.abs()).max(0.01) / geo.dpi,
                 );
+                // A directional return, strongest on the lit shoulders.
+                // Keep the Android button and selector calibration intact.
+                let spec = if matches!(
+                    style,
+                    Control::Tile | Control::Track | Control::Accent { .. }
+                ) {
+                    let key = (-nx * 0.55 - ny * 0.835).max(0.);
+                    let back = (nx * 0.55 + ny * 0.835).max(0.);
+                    let rim = (1. - d / (2.6 * geo.dpi)).clamp(0., 1.);
+                    (spec + rim * rim * (key.powi(3) * 0.8 + back.powi(4) * 0.36)).min(1.)
+                } else {
+                    spec
+                };
                 (sx, sy, spec)
             };
             let bg = image.bilinear(sx, sy);
@@ -389,13 +401,15 @@ fn liquid_control_reads_the_backdrop_and_preserves_dpi_phase() {
         assert!(a.bgra.chunks_exact(4).all(|q| q[3] == 255));
     }
     light.transmit = false;
-    assert!(cache
-        .texture(
-            Some(&light),
-            smooth_shapes::rect(0., 0., 200., 40.),
-            20.,
-            1.,
-            Kind::Control(Control::Button, false)
-        )
-        .is_none());
+    assert!(
+        cache
+            .texture(
+                Some(&light),
+                smooth_shapes::rect(0., 0., 200., 40.),
+                20.,
+                1.,
+                Kind::Control(Control::Button, false)
+            )
+            .is_none()
+    );
 }

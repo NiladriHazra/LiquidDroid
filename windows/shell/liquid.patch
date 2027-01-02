@@ -557,7 +557,7 @@
 @@ -365 +369 @@
 -        Self { dc, gfx, base, scale, size, seen: rect(0.0, 0.0, size.0, size.1), clips: vec![], mirrored: false, verbatim: Cell::new(false) }
 +        Self { dc, gfx, base, scale, size, light:None, material:false, seen: rect(0.0, 0.0, size.0, size.1), clips: vec![], mirrored: false, verbatim: Cell::new(false) }
-@@ -440,0 +445,40 @@
+@@ -440,0 +445,45 @@
 +        }
 +    }
 +    // Cached control rims and the independent painted face. Clip and
@@ -572,11 +572,16 @@
 +    /// Attach a calibrated image only where the incoming wallpaper is
 +    /// available. Callers retain their system / contrast safe fill.
 +    pub fn control(&self,area:Rect,radius:f32,kind:crate::lens::Control,dark:bool)->bool {
-+        if !self.sees(area) {return true;}
-+        let area=self.at(area);
-+        let Some(lens)=self.shared().optics.texture(self.light.as_ref(),area,radius,
-+            self.scale,crate::lens::Kind::Control(kind,dark)) else {return false;};
-+        self.grid_image(&lens,area,radius,1.)
++        self.control_fill(area,area,radius,kind,dark)
++    }
++    /// Keep the sampling origin on the full track in the still renderer
++    /// too. The live meter reveals this same texture through a mask.
++    pub fn control_fill(&self, area: Rect, fill: Rect, radius: f32, kind: crate::lens::Control, dark: bool) -> bool {
++        if !self.sees(fill) {return true;}
++        let area = self.at(area);
++        let Some(lens) = self.shared().optics.texture(self.light.as_ref(), area, radius,
++            self.scale, crate::lens::Kind::Control(kind,dark)) else {return false;};
++        self.grid_fill(&lens, area, self.at(fill), radius, 1.)
 +    }
 +    pub fn lens(&self, area:Rect, radius:f32, base:Color) {
 +        use crate::lens::Kind;
@@ -598,7 +603,7 @@
 +    pub fn blit(&self,b:&Bitmap,area:Rect,opacity:f32) {
 +        if let Some(img)=self.upload(b) {
 +            unsafe {self.dc.DrawBitmap(&img,Some(&r(area)),opacity,D2D1_INTERPOLATION_MODE_LINEAR,None,None)}
-@@ -645,0 +690,30 @@
+@@ -645,0 +695,33 @@
 +    // Same crop as image() but reveal only the material's bounds.
 +    pub fn frosted(&self,b:&Bitmap,a:Rect,radius:f32) {
 +        let full=self.area();
@@ -616,6 +621,9 @@
 +    /// Pre-sampled optical depth on the device grid. Keep the texture 1:1
 +    /// with the target instead of stretching the last partial texel.
 +    pub fn grid_image(&self,b:&Bitmap,a:Rect,radius:f32,opacity:f32)->bool {
++        self.grid_fill(b,a,a,radius,opacity)
++    }
++    fn grid_fill(&self,b:&Bitmap,a:Rect,fill:Rect,radius:f32,opacity:f32)->bool {
 +        let Some(img)=self.upload(b) else{return false};
 +        let k=1.0/self.scale;
 +        let m=Matrix3x2{M11:k,M12:0.,M21:0.,M22:k,M31:(a.x*self.scale).floor()*k,M32:(a.y*self.scale).floor()*k};
@@ -623,13 +631,13 @@
 +            let props=D2D1_BITMAP_BRUSH_PROPERTIES1{extendModeX:D2D1_EXTEND_MODE_CLAMP,extendModeY:D2D1_EXTEND_MODE_CLAMP,interpolationMode:D2D1_INTERPOLATION_MODE_NEAREST_NEIGHBOR};
 +            let bp=D2D1_BRUSH_PROPERTIES{opacity,transform:m};
 +            if let Ok(br)=self.dc.CreateBitmapBrush(&img,Some(&props),Some(&bp)){
-+                self.dc.FillRoundedRectangle(&D2D1_ROUNDED_RECT{rect:r(a),radiusX:radius,radiusY:radius},&br);
++                self.dc.FillRoundedRectangle(&D2D1_ROUNDED_RECT{rect:r(fill),radiusX:radius,radiusY:radius},&br);
 +                return true;
 +            }
 +        }
 +        false
 +    }
-@@ -681,0 +756,2 @@
+@@ -681,0 +764,2 @@
 +        p.material = self.material;
 +        p.light = self.light.as_ref().map(|l|l.offset(r.x*self.scale,r.y*self.scale));
 --- a/crates/compose/src/thumbs.rs
@@ -3452,7 +3460,7 @@
 @@ -302 +304 @@
 -        Ui { p, st, c: st.pal, out: Out::default(), ctx }
 +        Ui { p, st, c: st.pal, out: Out::default(), ctx, retain_levels: false }
-@@ -339,0 +342,7 @@
+@@ -339,0 +342,22 @@
 +    /// Transmit the wallpaper through a compact coloured control. All
 +    /// measurement, hit testing and motion still belong to the same view.
 +    pub fn cap(&self, r: Rect, radius: f32, color: Color) {
@@ -3460,10 +3468,25 @@
 +            self.p.lens(r,radius,color);
 +        }
 +    }
-@@ -351 +360 @@
++    // The same visual coordinates and radius as the original hit target.
++    // Moving lists and Live let the surface below show through the fill.
++    pub fn accent_glass(&self, r: Rect, radius: f32) {
++        self.accent_fill(r,r,radius)
++    }
++    fn accent_fill(&self, bounds: Rect, r: Rect, radius: f32) {
++        use smooth_compose::lens::Control;
++        let c = self.c;
++        if !self.p.material {
++            self.p.fill(r, radius, c.accent);
++        } else if !self.p.control_fill(bounds, r, radius, Control::accent(c.accent, c.on_accent), c.dark) {
++            let alpha = if c.dark && c.on_accent == Color::WHITE { 0.65 } else { 0.94 };
++            self.p.lens(r, radius, c.accent.alpha(alpha));
++        }
++    }
+@@ -351 +375 @@
 -            None => self.p.fill(r, radius, self.c.accent.alpha(strength)),
 +            None => self.p.lens(r, radius, self.c.accent.alpha(strength)),
-@@ -393,4 +402,8 @@
+@@ -393,4 +417,8 @@
 -        if kind == Kind::Normal {
 -            self.plate(r, q, bg);
 -        } else {
@@ -3476,21 +3499,21 @@
 +            }
 +            Kind::Primary => self.cap(r, q, bg),
 +            Kind::Quiet => self.p.fill(r, q, bg),
-@@ -419 +432 @@
+@@ -419 +447 @@
 -            self.p.fill(t, 12.0, self.c.accent);
 +            self.cap(t, 12.0, self.c.accent);
-@@ -431,4 +444,6 @@
+@@ -431,4 +459,6 @@
 -        let fill = rect(r.x, r.y, (r.h + (r.w - r.h) * v).max(r.h), r.h);
 -        self.p.fill(fill, q, self.c.accent);
 -        if let Some(gl) = glyph {
 -            self.p.icon(gl, rect(r.x, r.y, r.h, r.h), (r.h * 0.44).min(17.0), self.c.on_accent);
 +        if !self.retain_levels {
 +            let fill = rect(r.x, r.y, (r.h + (r.w - r.h) * v).max(r.h), r.h);
-+            self.cap(fill, q, self.c.accent);
++            self.accent_fill(r, fill, q);
 +            if let Some(gl) = glyph {
 +                self.p.icon(gl, rect(r.x, r.y, r.h, r.h), (r.h * 0.44).min(17.0), self.c.on_accent);
 +            }
-@@ -443 +458,6 @@
+@@ -443 +473,6 @@
 -        self.plate(r, 12.0, self.c.well);
 +        use smooth_compose::lens::Control;
 +        if self.p.material && self.p.control(r, 12.0, Control::Segments, self.c.dark) {
@@ -3498,12 +3521,20 @@
 +        } else {
 +            self.plate(r, 12.0, self.c.well);
 +        }
-@@ -456 +476 @@
+@@ -456 +491 @@
 -                self.p.fill(cell, 9.5, back);
 +                self.p.lens(cell, 9.5, back);
-@@ -607 +627 @@
+@@ -607 +642,9 @@
 -        None => p.fill(r, radius, col),
-+        None => p.lens(r, radius, col),
++        None => {
++            use smooth_compose::lens::Control;
++            let nested = p.material && if col == c.card {
++                p.control(r, radius, Control::Tile, c.dark)
++            } else if col == c.track {
++                p.control(r, radius, Control::Track, c.dark)
++            } else { false };
++            if !nested { p.lens(r, radius, col); }
++        }
 --- a/crates/shell/src/views/home.rs
 +++ b/crates/shell/src/views/home.rs
 @@ -106,0 +107,4 @@
@@ -3600,21 +3631,28 @@
 +    }
 +}
 +
-@@ -309 +323 @@
+@@ -298 +312,5 @@
+-        ui.chosen(r, 17.0, 0.24);
++        if ui.p.material && ui.p.control(r, 17.0, smooth_compose::lens::Control::Tile, c.dark) {
++            ui.p.fill(r, 17.0, c.accent.alpha(0.24));
++        } else {
++            ui.chosen(r, 17.0, 0.24);
++        }
+@@ -309 +327 @@
 -    ui.p.circle(i.cx(), i.cy(), 18.0, if on { c.accent } else { c.track });
-+    if on { ui.cap(i,18.0,c.accent); } else { ui.plate(i,18.0,c.track); }
-@@ -325 +339 @@
++    if on { ui.accent_glass(i,18.0); } else { ui.plate(i,18.0,c.track); }
+@@ -325 +343 @@
 -        ui.p.fill(r, 15.0, c.accent);
-+        ui.cap(r, 15.0, c.accent);
-@@ -426 +440 @@
++        ui.accent_glass(r, 15.0);
+@@ -426 +444 @@
 -        Tile::Screenshot => (None, Act::Url("ms-screenclip:".into())),
 +        Tile::Screenshot => (None, Act::Url("ms-screensketch:".into())),
-@@ -457,2 +471,2 @@
+@@ -457,2 +475,2 @@
 -fn level(ui: &mut Ui, r: Rect, v: f32, text: &str) {
 -    if !ui.st.cfg.quick.percent {
 +pub(crate) fn level(ui: &mut Ui, r: Rect, v: f32, text: &str) {
 +    if ui.retain_levels || !ui.st.cfg.quick.percent {
-@@ -467,0 +482,13 @@
+@@ -467,0 +486,13 @@
 +}
 +
 +/// Shared by the still renderer and the two small retained Composition layers.
@@ -3628,11 +3666,11 @@
 +    let loud = if st.sound.muted { 0.0 } else { value };
 +    ui.slider(volume, loud, Some(volume_glyph(st)), tr("Volume"), Slide::Volume).alt = Act::Open(What::Quick(Quick::Sound));
 +    level(ui, volume, loud, &if st.sound.muted { tr("Muted").to_string() } else { percent(loud) });
-@@ -483,2 +510 @@
+@@ -483,2 +514 @@
 -        ui.slider(r, s.level, Some(g::SUN), tr("Brightness"), Slide::Brightness(s.monitor));
 -        level(ui, r, s.level, &percent(s.level));
 +        meter(ui, r, &Slide::Brightness(s.monitor), s.level);
-@@ -490,3 +516 @@
+@@ -490,3 +520 @@
 -    let loud = if st.sound.muted { 0.0 } else { st.sound.volume };
 -    ui.slider(volume, loud, Some(volume_glyph(st)), tr("Volume"), Slide::Volume).alt = Act::Open(What::Quick(Quick::Sound));
 -    level(ui, volume, loud, &if st.sound.muted { tr("Muted").to_string() } else { percent(loud) });

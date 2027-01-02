@@ -5,6 +5,12 @@ use smooth_shapes::color::{Color, rgb};
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub enum Control {
     Button,
+    Tile,
+    Track,
+    Accent {
+        ink: [u8; 3],
+        white_text: bool,
+    },
     Tinted {
         ink: [u8; 3],
         limit: [u8; 3],
@@ -55,6 +61,25 @@ impl Control {
         }
     }
 
+    /// Selected tiles and levels have their own chrome and size. Keep an
+    /// accent cue, but retain the incident field over the entire face.
+    pub fn accent(c: Color, label: Color) -> Self {
+        let white_text = label.luminance() > 0.5;
+        let other = if white_text {
+            Color::BLACK
+        } else {
+            Color::WHITE
+        };
+        let mut ink = bgr(c);
+        for step in 1..=100 {
+            if color(ink).contrast(label) >= 4.7 {
+                break;
+            }
+            ink = bgr(c.mix(other, step as f32 * 0.01));
+        }
+        Self::Accent { ink, white_text }
+    }
+
     pub fn segment_wash(dark: bool) -> Color {
         if dark {
             Color::BLACK.alpha(0.42)
@@ -69,6 +94,12 @@ impl Control {
 /// protection so it doesn't turn grey when a white window is behind it.
 #[inline]
 pub(super) fn compact(bg: [f32; 3], style: Control, dark: bool, clear: f32, spec: f32) -> [f32; 3] {
+    // Accent controls need a field dark enough for white symbols even
+    // on light glass, and light enough for black symbols on dark glass.
+    let dark = match style {
+        Control::Accent { white_text, .. } => white_text,
+        _ => dark,
+    };
     let y = bg[0] * 0.0722 + bg[1] * 0.7152 + bg[2] * 0.2126;
     let (base, reflection) = if let Control::Tinted {
         ink,
@@ -117,7 +148,35 @@ pub(super) fn compact(bg: [f32; 3], style: Control, dark: bool, clear: f32, spec
             sat
         };
         let base = bg.map(|c| neutral + sat * (c - y));
-        (base, spec)
+        match style {
+            Control::Accent { ink, .. } => {
+                let mut accent: [f32; 3] =
+                    std::array::from_fn(|i| 0.48 * base[i].clamp(0., 255.) + 0.52 * ink[i] as f32);
+                // A blend of two bright complementary hues can be too
+                // dim for black text. sRGB decoding is convex, so a
+                // lower bound on display-space luma also protects the
+                // linear-light contrast ratio after byte quantization.
+                if !dark {
+                    let luma = 0.0722 * accent[0] + 0.7152 * accent[1] + 0.2126 * accent[2];
+                    if luma < 126. {
+                        let lift = (126. - luma) / (255. - luma);
+                        accent = accent.map(|v| v + lift * (255. - v));
+                    }
+                }
+                (accent, spec * 0.85)
+            }
+            Control::Track => {
+                let track = base.map(|v| {
+                    if dark {
+                        0.65 * v
+                    } else {
+                        134. + 0.72 * (v - 134.)
+                    }
+                });
+                (track, spec * 0.72)
+            }
+            _ => (base, spec),
+        }
     };
     let slope = 1. + reflection * (-0.088 + 0.355 * clear);
     let lift = reflection * (0.147 + 0.053 * clear) * 255.;
@@ -173,6 +232,8 @@ fn liquid_button_labels_keep_contrast_over_saturated_inputs() {
                         color(compact(bg, kind, dark, clear, 0.).map(|v| (v + 0.5) as u8))
                     };
                     check(face(Control::Button, 0.38), p.text);
+                    check(face(Control::Tile, 0.22), p.dim);
+                    check(face(Control::Track, 0.38), p.text);
                     let track = over(face(Control::Segments, 0.), Control::segment_wash(dark));
                     check(track, p.dim);
                     check(over(track, p.raised), p.text);
@@ -184,11 +245,14 @@ fn liquid_button_labels_keep_contrast_over_saturated_inputs() {
                 let accent = Color::from_hsl(h as f32, 0.95, l);
                 let p = Palette::new(dark, accent, 0.30);
                 let style = Control::tinted(p.accent, p.on_accent);
+                let tile = Control::accent(p.accent, p.on_accent);
                 for b in [0., 128., 255.] {
                     for g in [0., 128., 255.] {
                         for r in [0., 128., 255.] {
                             let v = compact([b, g, r], style, dark, 0.38, 0.);
                             check(color(v.map(|v| (v + 0.5) as u8)), p.on_accent);
+                            let value = compact([b, g, r], tile, dark, 0.38, 0.);
+                            check(color(value.map(|v| (v + 0.5) as u8)), p.on_accent);
                         }
                     }
                 }
@@ -196,4 +260,17 @@ fn liquid_button_labels_keep_contrast_over_saturated_inputs() {
         }
         eprintln!("button and selector faces dark={dark} minimum={min:.4}");
     }
+}
+
+#[test]
+fn liquid_active_controls_keep_the_scene_and_indicate_selection() {
+    let accent = Control::accent(rgb(0x146de6), Color::WHITE);
+    let at = |input, kind| compact(input, kind, true, 0.38, 0.);
+    let a = at([32., 20., 14.], accent);
+    let b = at([130., 88., 55.], accent);
+    assert!(b[0] - a[0] > 23. && b[1] - a[1] > 9.);
+    assert!(a[0] > a[2] + 70. && b[0] > b[2] + 70.);
+    let tile = at([130., 88., 55.], Control::Tile);
+    let track = at([130., 88., 55.], Control::Track);
+    assert!(tile[0] > track[0] + 20.);
 }
