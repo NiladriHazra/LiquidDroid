@@ -140,5 +140,92 @@ class DeviceTests(unittest.TestCase):
                 check_result(output)
 
 
+class AlertFixtureTests(unittest.TestCase):
+    """Failure injection for the disposable CI fixture. No adb connection."""
+
+    def setUp(self):
+        from tools import check_alerts
+        self.fixture = check_alerts
+        self.device = Mock()
+        self.original = ("stock/.Home", "stock")
+        self.device.home_identity.return_value = self.original
+        self.before = frozenset({"stock/.SystemListener"})
+        self.rows = set(self.before)
+        self.grants = []
+        self.device.shell.side_effect = self.shell
+
+    def shell(self, *parts):
+        if parts[0] == "settings":
+            return ":".join(sorted(self.rows))
+        self.assertEqual(parts[:2], ("cmd", "notification"))
+        self.assertEqual(parts[3:], (PACKAGE + "/.AlertAccess", "0"))
+        self.grants.append(parts[2])
+        if parts[2] == "allow_listener":
+            self.rows.add(parts[3])
+        else:
+            self.assertEqual(parts[2], "disallow_listener")
+            self.rows.discard(parts[3])
+
+    def access(self):
+        return self.fixture.temporary_access(self.device, self.before, self.original)
+
+    def test_exit_or_failure_does_not_leak_grant(self):
+        for failure in (None, AssertionError("aborted"), KeyboardInterrupt()):
+            with self.subTest(failure=failure):
+                self.grants.clear()
+                try:
+                    with self.access():
+                        self.assertNotEqual(self.rows, self.before)
+                        if failure:
+                            raise failure
+                except BaseException as error:
+                    self.assertIs(error, failure)
+                self.assertEqual(["allow_listener", "disallow_listener"], self.grants)
+                self.assertEqual(self.rows, self.before)
+        self.assertEqual(3, self.device.home_identity.call_count)
+
+    def test_grant_timeout_still_revokes(self):
+        def timeout(*parts):
+            result = self.shell(*parts)
+            if "allow_listener" in parts:
+                raise TimeoutError()
+            return result
+        self.device.shell.side_effect = timeout
+        with self.assertRaises(TimeoutError):
+            with self.access():
+                self.fail("unexpected fixture body")
+        self.assertEqual(self.rows, self.before)
+        self.device.home_identity.assert_called_once()
+
+    def test_access_refuses_preexisting_or_changed_listeners(self):
+        self.rows.add(PACKAGE + "/.MusicAccess")
+        for original in (self.rows, self.before):
+            with self.assertRaises(Blocked):
+                with self.fixture.temporary_access(self.device, original, self.original):
+                    self.fail("unexpected grant")
+        self.assertFalse(self.grants)
+
+    def test_no_focus_no_grant(self):
+        self.device.focus.side_effect = Blocked("no focus")
+        with self.assertRaises(Blocked):
+            with self.access():
+                self.fail("unexpected grant")
+        self.assertFalse(self.grants)
+
+    def test_detects_both_failed_revoke_and_role_change(self):
+        self.device.home_identity.return_value = ("different/.Home", "different")
+        self.rows.add(PACKAGE + "/.AlertAccess")
+        with patch.object(self.fixture.time, "monotonic", side_effect=[0, 16]):
+            with self.assertRaisesRegex(AssertionError, "listener access and the original Home role"):
+                self.fixture.check_restored(self.device, self.before, self.original)
+
+    def test_deliberate_interruption_does_not_swallow_other_failures(self):
+        self.fixture.check_interruption(self.device, self.before, self.original)
+        self.assertEqual(self.rows, self.before)
+        self.device.home_identity.return_value = ("changed/.Home", "changed")
+        with self.assertRaisesRegex(AssertionError, "original Home role"):
+            self.fixture.check_interruption(self.device, self.before, self.original)
+
+
 if __name__ == "__main__":
     unittest.main()
