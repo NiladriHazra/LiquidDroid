@@ -126,7 +126,7 @@ class SessionTest {
     private fun swipe(
         activity: HomeActivity, x: Float, y: Float, endX: Float, endY: Float,
         duration: Long = 360, hold: Long = 0, cancel: Boolean = false, reverse: Boolean = false,
-        beforeLift: (() -> Unit)? = null
+        coalesced: Boolean = false, beforeLift: (() -> Unit)? = null
     ) {
         val start = SystemClock.uptimeMillis()
         fun send(action: Int, t: Float) {
@@ -140,7 +140,7 @@ class SessionTest {
         }
         send(android.view.MotionEvent.ACTION_DOWN, 0f)
         if (hold > 0) SystemClock.sleep(hold)
-        repeat(15) {
+        if (!coalesced) repeat(15) {
             SystemClock.sleep(duration / 15)
             send(android.view.MotionEvent.ACTION_MOVE, (it + 1) / 15f)
         }
@@ -169,6 +169,12 @@ class SessionTest {
             val x = dm.widthPixels * .78f
             val top = dm.heightPixels * .13f
             capture("verified-home")
+            // A delayed Android input queue can report only DOWN and UP.
+            // Do not launch the Calendar widget underneath a real long pull.
+            swipe(host, x, top, x, top + 240 * dm.density, coalesced = true)
+            visible("Close Control Center")
+            click("Close Control Center")
+            visible("Search App Library")
             // Cancel well past the settle threshold. Neither the panel nor search may open.
             swipe(host, x, top, x, top + 220 * dm.density, cancel = true)
             visible("Search App Library")
