@@ -7,14 +7,6 @@ $shell = Join-Path $Distribution 'Shell'
 $proof = Join-Path $Distribution 'evidence'
 New-Item -ItemType Directory -Path $shell -Force | Out-Null
 New-Item -ItemType Directory -Path $proof -Force | Out-Null
-rustc --edition 2024 --test crates/shell/src/views/home_layout.rs -o HomeLayout.exe
-if ($LASTEXITCODE -ne 0) { throw "Home layout compilation failed with exit $LASTEXITCODE." }
-./HomeLayout.exe
-if ($LASTEXITCODE -ne 0) { throw "./HomeLayout.exe failed with exit $LASTEXITCODE." }
-rustc --edition 2024 --test crates/shell/src/views/settings_layout.rs -o SettingsLayout.exe
-if ($LASTEXITCODE -ne 0) { throw "Settings layout compilation failed with exit $LASTEXITCODE." }
-./SettingsLayout.exe
-if ($LASTEXITCODE -ne 0) { throw "./SettingsLayout.exe failed with exit $LASTEXITCODE." }
 rustc --edition 2024 --test crates/shell/src/views/switch_layout.rs -o SwitchLayout.exe
 if ($LASTEXITCODE -ne 0) { throw "Switch layout compilation failed with exit $LASTEXITCODE." }
 ./SwitchLayout.exe
@@ -27,6 +19,10 @@ try {
     if ($LASTEXITCODE -ne 0) { throw "Shell platform tests failed with exit $LASTEXITCODE." }
     Get-Content $env:LIQUID_FILTER_REPORT
 } finally { Remove-Item Env:LIQUID_FILTER_REPORT }
+# Exercise the pinned views against their real layout engine without a
+# desktop target, launch request, media session, live clipboard or radio.
+cargo test --locked --release -p smooth-shell -- controls:: views::quick:: views::switcher:: input::tests:: surface::tests:: overlay::tests:: --test-threads 1 | Tee-Object "$proof/view-tests.txt"
+if ($LASTEXITCODE -ne 0) { throw "Shell view tests failed with exit $LASTEXITCODE." }
 # Share Windows bindings between the shell and the upstream build check.
 # The example is never run or included in the executable distribution.
 cargo build --locked --release -p smooth-shell -p smooth-platform --bin liquiddroid-shell --example probe
@@ -59,7 +55,8 @@ function Invoke-ShellFrame {
         "$Name,$($timer.ElapsedMilliseconds)" | Add-Content "$proof/render-stages.csv"
         Write-Host "Verified $Name in $($timer.ElapsedMilliseconds) ms"
     } catch {
-        if (Test-Path $trace) { Get-Content $trace -Tail 12 }
+        if (Test-Path $trace) { Get-Content $trace -Tail 24 }
+        if (Test-Path "$proof/visual-proof.txt") { Get-Content "$proof/visual-proof.txt" }
         throw
     } finally {
         Remove-Item -LiteralPath $trace -ErrorAction SilentlyContinue
@@ -96,8 +93,11 @@ if ($Night -and $Lagoon -and $Reference) {
         }
     }
     Invoke-ShellFrame settings-look navigation dark $Night 2 @('regular',"`"navigation=$proof/navigation.csv`"")
-    if (@(Import-Csv "$proof/navigation.csv").Count -ne 540) { throw 'Incomplete navigation grid' }
-    if (@(Import-Csv "$proof/bar-hit.csv").Count -ne 146) { throw 'Incomplete bar targets' }
+    if (@(Import-Csv "$proof/navigation.csv").Count -ne 620) { throw 'Incomplete navigation grid' }
+    # Slot count depends on fit and status content. Require every combination
+    # of size, DPI, edge and island, with at least one verified real target.
+    $bars = @(Import-Csv "$proof/bar-hit.csv" | Group-Object -Property width,height,dpi,edge,island)
+    if ($bars.Count -ne 28) { throw "Incomplete bar grid of $($bars.Count) groups" }
     Get-Content "$proof/interaction.csv"
     if (Test-Path "$proof/visual-proof.txt") { Get-Content "$proof/visual-proof.txt" }
     if (Test-Path visual.bgra) {

@@ -1,8 +1,8 @@
 LiquidDroid Shell for Windows
 -----------------------------
 
-This separate program is based on Smooth 0.6 by Smooth contributors.
-https://github.com/fursonek/smooth/tree/f8599a83c7216d11eca02cb884f4af203839281f
+This separate program is based on Smooth 0.7.2 by Smooth contributors.
+https://github.com/fursonek/smooth/tree/ab01cff09f4b0603bb0640538bc5282001fb2d7b
 GPL-3.0-only. See COPYING. Changes by LiquidDroid, 2026-12-29 through 2027-01-02. See README.md
 and the matching modified source code, patch, build files and vendored
 dependency notices in Source.zip. The original Smooth motion, shapes and
@@ -11,14 +11,20 @@ in the source archive. This build of smooth-compose includes LiquidDroid
 GPL additions and ships under the workspace license.
 
 The optical material adapts LiquidDroid's Android gallery shader, lens.wgsl
-and Optics.kt, to Rust, Blood and Direct2D. The level control adapts the
-geometry, fill clipping and motion of GlasmioVolumeSlider.kt. The panel
-handoff adapts LiquidMenuMorphMotion.kt and LiquidMenuMorphSurface.kt
+and Optics.kt, to Rust, Blood and Direct2D. Earlier LiquidDroid controls and the
+panel motion reference drew on GlasmioVolumeSlider.kt, LiquidMenuMorphMotion.kt and LiquidMenuMorphSurface.kt
 by NEORUAA,
 copyright 2026 NEORUAA, from Glasmio at 53cd0dd45f6cd39244bfd060a06a675632c2bcb1.
 https://github.com/NEORUAA/Glasmio/tree/53cd0dd45f6cd39244bfd060a06a675632c2bcb1
 The originals are licensed under Apache-2.0. See LICENSE-APACHE.
-This port uses the system's Segoe glyphs. It does not include SF Symbols.
+On 2027-01-02 LiquidDroid rebased the shell on Smooth 0.7.2 and restored
+its button layouts, actions, sliders and animation timing. Changes include
+the material, portable session and ownership guards, accessible small-screen
+layout and isolated render diagnostics. The build uses Windows fonts and
+Segoe glyphs installed by the OS. It includes no Smooth app icon, bundled
+Windows fonts, documentation art or SF Symbols. Open-Meteo weather data
+is provided under CC BY 4.0 when enabled. https://open-meteo.com/
+https://creativecommons.org/licenses/by/4.0/
 
 Rune supplies the motion solver and the wallpaper filter's curve and
 13-tap Jimenez weights. diffusion.rs adapts backdrop_blur.wgsl into

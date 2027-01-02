@@ -87,3 +87,19 @@ impl Plan {
         (!stale()).then_some((pixels, controls))
     }
 }
+
+/// Exactly which physical display and optical grade a decode belongs to.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Key {
+    pub w: i32,
+    pub h: i32,
+    pub dpi: f32,
+    pub dark: bool,
+    pub finish: Finish,
+}
+
+pub struct Ready {
+    pub key: Key,
+    pub wall: std::rc::Rc<smooth_compose::Bitmap>,
+    pub controls: Option<Bands<std::rc::Rc<smooth_compose::Bitmap>>>,
+}
