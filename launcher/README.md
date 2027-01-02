@@ -207,6 +207,8 @@ For the optional cross-app check, use a fresh disposable AVD after the smoke sui
 python3 -B launcher/verify_appearance.py --serial emulator-5584 --avd LiquidHomeTest
 ```
 
+On the fresh GitHub-hosted phone only, `tools/check-alerts.py` then installs an additional test APK with a separate UID. The probe confirms four posts. The harness waits for Home to have focus, grants access to the Alerts component, exercises a real activity intent and dismissal, and checks that secret, stale and ongoing rows are protected. It revokes access before finishing, removes the probe and checks the original Home. The ordinary launcher does not ask to post alerts.
+
 The smoke test covers editing, search, empty results and settings persistence through a restart. Foreground checks stop input if another window takes focus. Resolve system dialogs on the disposable device before retrying. Emulator tests cannot establish real-device fluidity, battery use or media compatibility across players.
 
 ## Official references
