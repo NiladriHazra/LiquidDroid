@@ -3696,7 +3696,7 @@
 @@ -298 +342,5 @@
 -        ui.chosen(r, 17.0, 0.24);
 +        if ui.p.material && ui.p.control(r, 17.0, smooth_compose::lens::Control::Tile, c.dark) {
-+            ui.p.fill(r, 17.0, c.accent.alpha(0.24));
++            ui.p.fill(r, 17.0, smooth_compose::lens::Control::tile_tint(c.accent, c.dark));
 +        } else {
 +            ui.chosen(r, 17.0, 0.24);
 +        }

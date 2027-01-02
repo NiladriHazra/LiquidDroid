@@ -80,6 +80,20 @@ impl Control {
         Self::Accent { ink, white_text }
     }
 
+    /// Wide tiles keep the theme text even while selected. Bring an
+    /// extreme Windows accent into the same exposure range as the glass.
+    pub fn tile_tint(accent: Color, dark: bool) -> Color {
+        let y = 0.2126 * accent.r + 0.7152 * accent.g + 0.0722 * accent.b;
+        let tint = if dark && y > 0.35 {
+            accent.mix(Color::BLACK, 1. - 0.35 / y)
+        } else if !dark && y < 0.52 {
+            accent.mix(Color::WHITE, (0.52 - y) / (1. - y))
+        } else {
+            accent
+        };
+        tint.alpha(0.24)
+    }
+
     pub fn segment_wash(dark: bool) -> Color {
         if dark {
             Color::BLACK.alpha(0.42)
@@ -133,8 +147,12 @@ pub(super) fn compact(bg: [f32; 3], style: Control, dark: bool, clear: f32, spec
         let neutral = if dark {
             // Small desktop labels stay white as the incident field goes
             // from black to daylight. Roll off the shoulder continuously.
-            let shoulder = (value - 65.).max(0.);
+            let shoulder = (value - if style == Control::Tile { 61. } else { 65. }).max(0.);
             value - shoulder * (shoulder / (shoulder + 27.))
+        } else if style == Control::Tile {
+            // Keep the secondary labels on a light card readable over
+            // a black background, without flattening the darkest tones.
+            151. + y * 0.37
         } else {
             // A black wallpaper can otherwise leak through a light button.
             value.max(134.)
@@ -143,7 +161,20 @@ pub(super) fn compact(bg: [f32; 3], style: Control, dark: bool, clear: f32, spec
             // Saturated magenta can have a low display-space Y yet high
             // linear luminance. Compress chroma without shifting its hue.
             let peak = bg[0].max(bg[1]).max(bg[2]);
-            (sat * neutral / value).min((168. - neutral) / (peak - y).max(1.))
+            let sat = sat * neutral / value;
+            if style == Control::Tile {
+                let low = bg[0].min(bg[1]).min(bg[2]);
+                sat.min((139. - neutral) / (peak - y).max(1.))
+                    .min(0.58 * neutral / (y - low).max(1.))
+            } else {
+                sat.min((168. - neutral) / (peak - y).max(1.))
+            }
+        } else {
+            sat
+        };
+        let sat = if !dark && style == Control::Tile {
+            let peak = bg[0].max(bg[1]).max(bg[2]);
+            sat.min((255. - neutral) / (peak - y).max(1.))
         } else {
             sat
         };
@@ -233,6 +264,7 @@ fn liquid_button_labels_keep_contrast_over_saturated_inputs() {
                     };
                     check(face(Control::Button, 0.38), p.text);
                     check(face(Control::Tile, 0.22), p.dim);
+                    check(face(Control::Tile, 0.22), p.faint);
                     check(face(Control::Track, 0.38), p.text);
                     let track = over(face(Control::Segments, 0.), Control::segment_wash(dark));
                     check(track, p.dim);
@@ -253,6 +285,13 @@ fn liquid_button_labels_keep_contrast_over_saturated_inputs() {
                             check(color(v.map(|v| (v + 0.5) as u8)), p.on_accent);
                             let value = compact([b, g, r], tile, dark, 0.38, 0.);
                             check(color(value.map(|v| (v + 0.5) as u8)), p.on_accent);
+                            let wide = compact([b, g, r], Control::Tile, dark, 0.22, 0.);
+                            let selected = over(
+                                color(wide.map(|v| (v + 0.5) as u8)),
+                                Control::tile_tint(p.accent, dark),
+                            );
+                            check(selected, p.dim);
+                            check(selected, p.text);
                         }
                     }
                 }
