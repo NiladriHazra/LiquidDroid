@@ -22,10 +22,92 @@ fn changed(a: &Pixels, b: &Pixels, area: Rect) -> (usize, f32) {
 }
 
 impl Probe<'_> {
-    pub(super) fn sheet(
+    fn quick(
+        &mut self,
+        cx: &Cx,
+        style: &GlassStyle,
+        root: &windows::UI::Composition::ContainerVisual,
+        size: (f32, f32),
+        at: Rect,
+    ) -> Result<()> {
+        let k = cx.scale;
+        let bounds = crate::surface::px(at, k);
+        assert!(
+            bounds.x >= 0.
+                && bounds.y >= 0.
+                && bounds.right() <= size.0
+                && bounds.bottom() <= size.1
+        );
+        let panel = What::Quick(Quick::Main);
+        let mut s = Surface::new(cx, style, size, &panel, at, (0.5, 1.))?;
+        root.Children()?.InsertAtTop(&s.glass.root)?;
+        s.glass.show()?;
+        writeln!(
+            self.log,
+            "width={} height={} scale={k} left={} top={} panel_width={} panel_height={} targets={}",
+            size.0,
+            size.1,
+            bounds.x,
+            bounds.y,
+            bounds.w,
+            bounds.h,
+            s.page.order().len()
+        )
+        .unwrap();
+        let (session, pool, copy) = self.start(cx.gfx, root, size.0 as u32, size.1 as u32)?;
+        self.stage = "Quick settings visual";
+        let mut entries = String::from("state,system_100ns\n");
+        let bottom = s
+            .page
+            .order()
+            .into_iter()
+            .find(|&p| {
+                s.page.spot(p).is_some_and(|spot| {
+                    matches!(spot.act, Act::Open(What::Settings(Page::General)))
+                })
+            })
+            .expect("Settings button");
+        for phase in ["rest", "footer"] {
+            if phase == "footer" {
+                s.page.focus(cx, &panel, Some(bottom))?;
+                let b = s.page.place(bottom).unwrap();
+                assert!(
+                    b.y >= -0.5 && b.bottom() <= at.h + 0.501,
+                    "Footer {b:?} in {at:?}"
+                );
+                assert_eq!(s.page.hit(b.cx(), b.cy()), Some(bottom));
+            }
+            let _submit = cx.gfx.compositor.RequestCommitAsync()?;
+            let begin = Instant::now();
+            let mut shot = None;
+            while begin.elapsed() < Duration::from_millis(620)
+                || shot.is_none() && begin.elapsed() < Duration::from_secs(2)
+            {
+                pump();
+                let _ = s.tick(Instant::now());
+                if let Ok(frame) = pool.TryGetNextFrame() {
+                    let stamp = frame.SystemRelativeTime()?.Duration;
+                    let image = copy.read(&frame)?;
+                    frame.Close()?;
+                    writeln!(entries, "{phase},{stamp}").unwrap();
+                    shot = Some(image);
+                }
+                std::thread::sleep(Duration::from_millis(2));
+            }
+            let image = shot.ok_or_else(|| Error::from(E_FAIL))?;
+            os::image::save_png(&self.folder.join(format!("quick-{phase}.png")), &image)?;
+        }
+        session.Close()?;
+        pool.Close()?;
+        std::fs::write(self.folder.join("quick-frames.csv"), entries).expect("frame times");
+        Ok(())
+    }
+
+    pub(super) fn desktop(
         &mut self,
         gfx: &Rc<Gfx>,
         st: &State,
+        target: Target,
         (width, height): (f32, f32),
         scale: f32,
     ) -> Result<()> {
@@ -33,7 +115,7 @@ impl Probe<'_> {
             (width * scale).round() as u32,
             (height * scale).round() as u32,
         );
-        if !matches!((w, h), (984, 501) | (1440, 900)) || ![1., 1.5].contains(&scale) {
+        if !matches!((w, h), (984, 501) | (1440, 900)) || ![1., 1.25, 1.5].contains(&scale) {
             return Err(E_INVALIDARG.into());
         }
         self.stage = "private Settings fixture";
@@ -80,7 +162,14 @@ impl Probe<'_> {
             w: width,
             h: height,
         };
-        let row = layout::islands(st, &gfx.shared, &mut ctx, None);
+        // Share the actual bar placement and the same role on the
+        // overlay. An expanded status island must replace its button.
+        let what = match target {
+            Target::Settings => What::Settings(Page::Look),
+            Target::Quick => What::Quick(Quick::Main),
+        };
+        let (row, at) = super::super::desktop_layout(gfx, st, &mut ctx, Some(&what), true);
+        let at = at.expect("fixture panel geometry").0;
         let lens = Lens::new(gfx)?;
         let motion = Motion {
             reduced: !st.look.animations,
@@ -101,8 +190,26 @@ impl Probe<'_> {
             bar.glass.show()?;
             islands.push(bar);
         }
-        let what = What::Settings(Page::Look);
-        let home = layout::settings(st, ctx, (0., 0.)).0;
+        if matches!(target, Target::Quick) {
+            assert!(
+                islands
+                    .iter()
+                    .all(|s| !matches!(s.what, What::Island(Island::Status)))
+            );
+            for s in &islands {
+                let b = s.rect;
+                assert!(
+                    b.right() <= at.x
+                        || b.x >= at.right()
+                        || b.bottom() <= at.y
+                        || b.y >= at.bottom(),
+                    "Quick overlaps {:?}, {at:?} and {b:?}",
+                    s.what
+                );
+            }
+            return self.quick(&cx, &style, &root, size, at);
+        }
+        let home = at;
         let edge = layout::settings(st, ctx, (9000., -9000.)).0;
         let middle =
             layout::settings(st, ctx, ((edge.x - home.x) * 0.5, (edge.y - home.y) * 0.5)).0;
@@ -190,12 +297,7 @@ impl Probe<'_> {
             while issued.elapsed() < Duration::from_millis(ms)
                 || shot.is_none() && issued.elapsed() < Duration::from_millis(1400)
             {
-                unsafe {
-                    let mut msg = MSG::default();
-                    while PeekMessageW(&mut msg, None, 0, 0, PM_REMOVE).as_bool() {
-                        DispatchMessageW(&msg);
-                    }
-                }
+                pump();
                 let _ = sheet.tick(Instant::now());
                 if let Ok(frame) = pool.TryGetNextFrame() {
                     let stamp = frame.SystemRelativeTime()?.Duration;
@@ -246,5 +348,14 @@ impl Probe<'_> {
             return Err(E_FAIL.into());
         }
         Ok(())
+    }
+}
+
+fn pump() {
+    unsafe {
+        let mut msg = MSG::default();
+        while PeekMessageW(&mut msg, None, 0, 0, PM_REMOVE).as_bool() {
+            DispatchMessageW(&msg);
+        }
     }
 }

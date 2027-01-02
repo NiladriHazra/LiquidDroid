@@ -98,9 +98,27 @@ $pearl = (Resolve-Path '../gallery/art/rune_pearl_light.png').Path
 $night = (Resolve-Path '../gallery/art/rune_pearl_dark.png').Path
 $lagoon = (Resolve-Path '../library/glass/assets/lagoon.jpg').Path
 $reference = (Resolve-Path '../docs/images/lagoon.png').Path
+# A high-contrast photographic test, independent of the gallery lagoon.
+# Rachel Michetti, CC0. See scikit-image v0.24.0 skimage/data/_fetchers.py.
+# Optional, hosted only. No third-party photo in the product or source tree.
+$photo = $null
+if ($env:GITHUB_ACTIONS -eq 'true' -and $env:RUNNER_ENVIRONMENT -eq 'github-hosted') {
+    $candidate = Join-Path $env:RUNNER_TEMP 'liquiddroid-contrast-coffee.png'
+    try {
+        Invoke-WebRequest -Uri 'https://raw.githubusercontent.com/scikit-image/scikit-image/v0.24.0/skimage/data/coffee.png' -OutFile $candidate -TimeoutSec 20
+    } catch {
+        Write-Warning 'The optional photographic fixture could not be downloaded.'
+    }
+    if (Test-Path -LiteralPath $candidate) {
+        if ((Get-FileHash $candidate -Algorithm SHA256).Hash -ne 'cc02f8ca188b167c775a7101b5d767d1e71792cf762c33d6fa15a4599b5a8de7') {
+            throw 'Photographic fixture checksum mismatch'
+        }
+        $photo = $candidate
+    }
+}
 Push-Location target/shell
 try {
-    ./build.ps1 -Distribution $dist -Pearl $pearl -Night $night -Lagoon $lagoon -Reference $reference
+    ./build.ps1 -Distribution $dist -Pearl $pearl -Night $night -Lagoon $lagoon -Reference $reference -Photo $photo
 } finally { Pop-Location }
 foreach ($file in @("Shell/liquiddroid-shell.exe","Shell/liquid_motion.dll","Shell/Source.zip")) {
     "$((Get-FileHash "$dist/$file" -Algorithm SHA256).Hash)  $file" | Add-Content "$dist/SHA256SUMS.txt" -Encoding ascii

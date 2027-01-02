@@ -1,5 +1,5 @@
 # Run in a fresh, prepared source tree from a Windows x64 developer shell.
-param([Parameter(Mandatory=$true)][string]$Distribution, [Parameter(Mandatory=$true)][string]$Pearl, [string]$Night, [string]$Lagoon, [string]$Reference)
+param([Parameter(Mandatory=$true)][string]$Distribution, [Parameter(Mandatory=$true)][string]$Pearl, [string]$Night, [string]$Lagoon, [string]$Reference, [string]$Photo)
 $ErrorActionPreference = 'Stop'
 # PowerShell 7.2 ignores this preference. Also check every native exit explicitly.
 $PSNativeCommandUseErrorActionPreference = $true
@@ -92,6 +92,36 @@ if ($Night -and $Lagoon -and $Reference) {
                 if (!(Test-Path "$folder/sheet-proof.txt")) { throw "Missing $name compositor result" }
             } finally {
                 if (Test-Path "$folder/sheet-proof.txt") { Get-Content "$folder/sheet-proof.txt" }
+            }
+        }
+    }
+    # Compare the real island at the same physical size, independent of
+    # the picture. Save a compositor readback alongside each D2D render.
+    if ($env:GITHUB_ACTIONS -eq 'true' -and $env:RUNNER_ENVIRONMENT -eq 'github-hosted') {
+        $papers = [ordered]@{ night=$Night; lagoon=$Lagoon; pearl=$Pearl }
+        if ($Photo) { $papers.coffee = $Photo }
+        foreach ($paper in $papers.Keys) {
+            foreach ($theme in @('dark','light')) {
+                $cases = @(@{ Id='984'; Scale='1'; View='984x501'; Extra=@() })
+                if ($theme -eq 'dark' -and $paper -in @('night','lagoon')) {
+                    $cases += @(
+                        @{ Id='984-125'; Scale='1.25'; View='787.2x400.8'; Extra=@() }
+                        @{ Id='984-150'; Scale='1.5'; View='656x334'; Extra=@() }
+                        @{ Id='1440'; Scale='1'; View='1440x900'; Extra=@() }
+                    )
+                }
+                foreach ($case in $cases) {
+                    $name = "quick-$paper-$theme-$($case.Id)"
+                    $folder = Join-Path $proof $name
+                    New-Item -ItemType Directory -Path $folder -Force | Out-Null
+                    $options = @('regular','desktop',"viewport=$($case.View)","`"quick-proof=$folder`"") + $case.Extra
+                    try {
+                        Invoke-ShellFrame quick $name $theme $papers[$paper] $case.Scale $options
+                        if (!(Test-Path "$folder/quick-proof.txt")) { throw "Missing $name compositor result" }
+                    } finally {
+                        if (Test-Path "$folder/quick-proof.txt") { Get-Content "$folder/quick-proof.txt" }
+                    }
+                }
             }
         }
     }

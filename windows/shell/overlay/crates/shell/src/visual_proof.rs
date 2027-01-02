@@ -727,7 +727,17 @@ fn save_film(name: &str, film: &[(i64, Vec<u8>)]) {
     }
 }
 
-pub(super) fn run(gfx: &Rc<Gfx>, st: &mut State, output: &str, sheet: Option<((f32, f32), f32)>) {
+pub(super) enum Target {
+    Settings,
+    Quick,
+}
+
+pub(super) fn run(
+    gfx: &Rc<Gfx>,
+    st: &mut State,
+    output: &str,
+    desktop: Option<(Target, (f32, f32), f32)>,
+) {
     // This diagnostic is never part of preview, replacement or the picker.
     if std::env::var("RUNNER_ENVIRONMENT").as_deref() != Ok("github-hosted")
         || std::env::var("GITHUB_ACTIONS").as_deref() != Ok("true")
@@ -739,8 +749,12 @@ pub(super) fn run(gfx: &Rc<Gfx>, st: &mut State, output: &str, sheet: Option<((f
         folder: Path::new(output),
         log: String::new(),
     };
-    let (report, outcome) = if let Some((size, scale)) = sheet {
-        ("sheet-proof.txt", probe.sheet(gfx, st, size, scale))
+    let (report, outcome) = if let Some((target, size, scale)) = desktop {
+        let name = match target {
+            Target::Settings => "sheet-proof.txt",
+            Target::Quick => "quick-proof.txt",
+        };
+        (name, probe.desktop(gfx, st, target, size, scale))
     } else {
         ("visual-proof.txt", probe.record(gfx, st))
     };
